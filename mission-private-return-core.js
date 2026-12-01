@@ -151,6 +151,11 @@ WERTE: ${JSON.stringify(episodeApi().flightBindings(flight))}
 FLUGDATEN: ${JSON.stringify(flight)}`;
     }
     function validateProse(raw, c, contract) {
+        const api = episodeApi();
+        // Same gap as in the club briefing (01.12.2026): a weather key in the story was shown as [[key]].
+        const filled = api.resolveReferences ? api.resolveReferences(raw, api.flightBindings(api.flightContext(contract))) : raw;
+        if (raw && !filled) return {accepted:false, errors:['story_or_greeting:unknown_reference'], warnings:[], momentDiagnostics:null, prose:null};
+        raw = filled;
         const errors = [];
         const validText = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
         for (const [path, value, max] of [

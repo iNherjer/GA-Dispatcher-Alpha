@@ -128,7 +128,7 @@ test('Vereinsbriefing bindet frische Dispatchwerte auch bei einer gespeicherten 
  const contract={route:{startName:'Start',targetName:'Ziel',distanceNm:18.7},weather:{dep:{raw:{station:'EDDS',windKts:7,gustKts:15}}}};
  const mission=await run(contract);
  assert.match(prompt,/18,7 NM/);assert.doesNotMatch(prompt,/999/);
- assert.equal(mission.s,prose.story+'\n\nIhr fliegt 18,7 NM zum Ziel. Die Wetterstation EDDS meldet 7 Knoten, mit Böen bis 15 Knoten.');
+ assert.equal(mission.s,prose.story+'\n\nDie Strecke ist 18,7 NM lang. Zum Startplatz: Die Wetterstation EDDS meldet 7 Knoten, mit Böen bis 15 Knoten. Für das Ziel liegt keine Wettermeldung vor.');
  assert.equal(mission.story,mission.s);assert.equal(mission.missionStory,mission.s);
  assert.equal(mission._missionContractV4.route.distanceNm,18.7);
  assert.equal(mission._missionWriterV4Debug.rawAiStory,prose.story);
@@ -142,7 +142,7 @@ test('Vereinsbriefing bindet frische Dispatchwerte auch bei einer gespeicherten 
  }
  template='Ihr fliegt [[route.distance]] zum Ziel. Für das Wetter liegen dem Briefing keine Messwerte vor.';
  const missing=await run({route:{distanceNm:18.7}});
- assert.match(missing.s,/keine Messwerte/);assert.match(prompt,/fehlende|Fehlende/);
+ assert.match(missing.s,/18,7 NM lang\. Für Start und Ziel liegt keine Wettermeldung vor/);assert.match(prompt,/fehlende|Fehlende/);
  assert.equal(missing._missionWriterV4Debug.flightBriefingStatus,'accepted-bindings');
 });
 test('Frachtart der Lieferung wird gefiltert übernommen',()=>{const base=core.validate(raw,input);assert.ok(base);const withKind=core.validate({...raw,luggage:raw.luggage?{...raw.luggage,assetKind:'duffel'}:null,delivery:{label:'Kiste Funkakkus',weightLbs:12,receiver:'Platzwart',purpose:'Für den Flugtag',assetKind:'toolbox'}},input);assert.ok(withKind,'delivery fixture valid');assert.equal(withKind.delivery.assetKind,'toolbox');const bad=core.validate({...raw,delivery:{label:'Kiste',weightLbs:12,receiver:'Platzwart',purpose:'Für den Flugtag',assetKind:'rocket'}},input);assert.ok(bad);assert.equal('assetKind' in bad.delivery,false);assert.equal(base.delivery?.assetKind,undefined);});
@@ -198,4 +198,47 @@ test('Verein mit festem Ziel: zwei Events auf zwei Ideen, Sim-Szene zuerst',asyn
  vm.createContext(ctx);vm.runInContext(fs.readFileSync('mission-club-browser.js','utf8'),ctx);
  await ctx.window.MissionClubBrowser.choices([],{start:{n:'Pattonville',icao:'EDTQ',lat:48.864,lon:9.225},searchMax:150,fixedTarget:dest});
  assert.equal(inputs.map(f=>f.event?.id||'-').join(),'fsc,flyin,-');
+});
+
+test('Platzhalter im Text werden eingesetzt; Unbekanntes wird abgelehnt',()=>{
+ const fill=require('../mission-private-episode-v6.js').resolveReferences,values={'route.distance':'47,3 NM','target.wind':'3 Knoten'};
+ const out=fill({title:'A [[route.distance]]',story:'[[ target.wind ]], [[47,3 NM]].',greeting:{text:'Nur [[route.distance]]!'},experienceRecap:{moments:['[[target.wind]]']},flightBriefing:'[[route.distance]]'},values);
+ assert.deepEqual(out,{title:'A 47,3 NM',story:'3 Knoten, 47,3 NM.',greeting:{text:'Nur 47,3 NM!'},experienceRecap:{moments:['3 Knoten']},flightBriefing:'[[route.distance]]'});
+ for(const story of ['[[start.gust]]','[[route.distance','route.distance]]'])assert.equal(fill({title:'A',story,greeting:null},values),null);
+ assert.equal(fill({title:'A',story:'x',greeting:'[[y]]'},values),null);
+ const real=require('../mission-private-return-core.js');assert.equal(typeof real.validateProse,'function');
+});
+test('Platz ohne Meldung wird nur von der App beschrieben (Feldtest EDTQ 01.12.2026)',()=>{
+ const api=require('../mission-private-episode-v6.js');
+ const target={station:'EDTL',observedAt:'2026-12-01T12:50:00Z',windKts:3,windDeg:350,visKm:7,ceilingFtAgl:2100,stationDistanceNm:24.6,raw:'METAR EDTL'};
+ const route={startName:'Pattonville Airport',targetName:'Winzeln-Schramberg Airport',distanceNm:47.3};
+ const f=api.flightContext({route,weather:{dest:{raw:target}}});
+ const text=api.resolveFlightBriefing('Wir starten in Pattonville bei ruhigen Bedingungen für unseren Flug über [[route.distance]]. Für unser Ziel liegt die aktuellste Meldung der Station [[target.station]] von [[target.observedAt]] vor. Dort weht ein leichter Wind mit [[target.wind]] aus [[target.direction]], bei einer Sichtweite von [[target.visibility]]. Da der Bezugsort der Messung etwa [[target.stationDistance]] vom Platz entfernt liegt, behalten wir die Entwicklung im Auge.',f);
+ assert.doesNotMatch(text,/ruhig|Pattonville|\[\[/);
+ assert.ok(text.startsWith('Die Strecke ist 47,3 NM lang. Für den Startplatz liegt keine Wettermeldung vor. Für unser Ziel liegt'),text);
+ assert.match(text,/3 Knoten aus 350°/);
+ // Nothing usable left, or a cut in the middle of a sentence: the plain values.
+ for(const t of ['Beim Start ist es ruhig, am Ziel weht [[target.wind]] über [[route.distance]].','Über [[route.distance]] weht es ca. [[target.wind]] stark.']){const plain=api.resolveFlightBriefing(t,f);assert.match(plain,/Wind 3 kt aus 350°/);assert.doesNotMatch(plain,/ruhig/);}
+ // Target without report, departure measured.
+ const g=api.flightContext({route,weather:{dep:{raw:{...target,station:'EDDS'}}}});
+ const t2=api.resolveFlightBriefing('In Pattonville weht [[start.wind]]. Am Ziel lockt [[route.distance]] weiter Sonnenschein.',g);
+ assert.equal(t2,'Die Strecke ist 47,3 NM lang. Zum Startplatz: In Pattonville weht 3 Knoten. Für das Ziel liegt keine Wettermeldung vor.');
+ // Both measured: untouched.
+ const both=api.flightContext({route,weather:{dep:{raw:target},dest:{raw:target}}});
+ assert.equal(api.resolveFlightBriefing('Über [[route.distance]] bei [[start.wind]].',both),'Über 47,3 NM bei 3 Knoten.');
+ // None: no AI sentence at all.
+ assert.doesNotMatch(api.resolveFlightBriefing('[[route.distance]] bei herrlicher Sicht.',api.flightContext({route})),/herrlich/);
+});
+for(const [name,second,calls,ok] of [['bekannter Platzhalter','',1,true],['unbekannter Platzhalter','ohne',2,true],['zweimal unbekannt','[[x.y]]',2,false]])
+test('Vereinsablauf: '+name,async()=>{
+ let n=0;const idea=core.validate(raw,input);
+ const api=require('../mission-private-episode-v6.js');
+ const answer=extra=>({title:'Zu den Kollegen',story:prose.story+' '+extra,greeting:{speaker:'passenger',speakerName:'Ada',location:'onboard',text:prose.greeting},flightBriefing:'Ihr fliegt [[route.distance]] zum Ziel. Wetterangaben sind nicht verfügbar.'});
+ const ctx={window:{MissionClubIdeasCore:core,MissionPrivateEpisodeV6:api,MissionPrivateContextCore:{}},localStorage:storage(),Date,console,getSelectedAiProvider:()=>'openai',getSelectedAiApiKey:()=>'x',
+  fetchGeminiJsonWithFallback:async()=>({parsed:answer(++n===1?(calls===1?'[[route.distance]]':'[[x.y]]'):second)})};
+ vm.createContext(ctx);vm.runInContext(fs.readFileSync('mission-club-browser.js','utf8'),ctx);
+ const a={n:'A',icao:'',lat:48,lon:8},b={n:'B',icao:'',lat:49,lon:8};
+ const run=ctx.window.MissionClubBrowser.story({start:a,dest:b,proposal:{schema:'club-proposal.v1',input:{...input,route:{start:{name:'A',icao:'',lat:48,lon:8},target:{name:'B',icao:'',lat:49,lon:8}}},idea},contract:{route:{startName:'A',targetName:'B',distanceNm:47.3}}});
+ if(ok){const m=await run;assert.doesNotMatch(m.story,/\[\[|\]\]/);assert.match(m.story,/47,3 NM/);}else await assert.rejects(run,/unvollständig/);
+ assert.equal(n,calls);
 });

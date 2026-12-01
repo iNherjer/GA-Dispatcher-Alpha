@@ -109,8 +109,8 @@ test('V6.2 flight context preserves station scope, units and unknown values with
  const p=v6.writerPrompt(v6.validateIdea(idea(),v6.frame(c)),v6.frame(c));assert.ok(p.includes('FLUGDATEN:'));assert.ok(!v6.ideaPrompt(v6.frame(c)).includes('CCCC'));
 });
 test('V6.2 keeps flight paragraph through production/save separately from creative memory and voice story',async()=>{
- const flightBriefing='Die direkte Strecke misst 32 NM. Bei der Wetterstation CCCC wird ein leichter Wind gemeldet.';
- const {c,store}=context([idea(),{...prose(),flightBriefing:flightBriefing.replace('32 NM','[[route.distance]]')}]);const m=await c.fetchPrivateOutingStory({missionContractV4:{...contract(),route:{targetName:'Testplatz',distanceNm:32}}});
+ const flightBriefing='Die direkte Strecke misst 32 NM. Bei der Wetterstation CCCC wird ein leichter Wind gemeldet.';const measured={raw:{station:'CCCC',windKts:3}};
+ const {c,store}=context([idea(),{...prose(),flightBriefing:flightBriefing.replace('32 NM','[[route.distance]]')}]);const m=await c.fetchPrivateOutingStory({missionContractV4:{...contract(),route:{targetName:'Testplatz',distanceNm:32},weather:{dep:measured,dest:measured}}});
  assert.equal(m.s,prose().story+'\n\n'+flightBriefing);assert.equal(m.passenger.storyHint,prose().story);
  assert.equal(m.privateOuting.flightBriefing,flightBriefing);assert.equal(c._sanitizePrivateOutingNarrative(m).s,m.s);
  assert.equal(c.compactMissionObjectForQuotaStorage(m).privateOuting.flightBriefing,flightBriefing);
@@ -124,10 +124,10 @@ test('V6.2 keeps flight paragraph through production/save separately from creati
 });
 
 test('flight bindings retain supplied units and values; unresolved or handwritten numbers never replace the story',()=>{
- const f=v6.flightContext({route:{startName:'Start',targetName:'Ziel',distanceNm:28.4},weather:{dest:{raw:{windKts:12,gustKts:20,cloudAmountOktas:5,cloudBaseFtAgl:3000}}}});
+ const f=v6.flightContext({route:{startName:'Start',targetName:'Ziel',distanceNm:28.4},weather:{dep:{raw:{station:'CCCC',windKts:4}},dest:{raw:{windKts:12,gustKts:20,cloudAmountOktas:5,cloudBaseFtAgl:3000}}}});
  const template='Die direkte Strecke misst [[route.distance]]. Am Ziel weht Wind mit [[target.wind]], in Böen [[target.gust]], bei [[target.cloudAmount]] Bewölkung in [[target.cloudBase]].';
  assert.equal(v6.resolveFlightBriefing(template,f),'Die direkte Strecke misst 28,4 NM. Am Ziel weht Wind mit 12 Knoten, in Böen 20 Knoten, bei 5/8 Bewölkung in 3000 Fuß über Grund.');
- assert.equal(v6.resolveFlightBriefing('Bis [[route.target]] sind es [[route.distance]].',v6.flightContext({route:{targetName:'Platz 24',distanceNm:0}})),'Bis Platz 24 sind es 0 NM.');
+ assert.equal(v6.resolveFlightBriefing('Bis [[route.target]] sind es [[route.distance]].',v6.flightContext({route:{targetName:'Platz 24',distanceNm:0},weather:{dep:{raw:{windKts:4}},dest:{raw:{windKts:4}}}})),'Bis Platz 24 sind es 0 NM.');
  for(const broken of [template.replace('[[target.cloudAmount]]','50 %'),template.replace('[[target.gust]]','[[start.gust]]'),template.replace('[[route.distance]]','28 NM'),template.replace('[[target.gust]]','lebhaft')])assert.equal(v6.resolveFlightBriefing(broken,f),'');
  const result=v6.prose({...prose(),flightBriefing:template.replace('[[target.gust]]','[[unknown]]')},idea(),{flightContext:f});
  assert.equal(result.story,prose().story);assert.equal(result.flightBriefing,'');assert.deepEqual(result.memory,memory());

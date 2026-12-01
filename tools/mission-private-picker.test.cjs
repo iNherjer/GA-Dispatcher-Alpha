@@ -37,7 +37,7 @@ function sandbox(){
  }
  return {c,requests,regions,localStorage,data};
 }
-function currentContract(choice){return {status:'ready',profile:{id:'private_outing',taskDomain:'private_outing'},target:{name:choice.target.n,lat:choice.target.lat,lon:choice.target.lon},route:{startIcao:'START',startName:'Startplatz',targetName:choice.target.n,distanceNm:42},missionPlan:{plan:{}},weather:{dest:{raw:{windKts:7}}}};}
+function currentContract(choice){return {status:'ready',profile:{id:'private_outing',taskDomain:'private_outing'},target:{name:choice.target.n,lat:choice.target.lat,lon:choice.target.lon},route:{startIcao:'START',startName:'Startplatz',targetName:choice.target.n,distanceNm:42},missionPlan:{plan:{}},weather:{dep:{raw:{windKts:6}},dest:{raw:{windKts:7}}}};}
 async function choicesFor(c){return c.buildMissionProposalAptChoices({start,dispatchProfileId:'private_outing',selectedAptCategory:'private',aiModeEnabled:true,searchMin:10,searchMax:50});}
 
 test('actual private picker makes one batch call, no catalogue/history writes; selection makes only the writer call',async()=>{

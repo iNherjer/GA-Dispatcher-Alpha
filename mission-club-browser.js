@@ -34,7 +34,13 @@ const groundVisualTask=root.MissionGroundVisualCore?.enabled?.()?root.MissionGro
 const flightApi=root.MissionPrivateEpisodeV6;
 const flightContext=flightApi?.flightContext(contract);
 const flight=flightContext?{context:flightContext,bindings:flightApi.flightBindings(flightContext)}:null;
-const raw=await (root.MissionAirportInformationBrowser?.writePages(core().writerPrompt(idea,input.recent,flight),contract,null,p=>json(p,'mission-club-writer-v1'))||json(core().writerPrompt(idea,input.recent,flight),'mission-club-writer-v1'));const prose=core().prose(raw,idea);if(!prose)throw Error('Das Vereinsbriefing ist unvollständig. Die Idee wurde nicht durch Textbausteine ersetzt.');
+const write=prompt=>root.MissionAirportInformationBrowser?.writePages(prompt,contract,null,p=>json(p,'mission-club-writer-v1'))||json(prompt,'mission-club-writer-v1');
+const fill=raw=>flightApi?.resolveReferences?flightApi.resolveReferences(raw,flight?.bindings||{}):raw;
+const writerText=core().writerPrompt(idea,input.recent,flight);
+let raw=await write(writerText),filled=fill(raw);
+// A placeholder without a value never reaches the briefing: one rewrite, like the charter and cargo strands.
+if(!filled&&raw&&typeof raw==='object'){raw=await write(writerText+'\nFORMATKORREKTUR: title, story und greeting.text ohne Platzhalter und ohne doppelte eckige Klammern; Vorhaben, Personen und übrige Felder beibehalten. ENTWURF: '+JSON.stringify(raw));filled=fill(raw);}
+const prose=filled&&core().prose(filled,idea);if(!prose)throw Error('Das Vereinsbriefing ist unvollständig. Die Idee wurde nicht durch Textbausteine ersetzt.');
 if(groundVisualTask)await groundVisualTask;
 prose.rawFlightBriefing=typeof raw.flightBriefing==='string'?raw.flightBriefing:'';
 prose.flightBriefing=flightApi?.resolveFlightBriefing(raw.flightBriefing,flightContext)||'';

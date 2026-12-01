@@ -236,7 +236,63 @@
             if (values[id] !== undefined && !used.has(id)) valid = false;
         }
         if (valid && mixedSides(template, values)) valid = false;
-        return valid && rendered.length <= 850 ? text(rendered, 850) : '';
+        if (!valid || rendered.length > 850) return '';
+        return flight.weather?.length === 2 && !flight.weather.every(hasObservation) ? withoutUnmeasuredSide(template, flight, values) : text(rendered, 850);
+    }
+    const OBSERVED = ['windDeg', 'windKts', 'gustKts', 'visibilityKm', 'ceilingFtAgl', 'cloudBaseFtAgl', 'cloudAmountOktas', 'cloudCoverPercent'];
+    function hasObservation(row) {
+        return !!row && !row.model && (!!row.rawMetar || OBSERVED.some(key => typeof row[key] === 'number' && Number.isFinite(row[key])));
+    }
+    // An airfield without a station report is described by the app alone. Field test 01.12.2026: without any value
+    // the writer still told "calm conditions" for the departure, which no check of numbers can notice.
+    function withoutUnmeasuredSide(template, flight, values) {
+        const en = english(), [start, target] = flight.weather;
+        const distance = values['route.distance'] ? (en ? `The route is ${values['route.distance']} long.` : `Die Strecke ist ${values['route.distance']} lang.`) : '';
+        const plain = [distance, weatherFallback(flight)].filter(Boolean).join(' ');
+        const measured = hasObservation(start) ? start : hasObservation(target) ? target : null;
+        if (!measured && !start.model && !target.model) return [distance, en ? 'No weather report is available for departure and destination.' : 'Für Start und Ziel liegt keine Wettermeldung vor.'].filter(Boolean).join(' ');
+        if (!measured) return plain;
+        const missing = measured === start ? target : start;
+        const own = measured === start ? 'start.' : 'target.', other = measured === start ? 'target.' : 'start.';
+        const about = missing === start ? /\bstart|abflug|abheb|\bhier\b|departure|take-?off/i : /\bziel|ankunft|landung|destination|arrival|landing/i;
+        const names = String(missing.airport || '').split(/[\s\-–/()]+/).filter(word => word.length > 4 && !/^(flug|airport|airfield|aerodrome)/i.test(word));
+        const pieces = template.split(/([.!?])\s+/), sentences = [];
+        for (let i = 0; i < pieces.length; i += 2) sentences.push(pieces[i] + (pieces[i + 1] || ''));
+        const kept = sentences.filter(sentence => {
+            const prose = sentence.replace(/\[\[[^\]]*\]\]/g, '');
+            return sentence.includes('[[' + own) && !sentence.includes('[[' + other) && !sentence.includes(missing === start ? '[[route.start]]' : '[[route.target]]')
+                && !about.test(prose) && !names.some(name => prose.includes(name));
+        }).join(' ');
+        // A cut that opens in the middle of a sentence or loses the gusts is no description any more.
+        if (!/^[A-ZÄÖÜ]/.test(kept) || (values[own + 'gust'] && !kept.includes(`[[${own}gust]]`))) return plain;
+        // "There" or "here" would point at the airfield named just before: name the measured one unless the text does.
+        const opening = kept.split('[[')[0], named = measured === start ? /\bstart|departure/i : /\bziel|destination/i;
+        const label = named.test(opening) ? '' : measured === start ? (en ? 'For the departure: ' : 'Zum Startplatz: ') : (en ? 'For the destination: ' : 'Zum Ziel: ');
+        const told = label
+            + kept.replace(/\[\[([a-zA-Z.]+)\]\]/g, (_, id) => values[id]);
+        const note = sideNote(missing);
+        return [distance, ...(missing === start ? [note, told] : [told, note])].filter(Boolean).join(' ');
+    }
+    function sideNote(row, label) {
+        const en = english(), departure = row.scope === 'departure';
+        return en ? `For the ${label || (departure ? 'departure' : 'destination')} no weather report is available.`
+            : `Für ${label ? 'das ' + label : departure ? 'den Startplatz' : 'das Ziel'} liegt keine Wettermeldung vor.`;
+    }
+    // Writers sometimes use a key of the weather values in the story as well. Known keys (or a known value in
+    // brackets) become text in every field; null when title, story or greeting keep something without a value.
+    function resolveReferences(raw, values = {}) {
+        if (!raw || typeof raw !== 'object') return null;
+        const known = Object.values(values).map(String);
+        const fill = value => {
+            if (typeof value === 'string') return value.replace(/\[\[([^\[\]]+)\]\]/g, (whole, inner) => {
+                const id = inner.trim();
+                return Object.prototype.hasOwnProperty.call(values, id) ? String(values[id]) : known.includes(id) ? id : whole;
+            });
+            if (Array.isArray(value)) return value.map(fill);
+            return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, key === 'flightBriefing' ? entry : fill(entry)])) : value;
+        };
+        const result = fill(raw);
+        return [result.title, result.story, result.greeting?.text ?? result.greeting].some(value => typeof value === 'string' && /\[\[|\]\]/.test(value)) ? null : result;
     }
     function historyForWriter(rows) {
         return rows.map(row => {
@@ -416,18 +472,19 @@ HISTORY: ${JSON.stringify(historyForIdea(rows))}`;
     function prose(raw, core, input) {
         // A known name and the companion role identify the same structured speaker.
         // This is identity resolution, never inference from the greeting text.
-        const normalized = core?.companion?.name && raw?.greeting?.speaker === core.companion.name
-            ? { ...raw, greeting: { ...raw.greeting, speaker: 'companion' } } : raw;
+        const filled = resolveReferences(raw, flightBindings(input?.flightContext));
+        const normalized = filled && core?.companion?.name && filled.greeting?.speaker === core.companion.name
+            ? { ...filled, greeting: { ...filled.greeting, speaker: 'companion' } } : filled;
         const accepted = base.prose(normalized);
         // Memory failure must not destroy valid prose. Never retain memory for rejected prose.
         const hasRoute = input?.flightContext && (input.flightContext.startName || input.flightContext.targetName);
         const flight = hasRoute ? resolveFlightBriefing(raw?.flightBriefing, input.flightContext) : '';
-        return accepted ? { ...accepted, returnOfferText: typeof raw.returnOfferText === 'string' && raw.returnOfferText.trim().length <= 350 ? raw.returnOfferText.trim() : '', memory: memory(raw.memory),
+        return accepted ? { ...accepted, returnOfferText: typeof filled.returnOfferText === 'string' && filled.returnOfferText.trim().length <= 350 ? filled.returnOfferText.trim() : '', memory: memory(raw.memory),
             flightBriefing: flight,
             flightBriefingStatus: flight ? 'accepted-bindings' : 'unavailable' } : null;
     }
     const api = { VERSION, WRITER_VERSION, PROMPT_REVISION, MODE_KEY, HISTORY_KEY, HISTORY_LIMIT, HISTORY_MAX_BYTES,
-        MEMORY_SCHEMA, mode, memory, history, recent, remember, frame, flightContext, flightBindings, resolveFlightBriefing, weatherFallback, sameWeatherObservation, ideaPrompt, validateIdea, writerPrompt, prose, proposalPrompt, proposals, proposalSnapshot, selectedProposal };
+        MEMORY_SCHEMA, mode, memory, history, recent, remember, frame, flightContext, flightBindings, resolveFlightBriefing, resolveReferences, hasObservation, weatherFallback, sameWeatherObservation, ideaPrompt, validateIdea, writerPrompt, prose, proposalPrompt, proposals, proposalSnapshot, selectedProposal };
     root.MissionPrivateEpisodeV6 = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
