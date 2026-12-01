@@ -3,7 +3,8 @@
 const L=(de,en)=>root.MissionOutputLanguage?root.MissionOutputLanguage.text(de,en):de;
 const core=()=>root.MissionCargoIdeasCore;
 const target=a=>({name:a.n||a.name||a.icao||'',icao:a.icao||'',lat:Number(a.lat),lon:Number(a.lon)});
-const frame=(start,dest)=>core().frame({start:target(start),target:target(dest)},getMissionAircraftCapabilitySnapshot(),core().history(localStorage));
+const frame=(start,dest,kind=null)=>core().frame({start:target(start),target:target(dest)},getMissionAircraftCapabilitySnapshot(),core().history(localStorage),kind);
+const kinds=count=>core().pickOccasionKinds(core().history(localStorage),count);
 async function json(prompt){const r=await fetchGeminiJsonWithFallback(root.MissionOutputLanguage?root.MissionOutputLanguage.wrap(prompt):prompt,getSelectedAiApiKey(),{promptVersion:'cargo-v1',timeoutMs:40000});if(!r?.parsed)throw(root.createAiJsonFailure?root.createAiJsonFailure(r,'Der Frachtauftrag'):Error('Der Frachtauftrag konnte nicht erstellt werden. Bitte erneut versuchen.'));return r.parsed;}
 async function ideas(frames){
  const prompt=core().ideaPrompt(frames);
@@ -15,12 +16,12 @@ async function ideas(frames){
 }
 async function choices(airports,context){
  if(airports.length<3)throw Error('Für Frachtvorschläge fehlen passende Zielflugplätze.');
- const selected=airports.slice(0,3),frames=selected.map((a,i)=>({candidateId:'cargo-'+i,...frame(context.start,a)}));
+ const selected=airports.slice(0,3),drawn=kinds(selected.length),frames=selected.map((a,i)=>({candidateId:'cargo-'+i,...frame(context.start,a,drawn[i])}));
  const drafts=await ideas(frames);context.ensureAlive?.();
  return frames.map((input,i)=>normalizeMissionProposalChoice({id:input.candidateId+'-'+Date.now(),mode:'apt',profileId:'auto',selectedCategory:'cargo',requestedCategory:'cargo',target:missionProposalCompactTarget(selected[i],'apt'),title:drafts[i].purpose,description:drafts[i].background,subtitle:drafts[i].shipment.label,paxText:'0 PAX',cargoText:core().cargoText(drafts[i]),routeLabel:missionProposalFormatRoute(context.start,selected[i],'apt').label,cargoProposal:{schema:'cargo-proposal.v1',input,idea:drafts[i]}}));
 }
 async function story({start,dest,proposal,contract={}}){
- const input=frame(start,dest);let idea;
+ const input=frame(start,dest,proposal?proposal.input?.occasionKind:kinds(1)[0]);let idea;
  if(proposal){
   if(proposal.schema!=='cargo-proposal.v1'||!root.MissionClubIdeasCore.sameRoute(proposal.input?.route,input.route))throw Error('Die Frachtauswahl passt nicht mehr zur Route. Bitte neu auswählen.');
   idea=core().validate(proposal.idea,input);

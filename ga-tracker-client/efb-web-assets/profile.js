@@ -7337,7 +7337,7 @@ window.vpBuildWeatherDebugReport = function () {
   if (!missionSnap) {
     lines.push('- (keine aktive Mission oder noch kein Snapshot)');
   } else {
-    var _missionSnap$contract, _liveMd$missionContra, _liveMd$missionContra2, _missionSnap$contract2, _window$isMissionPipe, _window, _missionSnap$storyDeb, _window$currentMissio, _missionSnap$contract3, _missionSnap$contract4, _missionSnap$contract5, _missionSnap$contract6, _missionSnap$contract7, _missionSnap$contract8, _missionSnap$contract9, _missionSnap$targetSc, _missionSnap$contract0;
+    var _missionSnap$contract, _liveMd$missionContra, _liveMd$missionContra2, _missionSnap$contract2, _missionSnap$occasion, _window$isMissionPipe, _window, _missionSnap$storyDeb, _window$currentMissio, _missionSnap$contract3, _missionSnap$contract4, _missionSnap$contract5, _missionSnap$contract6, _missionSnap$contract7, _missionSnap$contract8, _missionSnap$contract9, _missionSnap$targetSc, _missionSnap$contract0;
     var p = missionSnap.passenger || {};
     var bushData = window.currentMissionData;
     if (['apt', 'poi'].includes(bushData === null || bushData === void 0 ? void 0 : bushData.missionType)) {
@@ -7469,6 +7469,7 @@ window.vpBuildWeatherDebugReport = function () {
       lines.push(`- POI-Lookup: ${srcBits.join(' | ')}`);
     }
     lines.push(`- Picker-Profil: ${missionSnap.profile || 'auto'} | Aktiv: ${missionSnap.appliedProfile || 'auto'}`);
+    if ((_missionSnap$occasion = missionSnap.occasionKind) !== null && _missionSnap$occasion !== void 0 && _missionSnap$occasion.id) lines.push(`- Anlassart: ${missionSnap.occasionKind.label} (${missionSnap.occasionKind.id}) | vom Code gezogen`);
     var pipelineMode = String(missionSnap.missionPipelineMode || (window.getMissionPipelineMode ? window.getMissionPipelineMode() : (_window$isMissionPipe = (_window = window).isMissionPipelineV2Enabled) !== null && _window$isMissionPipe !== void 0 && _window$isMissionPipe.call(_window) ? 'v2' : 'v3')).toUpperCase();
     lines.push(`- Mission Pipeline: ${pipelineMode}`);
     var writerMode = String(((_missionSnap$storyDeb = missionSnap.storyDebug) === null || _missionSnap$storyDeb === void 0 ? void 0 : _missionSnap$storyDeb.writerMode) || missionSnap.missionWriterMode || (window.getMissionWriterMode ? window.getMissionWriterMode() : '') || '').toUpperCase();

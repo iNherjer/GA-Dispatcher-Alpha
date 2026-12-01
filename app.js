@@ -45050,7 +45050,7 @@ function missionProposalDebugSummary(choice = {}) {
         : clubIdea?.event ? { title: clubIdea.event.title, date: clubIdea.event.startsOn } : null;
     const clip = (v, n = 140) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
     return { id: clip(choice.id, 80), target: clip(choice.target?.icao || choice.target?.n, 40), targetName: clip(choice.target?.n, 80),
-        title: clip(choice.title), subtitle: clip(choice.subtitle, 120), occasion: clip(charter?.occasion?.label || clubIdea?.occasionKind?.label || '', 60) || null, event };
+        title: clip(choice.title), subtitle: clip(choice.subtitle, 120), occasion: clip(charter?.occasion?.label || [clubIdea, choice.cargoProposal?.idea, choice.medicalTransferProposal?.idea].find(i => i?.occasionKind?.label)?.occasionKind.label || '', 60) || null, event };
 }
 function missionProposalDebugRecord(patch = {}) {
     let state = null;

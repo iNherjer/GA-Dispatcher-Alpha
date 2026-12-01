@@ -39,3 +39,39 @@ test('browser order: core loads before both strands and is part of the offline s
  assert.equal(new Set(club.pickOccasionKinds([],6).map(k=>k.id)).size,6);
  assert.match(fs.readFileSync('profile.js','utf8'),/- Anlassart:/);
 });
+const cargo=require('../mission-cargo-ideas-core.js'),medical=require('../mission-medical-transfer-ideas-core.js');
+const route={start:{name:'A',icao:'EDTQ',lat:48,lon:9},target:{name:'B',icao:'EDTW',lat:48.3,lon:8.4}};
+const cargoIdea={purpose:'p',background:'b',sender:'s',recipient:'r',arrival:'a',character:'c',memory:'m',shipment:{label:'Kiste',weightLbs:20,packaging:'Karton',handling:''}};
+const medicalIdea=kind=>({...cargoIdea,transportKind:'material_delivery',patientCount:0,patient:null,urgency:'normal',shipment:{...cargoIdea.shipment,handling:'h',fragility:'f'},passenger:{name:'Ada',role:'Kurierin',gender:'female',personality:'x',connection:'y'},...kind});
+for(const [name,core,raw,aircraft] of [['Fracht',cargo,cargoIdea,{}],['Medizin',medical,medicalIdea(),{passengerCapacity:3,patientTransferEnabled:true}]])
+test(name+': drawn kind reaches the idea prompt, the idea and the history, not the writer',()=>{
+ const pick=n=>core===medical?core.pickOccasionKinds([],n,true):core.pickOccasionKinds([],n),kind=pick(1)[0],frame=core.frame(route,aircraft,[],kind);
+ assert.ok(core.ideaPrompt([{candidateId:'x',...frame}]).includes(kind.essence));
+ const idea=core.validate({...raw,occasionKind:{id:'vom-modell',label:'x'}},frame);assert.deepEqual(idea.occasionKind,{id:kind.id,label:kind.label});
+ assert.doesNotMatch(core.writerPrompt(idea,{context:{},bindings:{}},[]),/occasionKind/);
+ const data=new Map(),s={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};core.remember(s,'1',idea,{story:'s',memory:'m'});
+ assert.equal(core.history(s)[0].occasionKind,kind.id);
+ assert.equal(core.validate(raw,core.frame(route,aircraft,[])).occasionKind,undefined,'ältere Auswahl bleibt gültig');
+ assert.equal(new Set(pick(3).map(k=>k.id)).size,3);
+ assert.deepEqual(require('../mission-occasion-core.js').describe({someIdea:idea}),{id:kind.id,label:kind.label});
+ assert.equal(JSON.stringify(core.OCCASION_KINDS).includes('weight'),false);
+});
+test('Medizin: without a patient seat no patient occasion is drawn or accepted; all limits stay in the prompt',()=>{
+ const patients=['weiterbetreuung','heimatnah','neubeginn'];
+ for(let i=0;i<300;i++)assert.equal(patients.includes(medical.pickOccasionKinds([],1,false)[0].id),false);
+ for(const id of patients){assert.equal(medical.frame(route,{passengerCapacity:1,patientTransferEnabled:true},[],{id}).occasionKind,undefined);assert.equal(medical.frame(route,{passengerCapacity:2,patientTransferEnabled:true},[],{id}).occasionKind.id,id);}
+ const p=medical.ideaPrompt([medical.frame(route,{passengerCapacity:3,patientTransferEnabled:true},[])]);
+ for(const rule of ['Geplante Verlegung zur Weiterbehandlung oder Rehabilitation','keine akute Rettung, Intensivversorgung, Trage, Sauerstoff, Monitor oder medizinische Behandlung während des Fluges','Keine Notlage nur wegen des medizinischen Berufs','Keine Behandlung, Diagnosen, Dosierungen','nur bei zwei verfügbaren Passagierplätzen'])assert.ok(p.includes(rule),rule);
+});
+for(const [file,name,key,schema,raw,capacity] of [['mission-cargo-browser.js','MissionCargoBrowser','cargoProposal','cargo-proposal.v1',cargoIdea,0],['mission-medical-transfer-browser.js','MissionMedicalTransferBrowser','medicalTransferProposal','medical-transfer-proposal.v1',medicalIdea(),1]])
+test(file+': three proposals carry three different kinds through the picker',async()=>{
+ let prompt='';const core=capacity?medical:cargo,window={MissionCargoIdeasCore:cargo,MissionMedicalTransferIdeasCore:medical};
+ const c=vm.createContext({window,localStorage:{getItem:()=>null},console,Date,getMissionAircraftCapabilitySnapshot:()=>({passengerCapacity:capacity}),getSelectedAiApiKey:()=>'',missionProposalCompactTarget:a=>a,missionProposalFormatRoute:()=>({label:''}),normalizeMissionProposalChoice:x=>x,
+  fetchGeminiJsonWithFallback:async p=>{prompt=p;return {parsed:{ideas:[...p.matchAll(/"candidateId":"([^"]+)"/g)].map(m=>({candidateId:m[1],...raw}))}};}});
+ vm.runInContext(fs.readFileSync(file,'utf8'),c);
+ const airports=[1,2,3].map(i=>({n:'Z'+i,icao:'Z'+i,lat:48+i/10,lon:8}));
+ const choices=await window[name].choices(airports,{start:{n:'A',lat:48,lon:9}});
+ const ids=choices.map(x=>x[key].idea.occasionKind.id);assert.equal(new Set(ids).size,3);assert.deepEqual(choices.map(x=>x[key].input.occasionKind.id),ids);
+ for(const choice of choices)assert.ok(prompt.includes(choice[key].input.occasionKind.essence));
+ if(capacity)assert.ok(ids.every(id=>!['weiterbetreuung','heimatnah','neubeginn'].includes(id)));
+});
