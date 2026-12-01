@@ -31,7 +31,7 @@ const L=(de,en)=>root.MissionOutputLanguage?root.MissionOutputLanguage.text(de,e
    const data=await operation();if(closed)return data;entry={at:now,data};memory.delete(k);memory.set(k,entry);while(memory.size>MAX)memory.delete(memory.keys().next().value);
    if(options.persistent!==false&&root.caches)(async()=>{try{const c=await root.caches.open(CACHE);await c.put('https://ga-airport-cache.invalid/'+encodeURIComponent(k),new Response(JSON.stringify(entry),{headers:{'Content-Type':'application/json'}}));const keys=await c.keys();for(const r of keys.slice(0,Math.max(0,keys.length-MAX)))await c.delete(r);}catch(_){}})();return data;
   }
-  async function json(url){const wiki=url.includes('.wikipedia.org/'),kind=wiki?'wikipedia':'faa';
+  async function json(url){let busyRepeat=true;const wiki=url.includes('.wikipedia.org/'),kind=wiki?'wikipedia':'faa';
    const request=async()=>{
     if(closed)throw new Error('context_deadline_closed');
     if(Date.now()<(cooldown.get(kind)||0))throw new Error('source_cooldown');
@@ -42,6 +42,8 @@ const L=(de,en)=>root.MissionOutputLanguage?root.MissionOutputLanguage.text(de,e
     if(!r.ok){if(r.status===429||r.status===503){const raw=r.headers.get('Retry-After'),seconds=Number(raw);const wait=raw?(Number.isFinite(seconds)?seconds*1000:Date.parse(raw)-Date.now()):60000;cooldown.set(kind,Date.now()+Math.max(5000,Number.isFinite(wait)?wait:60000));}let reason='';if(!wiki)try{reason=String((await r.json()).error||'').slice(0,100);}catch(_){}throw new Error('HTTP '+r.status+(reason?': '+reason:''));}
     const data=await r.json();if(data?.error){const code=String(data.error.code||'unknown').slice(0,60);
      if(['ratelimited','maxlag'].includes(code)){const raw=r.headers.get('Retry-After'),seconds=Number(raw);const wait=raw?(Number.isFinite(seconds)?seconds*1000:Date.parse(raw)-Date.now()):60000;cooldown.set(kind,Date.now()+Math.max(5000,Number.isFinite(wait)?wait:60000));}
+     // Wikipedia's search is overloaded for moments: one repeat after a short pause, inside the same time budget.
+     if(wiki&&busyRepeat&&/too-busy/.test(code)){busyRepeat=false;parts.retrieval.repeats=(parts.retrieval.repeats||0)+1;await new Promise(resolve=>setTimeout(resolve,1200));return request();}
      throw new Error('upstream_api_error_'+code);
     }return data;
    };

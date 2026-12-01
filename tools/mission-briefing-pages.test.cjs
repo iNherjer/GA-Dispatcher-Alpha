@@ -189,12 +189,16 @@ test('story rules: local colour stays allowed, flight data needs a source, no in
 });
 test('a dropped Wikipedia request is repeated once within the budget; an HTTP answer is not', async () => {
  require('../mission-airport-information-core.js');const core=require('../mission-airport-information-core.js'),vm=require('node:vm'),fs=require('node:fs');
- const run=async handler=>{const root={MissionAirportInformationCore:core,fetch:async()=>{throw Error('x');}};root.window=root;const c=vm.createContext({window:root,URLSearchParams,AbortController,Response,setTimeout,clearTimeout,Date,Promise,Map,Error,String,Number,Object,Array,JSON,Math,Set,encodeURIComponent});
+ const run=async (handler,budgetMs=1000)=>{const root={MissionAirportInformationCore:core,fetch:async()=>{throw Error('x');}};root.window=root;const c=vm.createContext({window:root,URLSearchParams,AbortController,Response,setTimeout,clearTimeout,Date,Promise,Map,Error,String,Number,Object,Array,JSON,Math,Set,encodeURIComponent});
   vm.runInContext(fs.readFileSync(require.resolve('../mission-airport-information-browser.js'),'utf8'),c);let n=0;
-  const r=await root.MissionAirportInformationBrowser.load({ident:'EDTW',icao:'EDTW',n:'Winzeln-Schramberg Airport',lat:48.28,lon:8.43,runways:[{designator:'14'}]},{persistent:false,budgetMs:1000,fetch:async url=>{n++;return handler(n,String(url));}});return {n,r};};
+  const r=await root.MissionAirportInformationBrowser.load({ident:'EDTW',icao:'EDTW',n:'Winzeln-Schramberg Airport',lat:48.28,lon:8.43,runways:[{designator:'14'}]},{persistent:false,budgetMs,fetch:async url=>{n++;return handler(n,String(url));}});return {n,r};};
  const ok=()=>({ok:true,status:200,json:async()=>({query:{pages:{}}}),headers:{get:()=>null}});
  const dropped=await run(n=>{if(n<=2)throw new TypeError('Load failed');return ok();});
  assert.equal(dropped.r.retrieval.sources['wikipedia-de'].status,'no_match');assert.equal(dropped.r.retrieval.repeats,2);
  const refused=await run(()=>({ok:false,status:500,json:async()=>({}),headers:{get:()=>null}}));
  assert.equal(refused.n,2);assert.match(refused.r.retrieval.sources['wikipedia-de'].reason,/HTTP 500/);
+ // Overloaded search (field test 01.12.2026): one repeat after a pause, never more.
+ const busy=()=>({ok:true,status:200,json:async()=>({error:{code:'cirrussearch-too-busy-error'}}),headers:{get:()=>null}});
+ const recovered=await run(n=>n<=2?busy():ok(),4000);assert.equal(recovered.n,4);assert.equal(recovered.r.retrieval.sources['wikipedia-de'].status,'no_match');
+ const overloaded=await run(busy,4000);assert.equal(overloaded.n,4);assert.match(overloaded.r.retrieval.sources['wikipedia-de'].reason,/too-busy/);
 });

@@ -110,6 +110,7 @@
                 interaction: m.relationshipDynamic || m.interaction };
         });
     }
+    const tenOrMore = row => row?.visibilityKm === 10 && /\s9999\s/.test(` ${row.rawMetar || ''} `);
     function flightBindings(flight) {
         const values = {};
         if (text(flight?.startName)) values['route.start'] = text(flight.startName, 150);
@@ -131,9 +132,11 @@
             add(`${scope}.direction`, row.windDeg, '°');
             add(`${scope}.gust`, row.gustKts, ' Knoten');
             add(`${scope}.visibility`, row.visibilityKm, ' km');
+            if (values[`${scope}.visibility`] && tenOrMore(row)) values[`${scope}.visibility`] += en ? ' or more' : ' oder mehr';
             add(`${scope}.cloudAmount`, row.cloudAmountOktas, '/8');
             add(`${scope}.cloudPercent`, row.cloudCoverPercent, ' %');
-            add(`${scope}.cloudBase`, row.cloudBaseFtAgl, ' Fuß über Grund');
+            // A few lower clouds were told as the ceiling (field test 01.12.2026): with a ceiling only that is offered.
+            if (row.ceilingFtAgl === null || row.ceilingFtAgl === undefined) add(`${scope}.cloudBase`, row.cloudBaseFtAgl, ' Fuß über Grund');
         }
         return values;
     }
@@ -163,7 +166,7 @@
       const parts=[];
       if(number(w.windKts))parts.push(`Wind ${fmt(w.windKts)} kt`+(number(w.windDeg)?` aus ${fmt(w.windDeg)}°`:''));
       if(number(w.gustKts))parts.push(`Böen ${fmt(w.gustKts)} kt`);
-      if(number(w.visibilityKm))parts.push(`Sicht ${fmt(w.visibilityKm)} km`);
+      if(number(w.visibilityKm))parts.push(`Sicht ${fmt(w.visibilityKm)} km${tenOrMore(w)?' oder mehr':''}`);
       if(number(w.ceilingFtAgl))parts.push(`Ceiling ${fmt(w.ceilingFtAgl)} ft über Grund`);
       else if(number(w.cloudBaseFtAgl))parts.push(`Wolkenbasis ${fmt(w.cloudBaseFtAgl)} ft über Grund`);
       if(!parts.length&&!w.rawMetar)return `${label}: keine verwertbare Wetterbeobachtung.`;
@@ -195,7 +198,7 @@
       const parts=[];
       if(number(w.windKts))parts.push(`wind ${w.windKts} kt`+(number(w.windDeg)?` from ${w.windDeg}°`:''));
       if(number(w.gustKts))parts.push(`gusts ${w.gustKts} kt`);
-      if(number(w.visibilityKm))parts.push(`visibility ${w.visibilityKm} km`);
+      if(number(w.visibilityKm))parts.push(`visibility ${w.visibilityKm} km${tenOrMore(w)?' or more':''}`);
       if(number(w.ceilingFtAgl))parts.push(`ceiling ${w.ceilingFtAgl} ft AGL`);
       else if(number(w.cloudBaseFtAgl))parts.push(`cloud base ${w.cloudBaseFtAgl} ft AGL`);
       if(!parts.length&&!w.rawMetar)return `${label}: no usable weather observation.`;
@@ -243,7 +246,26 @@
         }
         if (valid && mixedSides(template, values)) valid = false;
         if (!valid || rendered.length > 850) return '';
-        return flight.weather?.length === 2 && !flight.weather.every(hasObservation) ? withoutUnmeasuredSide(template, flight, values) : text(rendered, 850);
+        return flight.weather?.length === 2 && !flight.weather.every(hasObservation) ? withoutUnmeasuredSide(template, flight, values)
+            : [text(rendered, 850), reportNote(template, flight, values)].filter(Boolean).join(' ');
+    }
+    // Station, time and ceiling a pilot needs; the app adds what the writer left out instead of asking again.
+    function reportNote(template, flight, values) {
+        const en = english(), rows = flight.weather || [], used = id => template.includes(`[[${id}]]`);
+        const shared = rows.length === 2 && sameWeatherObservation(rows[0], rows[1]);
+        const told = (scope, key) => used(`${scope}.${key}`) || (shared && used(`${scope === 'start' ? 'target' : 'start'}.${key}`));
+        const notes = [];
+        rows.forEach((row, index) => {
+            if (!hasObservation(row) || !row.station || !row.observedAt) return;
+            const scope = index ? 'target' : 'start', value = key => values[`${scope}.${key}`];
+            const foreign = row.station !== row.airportIcao;
+            const missing = (foreign && !told(scope, 'station')) || !told(scope, 'observedAt'), ceiling = value('ceiling') && !told(scope, 'ceiling');
+            if (!missing && !ceiling) return;
+            if (shared && index && notes.length) return; // one report, already named
+            const parts = [foreign && !shared && value('stationDistance') ? `${value('stationDistance')} ${en ? 'away' : 'entfernt'}` : '', value('observedAt')].filter(Boolean).join(', ');
+            notes.push(`${shared ? (en ? 'departure and destination' : 'Start und Ziel') : index ? (en ? 'destination' : 'Ziel') : (en ? 'departure' : 'Start')} ${row.station} (${parts}${ceiling ? `; ${en ? 'ceiling' : 'Hauptwolkenuntergrenze'} ${value('ceiling')}` : ''})`);
+        });
+        return notes.length ? `${en ? 'Reports' : 'Meldungen'}: ${notes.join(', ')}.` : '';
     }
     const OBSERVED = ['windDeg', 'windKts', 'gustKts', 'visibilityKm', 'ceilingFtAgl', 'cloudBaseFtAgl', 'cloudAmountOktas', 'cloudCoverPercent'];
     function hasObservation(row) {
@@ -277,7 +299,8 @@
         const told = label
             + kept.replace(/\[\[([a-zA-Z.]+)\]\]/g, (_, id) => values[id]);
         const note = sideNote(missing);
-        return [distance, ...(missing === start ? [note, told] : [told, note])].filter(Boolean).join(' ');
+        const report = reportNote(kept, { ...flight, weather: [start, target] }, values);
+        return [distance, ...(missing === start ? [note, told, report] : [told, report, note])].filter(Boolean).join(' ');
     }
     function sideNote(row, label) {
         const en = english(), departure = row.scope === 'departure';
