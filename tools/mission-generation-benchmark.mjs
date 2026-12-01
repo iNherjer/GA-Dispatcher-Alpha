@@ -23,6 +23,7 @@ const CASES = {
   'poi-photo': { picker: 'poi:all+media_photo', start: 'EDTW', poi: { n: 'Burg Hohenzollern', name: 'Burg Hohenzollern', lat: 48.323, lon: 8.9675, poiCategory: 'castle', poiSource: 'benchmark', icao: 'POI', tags: { historic: 'castle' } } },
   'poi-infra': { picker: 'poi:all+inspection_infra', start: 'EDTW', poi: { n: 'Neckartalbrücke', name: 'Neckartalbrücke', lat: 48.4196, lon: 8.6722, poiCategory: 'bridge', poiSource: 'benchmark', icao: 'POI', tags: { man_made: 'bridge' } } },
   'apt-charter': { picker: 'apt:charter', start: 'EDTW', dest: 'EDTQ', quietEvents: true },
+  'apt-club': { picker: 'apt:club', start: 'EDTQ', dest: 'EDTW', quietEvents: true },
   'apt-cargo': { picker: 'apt:cargo', start: 'EDTW', dest: 'EDTQ' },
   'bush-pickup': { picker: 'bush:all+bush_pickup_strip', start: 'EDTW', dest: 'EDTQ' },
 };
@@ -115,7 +116,7 @@ try {
     document.getElementById('startLoc').value = s.start; document.getElementById('destLoc').value = s.dest || '';
     const t = document.getElementById('targetType'); if (![...t.options].some(o => o.value === s.picker)) t.add(new Option(s.picker, s.picker)); t.value = s.picker;
     if (s.poi) { window.findTaggedTilePOI = async () => ({ ...s.poi }); window.findPoiChainDispatchTarget = async () => null; }
-    if (s.quietEvents) { const api = window.MissionCharterEventsCore; if (api) api.search = async () => ({ events: [], queries: [] }); }
+    if (s.quietEvents) { const api = window.MissionCharterEventsCore; if (api) api.search = async () => ({ events: [], queries: [] }); if (window.MissionClubEventsCore) window.MissionClubEventsCore.search = async () => ({ events: [] }); }
     // First moment the pilot can read the story.
     window.__t = { start: performance.now() };
     const story = document.getElementById('mStory');

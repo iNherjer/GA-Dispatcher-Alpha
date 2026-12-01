@@ -32,6 +32,26 @@ export function check(prompt, text) {
       if (near && DIR[near[1].toLowerCase()] !== side && !/Ziel liegt/i.test(s.slice(Math.max(0, near.index - 40), near.index))) flags.push({ kind: 'richtung', path, detail: `${near[0].trim()} (richtig: ${side})` });
     }
   }
+  // Weather was delivered: the weather paragraph must use it (field test 01.12.2026: all runs had none and nobody noticed).
+  const values = source.match(/WERTE: (\{[^\n]*\})/)?.[1]; let keys = []; try { keys = Object.keys(JSON.parse(values)); } catch {}
+  const weather = keys.filter(k => /^(start|target)\.(wind|gust|visibility|ceiling|cloudBase|station)$/.test(k));
+  if (typeof data.story === 'string' && typeof data.flightBriefing === 'string') {
+    if (!weather.length) flags.push({ kind: 'hinweis', path: 'flightBriefing', detail: 'Prompt ohne Wetterwerte: Wetterverhalten ungeprüft' });
+    else for (const scope of ['start', 'target']) {
+      if (weather.some(k => k.startsWith(scope)) && !data.flightBriefing.includes(`[[${scope}.`) && !/gemeinsam/i.test(data.flightBriefing)) flags.push({ kind: 'wetter', path: 'flightBriefing', detail: `${scope}: Werte geliefert, aber nicht verwendet` });
+      for (const k of ['ceiling', 'gust', 'visibility']) if (keys.includes(`${scope}.${k}`) && !data.flightBriefing.includes(`[[${scope}.${k}]]`)) flags.push({ kind: 'wetter', path: 'flightBriefing', detail: `${scope}.${k} fehlt im Text` });
+    }
+  }
+  // A value of the departure station told for the destination (or the reverse) reads right as long as both happen to be equal.
+  if (typeof data.flightBriefing === 'string') for (const k of ['wind', 'direction', 'visibility', 'ceiling', 'cloudBase']) for (const [a, b] of [['start', 'target'], ['target', 'start']])
+    if (keys.includes(`${b}.${k}`) && data.flightBriefing.split(`[[${a}.${k}]]`).length > 2 && !data.flightBriefing.includes(`[[${b}.${k}]]`)) flags.push({ kind: 'verwechselt', path: 'flightBriefing', detail: `${a}.${k} zweimal, ${b}.${k} fehlt` });
+  for (const [path, s] of strings) {
+    if (/^(story|flightBriefing|greeting|title)|greetingText|destinationInfo|departureInfo|poiInformation|airportInformation\.flightBriefing/.test(path)) {
+      const inner = s.match(/Datenbest[aä]nd\w*|Datenlage|Zeitpunkt der Erstellung|Status\s*:?\s*(?:unbekannt|unknown)|\bunknown\b|Basisdaten|geliefert\w* Daten/i); if (inner) flags.push({ kind: 'intern', path, detail: inner[0] });
+    }
+    if (/greeting/i.test(path) && /\b(?:Sie|Ihnen|Ihr(?:e|en|em)?)\b/.test(s.replace(/(^|[.!?–-]\s+)(Sie|Ihr\w*)/g, '$1')) && /\b(?:du|dir|dich|dein\w*)\b/i.test(s)) flags.push({ kind: 'anrede', path, detail: 'Sie und du gemischt' });
+    if (/destinationInfo|departureInfo|airportInformation\.flightBriefing/.test(path)) { const j = s.match(/solide\w*|ideal\w*|hervorragend\w*|gute Bedingungen|bestens|exponiert\w*|ausreichend\w*/i); if (j) flags.push({ kind: 'wertung', path, detail: j[0] }); }
+  }
   const pax = data.passenger?.name?.split(/\s+/)[0];
   if (pax && typeof data.story === 'string' && !data.story.includes(pax)) flags.push({ kind: 'person', path: 'story', detail: `${data.passenger.name} kommt in story nicht vor` });
   return flags;

@@ -181,3 +181,20 @@ test('target page gets finished positions seen from the target', () => {
  const rows=shared.pagePositions(c),story=shared.writerContext(c);
  assert.equal(rows.length,story.facts.length);assert.ok(rows.every(x=>/ des Ziels$/.test(x.position)));
 });
+
+test('story rules: local colour stays allowed, flight data needs a source, no internal words, one form of address', () => {
+ const core=require('../mission-airport-information-core.js');
+ const p=core.pagesPrompt({airportInfoContext:core.context({ident:'EDTW',name:'Winzeln',lat:48.28,lon:8.43,runways:[]})});
+ assert.match(p,/Ortskenntnis der Personen darf einfließen/);assert.match(p,/Platzrundenführung/);assert.match(p,/Datenbestände/);assert.match(p,/dieselbe Anrede/);
+});
+test('a dropped Wikipedia request is repeated once within the budget; an HTTP answer is not', async () => {
+ require('../mission-airport-information-core.js');const core=require('../mission-airport-information-core.js'),vm=require('node:vm'),fs=require('node:fs');
+ const run=async handler=>{const root={MissionAirportInformationCore:core,fetch:async()=>{throw Error('x');}};root.window=root;const c=vm.createContext({window:root,URLSearchParams,AbortController,Response,setTimeout,clearTimeout,Date,Promise,Map,Error,String,Number,Object,Array,JSON,Math,Set,encodeURIComponent});
+  vm.runInContext(fs.readFileSync(require.resolve('../mission-airport-information-browser.js'),'utf8'),c);let n=0;
+  const r=await root.MissionAirportInformationBrowser.load({ident:'EDTW',icao:'EDTW',n:'Winzeln-Schramberg Airport',lat:48.28,lon:8.43,runways:[{designator:'14'}]},{persistent:false,budgetMs:1000,fetch:async url=>{n++;return handler(n,String(url));}});return {n,r};};
+ const ok=()=>({ok:true,status:200,json:async()=>({query:{pages:{}}}),headers:{get:()=>null}});
+ const dropped=await run(n=>{if(n<=2)throw new TypeError('Load failed');return ok();});
+ assert.equal(dropped.r.retrieval.sources['wikipedia-de'].status,'no_match');assert.equal(dropped.r.retrieval.repeats,2);
+ const refused=await run(()=>({ok:false,status:500,json:async()=>({}),headers:{get:()=>null}}));
+ assert.equal(refused.n,2);assert.match(refused.r.retrieval.sources['wikipedia-de'].reason,/HTTP 500/);
+});

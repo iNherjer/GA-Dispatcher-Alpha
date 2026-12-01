@@ -36,7 +36,9 @@ const L=(de,en)=>root.MissionOutputLanguage?root.MissionOutputLanguage.text(de,e
     if(closed)throw new Error('context_deadline_closed');
     if(Date.now()<(cooldown.get(kind)||0))throw new Error('source_cooldown');
     parts.retrieval.requests[kind]++;
-    const r=await fetcher(url,{signal:controller.signal,...(wiki?{headers:{'Api-User-Agent':'VFRMultitool/1.0 (https://github.com/iNherjer/GA-Dispatcher-Alpha)'}}:{})});
+    // Mobile networks drop single requests; one repeat inside the same time budget. HTTP answers are never repeated.
+    const once=()=>fetcher(url,{signal:controller.signal,...(wiki?{headers:{'Api-User-Agent':'VFRMultitool/1.0 (https://github.com/iNherjer/GA-Dispatcher-Alpha)'}}:{})});
+    let r;try{r=await once();}catch(error){if(!wiki||error?.name!=='TypeError'||closed||controller.signal.aborted)throw error;parts.retrieval.repeats=(parts.retrieval.repeats||0)+1;parts.retrieval.requests[kind]++;r=await once();}
     if(!r.ok){if(r.status===429||r.status===503){const raw=r.headers.get('Retry-After'),seconds=Number(raw);const wait=raw?(Number.isFinite(seconds)?seconds*1000:Date.parse(raw)-Date.now()):60000;cooldown.set(kind,Date.now()+Math.max(5000,Number.isFinite(wait)?wait:60000));}let reason='';if(!wiki)try{reason=String((await r.json()).error||'').slice(0,100);}catch(_){}throw new Error('HTTP '+r.status+(reason?': '+reason:''));}
     const data=await r.json();if(data?.error){const code=String(data.error.code||'unknown').slice(0,60);
      if(['ratelimited','maxlag'].includes(code)){const raw=r.headers.get('Retry-After'),seconds=Number(raw);const wait=raw?(Number.isFinite(seconds)?seconds*1000:Date.parse(raw)-Date.now()):60000;cooldown.set(kind,Date.now()+Math.max(5000,Number.isFinite(wait)?wait:60000));}

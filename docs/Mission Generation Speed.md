@@ -39,3 +39,9 @@ Tests: `tools/mission-source-race.test.mjs`, `tools/apt-arrival-geo-fetch.test.m
 - Prompts ohne Beispiele und ohne unbelegte fliegerische Angaben, siehe [Entwurf](Prompt%20Examples%20Rewrite%20Draft%202026-12-01.md).
 - Live verglichen: nur Charter, Bush-Personenabholung und POI-Foto (POI nur Auto). Nicht geprüft: Simulator/3D, Safari, Vorschlagsmodus je Strang, POI-Szene beim Annehmen, übrige Stränge als ganze Mission.
 - Bekannt: Sie/Du gemischt (Charter), vereinzelt Wertungen im Platztext bei Schnell & sparsam, häufige Nachnamen, Gast ohne Nachname, Quad als Abholfahrzeug.
+
+## Feldtest 01.12.2026, Web v2573/v2574
+- v2573: Umgebungs-METAR war seit langem tot (ungerundete Koordinaten, HTTP 400). Alle Messläufe davor hatten deshalb kein METAR; ihre Aussagen zu Platzhaltern und Modellen gelten nur ohne Wetter. `aiUsage` bleibt nach dem Annehmen im Bericht, Quellenzeile nennt den Fehlergrund.
+- v2574: gemeinsame Story-Regeln (`storyRules`). User-Entscheidung: Ortskenntnis wie Hangwind, Waldkanten, Landmarken bleibt in Geschichte und Ansagen erlaubt; nur direkt verwendbare Flugangaben brauchen Daten. Ein abgerissener Wikipedia-Abruf wird einmal wiederholt.
+- Wikipedia-429 in den Messläufen kam von der Umleitung im Messgestell, nicht aus der App.
+- Offen: Verwechslung `start.wind`/`target.wind` im Wetterabsatz (live gesehen, fiel nur wegen gleicher Werte nicht auf); Prüfung in `resolveFlightBriefing` fehlt.

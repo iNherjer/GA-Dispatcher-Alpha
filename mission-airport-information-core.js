@@ -88,6 +88,9 @@ DEPARTURE_AIRPORT_INFO_CONTEXT (Daten): ${JSON.stringify(material)}
   m.departureAirportInformation=typeof v?.departureInfo==='string'&&v.departureInfo.trim()&&v.departureInfo.length<=5000&&Array.isArray(v.sourceIds)&&v.sourceIds.every(id=>c.sources.some(s=>s.id===id))
    ?{schema:'departure-airport-information-text.v1',departureInfo:v.departureInfo.trim(),sourceIds:[...new Set(v.sourceIds)],generated:true}:departureFallback(c);return m;
  }
+ // Story rules shared by every strand with page texts. Local colour stays welcome: the user confirmed such
+ // remarks (slope wind, forest edges) as right; only what a pilot would act on needs supplied data.
+ const storyRules='GESCHICHTE UND ANSAGEN: Ortskenntnis der Personen darf einfließen, auch Landschaft, Landmarken und typische Eigenheiten der Gegend, als Erfahrung oder Erzählung einer Person. Was der Pilot unmittelbar als Flugangabe verwenden würde, stammt nur aus gelieferten Daten: Höhen, Entfernungen, Kurse, Frequenzen, Lufträume, Pisten, Platzrundenführung, Verfahren, Freigaben sowie das heutige Wetter. Erzählte Eigenheiten werden nicht als heutige Beobachtung oder Vorhersage formuliert. Sprich nie über Datenbestände, Datenlage, Erstellung, Felder, Vertrag oder Status; Fehlendes heißt in Alltagssprache, dass dazu keine Meldung vorliegt. Die Begrüßung verwendet durchgehend dieselbe Anrede, entweder du oder Sie, passend zur Beziehung zwischen Person und Pilot. Platztexte beschreiben und bewerten nicht: keine Urteile über Eignung, Reserven oder Qualität von Platz und Piste.';
  // Only what kind of task it is. The profile's persons, story seeds, greetings and cargo lists are local
  // fallback templates; in a prompt the model retells them.
  function pageProfile(p){return p&&typeof p==='object'?Object.fromEntries(['id','label','taskDomain','roleProfile'].filter(k=>p[k]!==undefined).map(k=>[k,p[k]])):undefined;}
@@ -104,6 +107,7 @@ ZIELBELEGE: ${JSON.stringify({target:c.target,targetFacts:c.targetFacts||[],envi
 LAGE VOM ZIEL AUS (fertige Angaben, jeweils Landmarke oder Hindernis vom Ziel aus gesehen; Richtungen und Entfernungen genau so übernehmen, nicht umkehren und keine weiteren berechnen): ${JSON.stringify(poi.pagePositions(c))}
 `: '')+`
 Die zusätzlichen Seitenfelder ergänzen das bisher verlangte JSON, auch wenn dessen Feldliste sie noch nicht nennt. Hauptgeschichte, greeting, memory, flightBriefing und ihre Prüfregeln unverändert erfüllen. Zahlen aus gelieferten Platz-/Zielbelegen in den zusätzlichen Seitenfeldern direkt schreiben; dort keine [[Referenz]]-Platzhalter und keine eigenen Umrechnungen. airportInformation.flightBriefing ist eine separate Platzplanung, nicht das gleichnamige Wetterfeld auf oberster Ebene.
+${storyRules}
 `;
  }
  function acceptPages(raw,contract={},poiContext=null){
