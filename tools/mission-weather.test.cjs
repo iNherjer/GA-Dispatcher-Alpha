@@ -27,7 +27,7 @@ function harness() {
   });
   vm.runInContext(app.slice(app.indexOf('const _missionWxCache ='), app.indexOf('const _dwdWbiStationCache =')), c);
   for (const [source, names] of [[airport, ['_parseMetarPayloadToArray', '_fetchWithTimeout', '_fetchMetarArrayViaVariants']],
-    [app, ['_looksLikeIcao', '_fetchMissionMetar', '_fetchMissionDwdWeather', '_missionWxKey', '_missionWxCached', '_missionWxStore', 'fetchMissionWeatherSnapshot', 'refreshMissionWeather', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
+    [app, ['_looksLikeIcao', '_fetchMissionMetar', '_fetchMissionDwdWeather', '_missionWxKey', '_missionWxCached', '_missionWxStore', 'fetchMissionWeatherSnapshot', '_missionWxAtPlace', 'refreshMissionWeather', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
     for (const name of names) {
       const start = source.search(new RegExp('(?:async )?function ' + name + '\\('));
       assert.ok(start >= 0);
@@ -154,7 +154,10 @@ test('a hanging report: DWD decides, the late report replaces it; parallel calle
   const weather = { dep: both[0], dest: null }, places = { dep: { icao: 'EDTQ', lat: 48.864, lon: 9.225 } };
   assert.equal(h.c.refreshMissionWeather(weather, places).dep.model, 'DWD ICON-EU');
   gate.resolve(new Response(JSON.stringify([sample]))); await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(h.c.refreshMissionWeather(weather, places).dep.station, 'EDDS');
+  assert.equal(h.c.refreshMissionWeather(weather, { dep: { ...places.dep, elevFt: 919 } }).dep.station, 'EDDS');
+  // The place elevation stays with the mission, never with the cached report; 0 and null are unknown.
+  assert.equal(weather.dep.placeElevFt, 919);
+  for (const elevFt of [0, null, undefined]) { const next = { dep: null }; h.c.refreshMissionWeather(next, { dep: { ...places.dep, elevFt } }); assert.equal(next.dep.placeElevFt, undefined); }
 });
 test('neither report nor DWD: no weather, nothing invented, an error of DWD stays silent', async () => {
   for (const dwd of [undefined, async () => [null], async () => { throw Error('down'); }]) {

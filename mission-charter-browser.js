@@ -81,11 +81,11 @@ async function write(idea,input,contract,extraPrompt=''){
  let written=resolved&&core().prose(resolved),brief='';
  const firstIssues=written?null:writerIssues(raw,flight.bindings);
  if(!written){
-  raw=await pageWriter(prompt+'\nKORREKTUR: Der erste Entwurf hat die Formatprüfung nicht bestanden. Kürze greeting auf maximal 400 Zeichen, title auf 110, memory auf 600, story auf 250–1800. Liefere das vollständige JSON erneut. Behalte Kundenauftrag und Personen bei. In doppelten eckigen Klammern stehen ausschließlich die SCHLÜSSEL aus WERTE, niemals deren aufgelöste Werte oder Ortsnamen. Erlaubte Referenzen: '+Object.keys(flight.bindings).map(k=>'[['+k+']]').join(', ')+' . Alle Referenzen müssen in WERTE existieren; flightBriefing verwendet ausschließlich diese Referenzen für Zahlen und Einheiten und enthält die geforderten vorhandenen Distanz-/Böenwerte.\nERSTER ENTWURF: '+JSON.stringify(raw));
+  raw=await pageWriter(prompt+'\nKORREKTUR: Der erste Entwurf hat die Formatprüfung nicht bestanden. Kürze greeting auf maximal 400 Zeichen, title auf 110, memory auf 600, story auf 250–1800. Liefere das vollständige JSON erneut. Behalte Kundenauftrag und Personen bei. In doppelten eckigen Klammern stehen ausschließlich die SCHLÜSSEL aus WERTE, niemals deren aufgelöste Werte oder Ortsnamen. Erlaubte Referenzen: '+Object.keys(flight.bindings).map(k=>'[['+k+']]').join(', ')+' . Alle Referenzen müssen in WERTE existieren; flightBriefing verwendet ausschließlich diese Referenzen für Zahlen und Einheiten und enthält die vorhandenen Böenwerte.\nERSTER ENTWURF: '+JSON.stringify(raw));
   resolved=core().resolveReferences(raw,flight.bindings);written=resolved&&core().prose(resolved);
  }
  if(!written){console.warn('[Charter] Writer-Prüfung fehlgeschlagen:',JSON.stringify({first:firstIssues,retry:writerIssues(raw,flight.bindings)}));throw Error('Das Charterbriefing enthält ungültige Texte oder Referenzen. Bitte erneut versuchen.');}
- const weather=api.flightBriefingOrData(raw.flightBriefing,context);
+ const weather=api.flightBriefingOrData(raw.flightBriefing,context,{routeShown:true});
  const hasWeather=context.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null);
  if(!hasWeather)weather.status='unavailable';
  if(!hasWeather)brief=L('Für Start und Ziel liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for departure and destination.');

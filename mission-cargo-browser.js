@@ -36,7 +36,7 @@ async function story({start,dest,proposal,contract={}}){
  let raw=await pageWriter(prompt),written=parse(raw);
  if(!written){raw=await pageWriter(prompt+'\nFORMATKORREKTUR: Behalte Auftrag und Sendung bei. Prüfe Textlängen, ausschließlich bekannte Referenzen, null Passagiere, keine Begrüßung und pilotNotes nur bei besonderer Handhabung. In doppelten eckigen Klammern ausschließlich SCHLÜSSEL, niemals deren Werte. Erlaubt: '+Object.keys(flight.bindings).map(k=>'[['+k+']]').join(', ')+'. Vollständiges JSON. ENTWURF: '+JSON.stringify(raw));written=parse(raw);}
  if(!written)throw Error('Das Frachtbriefing enthält ungültige Texte oder Referenzen. Bitte erneut versuchen.');
- const weather=api.flightBriefingOrData(raw.flightBriefing,context);let brief=weather.text;
+ const weather=api.flightBriefingOrData(raw.flightBriefing,context,{routeShown:true});let brief=weather.text;
  if(!context.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null)){weather.status='unavailable';brief=L('Für Start und Ziel liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for departure and destination.');}
  if(groundVisualTask)await groundVisualTask;
  const m=core().mission(idea,written,brief,contract.route);

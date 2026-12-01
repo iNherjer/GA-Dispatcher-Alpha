@@ -222,10 +222,10 @@ test('Platz ohne Meldung wird nur von der App beschrieben (Feldtest EDTQ 01.12.2
  // Target without report, departure measured.
  const g=api.flightContext({route,weather:{dep:{raw:{...target,station:'EDDS'}}}});
  const t2=api.resolveFlightBriefing('In Pattonville weht [[start.wind]]. Am Ziel lockt [[route.distance]] weiter Sonnenschein.',g);
- assert.equal(t2,'Die Strecke ist 47,3 NM lang. Zum Startplatz: In Pattonville weht 3 Knoten. Meldungen: Start EDDS (24,6 NM entfernt, 1.12.2026, 12:50 UTC; Hauptwolkenuntergrenze 2100 Fuß über Grund). Für das Ziel liegt keine Wettermeldung vor.');
+ assert.equal(t2,'Die Strecke ist 47,3 NM lang. Zum Startplatz: In Pattonville weht 3 Knoten. EDDS ist 25 NM vom Start entfernt. Für das Ziel liegt keine Wettermeldung vor. Meldung: EDDS 1.12.2026, 12:50 UTC, Hauptwolkenuntergrenze 2100 Fuß über Grund.');
  // Both measured: untouched.
  const both=api.flightContext({route,weather:{dep:{raw:target},dest:{raw:target}}});
- assert.equal(api.resolveFlightBriefing('Über [[route.distance]] bei [[start.wind]].',both),'Über 47,3 NM bei 3 Knoten. Meldungen: Start und Ziel EDTL (1.12.2026, 12:50 UTC; Hauptwolkenuntergrenze 2100 Fuß über Grund).');
+ assert.equal(api.resolveFlightBriefing('Über [[route.distance]] bei [[start.wind]].',both),'Über 47,3 NM bei 3 Knoten. EDTL ist 25 NM vom Start und 25 NM vom Ziel entfernt. Meldung: EDTL 1.12.2026, 12:50 UTC, Hauptwolkenuntergrenze 2100 Fuß über Grund.');
  // None: no AI sentence at all.
  assert.doesNotMatch(api.resolveFlightBriefing('[[route.distance]] bei herrlicher Sicht.',api.flightContext({route})),/herrlich/);
 });
@@ -269,16 +269,16 @@ test('Gesprächsmomente unterwegs und Orte der Gegend sind kein Briefingstoff',(
  const idea=core.validate({...raw,narrativeEvents:[{atPercent:40,intent:'MOMENT_SENTINEL'}]},core.frame(route,[],null,'2026-12-01',[{name:'ORT_SENTINEL',source:'x',lat:48.5,lon:8}]));
  assert.equal(idea.narrativeEvents.length,1);assert.doesNotMatch(core.writerPrompt(idea),/SENTINEL|narrativeEvents|geoAnchors/);
 });
-test('Wetterabsatz: Station, Uhrzeit und Hauptwolkenuntergrenze ergänzt die App (Feldtest 01.12.2026)',()=>{
+test('Wetterabsatz: Entfernung nennt die App, fehlende Station, Uhrzeit oder Untergrenze deckt das Roh-METAR ab (Feldtest 01.12.2026)',()=>{
  const api=require('../mission-private-episode-v6.js'),at='2026-12-01T13:20:00Z';
  const dep={station:'EDDS',observedAt:at,windKts:2,visKm:10,cloudBaseFtAgl:800,ceilingFtAgl:1600,stationDistanceNm:10.1,raw:'METAR EDDS 011320Z AUTO VRB02KT 9999 FEW008 OVC016'};
- const dest={station:'EDTL',observedAt:at,windKts:4,windDeg:350,visKm:7,cloudBaseFtAgl:800,ceilingFtAgl:2000,stationDistanceNm:24.6,raw:'METAR EDTL'};
+ const dest={station:'EDTL',observedAt:at,windKts:4,windDeg:350,visKm:7,cloudBaseFtAgl:800,ceilingFtAgl:2000,stationDistanceNm:24.6,raw:'METAR EDTL 011320Z 35004KT 7000 FEW008 OVC020'};
  const make=(a,b)=>api.flightContext({route:{startIcao:'EDTQ',targetIcao:'EDTW',startName:'P',targetName:'W',distanceNm:47.3},weather:{dep:{raw:a},dest:{raw:b}}});
  const f=make(dep,dest),values=api.flightBindings(f);
  assert.equal(values['start.visibility'],'10 km oder mehr');assert.equal(values['target.visibility'],'7 km');assert.equal(values['start.cloudBase'],undefined);
- assert.equal(api.resolveFlightBriefing('Über [[route.distance]] bei [[start.wind]] und [[target.wind]].',f),'Über 47,3 NM bei 2 Knoten und 4 Knoten. Meldungen: Start EDDS (10,1 NM entfernt, 1.12.2026, 13:20 UTC; Hauptwolkenuntergrenze 1600 Fuß über Grund), Ziel EDTL (24,6 NM entfernt, 1.12.2026, 13:20 UTC; Hauptwolkenuntergrenze 2000 Fuß über Grund).');
+ assert.equal(api.resolveFlightBriefing('Über [[route.distance]] bei [[start.wind]] und [[target.wind]].',f),'Über 47,3 NM bei 2 Knoten und 4 Knoten. EDDS ist 10 NM vom Start entfernt, EDTL ist 25 NM vom Ziel entfernt. METAR: EDDS 011320Z AUTO VRB02KT 9999 FEW008 OVC016 / EDTL 011320Z 35004KT 7000 FEW008 OVC020');
  const full='[[route.distance]] [[start.station]] [[start.observedAt]] [[start.ceiling]] [[target.station]] [[target.observedAt]] [[target.ceiling]].';
- assert.doesNotMatch(api.resolveFlightBriefing(full,f),/Meldungen/);
- assert.match(api.resolveFlightBriefing('[[route.distance]] bei [[start.wind]].',make(dep,dep)),/Meldungen: Start und Ziel EDDS \(1\.12\.2026, 13:20 UTC; Hauptwolkenuntergrenze 1600/);
+ assert.doesNotMatch(api.resolveFlightBriefing(full,f),/METAR/);
+ assert.match(api.resolveFlightBriefing('[[route.distance]] bei [[start.wind]].',make(dep,dep)),/EDDS ist 10 NM vom Start und 10 NM vom Ziel entfernt\. METAR: EDDS 011320Z[^/]*$/);
  assert.equal(api.flightBindings(make({...dep,ceilingFtAgl:null},dest))['start.cloudBase'],'800 Fuß über Grund');
 });

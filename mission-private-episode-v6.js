@@ -73,7 +73,7 @@
         const route = contract.route || {};
         const weather = ['dep', 'dest'].map(key => {
             const raw = contract.weather?.[key]?.raw;
-            return { scope: key === 'dep' ? 'departure' : 'destination',
+            const row = { scope: key === 'dep' ? 'departure' : 'destination',
                 airport: text(key === 'dep' ? route.startName : route.targetName, 150),
                 airportIcao: text(key === 'dep' ? route.startIcao : route.targetIcao, 10),
                 ...(text(raw?.model) ? { model: text(raw.model, 40), validAt: text(raw.validAt, 80) || null, note: 'Modellwert ohne Stationsmeldung; die App beschreibt diesen Platz selbst.' } : {}),
@@ -92,6 +92,9 @@
                 cloudCoverPercent: finite(raw?.cloudCoverPercent, 0, 100),
                 cloudBaseFtAgl: finite(raw?.cloudBaseFtAgl, 0, 65000),
                 weatherCode: text(raw?.wxCode, 60) || null };
+            // Only the app compares elevations; not enumerable, so no prompt and no stored text contains them.
+            Object.defineProperty(row, 'elevation', { value: { station: finite(raw?.stationElevFt, -1500, 20000), place: finite(raw?.placeElevFt, -1500, 20000) } });
+            return row;
         });
         // Only explicitly supplied route context: destination POIs do not prove an overflight.
         const landscape = (Array.isArray(contract.routeLandscape) ? contract.routeLandscape : [])
@@ -153,6 +156,9 @@
         return keys.every(k=>JSON.stringify(a[k]??null)===JSON.stringify(b[k]??null));
     }
     function weatherFallback(flight, options={}){
+     return [weatherRows(flight,options),heightNote(flight?.weather||[])].filter(Boolean).join(' ');
+    }
+    function weatherRows(flight, options={}){
      if(english())return weatherFallbackEnglish(flight,options);
      const number=v=>typeof v==='number'&&Number.isFinite(v);
      const fmt=v=>String(v).replace('.',',');
@@ -231,7 +237,8 @@
     // Reads the writer's weather paragraph. What a station does not report must not cost the whole paragraph:
     // a missing distance is added, a sentence that only refers to a missing value is left out. Own numbers
     // and mixed-up airfields still reject it. issues says why, for the report.
-    function checkFlightBriefing(template, flight) {
+    // routeShown: the mission text already has a route line with the distance.
+    function checkFlightBriefing(template, flight, { routeShown = false } = {}) {
         const reject = (...issues) => ({ text: '', issues });
         if (!flight) return reject('keine Flugdaten');
         if (typeof template !== 'string' || !template.trim()) return reject('kein Wetterabsatz geliefert');
@@ -265,7 +272,7 @@
         const used = id => source.includes(`[[${id}]]`);
         if (mixedSides(source, values)) return reject(...issues, 'Werte von Start und Ziel vermischt');
         const shared = sameWeatherObservation(flight.weather?.[0], flight.weather?.[1]);
-        if (known('route.distance') && !used('route.distance')) {
+        if (!routeShown && known('route.distance') && !used('route.distance')) {
             issues.push('Strecke ergänzt');
             source = (en ? 'The route is [[route.distance]] long. ' : 'Die Strecke ist [[route.distance]] lang. ') + source;
         }
@@ -275,34 +282,66 @@
         }
         const rendered = source.replace(/\[\[([a-zA-Z.]+)\]\]/g, (_, id) => values[id]);
         if (rendered.length > 850) return reject(...issues, 'mit Werten zu lang');
-        const result = flight.weather?.length === 2 && !flight.weather.every(hasObservation) ? withoutUnmeasuredSide(source, flight, values)
+        const result = flight.weather?.length === 2 && !flight.weather.every(hasObservation) ? withoutUnmeasuredSide(source, flight, values, routeShown)
             : [text(rendered, 850), reportNote(source, flight, values)].filter(Boolean).join(' ');
         return { text: result, issues };
     }
     function resolveFlightBriefing(template, flight) { return checkFlightBriefing(template, flight).text; }
     // A rejected paragraph is written by the app from the same data, at once and without another AI request.
-    function flightBriefingOrData(template, flight) {
-        const check = checkFlightBriefing(template, flight);
+    function flightBriefingOrData(template, flight, options) {
+        const check = checkFlightBriefing(template, flight, options);
         return { text: check.text || weatherFallback(flight), issues: check.issues,
             status: !check.text ? 'observations-fallback' : check.issues.length ? 'completed-bindings' : 'accepted-bindings' };
     }
-    // Station, time and ceiling a pilot needs; the app adds what the writer left out instead of asking again.
+    // What the writer left out is added as short sentences: how far the station is and, when it lies clearly lower,
+    // what its cloud height means for the place. A missing station, time or ceiling is covered by the raw report.
     function reportNote(template, flight, values) {
+        return [plainNote(template, flight), rawNote(template, flight, values)].filter(Boolean).join(' ');
+    }
+    function plainNote(template, flight) {
+        const rows = flight.weather || [];
+        return [distanceNote(rows, id => template.includes(`[[${id}]]`)), heightNote(rows)].filter(Boolean).join(' ');
+    }
+    function rawNote(template, flight, values) {
         const en = english(), rows = flight.weather || [], used = id => template.includes(`[[${id}]]`);
         const shared = rows.length === 2 && sameWeatherObservation(rows[0], rows[1]);
         const told = (scope, key) => used(`${scope}.${key}`) || (shared && used(`${scope === 'start' ? 'target' : 'start'}.${key}`));
-        const notes = [];
+        const raws = [];
         rows.forEach((row, index) => {
             if (!hasObservation(row) || !row.station || !row.observedAt) return;
-            const scope = index ? 'target' : 'start', value = key => values[`${scope}.${key}`];
-            const foreign = row.station !== row.airportIcao;
-            const missing = (foreign && !told(scope, 'station')) || !told(scope, 'observedAt'), ceiling = value('ceiling') && !told(scope, 'ceiling');
-            if (!missing && !ceiling) return;
-            if (shared && index && notes.length) return; // one report, already named
-            const parts = [foreign && !shared && value('stationDistance') ? `${value('stationDistance')} ${en ? 'away' : 'entfernt'}` : '', value('observedAt')].filter(Boolean).join(', ');
-            notes.push(`${shared ? (en ? 'departure and destination' : 'Start und Ziel') : index ? (en ? 'destination' : 'Ziel') : (en ? 'departure' : 'Start')} ${row.station} (${parts}${ceiling ? `; ${en ? 'ceiling' : 'Hauptwolkenuntergrenze'} ${value('ceiling')}` : ''})`);
+            const scope = index ? 'target' : 'start';
+            const missing = (row.station !== row.airportIcao && !told(scope, 'station')) || !told(scope, 'observedAt') || (values[`${scope}.ceiling`] && !told(scope, 'ceiling'));
+            if (!missing) return;
+            const raw = /\d{6}Z/.test(row.rawMetar || '') ? row.rawMetar.replace(/^(METAR|SPECI)\s+/, '') : `${row.station} ${observationTime(row.observedAt)}${values[`${scope}.ceiling`] ? `, ${en ? 'ceiling' : 'Hauptwolkenuntergrenze'} ${values[`${scope}.ceiling`]}` : ''}`;
+            if (!raws.includes(raw)) raws.push(raw);
         });
-        return notes.length ? `${en ? 'Reports' : 'Meldungen'}: ${notes.join(', ')}.` : '';
+        if (!raws.length) return '';
+        return /\d{6}Z/.test(raws.join(' ')) ? `METAR: ${raws.join(' / ')}` : `${en ? 'Report' : 'Meldung'}: ${raws.join('; ')}.`;
+    }
+    const isPoi = row => row.airportIcao === 'POI';
+    function distanceNote(rows, used) {
+        const en = english(), parts = [];
+        rows.forEach((row, index) => {
+            const nm = Math.round(row.stationDistanceNm);
+            if (!hasObservation(row) || !row.station || row.station === row.airportIcao || row.stationDistanceNm === null || nm < 1 || used(`${index ? 'target' : 'start'}.stationDistance`)) return;
+            const place = en ? (index ? (isPoi(row) ? 'the target area' : 'the destination') : 'the departure') : index ? (isPoi(row) ? 'Zielgebiet' : 'Ziel') : 'Start';
+            const previous = parts[parts.length - 1];
+            if (previous?.station === row.station) previous.text += en ? ` and ${nm} NM from ${place}` : ` und ${nm} NM vom ${place}`;
+            else parts.push({ station: row.station, text: en ? `${row.station} is ${nm} NM from ${place}` : `${row.station} ist ${nm} NM vom ${place}` });
+        });
+        return parts.length ? (en ? `${parts.map(p => p.text).join(', ')}.` : `${parts.map(p => p.text + ' entfernt').join(', ')}.`) : '';
+    }
+    // Cloud heights are told above the ground of the station. Over a place 1800 ft higher the same layer is nearly on
+    // the ground (field test 01.12.2026, Lahr for Winzeln-Schramberg). A higher station errs on the safe side.
+    function heightNote(rows) {
+        const en = english(), fmt = ft => String(Math.round(ft / 100) * 100);
+        return rows.map((row, index) => {
+            const { station, place } = row.elevation || {}, base = row.ceilingFtAgl ?? row.cloudBaseFtAgl;
+            if (!hasObservation(row) || !row.station || typeof station !== 'number' || typeof place !== 'number' || typeof base !== 'number' || place - station < 300) return '';
+            const where = en ? (index ? (isPoi(row) ? 'the target area' : 'the destination') : 'the departure') : index ? (isPoi(row) ? 'das Zielgebiet' : 'das Ziel') : 'der Startplatz';
+            return en ? `Note: ${row.station} lies about ${fmt(place - station)} ft lower. ${row.ceilingFtAgl !== null ? 'The ceiling there is at' : 'The clouds there start at'} about ${fmt(station + base)} ft above sea level, ${where} lies at ${Math.round(place)} ft.`
+                : `Achtung: ${row.station} liegt rund ${fmt(place - station)} ft tiefer. ${row.ceilingFtAgl !== null ? 'Die Wolkendecke liegt' : 'Die Wolken beginnen'} dort bei etwa ${fmt(station + base)} ft über Meer, ${where} liegt auf ${Math.round(place)} ft.`;
+        }).filter(Boolean).join(' ');
     }
     const OBSERVED = ['windDeg', 'windKts', 'gustKts', 'visibilityKm', 'ceilingFtAgl', 'cloudBaseFtAgl', 'cloudAmountOktas', 'cloudCoverPercent'];
     function hasObservation(row) {
@@ -310,9 +349,9 @@
     }
     // An airfield without a station report is described by the app alone. Field test 01.12.2026: without any value
     // the writer still told "calm conditions" for the departure, which no check of numbers can notice.
-    function withoutUnmeasuredSide(template, flight, values) {
+    function withoutUnmeasuredSide(template, flight, values, routeShown = false) {
         const en = english(), [start, target] = flight.weather;
-        const distance = values['route.distance'] ? (en ? `The route is ${values['route.distance']} long.` : `Die Strecke ist ${values['route.distance']} lang.`) : '';
+        const distance = values['route.distance'] && !(routeShown && !template.includes('[[route.distance]]')) ? (en ? `The route is ${values['route.distance']} long.` : `Die Strecke ist ${values['route.distance']} lang.`) : '';
         const plain = [distance, weatherFallback(flight)].filter(Boolean).join(' ');
         const measured = hasObservation(start) ? start : hasObservation(target) ? target : null;
         if (!measured && !start.model && !target.model) return [distance, en ? 'No weather report is available for departure and destination.' : 'Für Start und Ziel liegt keine Wettermeldung vor.'].filter(Boolean).join(' ');
@@ -336,8 +375,8 @@
         const told = label
             + kept.replace(/\[\[([a-zA-Z.]+)\]\]/g, (_, id) => values[id]);
         const note = sideNote(missing);
-        const report = reportNote(kept, { ...flight, weather: [start, target] }, values);
-        return [distance, ...(missing === start ? [note, told, report] : [told, report, note])].filter(Boolean).join(' ');
+        const report = plainNote(kept, flight), raw = rawNote(kept, flight, values);
+        return [distance, ...(missing === start ? [note, told, report] : [told, report, note]), raw].filter(Boolean).join(' ');
     }
     function sideNote(row, label) {
         const en = english(), departure = row.scope === 'departure';

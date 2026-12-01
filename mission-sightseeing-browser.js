@@ -50,7 +50,7 @@ async function story({start,dest,proposal,contract={}}){
  let raw=await pageWriter(prompt),written=parse(raw);
  if(!written){raw=await pageWriter(prompt+'\nPRÜFBEFUNDE: '+JSON.stringify(core().proseErrors(resolveText(raw,flight.bindings),idea))+'\nFORMATKORREKTUR: Bewahre Orte, Fakten und Perspektive. Jeder gewählte Ort genau einmal mit gültigen factIds. Prüfe Textlängen und Referenzen. Vollständiges JSON. ENTWURF: '+JSON.stringify(raw));written=parse(raw);}
  if(!written)throw Error('Das Sightseeing-Briefing enthält ungültige Texte oder Ortsverweise. Bitte erneut versuchen.');
- const weather=api.flightBriefingOrData(raw.flightBriefing,context);let brief=weather.text,weatherBriefingStatus=weather.status;
+ const weather=api.flightBriefingOrData(raw.flightBriefing,context,{routeShown:true});let brief=weather.text,weatherBriefingStatus=weather.status;
  if(!context.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null)){brief=L('Für Start und Ziel liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for departure and destination.');weatherBriefingStatus='unavailable';}
  await cargoVisualTask;
  const m=core().mission(idea,written,brief,contract.route);

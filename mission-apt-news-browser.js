@@ -39,7 +39,7 @@ async function story({start,dest,proposal,contract={},preparedIdea=null}){
  let raw=await pageWriter(prompt),written=parse(raw);
  if(!written){raw=await pageWriter(prompt+'\nFORMATKORREKTUR: Behalte Reportage und Ausrüstung bei. Prüfe Textlängen, ausschließlich bekannte Referenzen, genau einen Reporter, natürliche Begrüßung und konkrete pilotNotes zur Handhabung. In doppelten eckigen Klammern ausschließlich SCHLÜSSEL, niemals deren Werte. Erlaubt: '+Object.keys(flight.bindings).map(k=>'[['+k+']]').join(', ')+'. Alle Textfelder sind nichtleer. Insbesondere returnPlan.reason muss bei offered=true den Rückreisegrund benennen; stayText ersetzt reason nicht. Antworte als einzelnes Objekt {ideas:[...]}, mit vollständiger Idee je candidateId. ENTWURF: '+JSON.stringify(raw));written=parse(raw);}
  if(!written)throw Error('Das Reporterbriefing enthält ungültige Texte oder Referenzen. Bitte erneut versuchen.');
- const weather=api.flightBriefingOrData(raw.flightBriefing,context);let brief=weather.text;
+ const weather=api.flightBriefingOrData(raw.flightBriefing,context,{routeShown:true});let brief=weather.text;
  if(!context.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null)){weather.status='unavailable';brief=L('Für Start und Ziel liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for departure and destination.');}
  if(contract.returnFlight){
   const rc=api.flightContext(contract.returnFlight),rf={context:rc,bindings:api.flightBindings(rc)};

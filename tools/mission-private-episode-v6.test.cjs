@@ -200,3 +200,17 @@ test('Wetterabsatz: ein fehlender Wert kostet nicht den ganzen Absatz, der Grund
   const r=run(t,f);assert.equal(r.status,'observations-fallback',t);assert.match(r.issues.join('; '),why);assert.match(r.text,/EDDS.*Wind 3 kt aus 130°/);assert.doesNotMatch(r.text,/ruhig/);
  }
 });
+
+test('Wetterabsatz: Station tiefer als der Platz, Entfernung und Routenzeile (Feldtest EDTQ-EDTW 01.12.2026)',()=>{
+ const api=require('../mission-private-episode-v6.js'),b={source:'METAR',freshness:'recent',observedAt:'2026-12-01T16:50:00Z',visKm:8};
+ const make=(x={},icao='EDTW')=>api.flightContext({route:{startName:'A',targetName:'B',startIcao:'EDTQ',targetIcao:icao,distanceNm:47.3},weather:{dep:{raw:{...b,station:'EDDS',raw:'METAR EDDS 011650Z VRB02KT 9999 OVC013',windKts:2,ceilingFtAgl:1300,stationDistanceNm:10.4,stationElevFt:1227,placeElevFt:919}},dest:{raw:{...b,station:'EDTL',raw:'METAR EDTL 011650Z 36001KT 8000 OVC019',windKts:1,ceilingFtAgl:1900,stationDistanceNm:24.6,stationElevFt:499,placeElevFt:2310,...x}}}});
+ const t='Am Start weht Wind mit [[start.wind]], am Ziel mit [[target.wind]].',high=/Achtung: EDTL liegt rund 1800 ft tiefer\. Die Wolkendecke liegt dort bei etwa 2400 ft über Meer, das Ziel liegt auf 2310 ft\./;
+ const r=api.flightBriefingOrData(t,make(),{routeShown:true});
+ assert.deepEqual(r.issues,[]);assert.doesNotMatch(r.text,/47,3/);assert.match(r.text,high);assert.match(r.text,/EDDS ist 10 NM vom Start entfernt, EDTL ist 25 NM vom Ziel entfernt\./);assert.match(r.text,/METAR: EDDS 011650Z.* \/ EDTL 011650Z/);assert.doesNotMatch(r.text,/Achtung: EDDS/);
+ assert.match(api.weatherFallback(make()),high);
+ assert.match(api.flightBriefingOrData(t,make({},'POI'),{}).text,/das Zielgebiet liegt auf 2310 ft/);
+ for(const x of [{placeElevFt:null},{stationElevFt:null},{placeElevFt:700},{ceilingFtAgl:null}])assert.doesNotMatch(api.flightBriefingOrData(t,make(x)).text,/Achtung/);
+ assert.doesNotMatch(JSON.stringify(make()),/2310|"elevation"/);
+ const one=api.flightContext({route:{startIcao:'EDTQ',targetIcao:'EDTW',distanceNm:47.3},weather:{dep:{raw:{...b,station:'EDDS',windKts:2,raw:'METAR EDDS 011650Z VRB02KT'}}}});
+ assert.match(api.flightBriefingOrData('Am Start weht Wind mit [[start.wind]].',one,{routeShown:true}).text,/keine Wettermeldung vor\. METAR: EDDS/);
+});

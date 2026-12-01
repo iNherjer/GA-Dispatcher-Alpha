@@ -17643,6 +17643,7 @@ async function _fetchMissionMetar(icao, lat, lon) {
             fetchedAt: new Date().toISOString(),
             ageMinutesAtFetch: Number.isFinite(observationMs) ? Math.max(0,Math.round((Date.now()-observationMs)/60000)) : null,
             freshness: !Number.isFinite(observationMs) ? 'unknown' : Date.now()-observationMs > 90*60000 ? 'stale' : 'recent',
+            stationElevFt: number(metar.elev) !== null ? Math.round(number(metar.elev) * 3.28084) : null,
             stationDistanceNm: number(metar.lat)!==null && number(metar.lon)!==null ? calcNav(lat,lon,number(metar.lat),number(metar.lon)).dist : null,
             visKm,
             tempC: number(metar.temp),
@@ -17738,13 +17739,22 @@ async function fetchMissionWeatherSnapshot(icao, lat, lon) {
     return run;
 }
 
+// Elevation of the place a report stands for; cached reports stay untouched. 0 in the airport data mostly means unknown.
+function _missionWxAtPlace(value, place) {
+    const elev = place?.elevFt;
+    return value && typeof elev === 'number' && Number.isFinite(elev) && elev !== 0 ? { ...value, placeElevFt: Math.round(elev) } : value;
+}
+function _missionWxAirportElevFt(airport, icao) {
+    return airport?.elevation ?? airport?.elevFt ?? (typeof globalAirports !== 'undefined' && globalAirports ? globalAirports[icao]?.elevation : null) ?? null;
+}
+
 // Takes over a station report that arrived while the mission was being prepared.
 function refreshMissionWeather(missionWeather, places) {
     for (const side of ['dep', 'dest']) {
         const current = missionWeather?.[side], place = places?.[side];
         if (!place || (current && !current.model)) continue;
         const value = _missionWxCached(_missionWxKey(place.icao, place.lat, place.lon))?.value;
-        if (value && !value.model) missionWeather[side] = value;
+        if (value && !value.model) missionWeather[side] = _missionWxAtPlace(value, place);
     }
     return missionWeather;
 }
@@ -46062,7 +46072,9 @@ async function generateMission(options = {}) {
         ? Number(poiTerrainEnvelope.radiusNm)
         : 1;
     const poiAltitudeTerrainFt = resolvePoiAltitudeTerrainFt(poiTerrainFt, poiTerrainMaxFt);
-    const missionWeather = { dep: depWeatherSnap, dest: destWeatherSnap };
+    const depPlaceElevFt = _missionWxAirportElevFt(start, currentStartICAO);
+    const destPlaceElevFt = isPOI ? poiTerrainFt : _missionWxAirportElevFt(dest, currentDestICAO);
+    const missionWeather = { dep: _missionWxAtPlace(depWeatherSnap, { elevFt: depPlaceElevFt }), dest: _missionWxAtPlace(destWeatherSnap, { elevFt: destPlaceElevFt }) };
     let preMissionTargetGeoContext = null;
     let preMissionTruth = null;
     const shouldEagerPrefetchPoiContext = !!(
@@ -47110,8 +47122,8 @@ async function generateMission(options = {}) {
             cargoText = followupDispatchMission.cargoText || cargoText;
             dataSource = followupDispatchMission.dataSource || 'Follow-up Dispatcher';
         }
-        refreshMissionWeather(missionWeather, { dep: { icao: currentStartICAO, lat: start.lat, lon: start.lon },
-            dest: { icao: isPOI ? 'POI' : currentDestICAO, lat: dest.lat, lon: dest.lon } });
+        refreshMissionWeather(missionWeather, { dep: { icao: currentStartICAO, lat: start.lat, lon: start.lon, elevFt: depPlaceElevFt },
+            dest: { icao: isPOI ? 'POI' : currentDestICAO, lat: dest.lat, lon: dest.lon, elevFt: destPlaceElevFt } });
         if (missionProposalChoice?.clubProposal && !useClubIdeas) throw new Error('Die gewählte Vereinsidee benötigt den aktiven KI-Vereinsgenerator.');
         if (missionProposalChoice?.privateProposal && (!aiModeEnabled || !isMissionPipelineV4Enabled()
             || missionContractV4?.status !== 'ready' || missionContractV4?.profile?.taskDomain !== 'private_outing')) {
@@ -47183,7 +47195,7 @@ async function generateMission(options = {}) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:currentDestICAO,startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
             if (followupDispatchMission.mission.bush) {
                 const c=window.MissionCharterContinuationCore.context(followupSeed);
-                const homeWeather=await fetchMissionWeatherSnapshot(c.home.icao,c.home.lat,c.home.lon);
+                const homeWeather=_missionWxAtPlace(await fetchMissionWeatherSnapshot(c.home.icao,c.home.lat,c.home.lon),{elevFt:_missionWxAirportElevFt(null,c.home.icao)});
                 _ensureDispatchAlive();
                 missionContractV4.returnFlight={route:{startIcao:c.visited.icao,targetIcao:c.home.icao,
                     startName:c.visited.name,targetName:c.home.name,distanceNm:calcNav(c.visited.lat,c.visited.lon,c.home.lat,c.home.lon).dist},
@@ -48550,6 +48562,7 @@ async function generateMission(options = {}) {
                 hiddenFromWriter: currentMissionData.infraInspectionOutcome.hiddenFromWriter === true
             } : null,
             dispatchPerf: currentMissionData.dispatchPerf || dispatchPerfSnapshot(),
+            occasionKind: window.GAMissionOccasionCore?.describe(m) || window.GAMissionOccasionCore?.describe(currentMissionData) || null,
             missionContractV4: currentMissionData.missionContractV4 || activeMissionContract.missionContractV4 || null,
             aptArrivalPlan: currentMissionData.aptArrivalPlan || activeMissionContract.aptArrivalPlan || null,
             targetScene: currentMissionData.targetScene || null,

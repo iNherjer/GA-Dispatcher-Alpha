@@ -93,7 +93,7 @@ test('invalid weather prose falls back to supplied observations without changing
 test('weather instructions expose required route and gust bindings; fallback preserves missing data',()=>{
  const context=flight.flightContext({route:{distanceNm:60},weather:{dep:{raw:{station:'EDDS',windKts:5,gustKts:9}}}});
  const prompt=core.weatherPrompt({context,bindings:flight.flightBindings(context)});
- assert.match(prompt,/VERBINDLICHE REFERENZEN: \[\[route.distance\]\], \[\[start.gust\]\]/);
+ assert.match(prompt,/VERBINDLICHE REFERENZEN: \[\[start.gust\]\]/);
  const fallback=core.weatherFallback(context);assert.match(fallback,/Aktualität unbekannt/);assert.match(fallback,/Zu Sicht, Wolkenhöhe fehlen Angaben/);assert.doesNotMatch(fallback,/windstill|böenfrei/);
 });
 test('companions: kept from the idea for the composer, ignored when the count does not match',()=>{
