@@ -33,18 +33,19 @@ export function check(prompt, text) {
     }
   }
   // Weather was delivered: the weather paragraph must use it (field test 01.12.2026: all runs had none and nobody noticed).
-  const values = source.match(/WERTE: (\{[^\n]*\})/)?.[1]; let keys = []; try { keys = Object.keys(JSON.parse(values)); } catch {}
+  const values = source.match(/WERTE: (\{[^\n]*\})/)?.[1]; let keys = [], valueOf = () => undefined; try { const all = JSON.parse(values); keys = Object.keys(all); valueOf = k => all[k]; } catch {}
   const weather = keys.filter(k => /^(start|target)\.(wind|gust|visibility|ceiling|cloudBase|station)$/.test(k));
   if (typeof data.story === 'string' && typeof data.flightBriefing === 'string') {
     if (!weather.length) flags.push({ kind: 'hinweis', path: 'flightBriefing', detail: 'Prompt ohne Wetterwerte: Wetterverhalten ungeprüft' });
     else for (const scope of ['start', 'target']) {
+      if (scope === 'target' && valueOf('start.station') === valueOf('target.station') && valueOf('start.station')) continue;
       if (weather.some(k => k.startsWith(scope)) && !data.flightBriefing.includes(`[[${scope}.`) && !/gemeinsam/i.test(data.flightBriefing)) flags.push({ kind: 'wetter', path: 'flightBriefing', detail: `${scope}: Werte geliefert, aber nicht verwendet` });
       for (const k of ['ceiling', 'gust', 'visibility']) if (keys.includes(`${scope}.${k}`) && !data.flightBriefing.includes(`[[${scope}.${k}]]`)) flags.push({ kind: 'wetter', path: 'flightBriefing', detail: `${scope}.${k} fehlt im Text` });
     }
   }
   // A value of the departure station told for the destination (or the reverse) reads right as long as both happen to be equal.
   if (typeof data.flightBriefing === 'string') for (const k of ['wind', 'direction', 'visibility', 'ceiling', 'cloudBase']) for (const [a, b] of [['start', 'target'], ['target', 'start']])
-    if (keys.includes(`${b}.${k}`) && data.flightBriefing.split(`[[${a}.${k}]]`).length > 2 && !data.flightBriefing.includes(`[[${b}.${k}]]`)) flags.push({ kind: 'verwechselt', path: 'flightBriefing', detail: `${a}.${k} zweimal, ${b}.${k} fehlt` });
+    if (keys.includes(`${b}.${k}`) && valueOf(`${a}.${k}`) !== valueOf(`${b}.${k}`) && data.flightBriefing.split(`[[${a}.${k}]]`).length > 2 && !data.flightBriefing.includes(`[[${b}.${k}]]`)) flags.push({ kind: 'verwechselt', path: 'flightBriefing', detail: `${a}.${k} zweimal, ${b}.${k} fehlt` });
   for (const [path, s] of strings) {
     if (/^(story|flightBriefing|greeting|title)|greetingText|destinationInfo|departureInfo|poiInformation|airportInformation\.flightBriefing/.test(path)) {
       const inner = s.match(/Datenbest[aä]nd\w*|Datenlage|Zeitpunkt der Erstellung|Status\s*:?\s*(?:unbekannt|unknown)|\bunknown\b|Basisdaten|geliefert\w* Daten/i); if (inner) flags.push({ kind: 'intern', path, detail: inner[0] });

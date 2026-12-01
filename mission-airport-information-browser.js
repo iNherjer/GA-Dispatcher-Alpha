@@ -127,8 +127,8 @@ const L=(de,en)=>root.MissionOutputLanguage?root.MissionOutputLanguage.text(de,e
  async function writePages(prompt,contract={},poiContext=null,request){
   const core=root.MissionAirportInformationCore;
   // Same list for every strand: a missing gust has no key, and a value is never a key.
-  const flightApi=root.MissionPrivateEpisodeV6,keys=/WERTE/.test(prompt)&&contract.weather&&flightApi?.flightBindings?Object.keys(flightApi.flightBindings(flightApi.flightContext(contract))):[];
-  const references=keys.length?'\nFLUGREFERENZEN: In doppelten eckigen Klammern stehen für Flug- und Wetterwerte ausschließlich diese Schlüssel, niemals Werte: '+keys.map(k=>'[['+k+']]').join(', ')+'. Für eine Größe ohne Schlüssel gibt es keine Referenz; sie wird in Worten als nicht gemeldet bezeichnet.':'';
+  const flightApi=root.MissionPrivateEpisodeV6,flightData=/WERTE/.test(prompt)&&contract.weather&&flightApi?.flightBindings?flightApi.flightContext(contract):null,keys=flightData?Object.keys(flightApi.flightBindings(flightData)):[],shared=!!flightData&&flightApi.sameWeatherObservation?.(flightData.weather?.[0],flightData.weather?.[1]);
+  const references=keys.length?'\nFLUGREFERENZEN: In doppelten eckigen Klammern stehen für Flug- und Wetterwerte ausschließlich diese Schlüssel, niemals Werte: '+keys.map(k=>'[['+k+']]').join(', ')+'. Für eine Größe ohne Schlüssel gibt es keine Referenz; sie wird in Worten als nicht gemeldet bezeichnet. start.* gilt nur für den Startplatz, target.* nur für das Ziel; Werte nicht zwischen den Plätzen tauschen.'+(shared?' Start und Ziel verwenden hier dieselbe Meldung derselben Station: einmal gemeinsam wiedergeben, mit beiden Stationsabständen, über die start-Schlüssel.':''):'';
   const raw=await request(prompt+references+core.pagesPrompt(contract,poiContext));
   root.MissionPoiBriefingSharedBrowser?.adoptLate?.(poiContext);
   return core.acceptPages(raw,contract,poiContext);

@@ -205,6 +205,20 @@
      });
      return rows.join(' ')+' Station observations at creation time, no en-route or arrival forecast.';
     }
+    // A value of one airfield told for the other (seen live 01.12.2026: start.wind with target.direction).
+    // Equal texts can never mislead: short routes often share one METAR, then start values may stand for both.
+    const SIDE_VALUES = ['station', 'observedAt', 'wind', 'direction', 'gust', 'visibility', 'ceiling', 'cloudBase', 'cloudAmount', 'cloudPercent'];
+    function mixedSides(template, values) {
+        const differs = key => values['start.' + key] !== undefined && values['target.' + key] !== undefined && values['start.' + key] !== values['target.' + key];
+        const count = (text, id) => text.split(`[[${id}]]`).length - 1;
+        for (const [own, other] of [['start', 'target'], ['target', 'start']]) {
+            if (SIDE_VALUES.some(key => differs(key) && count(template, `${own}.${key}`) > 1 && !count(template, `${other}.${key}`))) return true;
+            // Wind speed and direction of one sentence belong to the same airfield.
+            if ((differs('wind') || differs('direction')) && template.split(/[.!?]\s+/).some(sentence =>
+                count(sentence, `${own}.wind`) && !count(sentence, `${other}.wind`) && count(sentence, `${other}.direction`) && !count(sentence, `${own}.direction`))) return true;
+        }
+        return false;
+    }
     function resolveFlightBriefing(template, flight) {
         if (!flight || typeof template !== 'string' || !template.trim() || template.length > 850 || /[{}]|```/.test(template)) return '';
         const values = flightBindings(flight);
@@ -221,6 +235,7 @@
             if (id==='target.gust'&&used.has('start.gust')&&sameWeatherObservation(flight.weather?.[0],flight.weather?.[1]))continue;
             if (values[id] !== undefined && !used.has(id)) valid = false;
         }
+        if (valid && mixedSides(template, values)) valid = false;
         return valid && rendered.length <= 850 ? text(rendered, 850) : '';
     }
     function historyForWriter(rows) {

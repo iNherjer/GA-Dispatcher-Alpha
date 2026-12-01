@@ -137,7 +137,8 @@ test('Vereinsbriefing bindet frische Dispatchwerte auch bei einer gespeicherten 
  core.remember(s,'new',idea,{story:mission.s});assert.doesNotMatch(JSON.stringify(core.history(s)),/EDDS|18,7/);
  for(const invalid of ['Ihr fliegt 20 NM bei bestem Wetter.','Ihr fliegt [[route.distance]].','Ihr fliegt [[route.distance]] mit [[start.gust]] und [[target.wind]].']){
   template=invalid;const result=await run(contract);
-  assert.equal(result.s,prose.story);assert.equal(result._missionWriterV4Debug.flightBriefingStatus,'unavailable');
+  // Rejected paragraph (01.12.2026): the story stays, the observations themselves follow.
+  assert.ok(result.s.startsWith(prose.story+'\n\nStart'),result.s);assert.equal(result._missionWriterV4Debug.flightBriefingStatus,'observations-fallback');
  }
  template='Ihr fliegt [[route.distance]] zum Ziel. Für das Wetter liegen dem Briefing keine Messwerte vor.';
  const missing=await run({route:{distanceNm:18.7}});

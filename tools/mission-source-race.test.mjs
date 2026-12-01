@@ -244,3 +244,25 @@ test('AI times stay in the report after accepting', () => {
   const app = read('app.js'), i = app.indexOf("restoreSource: String(options.source || '')"), snapshot = app.slice(i, i + 4500);
   assert.match(snapshot, /aiUsage: md\.aiUsage \|\| null/);
 });
+
+test('weather paragraph: values of the two airfields are never swapped; one shared METAR stays allowed', () => {
+  require('../mission-private-outing-core.js');
+  const api = require('../mission-private-episode-v6.js');
+  const raw = (station, o) => ({ raw: 'METAR ' + station, station, observedAt: '2026-12-01T10:50:00.000Z', freshness: 'recent', source: 'METAR', stationDistanceNm: 5, visKm: 6, ceilingFtAgl: 700, ...o });
+  const flight = (a, b) => api.flightContext({ route: { startName: 'A', targetName: 'B', distanceNm: 47.3 }, weather: { dep: { raw: a }, dest: { raw: b } } });
+  const two = flight(raw('EDTL', { windDeg: 10, windKts: 3 }), raw('EDDS', { windDeg: 240, windKts: 25 }));
+  const ok = t => api.resolveFlightBriefing(t, two);
+  const head = 'Von [[route.start]] nach [[route.target]], [[route.distance]]. ';
+  assert.match(ok(head + 'Wind [[start.wind]] aus [[start.direction]]. Am Ziel [[target.wind]] aus [[target.direction]].'), /25 Knoten aus 240/);
+  assert.equal(ok(head + 'Wind [[start.wind]] aus [[start.direction]]. Am Ziel [[start.wind]] aus [[target.direction]].'), '', 'live case');
+  assert.equal(ok(head + 'Am Ziel weht [[start.wind]] aus [[target.direction]].'), '', 'single mix inside one sentence');
+  assert.equal(ok(head + 'Am Start [[target.wind]]. Am Ziel [[target.wind]].'), '');
+  assert.ok(ok(head + 'Am Start [[start.wind]] aus [[start.direction]], am Ziel [[target.wind]] aus [[target.direction]].'), 'both in one sentence');
+  assert.ok(ok(head + 'Am Ziel [[target.wind]] aus [[target.direction]], dort bleibt es bei [[target.wind]], am Start [[start.wind]].'), 'repeating is fine when both are told');
+  const same = flight(raw('EDTL', { windDeg: 10, windKts: 3 }), raw('EDTL', { windDeg: 10, windKts: 3, stationDistanceNm: 9 }));
+  assert.ok(api.sameWeatherObservation(same.weather[0], same.weather[1]));
+  assert.ok(api.resolveFlightBriefing(head + 'Am Start [[start.wind]] aus [[start.direction]], am Ziel ebenfalls [[start.wind]] aus [[target.direction]].', same), 'one shared METAR');
+  assert.ok(api.resolveFlightBriefing(head + 'Für beide Plätze meldet [[start.station]] Wind [[start.wind]].', same));
+  const equal = flight(raw('EDTL', { windDeg: 10, windKts: 3 }), raw('EDDS', { windDeg: 10, windKts: 3 }));
+  assert.ok(api.resolveFlightBriefing(head + 'Wind [[start.wind]] aus [[start.direction]], am Ziel [[start.wind]].', equal), 'equal values cannot mislead');
+});
