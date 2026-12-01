@@ -5169,6 +5169,7 @@ window.vpBuildWeatherDebugReport = function() {
             lines.push(`- POI-Lookup: ${srcBits.join(' | ')}`);
         }
         lines.push(`- Picker-Profil: ${missionSnap.profile || 'auto'} | Aktiv: ${missionSnap.appliedProfile || 'auto'}`);
+        if (missionSnap.occasionKind?.id) lines.push(`- Anlassart: ${missionSnap.occasionKind.label} (${missionSnap.occasionKind.id}) | vom Code gezogen`);
         const pipelineMode = String(missionSnap.missionPipelineMode || (window.getMissionPipelineMode ? window.getMissionPipelineMode() : (window.isMissionPipelineV2Enabled?.() ? 'v2' : 'v3'))).toUpperCase();
         lines.push(`- Mission Pipeline: ${pipelineMode}`);
         const writerMode = String(missionSnap.storyDebug?.writerMode || missionSnap.missionWriterMode || (window.getMissionWriterMode ? window.getMissionWriterMode() : '') || '').toUpperCase();

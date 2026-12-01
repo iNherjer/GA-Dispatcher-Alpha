@@ -9227,6 +9227,7 @@ function refreshMissionDebugSnapshotFromRestoredState(state = {}, options = {}) 
         dispatchPerf: md.dispatchPerf || null,
         // Dauer und Tokens je KI-Abruf gehoeren auch nach dem Annehmen in den Diagnosebericht.
         aiUsage: md.aiUsage || null,
+        occasionKind: window.GAMissionOccasionCore?.describe(md) || null,
         missionContractV4: md.missionContractV4 || contract?.missionContractV4 || null,
         aptArrivalPlan: md.aptArrivalPlan || contract?.aptArrivalPlan || null,
         targetScene: md.targetScene || contract?.targetScene || null,
@@ -45049,7 +45050,7 @@ function missionProposalDebugSummary(choice = {}) {
         : clubIdea?.event ? { title: clubIdea.event.title, date: clubIdea.event.startsOn } : null;
     const clip = (v, n = 140) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
     return { id: clip(choice.id, 80), target: clip(choice.target?.icao || choice.target?.n, 40), targetName: clip(choice.target?.n, 80),
-        title: clip(choice.title), subtitle: clip(choice.subtitle, 120), occasion: clip(charter?.occasion?.label || '', 60) || null, event };
+        title: clip(choice.title), subtitle: clip(choice.subtitle, 120), occasion: clip(charter?.occasion?.label || clubIdea?.occasionKind?.label || '', 60) || null, event };
 }
 function missionProposalDebugRecord(patch = {}) {
     let state = null;
@@ -47808,7 +47809,8 @@ async function generateMission(options = {}) {
             availableFacts: knowledgeContext.availableFacts || knowledgeContext.selectedFacts || 0
         } : null,
         perf: dispatchPerfSnapshot(),
-        aiUsage: dispatchAiUsageSnapshot()
+        aiUsage: dispatchAiUsageSnapshot(),
+        occasionKind: window.GAMissionOccasionCore?.describe(m) || null
     };
     console.debug('[DISPATCH]', dispatchSnapshot);
 

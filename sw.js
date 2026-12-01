@@ -1,5 +1,5 @@
 // VFR Multitool – Service Worker
-const CACHE = 'ga-dispatcher-v2579';
+const CACHE = 'ga-dispatcher-v2580';
 
 const STATIC = [
     './',
@@ -160,6 +160,7 @@ const STATIC = [
     './mission-geo-briefing-core.js',
     './mission-geo-briefing-browser.js',
     './mission-route-voice-core.js',
+    './mission-occasion-core.js',
     './mission-club-ideas-core.js',
     './mission-grounded-events-core.js',
     './mission-club-events-core.js',

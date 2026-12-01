@@ -262,7 +262,7 @@ test('Anlassart entscheidet der Code: verschieden je Vorschlag, gedämpft nach H
  assert.ok(first<fresh,`${first} < ${fresh}`);
  const kind=core.OCCASION_KINDS[0],frame=core.frame(route,[],null,'2026-12-01',[],kind);
  assert.ok(core.ideaPrompt([frame]).includes(kind.essence));assert.equal(core.frame(route,[],{id:'e',lat:1,lon:1},'2026-12-01',[],kind).occasionKind,undefined);
- const idea=core.validate(raw,frame),s=storage();assert.equal(idea.occasionKind,kind.id);
+ const idea=core.validate(raw,frame),s=storage();assert.deepEqual(idea.occasionKind,{id:kind.id,label:kind.label});
  core.remember(s,'x',idea,prose);assert.equal(core.history(s)[0].occasionKind,kind.id);
 });
 test('Gesprächsmomente unterwegs und Orte der Gegend sind kein Briefingstoff',()=>{

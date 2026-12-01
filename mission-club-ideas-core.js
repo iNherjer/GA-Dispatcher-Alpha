@@ -7,28 +7,22 @@ const assetKinds=()=>(root.MissionCargoAssetKinds||(typeof module!=='undefined'?
 const str=(v,n=800)=>typeof v==='string'&&v.trim().length<=n?v.trim():'';
 const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
 function history(storage){try{const v=JSON.parse(storage.getItem(HISTORY_KEY)||'[]');return Array.isArray(v)?v.slice(-12).filter(x=>str(x.id,120)&&str(x.summary)):[];}catch{return [];}}
-function remember(storage,id,idea,prose){const rows=history(storage).filter(x=>x.id!==id);rows.push({id,summary:idea.memory,person:idea.passenger?.name||'',occasion:idea.occasion,...(idea.occasionKind?{occasionKind:idea.occasionKind}:{}),narrativeIntents:(idea.narrativeEvents||[]).map(e=>e.intent),opening:prose.story.slice(0,160)});while(rows.length>12||JSON.stringify(rows).length*2>24576)rows.shift();try{storage.setItem(HISTORY_KEY,JSON.stringify(rows));return true;}catch{return false;}}
+function remember(storage,id,idea,prose){const rows=history(storage).filter(x=>x.id!==id);rows.push({id,summary:idea.memory,person:idea.passenger?.name||'',occasion:idea.occasion,...(occasionPlan.keep(idea.occasionKind)?{occasionKind:occasionPlan.keep(idea.occasionKind).id}:{}),narrativeIntents:(idea.narrativeEvents||[]).map(e=>e.intent),opening:prose.story.slice(0,160)});while(rows.length>12||JSON.stringify(rows).length*2>24576)rows.shift();try{storage.setItem(HISTORY_KEY,JSON.stringify(rows));return true;}catch{return false;}}
 function frame(route,recent=[],event=null,date=new Date().toLocaleDateString('en-CA'),places=[],occasionKind=null){
  const seen=new Set();
  const regional=places.filter(p=>point(p)&&str(p.name,160)&&str(p.source,300)).filter(p=>{const key=`${p.lat},${p.lon}`;if(seen.has(key))return false;seen.add(key);return true;}).slice(0,16).map((p,i)=>({id:`region-${i}`,name:p.name,lat:p.lat,lon:p.lon,source:p.source,description:str(p.description,300)}));
- return {route,missionDate:date,recent,event,...(occasionKind&&!event?{occasionKind}:{}),geoAnchors:[{...route.start,id:'departure'},{...route.target,id:'destination'},...(point(event)?[{...event,id:'event'}]:[]),...regional]};
+ return {route,missionDate:date,recent,event,...(!event&&occasionPlan.get(occasionKind)?{occasionKind:occasionPlan.get(occasionKind)}:{}),geoAnchors:[{...route.start,id:'departure'},{...route.target,id:'destination'},...(point(event)?[{...event,id:'event'}]:[]),...regional]};
 }
-// The code decides what kind of occasion carries an idea, as for charter flights: left alone, the model nearly
-// always picks people with a work assignment (field tests 15.11. and 01.12.2026), and its own history confirms it.
+// Kinds of occasion, drawn by the code (mission-occasion-core.js).
 const OCCASION_KINDS=[
- {id:'gesellig',weight:2,essence:'Geselligkeit: Die beiden wollen mit Menschen vom anderen Platz eine gute Zeit verbringen. Zu erledigen gibt es dort nichts.'},
- {id:'einladung',weight:1.6,essence:'Persönliche Einladung: Jemand am Ziel freut sich auf die beiden. Die Idee lebt von dieser Beziehung und der Vorfreude.'},
- {id:'fliegerlust',weight:1.4,essence:'Freude am Fliegen: Der gemeinsame Flug ist selbst der Anlass, das Ziel gibt ihm nur eine Richtung.'},
- {id:'leidenschaft',weight:1.2,essence:'Geteilte Begeisterung: Die beiden verfolgen in ihrer Freizeit etwas, das sie mit Menschen am Ziel verbindet.'},
- {id:'verbundenheit',weight:1,essence:'Verbundenheit: Ein persönlicher Moment im Leben eines Menschen aus dem Vereinsumfeld ist den beiden den Flug wert.'},
- {id:'hilfe',weight:1.2,essence:'Hilfe unter Vereinen: Am Ziel wird etwas gebraucht, das die beiden beitragen oder bringen.'}
+ {id:'gesellig',weight:2,label:'Geselligkeit',essence:'Die beiden wollen mit Menschen vom anderen Platz eine gute Zeit verbringen. Zu erledigen gibt es dort nichts.'},
+ {id:'einladung',weight:1.6,label:'Persönliche Einladung',essence:'Jemand am Ziel freut sich auf die beiden. Die Idee lebt von dieser Beziehung und der Vorfreude.'},
+ {id:'fliegerlust',weight:1.4,label:'Freude am Fliegen',essence:'Der gemeinsame Flug ist selbst der Anlass, das Ziel gibt ihm nur eine Richtung.'},
+ {id:'leidenschaft',weight:1.2,label:'Geteilte Begeisterung',essence:'Die beiden verfolgen in ihrer Freizeit etwas, das sie mit Menschen am Ziel verbindet.'},
+ {id:'verbundenheit',weight:1,label:'Verbundenheit',essence:'Ein persönlicher Moment im Leben eines Menschen aus dem Vereinsumfeld ist den beiden den Flug wert.'},
+ {id:'hilfe',weight:1.2,label:'Hilfe unter Vereinen',essence:'Am Ziel wird etwas gebraucht, das die beiden beitragen oder bringen.'}
 ];
-function pickOccasionKinds(recent=[],count=1,random=Math.random){
- const used=(Array.isArray(recent)?recent:[]).map(r=>r?.occasionKind).filter(Boolean).reverse();
- const pool=OCCASION_KINDS.map(o=>{const age=used.indexOf(o.id);return {o,w:o.weight*(age<0?1:age<2?0.15:age<4?0.5:0.9)};}),out=[];
- while(out.length<count&&pool.length){let r=random()*pool.reduce((a,x)=>a+x.w,0),k=0;for(;k<pool.length-1;k++){r-=pool[k].w;if(r<0)break;}out.push({id:pool[k].o.id,essence:pool[k].o.essence});pool.splice(k,1);}
- return out;
-}
+const occasionPlan=(typeof module!=='undefined'&&module.exports?require('./mission-occasion-core.js'):root.GAMissionOccasionCore).create(OCCASION_KINDS,{field:'occasionKind'});
 const instructions=`Entwickle glaubwürdige Ideen aus dem Vereinsleben kleiner Flugplätze. occasionKind im RAHMEN sagt, wovon die Idee lebt; Anlass, Menschen und Beziehungen gestaltest du darin frei. Ein Eventbeleg ersetzt occasionKind: Nutze seinen Termin und entwickle Motivation und persönliche Geschichte selbst; liegt er nach missionDate, erklärt groundPlan den Aufenthalt bis dahin. Öffentliche Veranstaltungen gibt es nur mit Beleg, private Verabredungen erfindest du frei.
 Pilot und genau ein Vereinskollege fliegen gemeinsam; beide Seiten können den Anstoß gegeben haben. passenger ist dieser Mitflieger als Mensch, ein Amt im Verein braucht er nicht. Kontakte am Ziel sind andere Personen. Personen und Dinge sind vor dem Start am Abflugplatz, der Flug endet am Ziel. Was mitfliegt, folgt aus dem Anlass: luggage ist persönlich, delivery nur eine Sendung für jemanden am Ziel, sonst null.
 narrativeEvents sind null bis drei mögliche Gesprächsmomente des Mitfliegers unterwegs, unabhängig vom Anlass; leer ist vollständig. Sie verlangen nichts vom Piloten und ändern weder Route noch Ladung. Jeder hat intent (Absicht, kein fertiger Text) und genau eine Auslösung: atPercent (größer 0, kleiner 100, Anteil der Route) oder geo {anchorId,lat,lon,radiusNm} mit anchorId und Koordinate exakt aus geoAnchors, Radius bis 50 NM. geoAnchors sind belegte Orte, keine Themen; ein Eintrag belegt keine Sichtbarkeit.
@@ -44,7 +38,7 @@ for(const k of ['luggage','delivery']){const item=raw[k];if(item!==null&&(!item|
 if(raw.delivery&&(!str(raw.delivery.receiver,200)||!str(raw.delivery.purpose,400)))return null;
 
 if((raw.eventId||null)!==(input.event?.id||null))return null;
-return {schema:VERSION,...(input.occasionKind?.id?{occasionKind:input.occasionKind.id}:{}),narrativeEvents,geoAnchors:input.geoAnchors,...(onboard()?.groundCastFrom?.(raw.groundCast)?{groundCast:onboard().groundCastFrom(raw.groundCast)}:{}),route:input.route,missionDate:input.missionDate,event:input.event,...Object.fromEntries(['occasion','clubConnection','pilotIntent','passengerIntent','groundPlan','memory','passenger','luggage','delivery','eventId'].map(k=>[k,raw[k]])),...Object.fromEntries(['luggage','delivery'].filter(k=>raw[k]).map(k=>{const item=Object.assign({},raw[k]);const kind=assetKinds()?.clean(item.assetKind);delete item.assetKind;if(kind)item.assetKind=kind;return [k,item];}))};}
+return {schema:VERSION,...(occasionPlan.keep(input.occasionKind)?{occasionKind:occasionPlan.keep(input.occasionKind)}:{}),narrativeEvents,geoAnchors:input.geoAnchors,...(onboard()?.groundCastFrom?.(raw.groundCast)?{groundCast:onboard().groundCastFrom(raw.groundCast)}:{}),route:input.route,missionDate:input.missionDate,event:input.event,...Object.fromEntries(['occasion','clubConnection','pilotIntent','passengerIntent','groundPlan','memory','passenger','luggage','delivery','eventId'].map(k=>[k,raw[k]])),...Object.fromEntries(['luggage','delivery'].filter(k=>raw[k]).map(k=>{const item=Object.assign({},raw[k]);const kind=assetKinds()?.clean(item.assetKind);delete item.assetKind;if(kind)item.assetKind=kind;return [k,item];}))};}
 function voicePlan(idea){return {boarding:idea.passenger?{speaker:'passenger',speakerName:idea.passenger.name,location:'onboard'}:null,arrival:idea.delivery?{speaker:'receiver',speakerName:idea.delivery.receiver,location:'destination'}:null};}
 function flightPrompt(flight){
 if(!flight)return '';
@@ -82,5 +76,5 @@ for(const [kind,item] of [['delivery',idea.delivery],['luggage',idea.luggage]]){
 return rest;
 }
 function sameRoute(a,b){return ['start','target'].every(k=>point(a?.[k])&&point(b?.[k])&&Math.abs(a[k].lat-b[k].lat)<0.0001&&Math.abs(a[k].lon-b[k].lon)<0.0001);}
-const api={OCCASION_KINDS,pickOccasionKinds,VERSION,PROMPT_REVISION,HISTORY_KEY,voicePlan,manifestItems,history,remember,frame,ideaPrompt,validate,writerPrompt,prose,mission,sameRoute};root.MissionClubIdeasCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={OCCASION_KINDS:occasionPlan.entries,pickOccasionKinds:occasionPlan.pick,VERSION,PROMPT_REVISION,HISTORY_KEY,voicePlan,manifestItems,history,remember,frame,ideaPrompt,validate,writerPrompt,prose,mission,sameRoute};root.MissionClubIdeasCore=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
