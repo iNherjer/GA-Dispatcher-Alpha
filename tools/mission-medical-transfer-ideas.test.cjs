@@ -65,10 +65,10 @@ test('original arrival resolver retains cargo receiver at destination with escor
  const role=c.normalizeAptArrivalRole({mission:m,paxText:m.pax,cargoText:m.cargo,profileId:'medical_transfer',missionPlanV2:m._missionPlanV2});assert.equal(role.role,'medical_handoff');assert.equal(role.expectedBy,raw.recipient);assert.equal(role.narrativeHint,raw.arrival);assert.equal(role.vehicleRole,'vehicle.van');assert.equal(role.personRole,'person.ground_crew');
 });
 
-test('weather repair cannot rewrite the accepted cargo story or escort',async()=>{
+test('a rejected weather paragraph is written from the data without another AI request and cannot rewrite the accepted cargo story or escort',async()=>{
  let calls=0;const c=browser(async()=>({parsed:++calls===1?{ideas:[{...raw,candidateId:'direct'}]}:calls===2?{...written,flightBriefing:'Wind 999 Knoten'}:{story:'Wrong story',greeting:'Wrong voice',flightBriefing:'Die Strecke beträgt [[route.distance]]. Wind bei [[start.station]]: [[start.wind]].'}}));
  const m=await c.window.MissionMedicalTransferBrowser.story({start:route.start,dest:route.target,contract:{route:{distanceNm:60},weather:{dep:{raw:{station:'EDDS',windKts:7}}}}});
- assert.equal(calls,3);assert.equal(m._missionWriterV4Debug.rawAiStory,written.story);assert.equal(m.passenger.greetingText,written.greeting);assert.match(m.s,/7 Knoten/);assert.doesNotMatch(m.s,/Wrong|999|\[\[/);
+ assert.equal(calls,2);assert.equal(m._missionWriterV4Debug.flightBriefingStatus,'observations-fallback');assert.match(m._missionWriterV4Debug.flightBriefingIssues.join(),/999/);assert.equal(m._missionWriterV4Debug.rawAiStory,written.story);assert.equal(m.passenger.greetingText,written.greeting);assert.match(m.s,/Wind 7 kt/);assert.doesNotMatch(m.s,/Wrong|999|\[\[/);
 });
 
 test('medical drafts keep a separate history from animal and fragile cargo',()=>{assert.notEqual(core.HISTORY_KEY,require('../mission-fragile-cargo-ideas-core.js').HISTORY_KEY);assert.notEqual(core.HISTORY_KEY,require('../mission-animal-transport-ideas-core.js').HISTORY_KEY);});

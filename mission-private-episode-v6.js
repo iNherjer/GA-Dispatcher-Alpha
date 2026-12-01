@@ -228,26 +228,63 @@
         }
         return false;
     }
-    function resolveFlightBriefing(template, flight) {
-        if (!flight || typeof template !== 'string' || !template.trim() || template.length > 850 || /[{}]|```/.test(template)) return '';
-        const values = flightBindings(flight);
-        let valid = true;
-        const used = new Set();
-        const rendered = template.replace(/\[\[([a-zA-Z.]+)\]\]/g, (_, id) => {
-            if (!Object.prototype.hasOwnProperty.call(values, id)) { valid = false; return ''; }
-            used.add(id); return values[id];
+    // Reads the writer's weather paragraph. What a station does not report must not cost the whole paragraph:
+    // a missing distance is added, a sentence that only refers to a missing value is left out. Own numbers
+    // and mixed-up airfields still reject it. issues says why, for the report.
+    function checkFlightBriefing(template, flight) {
+        const reject = (...issues) => ({ text: '', issues });
+        if (!flight) return reject('keine Flugdaten');
+        if (typeof template !== 'string' || !template.trim()) return reject('kein Wetterabsatz geliefert');
+        if (template.length > 850) return reject(`zu lang (${template.length} Zeichen)`);
+        if (/[{}]|```/.test(template)) return reject('Formatzeichen im Text');
+        const values = flightBindings(flight), en = english(), issues = [];
+        const known = id => Object.prototype.hasOwnProperty.call(values, id);
+        // A value in brackets names its key when only one key has that value.
+        let source = template.replace(/\[\[([^\[\]]+)\]\]/g, (whole, inner) => {
+            const id = inner.trim();
+            if (known(id)) return `[[${id}]]`;
+            const owners = Object.keys(values).filter(key => values[key] === id);
+            if (owners.length !== 1) return whole;
+            issues.push(`Wert statt Schlüssel: ${id}`);
+            return `[[${owners[0]}]]`;
         });
-        // Validate reference syntax and numeric literals, never infer weather or story meaning.
-        const outside = template.replace(/\[\[[a-zA-Z.]+\]\]/g, '');
-        if (/[\d\[\]]/.test(outside)) valid = false;
-        for (const id of ['route.distance', 'start.gust', 'target.gust']) {
-            if (id==='target.gust'&&used.has('start.gust')&&sameWeatherObservation(flight.weather?.[0],flight.weather?.[1]))continue;
-            if (values[id] !== undefined && !used.has(id)) valid = false;
+        const keys = value => [...value.matchAll(/\[\[([^\[\]]+)\]\]/g)].map(match => match[1]);
+        const unknown = keys(source).filter(id => !known(id));
+        if (unknown.length) {
+            issues.push(`Wert nicht vorhanden: ${[...new Set(unknown)].join(', ')}`);
+            const sentences = source.split(/(?<=[.!?])\s+/), dropped = sentences.filter(row => keys(row).some(id => !known(id)));
+            source = sentences.filter(row => !dropped.includes(row)).join(' ');
+            // These are completed below; any other lost value makes the app write the paragraph.
+            const completed = /^route\.|\.(station|observedAt|ceiling|stationDistance)$/;
+            const lost = dropped.flatMap(keys).filter(id => known(id) && !completed.test(id) && !keys(source).includes(id));
+            if (lost.length || !keys(source).some(id => /^(start|target)\./.test(id))) return reject(...issues, 'Satz nicht ohne Verlust streichbar');
         }
-        if (valid && mixedSides(template, values)) valid = false;
-        if (!valid || rendered.length > 850) return '';
-        return flight.weather?.length === 2 && !flight.weather.every(hasObservation) ? withoutUnmeasuredSide(template, flight, values)
-            : [text(rendered, 850), reportNote(template, flight, values)].filter(Boolean).join(' ');
+        const outside = source.replace(/\[\[[a-zA-Z.]+\]\]/g, '');
+        if (/[\d\[\]]/.test(outside)) return reject(...issues, `eigene Ziffer oder Klammer: ${(outside.match(/\S*[\d\[\]]\S*/) || [''])[0].slice(0, 40)}`);
+        if (!/\p{L}{2}/u.test(outside)) return reject(...issues, 'kein Satz');
+        const used = id => source.includes(`[[${id}]]`);
+        if (mixedSides(source, values)) return reject(...issues, 'Werte von Start und Ziel vermischt');
+        const shared = sameWeatherObservation(flight.weather?.[0], flight.weather?.[1]);
+        if (known('route.distance') && !used('route.distance')) {
+            issues.push('Strecke ergänzt');
+            source = (en ? 'The route is [[route.distance]] long. ' : 'Die Strecke ist [[route.distance]] lang. ') + source;
+        }
+        // Never completed: prose without the reported gusts may well call the air calm.
+        for (const scope of ['start', 'target']) {
+            if (known(`${scope}.gust`) && !used(`${scope}.gust`) && !(shared && (used('start.gust') || used('target.gust')))) return reject(...issues, `gemeldete Böen fehlen (${scope})`);
+        }
+        const rendered = source.replace(/\[\[([a-zA-Z.]+)\]\]/g, (_, id) => values[id]);
+        if (rendered.length > 850) return reject(...issues, 'mit Werten zu lang');
+        const result = flight.weather?.length === 2 && !flight.weather.every(hasObservation) ? withoutUnmeasuredSide(source, flight, values)
+            : [text(rendered, 850), reportNote(source, flight, values)].filter(Boolean).join(' ');
+        return { text: result, issues };
+    }
+    function resolveFlightBriefing(template, flight) { return checkFlightBriefing(template, flight).text; }
+    // A rejected paragraph is written by the app from the same data, at once and without another AI request.
+    function flightBriefingOrData(template, flight) {
+        const check = checkFlightBriefing(template, flight);
+        return { text: check.text || weatherFallback(flight), issues: check.issues,
+            status: !check.text ? 'observations-fallback' : check.issues.length ? 'completed-bindings' : 'accepted-bindings' };
     }
     // Station, time and ceiling a pilot needs; the app adds what the writer left out instead of asking again.
     function reportNote(template, flight, values) {
@@ -521,7 +558,7 @@ HISTORY: ${JSON.stringify(historyForIdea(rows))}`;
             flightBriefingStatus: flight ? 'accepted-bindings' : 'unavailable' } : null;
     }
     const api = { VERSION, WRITER_VERSION, PROMPT_REVISION, MODE_KEY, HISTORY_KEY, HISTORY_LIMIT, HISTORY_MAX_BYTES,
-        MEMORY_SCHEMA, mode, memory, history, recent, remember, frame, flightContext, flightBindings, resolveFlightBriefing, resolveReferences, hasObservation, weatherFallback, sameWeatherObservation, ideaPrompt, validateIdea, writerPrompt, prose, proposalPrompt, proposals, proposalSnapshot, selectedProposal };
+        MEMORY_SCHEMA, mode, memory, history, recent, remember, frame, flightContext, flightBindings, checkFlightBriefing, flightBriefingOrData, resolveFlightBriefing, resolveReferences, hasObservation, weatherFallback, sameWeatherObservation, ideaPrompt, validateIdea, writerPrompt, prose, proposalPrompt, proposals, proposalSnapshot, selectedProposal };
     root.MissionPrivateEpisodeV6 = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

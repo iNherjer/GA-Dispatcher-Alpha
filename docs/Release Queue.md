@@ -31,7 +31,7 @@ liefert alles Offene mit aus.
 
 - **Artefakt:** Tracker-EXE (Boarding-Core, EFB-Assets). Keine Eile: Google leitet die alten Modellnamen um.
 - **Dateien:** `mission-boarding-voice-core.js`, `mission-route-voice-core.js`, `efb-web-assets/checklists.js`, `profile.js`, `styles.css`, `i18n/en.js`, `i18n/en-help.js`.
-- **Änderungen:** 3.6 Flash und 3.5 Flash-Lite statt der am 01.12.2026 abgeschalteten Namen; Checklisten-Wetter denkt minimal; Diagnose mit Dauer je KI-Abruf und Anlassart (v2580).
+- **Änderungen:** 3.6 Flash und 3.5 Flash-Lite statt der am 01.12.2026 abgeschalteten Namen; Checklisten-Wetter denkt minimal; Diagnose mit Dauer je KI-Abruf und Anlassart (v2580), Befund zum Wetterabsatz (v2582).
 - **Im Feld prüfen:** Checklisten-Wettertext, Passagierstimme mit Ersatzmodell.
 
 ### 2026-11-30 · Hilfetexte Auto-Sync/Push/Pull und Rundgang-Stile im EFB

@@ -39,20 +39,19 @@ async function story({start,dest,proposal,contract={},preparedIdea=null}){
  let raw=await pageWriter(prompt),written=parse(raw);
  if(!written){raw=await pageWriter(prompt+'\nFORMATKORREKTUR: Behalte Reportage und Ausrüstung bei. Prüfe Textlängen, ausschließlich bekannte Referenzen, genau einen Reporter, natürliche Begrüßung und konkrete pilotNotes zur Handhabung. In doppelten eckigen Klammern ausschließlich SCHLÜSSEL, niemals deren Werte. Erlaubt: '+Object.keys(flight.bindings).map(k=>'[['+k+']]').join(', ')+'. Alle Textfelder sind nichtleer. Insbesondere returnPlan.reason muss bei offered=true den Rückreisegrund benennen; stayText ersetzt reason nicht. Antworte als einzelnes Objekt {ideas:[...]}, mit vollständiger Idee je candidateId. ENTWURF: '+JSON.stringify(raw));written=parse(raw);}
  if(!written)throw Error('Das Reporterbriefing enthält ungültige Texte oder Referenzen. Bitte erneut versuchen.');
- let brief=api.resolveFlightBriefing(raw.flightBriefing,context);
- if(!context.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null))brief=L('Für Start und Ziel liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for departure and destination.');
- else if(!brief){try{const repair=await json('Erstelle ausschließlich den Wetterabsatz. Die Geschichte bleibt unverändert. Nur JSON {flightBriefing}. '+core().weatherPrompt(flight));brief=api.resolveFlightBriefing(repair.flightBriefing,context);raw.flightBriefing=repair.flightBriefing;}catch{console.warn('[Cargo] Wetterabsatz konnte nicht separat korrigiert werden.');}}
+ const weather=api.flightBriefingOrData(raw.flightBriefing,context);let brief=weather.text;
+ if(!context.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null)){weather.status='unavailable';brief=L('Für Start und Ziel liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for departure and destination.');}
  if(contract.returnFlight){
   const rc=api.flightContext(contract.returnFlight),rf={context:rc,bindings:api.flightBindings(rc)};
   let rb=L('Für den besetzten Rückflug liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for the occupied return flight.');
   if(rc.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null)){
-   try{const repair=await json('Nur JSON {flightBriefing} für den besetzten Reporter-Rückflug. '+core().weatherPrompt(rf));rb=api.resolveFlightBriefing(repair.flightBriefing,rc)||'Bitte die Wetterdaten des besetzten Rückflugs separat prüfen.';}catch{rb='Bitte die Wetterdaten des besetzten Rückflugs separat prüfen.';}
+   try{const repair=await json('Nur JSON {flightBriefing} für den besetzten Reporter-Rückflug. '+core().weatherPrompt(rf));rb=api.flightBriefingOrData(repair.flightBriefing,rc).text;}catch{rb=api.weatherFallback(rc);}
   }
   brief=L('Leerflug zur Abholung: ','Empty positioning flight for the pickup: ')+(brief||L('Wetterdaten separat prüfen.','Please check the weather data separately.'))+L('\n\nBesetzter Rückflug: ','\n\nOccupied return flight: ')+rb;
  }
  await cargoVisualTask;
  const m=core().mission(idea,written,brief,contract.route);
- Object.assign(m._missionWriterV4Debug,{weatherSnapshot:context.weather,rawFlightBriefing:raw.flightBriefing||'',historyCount:input.recent.length});
+ Object.assign(m._missionWriterV4Debug,{flightBriefingStatus:weather.status,flightBriefingIssues:weather.issues,weatherSnapshot:context.weather,rawFlightBriefing:raw.flightBriefing||'',historyCount:input.recent.length});
  // Preserve original apt-news passenger, sensitivity and personal equipment ownership.
  Object.assign(contract,{status:'ready',profile:{id:'news_coverage',taskDomain:'news_coverage',roleProfile:'news_reporter_professional_v1'},aptNewsIdea:m.aptNewsIdea,passenger:m.passenger,passengerCount:1,plannedPassengerCount:1,party:null,paxText:m.pax,cargoText:m.cargo,missionStory:m.s,target:input.route.target,storyFrame:{trigger:idea.purpose,whyNow:idea.background,angle:idea.angle,groundPlan:idea.groundPlan,publication:idea.publication,arrival:idea.arrival}});
  m._missionContractV4=contract;return m;

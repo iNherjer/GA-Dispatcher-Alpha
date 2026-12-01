@@ -5174,6 +5174,12 @@ window.vpBuildWeatherDebugReport = function() {
         lines.push(`- Mission Pipeline: ${pipelineMode}`);
         const writerMode = String(missionSnap.storyDebug?.writerMode || missionSnap.missionWriterMode || (window.getMissionWriterMode ? window.getMissionWriterMode() : '') || '').toUpperCase();
         if (writerMode) lines.push(`- Mission Writer: ${writerMode}`);
+        const weatherDebug = missionSnap.storyDebug;
+        if (weatherDebug?.flightBriefingStatus) {
+            const issues = Array.isArray(weatherDebug.flightBriefingIssues) ? weatherDebug.flightBriefingIssues : [];
+            lines.push(`- Wetterabsatz: ${weatherDebug.flightBriefingStatus}${issues.length ? ` | Grund: ${issues.join('; ')}` : ''}`);
+            if (weatherDebug.flightBriefingStatus !== 'accepted-bindings' && weatherDebug.rawFlightBriefing) lines.push(`- Wetterabsatz KI-Rohtext: ${String(weatherDebug.rawFlightBriefing).slice(0, 900)}`);
+        }
         const sightseeingIdea = window.currentMissionData?.sightseeingIdea || missionSnap.contract?.sightseeingIdea;
         if (sightseeingIdea?.schema === 'sightseeing-idea.v1') {
             lines.push(`- Sightseeing-Besuchsplan: ${sightseeingIdea.visits?.length || 0} Orte | Zusatzansagen=${sightseeingIdea.narrativeEvents?.length || 0}`);

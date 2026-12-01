@@ -52,11 +52,12 @@ if(!filled&&raw&&typeof raw==='object'){raw=await write(writerText+'\nFORMATKORR
 const prose=filled&&core().prose(filled,idea);if(!prose)throw Error('Das Vereinsbriefing ist unvollständig. Die Idee wurde nicht durch Textbausteine ersetzt.');
 if(groundVisualTask)await groundVisualTask;
 prose.rawFlightBriefing=typeof raw.flightBriefing==='string'?raw.flightBriefing:'';
-prose.flightBriefing=flightApi?.resolveFlightBriefing(raw.flightBriefing,flightContext)||'';
+const weatherCheck=flightApi?.checkFlightBriefing?.(raw.flightBriefing,flightContext)||null;
+prose.flightBriefing=weatherCheck?weatherCheck.text:flightApi?.resolveFlightBriefing(raw.flightBriefing,flightContext)||'';
 // Rejected paragraph: show the observations themselves instead of nothing.
 const weatherFromData=!prose.flightBriefing&&flightContext?.weather?.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null);
 if(weatherFromData)prose.flightBriefing=flightApi.weatherFallback?.(flightContext)||'';
-const m=core().mission(idea,prose);if(weatherFromData&&prose.flightBriefing)m._missionWriterV4Debug.flightBriefingStatus='observations-fallback';m._missionWriterV4Debug.historyCount=input.recent.length;
+const m=core().mission(idea,prose);if(weatherFromData&&prose.flightBriefing)m._missionWriterV4Debug.flightBriefingStatus='observations-fallback';if(weatherCheck?.issues?.length)m._missionWriterV4Debug.flightBriefingIssues=weatherCheck.issues;m._missionWriterV4Debug.historyCount=input.recent.length;
 Object.assign(contract,{status:'ready',profile:{id:'club_utility',taskDomain:'club_utility',roleProfile:'club_utility_v1'},clubIdea:idea,passenger:m.passenger,paxText:m.pax,cargoText:m.cargo,passengerCount:m.passenger?1:0,plannedPassengerCount:m.passenger?1:0,missionStory:m.s,storyFrame:{trigger:idea.occasion,whyNow:idea.pilotIntent,soughtOutcome:idea.groundPlan,noDelivery:!idea.delivery},route:{...contract.route,startName:input.route.start.name,targetName:input.route.target.name,startIcao:input.route.start.icao,targetIcao:input.route.target.icao},target:{name:input.route.target.name,lat:input.route.target.lat,lon:input.route.target.lon}});
 m._missionContractV4=contract;return m;}
 root.MissionClubBrowser={choices,story,prefetchEvents};

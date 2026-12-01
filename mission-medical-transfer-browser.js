@@ -38,12 +38,11 @@ async function story({start,dest,proposal,contract={}}){
  let raw=await pageWriter(prompt),written=parse(raw);
  if(!written){raw=await pageWriter(prompt+'\nFORMATKORREKTUR: Behalte Auftrag und Sendung bei. Prüfe Textlängen, ausschließlich bekannte Referenzen, die Personen laut transportKind, natürliche Begrüßung und konkrete pilotNotes zur Handhabung. In doppelten eckigen Klammern ausschließlich SCHLÜSSEL, niemals deren Werte. Erlaubt: '+Object.keys(flight.bindings).map(k=>'[['+k+']]').join(', ')+'. Vollständiges JSON. ENTWURF: '+JSON.stringify(raw));written=parse(raw);}
  if(!written)throw Error('Das Medizin-Transferbriefing enthält ungültige Texte oder Referenzen. Bitte erneut versuchen.');
- let brief=api.resolveFlightBriefing(raw.flightBriefing,context);
- if(!context.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null))brief=L('Für Start und Ziel liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for departure and destination.');
- else if(!brief){try{const repair=await json('Erstelle ausschließlich den Wetterabsatz. Die Geschichte bleibt unverändert. Nur JSON {flightBriefing}. '+core().weatherPrompt(flight));brief=api.resolveFlightBriefing(repair.flightBriefing,context);raw.flightBriefing=repair.flightBriefing;}catch{console.warn('[Medizin-Transfer] Wetterabsatz konnte nicht separat korrigiert werden.');}}
+ const weather=api.flightBriefingOrData(raw.flightBriefing,context);let brief=weather.text;
+ if(!context.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null)){weather.status='unavailable';brief=L('Für Start und Ziel liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for departure and destination.');}
  if(groundVisualTask)await groundVisualTask;
  const m=core().mission(idea,written,brief,contract.route);
- Object.assign(m._missionWriterV4Debug,{weatherSnapshot:context.weather,rawFlightBriefing:raw.flightBriefing||'',historyCount:input.recent.length});
+ Object.assign(m._missionWriterV4Debug,{flightBriefingStatus:weather.status,flightBriefingIssues:weather.issues,weatherSnapshot:context.weather,rawFlightBriefing:raw.flightBriefing||'',historyCount:input.recent.length});
  // Preserve original medical-transfer passenger, sensitivity and separate delivery semantics.
  Object.assign(contract,{status:'ready',profile:{id:'medical_transfer',taskDomain:'medical_transfer',roleProfile:'medical_sensitive_v1'},medicalTransferIdea:m.medicalTransferIdea,passenger:m.passenger,passengerCount:m.passengerCount,plannedPassengerCount:m.plannedPassengerCount,party:m.party,paxText:m.pax,cargoText:m.cargo,missionStory:m.s,target:input.route.target,storyFrame:{trigger:idea.purpose,whyNow:idea.background,shipment:idea.shipment.label,receiver:idea.recipient,arrival:idea.arrival}});
  m._missionContractV4=contract;return m;

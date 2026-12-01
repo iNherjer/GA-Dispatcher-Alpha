@@ -50,7 +50,7 @@ test('travel character is free-form and survives history, legacy ideas remain va
  assert.ok(core.validate(core.validate(raw,frame),frame));
 });
 
-test('weather-only repair cannot replace an accepted charter story',async()=>{
+test('a rejected weather paragraph is written from the data and cannot replace an accepted charter story',async()=>{
  let calls=0;const idea=core.validate(raw,frame);
  const c=vm.createContext({console,window:{MissionCharterIdeasCore:core,MissionClubIdeasCore:club,MissionPrivateEpisodeV6:flight},localStorage:{getItem:()=>null},getMissionAircraftCapabilitySnapshot:()=>({passengerCapacity:4}),missionTrackerSupportsGroupGeneration:()=>true,getSelectedAiApiKey:()=>'',fetchGeminiJsonWithFallback:async prompt=>{
   calls++;if(calls===1)return {parsed:{...written,flightBriefing:'Wind 99 Knoten'}};
@@ -59,7 +59,7 @@ test('weather-only repair cannot replace an accepted charter story',async()=>{
  }});
  vm.runInContext(fs.readFileSync('mission-charter-browser.js','utf8'),c);
  const m=await c.window.MissionCharterBrowser.story({start:route.start,dest:route.target,proposal:{schema:'charter-proposal.v1',input:frame,idea},contract:{route:{startName:'Start',targetName:'Ziel',distanceNm:60},weather:{dep:{raw:{station:'EDDS',windKts:7}}}}});
- assert.equal(calls,2);assert.equal(m._missionWriterV4Debug.rawAiStory,written.story);assert.match(m.s,/7 Knoten/);assert.doesNotMatch(m.s,/MUST NOT REPLACE/);
+ assert.equal(calls,1);assert.equal(m._missionWriterV4Debug.flightBriefingStatus,'observations-fallback');assert.equal(m._missionWriterV4Debug.rawAiStory,written.story);assert.match(m.s,/Wind 7 kt/);assert.doesNotMatch(m.s,/MUST NOT REPLACE/);
 });
 test('companions: role and gender per fellow traveller, tolerant when missing or mismatched, writer bound to them',()=>{
  const flightStub={context:{},bindings:{}};

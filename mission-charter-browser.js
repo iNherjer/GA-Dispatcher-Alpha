@@ -78,21 +78,18 @@ async function write(idea,input,contract,extraPrompt=''){
  const pageWriter=p=>root.MissionAirportInformationBrowser?.writePages(p,contract,null,json)||json(p);
  const prompt=core().writerPrompt(idea,flight,input.recent)+extraPrompt;
  let raw=await pageWriter(prompt),resolved=core().resolveReferences(raw,flight.bindings);
- let written=resolved&&core().prose(resolved),brief=api.resolveFlightBriefing(raw.flightBriefing,context);
+ let written=resolved&&core().prose(resolved),brief='';
  const firstIssues=written?null:writerIssues(raw,flight.bindings);
  if(!written){
   raw=await pageWriter(prompt+'\nKORREKTUR: Der erste Entwurf hat die Formatprüfung nicht bestanden. Kürze greeting auf maximal 400 Zeichen, title auf 110, memory auf 600, story auf 250–1800. Liefere das vollständige JSON erneut. Behalte Kundenauftrag und Personen bei. In doppelten eckigen Klammern stehen ausschließlich die SCHLÜSSEL aus WERTE, niemals deren aufgelöste Werte oder Ortsnamen. Erlaubte Referenzen: '+Object.keys(flight.bindings).map(k=>'[['+k+']]').join(', ')+' . Alle Referenzen müssen in WERTE existieren; flightBriefing verwendet ausschließlich diese Referenzen für Zahlen und Einheiten und enthält die geforderten vorhandenen Distanz-/Böenwerte.\nERSTER ENTWURF: '+JSON.stringify(raw));
-  resolved=core().resolveReferences(raw,flight.bindings);written=resolved&&core().prose(resolved);brief=api.resolveFlightBriefing(raw.flightBriefing,context);
+  resolved=core().resolveReferences(raw,flight.bindings);written=resolved&&core().prose(resolved);
  }
  if(!written){console.warn('[Charter] Writer-Prüfung fehlgeschlagen:',JSON.stringify({first:firstIssues,retry:writerIssues(raw,flight.bindings)}));throw Error('Das Charterbriefing enthält ungültige Texte oder Referenzen. Bitte erneut versuchen.');}
+ const weather=api.flightBriefingOrData(raw.flightBriefing,context);
  const hasWeather=context.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null);
+ if(!hasWeather)weather.status='unavailable';
  if(!hasWeather)brief=L('Für Start und Ziel liegen derzeit keine verwertbaren Wetterbeobachtungen vor.','No usable weather observations are currently available for departure and destination.');
- else if(!brief){
-  try {
-   const repair=await json('Erstelle ausschließlich den Wetterabsatz für den bestehenden Flug. Die Geschichte bleibt unverändert. Nur JSON {flightBriefing}. Maximal 850 Zeichen. Zahlen und Einheiten nur über die folgenden Referenzschlüssel in doppelten eckigen Klammern: '+Object.keys(flight.bindings).map(k=>'[['+k+']]').join(', ')+'. Vorhandene route.distance, start.gust und target.gust verwenden. Stationsbezug und Beobachtungszeit nennen; alte oder zeitlich unbekannte Meldungen als solche kennzeichnen. Fehlende Werte sind unbekannt, nicht null Wind oder böenfrei. Keine technischen Feldnamen in der Prosa. Keine aktuellen Bedingungen zwischen den Stationen oder Ankunftsprognosen behaupten. FLUGDATEN: '+JSON.stringify(context)+' WERTE: '+JSON.stringify(flight.bindings));
-   brief=api.resolveFlightBriefing(repair.flightBriefing,context);raw.flightBriefing=repair.flightBriefing;
-  }catch(error){console.warn('[Charter] Wetterabsatz konnte nicht separat korrigiert werden.');}
- }
+ else brief=weather.text;
 
  if(contract.returnFlight){
   const returnContext=api.flightContext(contract.returnFlight),bindings=api.flightBindings(returnContext);
@@ -100,14 +97,14 @@ async function write(idea,input,contract,extraPrompt=''){
   if(returnContext.weather.some(w=>w.rawMetar||w.windKts!==null||w.visibilityKm!==null)){
    try{
     const rawReturn=await json('Schreibe nur den Wetterabsatz für den besetzten Charter-Rückflug. Nur JSON {flightBriefing}, maximal 850 Zeichen. Zahlen/Einheiten ausschließlich als [[Referenz]] aus WERTE. Vorhandene route.distance, start.gust und target.gust nennen. Stationsbezug, Aktualität und Datenlücken korrekt einordnen; keine Prognose oder Flugfreigabe. FLUGDATEN: '+JSON.stringify(returnContext)+' WERTE: '+JSON.stringify(bindings));
-    returnBrief=api.resolveFlightBriefing(rawReturn.flightBriefing,returnContext)||'Der Wetterabsatz für den besetzten Rückflug konnte nicht erstellt werden; die einzelnen Wetterdaten bitte separat prüfen.';
-   }catch{ returnBrief='Der Wetterabsatz für den besetzten Rückflug konnte nicht erstellt werden; die einzelnen Wetterdaten bitte separat prüfen.'; }
+    returnBrief=api.flightBriefingOrData(rawReturn.flightBriefing,returnContext).text;
+   }catch{ returnBrief=api.weatherFallback(returnContext); }
   }
   brief=L('Leerflug zur Abholung: ','Empty positioning flight for the pickup: ')+(brief||'Der Wetterabsatz konnte nicht erstellt werden; die Wetterdaten bitte separat prüfen.')+L('\n\nBesetzter Rückflug: ','\n\nOccupied return flight: ')+returnBrief;
  }
  await cargoVisualTask;
  const m=core().mission(idea,written,brief,contract.route||{});
- m._missionWriterV4Debug.weatherSnapshot=context.weather;
+ m._missionWriterV4Debug.weatherSnapshot=context.weather;m._missionWriterV4Debug.flightBriefingStatus=weather.status;m._missionWriterV4Debug.flightBriefingIssues=weather.issues;
  m._missionWriterV4Debug.rawFlightBriefing=raw.flightBriefing||'';m._missionWriterV4Debug.historyCount=input.recent.length;
  Object.assign(contract,{status:'ready',profile:{id:'auto',taskDomain:'charter',roleProfile:'charter_professional_neutral_v1'},charterIdea:m.charterIdea,passenger:m.passenger,passengerCount:m.passengerCount,plannedPassengerCount:m.passengerCount,party:m.party,paxText:m.pax,cargoText:m.cargo,missionStory:m.s,storyFrame:{trigger:idea.reason,whyNow:idea.background,soughtOutcome:idea.arrival,noDelivery:true},target:input.route.target});
  m._missionContractV4=contract;return m;

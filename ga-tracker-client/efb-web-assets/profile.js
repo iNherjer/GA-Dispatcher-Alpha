@@ -7474,6 +7474,12 @@ window.vpBuildWeatherDebugReport = function () {
     lines.push(`- Mission Pipeline: ${pipelineMode}`);
     var writerMode = String(((_missionSnap$storyDeb = missionSnap.storyDebug) === null || _missionSnap$storyDeb === void 0 ? void 0 : _missionSnap$storyDeb.writerMode) || missionSnap.missionWriterMode || (window.getMissionWriterMode ? window.getMissionWriterMode() : '') || '').toUpperCase();
     if (writerMode) lines.push(`- Mission Writer: ${writerMode}`);
+    var weatherDebug = missionSnap.storyDebug;
+    if (weatherDebug !== null && weatherDebug !== void 0 && weatherDebug.flightBriefingStatus) {
+      var issues = Array.isArray(weatherDebug.flightBriefingIssues) ? weatherDebug.flightBriefingIssues : [];
+      lines.push(`- Wetterabsatz: ${weatherDebug.flightBriefingStatus}${issues.length ? ` | Grund: ${issues.join('; ')}` : ''}`);
+      if (weatherDebug.flightBriefingStatus !== 'accepted-bindings' && weatherDebug.rawFlightBriefing) lines.push(`- Wetterabsatz KI-Rohtext: ${String(weatherDebug.rawFlightBriefing).slice(0, 900)}`);
+    }
     var sightseeingIdea = ((_window$currentMissio = window.currentMissionData) === null || _window$currentMissio === void 0 ? void 0 : _window$currentMissio.sightseeingIdea) || ((_missionSnap$contract3 = missionSnap.contract) === null || _missionSnap$contract3 === void 0 ? void 0 : _missionSnap$contract3.sightseeingIdea);
     if ((sightseeingIdea === null || sightseeingIdea === void 0 ? void 0 : sightseeingIdea.schema) === 'sightseeing-idea.v1') {
       var _sightseeingIdea$visi, _sightseeingIdea$narr;

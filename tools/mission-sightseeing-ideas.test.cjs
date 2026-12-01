@@ -47,9 +47,9 @@ test('picker selection survives compacting, reuses facts and refreshes weather o
  c.getMissionAircraftCapabilitySnapshot=()=>({passengerCapacity:1});await assert.rejects(()=>c.window.MissionSightseeingBrowser.story(args),/Reisegruppe/);assert.equal(calls,2);
  await assert.rejects(()=>c.window.MissionSightseeingBrowser.story({...args,dest:{...route.target,lat:50}}),/Route/);
 });
-test('direct generation and weather repair preserve selected facts and prose',async()=>{
+test('direct generation and the weather data paragraph preserve selected facts and prose',async()=>{
  let calls=0;const c=browser(async()=>({parsed:++calls===1?{ideas:[{...raw,candidateId:'direct'}]}:calls===2?{...written,flightBriefing:'Wind 999 Knoten'}:{intro:'Wrong',flightBriefing:'Die Strecke beträgt [[route.distance]]. Wind bei [[start.station]]: [[start.wind]].'}}));
- const m=await c.window.MissionSightseeingBrowser.story({start:route.start,dest:route.target,contract:{route:{distanceNm:60},weather:{dep:{raw:{station:'EDDS',windKts:7}}}}});assert.equal(calls,3);assert.equal(c.lookups(),1);assert.match(m.s,/7 Knoten/);assert.doesNotMatch(m.s,/Wrong|999|\[\[/);assert.equal(m.sightseeingIdea.visitSections.length,3);
+ const m=await c.window.MissionSightseeingBrowser.story({start:route.start,dest:route.target,contract:{route:{distanceNm:60},weather:{dep:{raw:{station:'EDDS',windKts:7}}}}});assert.equal(calls,2);assert.equal(c.lookups(),1);assert.match(m.s,/Wind 7 kt/);assert.doesNotMatch(m.s,/Wrong|999|\[\[/);assert.equal(m.sightseeingIdea.visitSections.length,3);
 });
 test('source resolver rejects out-of-range coordinates, unknown selection and missing extracts',async()=>{
  const target={lat:41,lon:7},page={pageid:101,title:'Testort',coordinates:[{lat:41.01,lon:7}],extract:'Eine belegte Beschreibung des Testortes. '.repeat(5)};
@@ -85,7 +85,7 @@ test('repair identifies a missing destination paragraph without replacing source
 test('invalid weather prose falls back to supplied observations without changing visit story',async()=>{
  let calls=0;const c=browser(async()=>({parsed:++calls===1?{ideas:[{...raw,candidateId:'direct'}]}:{...written,flightBriefing:'Wind 999 Knoten'}}));
  const m=await c.window.MissionSightseeingBrowser.story({start:route.start,dest:route.target,contract:{route:{distanceNm:60},weather:{dep:{raw:{station:'EDDS',windKts:0,gustKts:12,visKm:10,freshness:'stale',observedAt:'2026-09-28T10:00:00Z'}},dest:{raw:null}}}});
- assert.equal(calls,3);assert.equal(m._missionWriterV4Debug.weatherBriefingStatus,'observations-fallback');
+ assert.equal(calls,2);assert.equal(m._missionWriterV4Debug.weatherBriefingStatus,'observations-fallback');
  assert.match(m.s,/EDDS.*ältere Meldung.*Wind 0 kt, Böen 12 kt, Sicht 10 km/);
  assert.match(m.s,/Ziel: keine verwertbare Wetterbeobachtung/);assert.doesNotMatch(m.s,/999|\[\[|Der Wetterabsatz konnte/);
  assert.ok(m.s.startsWith(core.prose(written,core.validate(raw,input)).story));

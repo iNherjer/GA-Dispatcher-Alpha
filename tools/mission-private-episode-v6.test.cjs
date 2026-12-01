@@ -184,3 +184,19 @@ test('0 lbs means no luggage: idea valid, cargo text and manifest without luggag
  assert.equal(make(0).items.some(x=>x.id==='primary-cargo'),false,'kein Gepäckposten bei 0 lbs');
  assert.equal(make(12).items.some(x=>x.id==='primary-cargo'),true,'mit Gepäck unverändert');
 });
+
+test('Wetterabsatz: ein fehlender Wert kostet nicht den ganzen Absatz, der Grund steht im Befund (Feldtest 01.12.2026)',()=>{
+ const api=require('../mission-private-episode-v6.js');
+ const raw={station:'EDDS',source:'METAR',freshness:'recent',observedAt:'2026-12-01T16:20:00Z',raw:'EDDS 011620Z AUTO 13003KT 9999 OVC014',windDeg:130,windKts:3,visKm:10,ceilingFtAgl:1400};
+ const make=(a={},b={})=>api.flightContext({route:{startName:'Pattonville',targetName:'Winzeln',startIcao:'EDTQ',targetIcao:'EDTW',distanceNm:47.3},weather:{dep:{raw:{...raw,...a}},dest:{raw:{...raw,...b}}}});
+ const run=(t,f=make())=>api.flightBriefingOrData(t,f);
+ assert.deepEqual([run('Über [[route.distance]] weht Wind mit [[start.wind]].').status,run('Über [[route.distance]] weht Wind mit [[start.wind]].').issues],['accepted-bindings',[]]);
+ const distance=run('Am Start weht Wind mit [[start.wind]].');assert.equal(distance.status,'completed-bindings');assert.match(distance.text,/^Die Strecke ist 47,3 NM lang\. Am Start weht Wind mit 3 Knoten\./);
+ const gust=run('Über [[route.distance]] weht Wind mit [[start.wind]]. Böen erreichen [[start.gust]].');assert.equal(gust.status,'completed-bindings');assert.doesNotMatch(gust.text,/Böen|\[\[/);assert.match(gust.issues.join(),/start\.gust/);
+ assert.match(run('Auf [[47,3 NM]] weht Wind mit [[start.wind]].').text,/^Auf 47,3 NM weht Wind mit 3 Knoten/);
+ // Dropping this sentence would lose the wind: the app writes it.
+ for(const [t,why,f] of [['Über [[route.distance]] Wind [[start.wind]], Böen [[start.gust]].',/nicht ohne Verlust/],['Über [[route.distance]] weht Wind [[start.wind]] bei 8/8 Wolken.',/eigene Ziffer/],['[[start.wind]]',/kein Satz/],['',/kein Wetterabsatz/],
+  ['Über [[route.distance]] ruhige Luft mit [[start.wind]].',/gemeldete Böen fehlen/,make({gustKts:20},{gustKts:20})]]){
+  const r=run(t,f);assert.equal(r.status,'observations-fallback',t);assert.match(r.issues.join('; '),why);assert.match(r.text,/EDDS.*Wind 3 kt aus 130°/);assert.doesNotMatch(r.text,/ruhig/);
+ }
+});

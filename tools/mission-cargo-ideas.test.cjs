@@ -23,9 +23,9 @@ test('picker compact roundtrip and acceptance retain shipment, refreshed weather
  await assert.rejects(()=>c.window.MissionCargoBrowser.story({start:route.start,dest:{...route.target,lat:51},proposal:choice.cargoProposal}),/Route/);
  c.getMissionAircraftCapabilitySnapshot=()=>({maxPayloadKg:10});await assert.rejects(()=>c.window.MissionCargoBrowser.story({start:route.start,dest:route.target,proposal:choice.cargoProposal}),/Flugzeug/);assert.equal(calls,2);
 });
-test('invalid idea repairs once; weather repair cannot change story or cargo',async()=>{
+test('invalid idea repairs once; a rejected weather paragraph comes from the data without another AI request',async()=>{
  let calls=0;const c=browser(async()=>{calls++;return {parsed:calls===1?{ideas:[{...raw,candidateId:'direct',passengerCount:1}]}:calls===2?{ideas:[{...raw,candidateId:'direct'}]}:calls===3?{...written,flightBriefing:'Wind 999 Knoten'}:{story:'MUST NOT REPLACE',flightBriefing:'Die Strecke beträgt [[route.distance]]. Wind bei [[start.station]]: [[start.wind]].'}};});
- const m=await c.window.MissionCargoBrowser.story({start:route.start,dest:route.target,contract:{route:{distanceNm:60},weather:{dep:{raw:{station:'EDDS',windKts:7}}}}});assert.equal(calls,4);assert.equal(m._missionWriterV4Debug.rawAiStory,written.story);assert.doesNotMatch(m.s,/MUST NOT|999/);assert.match(m.s,/7 Knoten/);
+ const m=await c.window.MissionCargoBrowser.story({start:route.start,dest:route.target,contract:{route:{distanceNm:60},weather:{dep:{raw:{station:'EDDS',windKts:7}}}}});assert.equal(calls,3);assert.equal(m._missionWriterV4Debug.flightBriefingStatus,'observations-fallback');assert.equal(m._missionWriterV4Debug.rawAiStory,written.story);assert.doesNotMatch(m.s,/MUST NOT|999/);assert.match(m.s,/Wind 7 kt/);
 });
 test('cargo classification and legacy presentation keep narrator and needs intact',()=>{
  const c=vm.createContext({window:{}});for(const name of ['classifyAptMissionCategory','personalizeAptCharterMission','applyMissionTaskProfileToMission','synchronizeMissionPartyPresentation'])extract('app.js',name,c);
