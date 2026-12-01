@@ -23,7 +23,7 @@ function key() {
 const apiKey = key();
 const app = fs.readFileSync('app.js', 'utf8');
 const c = vm.createContext({ window: {}, console, Map, Set });
-vm.runInContext(fs.readFileSync('mission-arrival-core.js', 'utf8'), c);
+vm.runInContext(fs.readFileSync('mission-source-race-core.js', 'utf8') + '\n' + fs.readFileSync('mission-arrival-core.js', 'utf8'), c);
 vm.runInContext(app.slice(app.indexOf('const SCENE_PLANNER_V3_CAST_VEHICLE_ROLES'), app.indexOf('\nfunction scenePlannerV3ReceptionCast(')), c);
 for (const name of ['scenePlannerV3CleanText', 'scenePlannerV3Prompt', 'scenePlannerV3ToolDeclarations', 'scenePlannerV3CompactAptPlan',
   'scenePlannerV3ReceptionCast', 'scenePlannerV3PreferredAptPlacement', 'sanitizeScenePlannerV3AptArrivalPlan']) vm.runInContext(declaration(app, name), c);

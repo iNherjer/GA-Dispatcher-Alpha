@@ -167,7 +167,7 @@ test('cached environment access keeps exact target and expiry without any provid
  const facts=[{id:'surface',fact:'Wiese am Zielpunkt',scope:'target-environment',source:'recorded-osm'}],key=c.target.lat.toFixed(6)+','+c.target.lon.toFixed(6);let calls=0,writes=0;
  const cached=[[key,{facts,expires:Date.now()+60000}],['49.000000,8.000000',{facts:[{id:'wrong-target',fact:'Wald'}],expires:Date.now()+60000}],['47.000000,8.000000',{facts,expires:Date.now()-1}]];
  const env={window:{MissionPoiBriefingSharedCore:shared},localStorage:{getItem:()=>JSON.stringify(cached),setItem:()=>{writes++;}},fetch:()=>{calls++;throw Error('No requests allowed');}};
- vm.runInNewContext(fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
+ vm.runInNewContext(fs.readFileSync('mission-source-race-core.js','utf8')+'\n'+fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
  const api=env.window.MissionPoiBriefingSharedBrowser,enriched=await api.cachedEnvironment(c);
  assert.deepEqual(JSON.parse(JSON.stringify(enriched.environmentFacts)),facts);assert.equal(enriched.targetFacts[0].id,'surface');
  for(const lat of [47,46]){const missing={...c,target:{...c.target,lat}};assert.equal(await api.cachedEnvironment(missing),missing);}

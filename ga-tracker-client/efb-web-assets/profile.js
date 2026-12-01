@@ -7445,7 +7445,7 @@ window.vpBuildWeatherDebugReport = function () {
         var usage = (event === null || event === void 0 ? void 0 : event.usage) || {};
         var total = Number(usage.totalTokens || 0);
         var status = event !== null && event !== void 0 && event.status && event.status !== 'ok' ? `/${event.status}` : '';
-        return `${flattenText((event === null || event === void 0 ? void 0 : event.promptVersion) || '-', 28)}:${flattenText((event === null || event === void 0 ? void 0 : event.model) || '-', 24)}${status}${total ? ` ${total}t` : ''}`;
+        return `${flattenText((event === null || event === void 0 ? void 0 : event.promptVersion) || '-', 28)}:${flattenText((event === null || event === void 0 ? void 0 : event.model) || '-', 24)}${status}${total ? ` ${total}t` : ''}${Number(event === null || event === void 0 ? void 0 : event.durationMs) ? ` ${(event.durationMs / 1000).toFixed(1)}s` : ''}${event !== null && event !== void 0 && event.thinking ? ` think=${event.thinking}` : ''}`;
       });
       if (eventBits.length) lines.push(`- AI Usage Calls: ${eventBits.join(' | ')}`);
     }

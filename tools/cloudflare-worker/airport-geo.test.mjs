@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { AirportGeoStore, handleAirportGeo, validateAirportGeoContext, unpackAirportGeoContext, AIRPORT_GEO_STALE_MS, AIRPORT_GEO_LEASE_MS } from './airport-geo.mjs';
 
 // Echter aufbereiteter Platzkontext (EDTW) aus dem App-Kern, wie ihn die App hochlaedt.
-const core = fs.readFileSync(new URL('../../mission-arrival-core.js', import.meta.url), 'utf8');
+const core = fs.readFileSync(new URL('../../mission-source-race-core.js', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../../mission-arrival-core.js', import.meta.url), 'utf8');
 const c = vm.createContext({ window: {}, console, Map });
 vm.runInContext(core, c);
 const raw = JSON.parse(fs.readFileSync(new URL('../fixtures/arrival-edtw-osm-20261021.json', import.meta.url), 'utf8'));

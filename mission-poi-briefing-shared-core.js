@@ -250,6 +250,13 @@ function writerContext(context) {
     limitations:context.limitations};
 }
 
+// Finished positions for the target page, seen from the target. The story projection states the opposite
+// (target seen from the landmark); models turned it around wrongly when they had to invert it themselves.
+function pagePositions(context) {
+  const map=bindings(context);
+  return writerContext(context).facts.map(f=>({name:f.name,kind:f.kind,role:f.role,position:map[`${f.id}.location`]}));
+}
+
 // Factual wording is assembled from source records, never from model prose.
 // The model may choose orientation references; source limitations remain in the report metadata.
 function renderStructuredReport(selection, context) {
@@ -377,5 +384,5 @@ function formatReport(report) {
 function sourceSnapshot(c) {
  return {target:c.target,radiusM:c.radiusM,facts:c.facts,targetFacts:c.targetFacts||[],coverage:c.coverage||[],terrainEnvelope:c.terrainEnvelope||null,environmentFacts:c.environmentFacts||[]};
 }
-return {navigationInstructions,weatherInstructions,environmentQuery,environmentFacts,environmentProse,point,samePoint,relation,tileKeys,selectFacts,writerContext,renderStructuredReport,buildReport,prepareFlight,resolveWeather,formatReport,sourceSnapshot};
+return {navigationInstructions,weatherInstructions,environmentQuery,environmentFacts,environmentProse,point,samePoint,relation,tileKeys,selectFacts,writerContext,pagePositions,renderStructuredReport,buildReport,prepareFlight,resolveWeather,formatReport,sourceSnapshot};
 });

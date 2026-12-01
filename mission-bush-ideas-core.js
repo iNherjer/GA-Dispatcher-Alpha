@@ -51,7 +51,7 @@ function writerPrompt(idea,contract={}){
   .map(c=>({name:text(c?.name,120),gender:c?.gender==='female'?'female':'male'})).filter(c=>c.name).slice(0,8);
  return base
   +'\nBUSH-PICKUP-VOICE: Fülle passenger.pickupStory:{personName,role,exactWhere,whyThere,returnReason,boardingCue,departureCue} mit Voice-Ankern zur exakt gleichen Geschichte. Diese Felder sind keine neue Story, sondern die Basis für spätere PAX-Ansagen. personName und role sind identisch mit passenger.name und passenger.role. exactWhere: konkreter Wartepunkt am Zielstrip. whyThere: was die Person dort getan hat. returnReason: warum sie jetzt zurück muss. boardingCue und departureCue sind kurze Sätze der Person in Ich-Form beim Einsteigen und beim Abflug, je höchstens 260 Zeichen.'
-  +(names.length&&!idea.lockedPassenger?'\nBUSH-PICKUP-NAME: Setze passenger.name auf genau einen zur geplanten Person passenden vollständigen Namen aus NAME_CANDIDATES, halte gender konsistent und verwende denselben Namen in story. Die Liste ist nur eine Rotationshilfe; Rolle, Auftrag und Story kommen weiter aus BUSH_IDEA.storyFrame. NAME_CANDIDATES: '+JSON.stringify(names):'')+'\n';
+  +(names.length&&!idea.lockedPassenger?'\nBUSH-PICKUP-NAME: Nennt BUSH_IDEA.storyFrame die Person bereits beim Namen, bleibt dieser Name in passenger.name, pickupStory und story; fehlt ein Nachname, ergänze einen passenden. Nur wenn der Plan keinen Namen nennt, wähle genau einen zur geplanten Person passenden vollständigen Namen aus NAME_CANDIDATES. Halte gender konsistent und verwende überall denselben Namen. Die Liste ist nur eine Rotationshilfe; Rolle, Auftrag und Story kommen weiter aus BUSH_IDEA.storyFrame. NAME_CANDIDATES: '+JSON.stringify(names):'')+'\n';
 }
 
 function pickupStoryFrom(raw,passenger){

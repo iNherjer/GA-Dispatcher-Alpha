@@ -200,3 +200,7 @@ wird nicht erfunden. Diese letzte Rückfallebene ist weiterhin ungeprüft.
 Verifikation: 23 Arrival-/Flugbericht-Tests und Ground-Flow-Selbsttest bestanden,
 einschließlich beider Enden/Seiten, komplett blockierter Enden und fehlender
 OSM-Bahn mit vorhandenen Flugplatzmaßen. Keine neue Simulator-Abnahme.
+
+## Vorabruf und späte Antworten, 01.12.2026 (lokal)
+
+Ersetzt die Reihenfolge „zwei Overpass-Server nacheinander, danach Karte“: gestaffelt statt nacheinander, Vorabruf ab Zielwahl. Siehe [Mission Generation Speed](Mission%20Generation%20Speed.md).

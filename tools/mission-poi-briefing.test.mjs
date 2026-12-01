@@ -51,7 +51,7 @@ function browser(options={}) {
  getMissionAircraftCapabilitySnapshot:()=>({passengerCapacity:options.capacity??1}),
  normalizeMissionProposalChoice:x=>x,missionProposalCompactTarget:x=>x,missionProposalFormatRoute:()=>({label:'10 NM'}),
  fetchGeminiJsonWithFallback:async(prompt)=>{requests.push(prompt);return {parsed:await options.ai?.(prompt,requests.length)};}};
- vm.runInNewContext(fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),globals);
+ vm.runInNewContext(fs.readFileSync('mission-source-race-core.js','utf8')+'\n'+fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),globals);
  vm.runInNewContext(fs.readFileSync('mission-poi-briefing-browser.js','utf8'),globals);
  return {api:globals.window.MissionPoiBriefingBrowser,storage:s,requests};
 }

@@ -32,7 +32,7 @@ const env={window:{MissionFireBriefingCore:core,MissionFireSceneCore:scene,Missi
  const body=await response.json();report.usage=body.usageMetadata;report.raw=body.candidates?.[0]?.content?.parts?.[0]?.text||'';report.rawResponses=report.rawResponses||[];report.rawResponses.push(report.raw);save();
  const parsed=parser._missionParseJsonTextDetailed(report.raw);report.parseMode=parsed.mode;return {parsed:parsed.parsed};
 }};
-vm.runInNewContext(fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
+vm.runInNewContext(fs.readFileSync('mission-source-race-core.js','utf8')+'\n'+fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
  if(process.argv[3]){
  const recorded=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
  for(const [i,m]of (recorded.missions||[]).entries())core.remember(historyStore,'previous-probe-'+i,m.fireBriefing);

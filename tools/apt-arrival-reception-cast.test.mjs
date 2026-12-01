@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import { declaration } from './gemini-migration-harness.mjs';
 const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const sync = fs.readFileSync(new URL('../sync.js', import.meta.url), 'utf8');
-const arrivalCore = fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
+const arrivalCore = fs.readFileSync(new URL('../mission-source-race-core.js', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
 
 function appContext() {
   const c = vm.createContext({ window: {}, console, Map, Set });

@@ -29,7 +29,7 @@ const env={window:{MissionKnowledgeBriefingCore:core,MissionPoiBriefingSharedCor
  const body=await response.json();report.usage=body.usageMetadata;report.raw=body.candidates?.[0]?.content?.parts?.[0]?.text||'';report.rawResponses=report.rawResponses||[];report.rawResponses.push(report.raw);save();
  const parsed=parser._missionParseJsonTextDetailed(report.raw);report.parseMode=parsed.mode;return {parsed:parsed.parsed};
 }};
-vm.runInNewContext(fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
+vm.runInNewContext(fs.readFileSync('mission-source-race-core.js','utf8')+'\n'+fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
 vm.runInNewContext(fs.readFileSync('data/mission-scene-assets.js','utf8'),env);
 vm.runInNewContext(fs.readFileSync('mission-knowledge-briefing-browser.js','utf8'),env);
 const api=env.window.MissionKnowledgeBriefingBrowser,start={name:'Winzeln-Schramberg Airport',lat:48.27917,lon:8.42833};

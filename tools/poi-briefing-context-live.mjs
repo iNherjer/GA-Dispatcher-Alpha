@@ -28,7 +28,7 @@ const env={window:{MissionPoiBriefingCore:core,MissionPoiBriefingSharedCore:shar
  const body=await response.json();report.usage=body.usageMetadata;report.raw=body.candidates?.[0]?.content?.parts?.[0]?.text||'';save();
  const parsed=parser._missionParseJsonTextDetailed(report.raw);report.parseMode=parsed.mode;return {parsed:parsed.parsed};
 }};
-vm.runInNewContext(fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
+vm.runInNewContext(fs.readFileSync('mission-source-race-core.js','utf8')+'\n'+fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
  vm.runInNewContext(fs.readFileSync('mission-poi-briefing-browser.js','utf8'),env);
 const api=env.window.MissionPoiBriefingBrowser,start={name:'Winzeln-Schramberg Airport',lat:48.27917,lon:8.42833},dest={name:'Sommerbergtunnel',lat:48.28977,lon:8.17377};
 const c=await api.context(dest);report.context=c;

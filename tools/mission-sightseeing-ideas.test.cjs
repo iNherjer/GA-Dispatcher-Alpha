@@ -21,7 +21,10 @@ test('zero to three optional events use only selected facts and exact geo anchor
  for(const count of [0,1,2,3]){const narrativeEvents=places.slice(0,count).map((p,i)=>({intent:'Gedanke zum geplanten Besuch '+i,placeIds:[p.id],factIds:[p.facts[0].id],atPercent:20+i*25}));assert.equal(core.validate({...raw,narrativeEvents},input).narrativeEvents.length,count);}
  const geo={anchorId:places[0].id,lat:places[0].lat,lon:places[0].lon,radiusNm:2},e={intent:'Vorfreude',placeIds:['wiki-1'],factIds:['fact-1'],geo};
  assert.ok(core.validate({...raw,narrativeEvents:[e]},input));
- for(const patch of [{factIds:['fact-2']},{placeIds:['invented']},{geo:{...geo,lat:49.2}},{atPercent:20}])assert.equal(core.validate({...raw,narrativeEvents:[{...e,...patch}]},input),null);
+ for(const patch of [{factIds:['fact-2']},{placeIds:['invented']},{atPercent:20}])assert.equal(core.validate({...raw,narrativeEvents:[{...e,...patch}]},input),null);
+ // A named place supplies its own coordinates; a wrong copy is corrected, an unknown place stays rejected.
+ assert.equal(core.validate({...raw,narrativeEvents:[{...e,geo:{...geo,lat:49.2}}]},input).narrativeEvents[0].geo.lat,geo.lat);
+ assert.equal(core.validate({...raw,narrativeEvents:[{...e,geo:{...geo,anchorId:'fremd'}}]},input),null);
 });
 test('writer requires every selected place exactly once and rejects unresolved placeholders',()=>{
  const idea=core.validate(raw,input);assert.ok(core.prose(written,idea));

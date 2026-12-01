@@ -53,7 +53,7 @@ function _arrayWithHoles(r) { if (Array.isArray(r)) return r; }
   }, {
     'schalter': ['Switch', 'Turns AI missions on or off. Off means the app uses fixed local jobs.'],
     'api-key': ['API key', 'Optional provider keys for Gemini and OpenAI. The active provider decides which key is used for text and voice.'],
-    'provider-profil': ['Provider / Profile', 'Auto is normal operation, Economy prefers cheaper models, Quality prefers stronger text models. High Quality uses Gemini 3.5 Flash first for Gemini.'],
+    'provider-profil': ['Provider / Profile', 'Auto is normal operation. Fast & economical lets Gemini think less. Quality uses Gemini 3.8 Flash first and takes a little longer. The passenger voice stays fast either way.'],
     'kosten-grob': ['Rough cost', null],
     'status': ['Status', 'Shows whether the key was checked successfully last time.'],
     'sicherheit': ['Security', 'The key is only stored in this browser and is not written to your profile. Browser extensions or a compromised device can still read local data.']

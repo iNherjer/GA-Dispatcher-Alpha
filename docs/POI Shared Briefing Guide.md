@@ -121,3 +121,7 @@ Die zusätzlichen Seitenfelder werden im vorhandenen Profil-Writer über
 jeweils der bereits gewählte Shared-Kontext übergeben; der bestehende Wetter-
 und Aufgabenvertrag bleibt unverändert. Anschluss, Speicherung und Prüfung:
 [Gemeinsame Start- und Zielseiten](Mission%20Briefing%20Pages.md).
+
+## Vorabruf und späte Antworten, 01.12.2026 (lokal)
+
+Ersetzt die oben genannten Fristen (10/8 Sekunden): Overpass bis 45 s, OSM-Auszug ab 4 s daneben. Siehe [Mission Generation Speed](Mission%20Generation%20Speed.md).

@@ -5145,7 +5145,7 @@ window.vpBuildWeatherDebugReport = function() {
                     const usage = event?.usage || {};
                     const total = Number(usage.totalTokens || 0);
                     const status = event?.status && event.status !== 'ok' ? `/${event.status}` : '';
-                    return `${flattenText(event?.promptVersion || '-', 28)}:${flattenText(event?.model || '-', 24)}${status}${total ? ` ${total}t` : ''}`;
+                    return `${flattenText(event?.promptVersion || '-', 28)}:${flattenText(event?.model || '-', 24)}${status}${total ? ` ${total}t` : ''}${Number(event?.durationMs) ? ` ${(event.durationMs / 1000).toFixed(1)}s` : ''}${event?.thinking ? ` think=${event.thinking}` : ''}`;
                 });
             if (eventBits.length) lines.push(`- AI Usage Calls: ${eventBits.join(' | ')}`);
         }

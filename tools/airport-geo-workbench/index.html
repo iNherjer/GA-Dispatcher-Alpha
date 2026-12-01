@@ -64,6 +64,7 @@ window.wbRole = 'charter_pickup';
 window.normalizeAptArrivalRole = () => ({ role: window.wbRole, personRole: 'person.ground_crew', vehicleRole: window.wbRole === 'cargo_handoff' ? 'vehicle.van' : 'vehicle.car' });
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="/core/mission-source-race-core.js"></script>
 <script src="/core/mission-arrival-core.js"></script>
 <script>
 // Kandidaten aus pickAptArrivalOsmPlacement().alternates; plannerMax wie app.js (Planer-Kontext).

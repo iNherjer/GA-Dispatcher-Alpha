@@ -963,10 +963,12 @@
     'settings.dispatcher.title': 'AI Dispatcher',
     'settings.dispatcher.help': 'Help for the AI dispatcher',
     'settings.dispatcher.profile': 'Profile',
-    'settings.dispatcher.profileEconomy': 'Economy',
+    'settings.dispatcher.profileEconomy': 'Fast & economical',
     'settings.dispatcher.profileQuality': 'Quality',
     'settings.dispatcher.aiOnOff': 'AI on/off',
     'settings.dispatcher.geminiKeyPlaceholder': 'Optional. Empty = local database',
+    'settings.dispatcher.geminiKeyLink': 'Get or manage your key in Google AI Studio',
+    'settings.dispatcher.openaiKeyLink': 'Get or manage your key at OpenAI',
     // Settings > Pilot identity & sync
     'settings.pilot.help': 'Help for pilot identity and sync',
     'settings.pilot.idPlaceholder': 'Pilot ID',

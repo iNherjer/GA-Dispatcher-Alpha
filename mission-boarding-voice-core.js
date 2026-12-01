@@ -10,8 +10,8 @@
     var TRAINING_DOMAINS = /^(training|club_training_basic|club_training_advanced)$/;
     var GEMINI_TEXT_MODELS = Object.freeze([
         'gemini-3-flash-preview',
-        'gemini-2.5-flash',
-        'gemini-2.5-flash-lite'
+        'gemini-3.6-flash',
+        'gemini-3.5-flash-lite'
     ]);
     var OPENAI_TEXT_MODELS = Object.freeze(['gpt-5.4', 'gpt-5.4-mini']);
     var GEMINI_TTS_MODELS = Object.freeze([

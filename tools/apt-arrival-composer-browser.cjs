@@ -13,7 +13,7 @@ for(const el of fixture.elements){
 const xml=`<osm version="0.6">${nodes.join('')}${ways.join('')}</osm>`;
 app.whenReady().then(async()=>{
  const server=http.createServer((req,res)=>{
-  if(req.url==='/core.js'){res.setHeader('Content-Type','text/javascript');res.end(fs.readFileSync('mission-arrival-core.js'));return;}
+  if(req.url==='/core.js'){res.setHeader('Content-Type','text/javascript');res.end(fs.readFileSync('mission-source-race-core.js') + '\n' + fs.readFileSync('mission-arrival-core.js'));return;}
   if(req.url==='/map.xml'){res.setHeader('Content-Type','application/xml');res.end(xml);return;}
   res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><script src="/core.js"></script>');
  });

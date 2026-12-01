@@ -6,7 +6,7 @@ import { declaration } from './gemini-migration-harness.mjs';
 // POI-Zielkontext wie die Flughafen-Ankunft gehaertet (19.11.2026): zwei Overpass-Server, gemeinsame
 // Pause nach Fehlern, OSM-Karte als Ersatz fuer alle POI-Missionen, Orientierungspunkte zuletzt.
 const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const core = fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
+const core = fs.readFileSync(new URL('../mission-source-race-core.js', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
 const constLine = name => app.match(new RegExp(`const ${name} = [^\\n]+`))[0];
 const res = (status, body = '') => ({ ok: status >= 200 && status < 300, status, json: async () => JSON.parse(body), text: async () => body });
 

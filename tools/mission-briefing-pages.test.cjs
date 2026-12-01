@@ -145,3 +145,39 @@ test('unavailable Wiki and own-data-only context show a short note, not a second
  assert.equal(f.els.wikiDestDescText.textContent,'Für diesen Platz liegen derzeit keine weiterführenden Ortsinformationen vor.');
  assert.equal(f.els.airportFlightBriefing.hidden,true);
 });
+
+test('POI page prompt names the task but never carries persons, story seeds, greetings or cargo templates', () => {
+ const core=require('../mission-airport-information-core.js');
+ const shared=require('../mission-poi-briefing-shared-core.js');
+ const c={target:{name:'Ziel',lat:48,lon:8},facts:[],targetFacts:[],environmentFacts:[],coverage:[],supplements:[],terrain:{status:'missing'}};
+ const scope=globalThis.MissionPoiBriefingSharedCore;globalThis.MissionPoiBriefingSharedCore=shared;
+ try{
+  const prompt=core.pagesPrompt({profile:{id:'media_photo',label:'Foto/Film',taskDomain:'media_photo',roleProfile:'media_observer_v1',personas:[{name:'Vorlage Eins',storySeed:'VORLAGE_SEED',greetingText:'VORLAGE_GRUSS'}],greetingText:'VORLAGE_GRUSS',cargoPool:['VORLAGE_FRACHT'],storyCue:'VORLAGE_CUE'}},c);
+  assert.match(prompt,/"id":"media_photo"/);assert.match(prompt,/POI-ZIELSEITE/);
+  assert.doesNotMatch(prompt,/Vorlage Eins|VORLAGE_/);
+ }finally{globalThis.MissionPoiBriefingSharedCore=scope;}
+});
+
+test('both directions of one runway are one strip in texts; parallel and different runways stay separate', () => {
+ const core=require('../mission-airport-information-core.js');
+ const c=rows=>core.context({ident:'EDTQ',name:'Pattonville',lat:48.86,lon:9.22,elevation:919,runways:rows});
+ const r=(designator,length=672)=>({designator,length,width:20,surface:'Asphalt'});
+ const one=c([r('10'),r('28')]);
+ assert.match(core.fallback(one).flightBriefing,/Piste 10\/28, 672 m/);assert.doesNotMatch(core.fallback(one).flightBriefing,/Piste 28/);
+ assert.equal(one.airport.runways.length,2,'stored rows unchanged');
+ assert.match(core.fallback(c([r('10L'),r('28R'),r('10R'),r('28L')])).flightBriefing,/10L\/28R.*10R\/28L/);
+ assert.match(core.fallback(c([r('10'),r('28',500)])).flightBriefing,/Piste 10,.*Piste 28,/);
+ assert.match(core.fallback(c([r('14/32')])).flightBriefing,/Piste 14\/32/);
+});
+test('thin airfield data asks for at most three sentences; a local source binds the text to its facts', () => {
+ const core=require('../mission-airport-information-core.js'),a={ident:'EDTQ',name:'Pattonville',lat:48.86,lon:9.22,elevation:919,runways:[{designator:'10',length:672,width:20,surface:'Asphalt'}]};
+ const thin=core.pagesPrompt({airportInfoContext:core.context(a),departureAirportInfoContext:core.context(a)});
+ assert.match(thin,/höchstens drei kurze Sätze/);assert.doesNotMatch(thin,/üblicherweise 500/);
+ const rich=core.pagesPrompt({airportInfoContext:core.context(a,{wiki:{id:'wikipedia',kind:'wikipedia',extract:'Quelle.'}})});
+ assert.match(rich,/Eintrag in usedFacts/);assert.doesNotMatch(rich,/höchstens drei kurze Sätze/);
+});
+test('target page gets finished positions seen from the target', () => {
+ const shared=require('../mission-poi-briefing-shared-core.js'),c=require('./fixtures/poi-briefing-replay.json').cases[0];
+ const rows=shared.pagePositions(c),story=shared.writerContext(c);
+ assert.equal(rows.length,story.facts.length);assert.ok(rows.every(x=>/ des Ziels$/.test(x.position)));
+});

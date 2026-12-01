@@ -1,0 +1,41 @@
+# Missionserzeugung: Tempo und Messung
+
+Stand 01.12.2026, Web v2572 auf Alpha. Ausgangspunkt `2e5fc4fc4`.
+
+## Grundsatz
+Langsame Kartenserver werden nicht früher aufgegeben. Sie werden früher gefragt (sobald das Ziel feststeht), laufen während der KI-Zeit weiter (bis 45 s statt 9–10 s) und ein Ersatz startet daneben. Eine spätere volle Antwort ersetzt den Ersatz.
+
+- `mission-source-race-core.js`: gestaffelte Quellen. `level 0` = volle Antwort, höher = Ersatz. `need({minAgeMs,minWaitMs})` entscheidet je Verbraucher, wie lange gewartet wird; `onBetter`/`finished` liefern späte Antworten.
+- Ankunft (`mission-arrival-core.js`): `prefetchAptArrivalGeoContext` nach der Zielwahl. Overpass sofort, zweiter Server nach 4 s, OSM-Karte nach 6 s (bei Fehlern sofort). Nur die beste Antwort geht in den gemeinsamen Platzvorrat. Späte Overpass-Antwort: Sitzungsspeicher, Vorrat und `adoptLateMissionArrivalGeo` (nur unberührter Entwurf, nur bei geprüftem Platz). Ein gescheiterter Vorabruf verbraucht nicht den eigentlichen Versuch.
+- POI-Umgebung (`mission-poi-briefing-shared-browser.js`): `prefetch`, paralleles Laden, gemeinsamer Kontext 90 s. Je Strang: Idee mit dem, was da ist; Writer bekommt die bis dahin beste Antwort; `adoptLate` ergänzt den Lagebericht, wenn Overpass während des Writers antwortet. Es kommen nur Fakten hinzu, zitierte verschwinden nie.
+- POI-Zielkontext (`fetchMissionTargetGeoContext`): gleiche Staffelung, späte Antwort im Zwischenspeicher.
+- SAR-Suchflächen (`geometry()` in `mission-sar-briefing-browser.js`) unverändert.
+
+## Messen
+- Diagnosebericht: `AI Usage Calls` zeigt Dauer, Tokens und Denk-Tokens je Gemini-Abruf; `dispatchPerf` enthält `writer_strand`, `poi_context`, `poi_environment`; `gaAptArrivalGeoOrigin` und `gaMissionGeoTrace` zeigen die Server.
+- `tools/mission-generation-benchmark.mjs`: ganze Mission in der echten App. `--live` (Key aus `key.env.local`, 3–4 Abrufe) oder `--replay` (kostenlos, gleiche KI-Antworten und -Zeiten), `--ref=<sha>` für den Vorher-Stand, `--osm=real|fast|late|slow|down`. Cloud-Schreibzugriffe und Platzvorrat sind gesperrt.
+- Berichte: `analysis/mission-generation-benchmark-20261201/`.
+
+| Bis Text lesbar (gleiche KI-Antworten) | vorher | nachher |
+| --- | --- | --- |
+| POI Foto, Overpass antwortet nie | 35,4 s | 30,6 s |
+| POI Foto, Overpass nach 20 s | 35,3 s | 27,4 s |
+| Charter, Overpass antwortet nie | 52,6 s | 34,0 s |
+| Charter, Overpass nach 20 s | 53,0 s | 32,4 s (volle Daten statt Karte) |
+| Bush Pickup, Overpass antwortet nie | 58,5 s | 39,9 s |
+| Bush Pickup, Overpass nach 20 s | 59,5 s | 38,4 s (volle Daten statt Karte) |
+
+## Denkstufe (vorbereitet, aus)
+Die App setzt keine Denkstufe; es gilt der Google-Standard des Modells. Testschalter `localStorage.ga_ai_thinking_test` (`low` oder z. B. `charter:low,mission-writer:low`); ohne Eintrag bleibt die Anfrage unverändert. Vergleich mit identischen Prompts und verdeckten Texten: `tools/mission-thinking-compare.mjs` (ohne `--live` nur Vorschau der Abrufzahl).
+
+Tests: `tools/mission-source-race.test.mjs`, `tools/apt-arrival-geo-fetch.test.mjs`, `tools/mission-target-geo-fetch.test.mjs`, `tools/mission-poi-briefing*.test.*`.
+
+## Entscheidung 01.12.2026
+
+`low` wird nicht eingesetzt (Vergleich mit 21 Abrufen: Beispieltext übernommen, dünner Bush-Plan, Namensfehler). `medium` ist offen. Beim Vergleich gefunden und lokal behoben: Bush-Pickup verwarf die Person des Writers, weil „0 PAX am Start“ als Mission ohne Passagier galt (`sanitizeMissionWriterV5Payload`); Test `tools/bush-idea-writer-wiring.test.mjs`.
+
+## Web v2572: Stand für den Testerlauf
+- Profile: Auto = 3 Flash (Anfrage unverändert, high). Schnell & sparsam = 3 Flash, `low` nur für `charter-v1`, `bush-narrative-v1`, `ground-visual-*`, sonst `medium`. Qualität = 3.8 Flash `medium`. High Quality ging in Qualität auf. Passagierstimme und Szenenplaner hängen nicht am Textprofil.
+- Prompts ohne Beispiele und ohne unbelegte fliegerische Angaben, siehe [Entwurf](Prompt%20Examples%20Rewrite%20Draft%202026-12-01.md).
+- Live verglichen: nur Charter, Bush-Personenabholung und POI-Foto (POI nur Auto). Nicht geprüft: Simulator/3D, Safari, Vorschlagsmodus je Strang, POI-Szene beim Annehmen, übrige Stränge als ganze Mission.
+- Bekannt: Sie/Du gemischt (Charter), vereinzelt Wertungen im Platztext bei Schnell & sparsam, häufige Nachnamen, Gast ohne Nachname, Quad als Abholfahrzeug.

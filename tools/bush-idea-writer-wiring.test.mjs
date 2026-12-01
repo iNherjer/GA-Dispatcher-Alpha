@@ -14,7 +14,7 @@ const storedWriterAnswer = JSON.parse(report.requests[1].rawResponseText);
 
 const files = ['datenbank.js','missions.js','data/mission-scene-assets.js','mission-private-context-core.js','mission-private-outing-core.js','mission-private-episode-v6.js','mission-poi-briefing-shared-core.js','mission-private-return-core.js','mission-definition-core.js','mission-variety-core.js','mission-arrival-core.js','mission-runtime-core.js','mission-cargo-core.js','mission-poi-chain.js','map-route-edit-core.js','map-navigation-geometry.js','map-navigation-client.js','map-live-presentation.js','sync.js','aircraft-mission-capability-core.js','aircraft-mission-profile-core.js','airport-weather.js','mission-airport-information-core.js','mission-airport-information-browser.js','mission-environment-core.js','mission-environment-browser.js','mission-bush-narrative-core.js','mission-bush-ideas-core.js','mission-bush-narrative-browser.js','mission-bush-pickup-voice-core.js','mission-bush-execution-core.js','app.js'];
 
-async function run(ideaOn, answer = storedWriterAnswer) {
+async function run(ideaOn, answer = storedWriterAnswer, change = null) {
     const {context} = setupContext(20261118);
     context.console = {log() {}, info() {}, debug() {}, warn() {}, error() {}};
     context.fetch = async () => { throw Error('network blocked in test'); };
@@ -22,6 +22,7 @@ async function run(ideaOn, answer = storedWriterAnswer) {
     initUiForRun(context, 'bush:all+bush_pickup_strip', {pipelineV4: true, apiKey: 'TEST_ONLY'});
     context.localStorage.setItem('ga_bush_idea_v1', ideaOn ? 'on' : 'off');
     context.__contract = JSON.parse(JSON.stringify(report.contract));
+    if (change) change(context.__contract);
     context.__answer = JSON.parse(JSON.stringify(answer));
     context.__prompts = [];
     return vm.runInContext(`(async()=>{
@@ -85,4 +86,13 @@ assert.equal(fieldRun.mission.passenger.pickupStory.personName, answer.passenger
 same(fieldRun.mission._missionWriterV4Debug.bushIdea.diagnostics, []);
 
 // A non-pickup profile with the switch on sends the identical writer prompt.
+// Real dispatch counts the empty outbound leg (0 PAX at start); the stored fixture carried 1 and hid the loss of the person.
+const emptyOutbound = await run(true, withFields, c => { c.passengerCount = 0; c.paxText = '0 PAX am Start · 1 PAX Pickup'; });
+assert.equal(emptyOutbound.mission.passenger?.name, answer.passenger.name, 'the guest boarding at the strip is kept');
+assert.equal(emptyOutbound.mission.passenger.pickupStory.personName, answer.passenger.name);
+assert.match(emptyOutbound.prompt, /Nur wenn der Plan keinen Namen nennt/);
+// Any other mission with 0 PAX stays without a person.
+const noGuest = await run(true, withFields, c => { c.passengerCount = 0; c.profile = {...c.profile, id: 'bush_supply_strip', taskDomain: 'bush_supply'}; });
+assert.equal(noGuest.mission.passenger, null);
+
 console.log('bush-idea writer wiring test passed', JSON.stringify({old: {name: oldRun.mission.passenger.name, title: oldRun.mission.t}, idea: {name: ideaRun.mission.passenger.name, title: ideaRun.mission.t}}));

@@ -73,7 +73,8 @@ test('KI Geo-Ereignis muss an belegte Koordinate gebunden sein',()=>{
  const geo={anchorId:'destination',lat:49,lon:8,radiusNm:5};
  const idea=core.validate({...raw,narrativeEvents:[{geo,intent:'Ankunftsumgebung'}]},input);
  assert.ok(idea);assert.equal(idea.narrativeEvents[0].geo.anchorId,'destination');
- assert.equal(core.validate({...raw,narrativeEvents:[{geo:{...geo,lat:48.8},intent:'x'}]},input),null);
+ // A named anchor supplies its own coordinates (01.12.2026); a wrong copy must not cost all proposals.
+ assert.equal(core.validate({...raw,narrativeEvents:[{geo:{...geo,lat:48.8},intent:'x'}]},input).narrativeEvents[0].geo.lat,49);
  assert.equal(core.validate({...raw,narrativeEvents:[{geo:{...geo,anchorId:'invented'},intent:'x'}]},input),null);
 });
 test('Erzählerische Sidequests verändern weder Flugauftrag noch Manifest-Pflichten',()=>{

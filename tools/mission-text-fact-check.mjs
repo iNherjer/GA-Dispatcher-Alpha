@@ -1,0 +1,50 @@
+// Checks recorded Gemini answers against the facts in their own prompt. No network, no key.
+//   node tools/mission-text-fact-check.mjs report.json [more.json] (benchmark or thinking-compare reports; prompts via --prompts=a.json,b.json)
+// Flags are hints for a human reader: the checker proves neither correctness nor quality.
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const DIR = { nord: 'N', nördlich: 'N', norden: 'N', nordöstlich: 'NO', nordosten: 'NO', östlich: 'O', osten: 'O', südöstlich: 'SO', südosten: 'SO', südlich: 'S', süden: 'S', südwestlich: 'SW', südwesten: 'SW', westlich: 'W', westen: 'W', nordwestlich: 'NW', nordwesten: 'NW' };
+const OPP = { N: 'S', NO: 'SW', O: 'W', SO: 'NW', S: 'N', SW: 'NO', W: 'O', NW: 'SO' };
+// Statements about an airfield or the flight that need a source in the prompt.
+const CLAIMS = [['Hochplateau|Plateau', 'Platzlage'], ['Heuberg', 'Platzlage'], ['Militär', 'Platzgeschichte'], ['Lärmschutz|Lärmvermeid|Lärmbelast', 'örtliches Verfahren'], ['Platzrunde', 'örtliches Verfahren'], ['Thermik|thermisch', 'Wetter'], ['Verkehrslandeplatz', 'Platzart'], ['unkontrolliert', 'Platzart'], ['Geschäftsreise', 'Platznutzung'], ['Eigenversorgung', 'Platzausstattung'], ['dicht besiedelt', 'Platzlage'], ['Hügelland', 'Gelände'], ['Einrichtungen zur Flugvorbereitung', 'Platzausstattung'], ['Vorwärm', 'Technik']];
+const norm = v => String(v).replace(/ /g, ' ');
+const esc = v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function check(prompt, text) {
+  const flags = [];
+  let data; try { data = JSON.parse(text.replace(/^```(?:json)?\s*/, '').replace(/\s*```\s*$/, '')); } catch { return [{ kind: 'json', detail: 'kein gültiges JSON' }]; }
+  const strings = []; (function walk(v, path) { if (typeof v === 'string') strings.push([path, norm(v)]); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, Array.isArray(v) ? path : (path ? path + '.' : '') + k); })(data, '');
+  const source = norm(prompt), known = new Set([...source.matchAll(/"([A-Za-z0-9_.-]+)":/g)].map(m => m[1]).concat([...source.matchAll(/\[\[([^\[\]]+)\]\]/g)].map(m => m[1])));
+  const numbers = new Set([...source.matchAll(/\d+(?:[.,]\d+)?/g)].map(m => Number(m[0].replace(',', '.'))));
+  // Where each landmark lies, seen from the target (positionReference states the opposite: the target seen from the landmark).
+  const place = new Map();
+  for (const m of source.matchAll(/"(f\d+)\.targetLocation":"etwa [\d,.]+ k?m ([a-zäöü]+) von (?:der |dem )?([^"]+)"/g)) if (DIR[m[2]]) place.set(m[3].replace(/^(?:Straßenbrücke|Ort) /, ''), OPP[DIR[m[2]]]);
+  for (const [path, s] of strings) {
+    for (const m of s.matchAll(/\[\[([^\[\]]+)\]\]/g)) if (!known.has(m[1])) flags.push({ kind: 'platzhalter', path, detail: m[0] });
+    if (/evidence|memory|betweenFlights|sourceId|usedFacts|statement/i.test(path)) continue;
+    for (const m of s.matchAll(/(\d+(?:[.,]\d+)?)\s?(ft|Fuß|NM|km|Meter|m|kt|Knoten|°C|lbs)(?![A-Za-zäöü])/g)) {
+      const v = Number(m[1].replace(',', '.'));
+      if (![...numbers].some(n => Math.abs(n - v) <= Math.max(0.051, Math.abs(v) * 0.011))) flags.push({ kind: 'zahl', path, detail: m[0] });
+    }
+    if (!/idea|Event|events|intent|memory|persona/i.test(path)) for (const [pattern, what] of CLAIMS) { const m = s.match(new RegExp(`[^.]*(?:${pattern})[^.]*\\.?`, 'i')); if (m && !new RegExp(pattern, 'i').test(source)) flags.push({ kind: 'fliegerisch', path, detail: `${what}: ${m[0].trim().slice(0, 140)}` }); }
+    for (const [name, side] of place) {
+      const words = Object.keys(DIR).sort((a, b) => b.length - a.length).join('|');
+      const near = s.match(new RegExp(`${esc(name)}\\s*(?:\\(|,|etwa|ca\\.|rund|liegt|im|\\d|km|m|\\s)*[\\d,.]*\\s*(?:km|m|Meter)?\\s*(?:im\\s+)?(${words})(?![a-zäöü])`, 'i'));
+      if (near && DIR[near[1].toLowerCase()] !== side && !/Ziel liegt/i.test(s.slice(Math.max(0, near.index - 40), near.index))) flags.push({ kind: 'richtung', path, detail: `${near[0].trim()} (richtig: ${side})` });
+    }
+  }
+  const pax = data.passenger?.name?.split(/\s+/)[0];
+  if (pax && typeof data.story === 'string' && !data.story.includes(pax)) flags.push({ kind: 'person', path: 'story', detail: `${data.passenger.name} kommt in story nicht vor` });
+  return flags;
+}
+export const answerText = response => { try { return (JSON.parse(response).candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''); } catch { return ''; } };
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const prompts = new Map();
+  for (const f of (process.argv.find(x => x.startsWith('--prompts='))?.slice(10) || '').split(',').filter(Boolean)) { const r = JSON.parse(fs.readFileSync(f, 'utf8')); r.requests.filter(q => q.kind === 'gemini' && q.status === 200 && !q.key.includes('Scene Composer')).forEach((q, i) => prompts.set(`${r.case} #${i + 1}`, q.prompt)); }
+  const total = {};
+  for (const f of process.argv.slice(2).filter(x => !x.startsWith('--'))) {
+    const r = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const rows = r.rows ? r.rows.filter(x => x.text).map(x => [x.id, x.level || x.model, prompts.get(x.id) || '', x.text]) : r.requests.filter(q => q.kind === 'gemini' && q.status === 200 && !q.key.includes('Scene Composer')).map((q, i) => [`${r.case} #${i + 1}`, r.ref ? 'before' : 'after', q.prompt, answerText(q.response)]);
+    for (const [id, variant, prompt, text] of rows) for (const x of check(prompt, text)) { (total[variant] ??= {})[x.kind] = (total[variant][x.kind] || 0) + 1; console.log(`${id} | ${variant} | ${x.kind} | ${x.path} | ${x.detail}`); }
+  }
+  console.log(JSON.stringify(total));
+}

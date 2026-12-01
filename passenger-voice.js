@@ -1189,11 +1189,12 @@ function _paxTrackerVoiceEffectId(effectKey, text, speaker = null) {
 }
 
 function _paxAiTextModels(provider = _getAiProvider()) {
+    if (typeof window.getAiVoiceTextModelCandidates === 'function') return window.getAiVoiceTextModelCandidates(provider);
     if (typeof window.getAiTextModelCandidates === 'function') return window.getAiTextModelCandidates(provider);
     return [
         ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
-        ['gemini-2.5-flash', 'Gemini 2.5 Flash', 'flash'],
-        ['gemini-2.5-flash-lite', 'Gemini 2.5 Flash Lite', 'lite']
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash'],
+        ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'lite']
     ];
 }
 

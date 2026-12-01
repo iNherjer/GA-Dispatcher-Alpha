@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { declaration } from './gemini-migration-harness.mjs';
 // Real OSM geometry of two small GA fields (captured 21.10.2026). Both have
 // mapped aprons and hangars; an arrival scene must never fall back there.
-const core = fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
+const core = fs.readFileSync(new URL('../mission-source-race-core.js', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
 const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`fixtures/${name}`, import.meta.url), 'utf8'));
 function airport(file, dest) {

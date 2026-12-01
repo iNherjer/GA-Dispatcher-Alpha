@@ -912,9 +912,8 @@
                 <span data-i18n="settings.dispatcher.profile">Profil</span>
                 <select id="aiModelProfileSelect" onchange="saveAiModelProfile(this.value)">
                     <option value="auto">Auto</option>
-                    <option value="economy" data-i18n="settings.dispatcher.profileEconomy">Sparsam</option>
-                    <option value="quality" data-i18n="settings.dispatcher.profileQuality">Qualitaet</option>
-                    <option value="high_quality">High Quality</option>
+                    <option value="economy" data-i18n="settings.dispatcher.profileEconomy">Schnell &amp; sparsam</option>
+                    <option value="quality" data-i18n="settings.dispatcher.profileQuality">Qualität</option>
                 </select>
             </label>
             <div class="ai-enable-field"><span data-i18n="settings.dispatcher.aiOnOff">KI an/aus</span>
@@ -927,11 +926,13 @@
         <input type="text" style="display:none;" aria-hidden="true" autocomplete="username">
         <div id="aiKeyGemini" class="ai-provider-key">
         <label class="ai-key-field" for="apiKeyInput">Gemini API-Key</label>
+        <a class="ai-key-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" data-i18n="settings.dispatcher.geminiKeyLink">Key in Google AI Studio holen oder verwalten</a>
         <input type="password" id="apiKeyInput" placeholder="Optional. Leer = Lokale Datenbank" data-i18n-placeholder="settings.dispatcher.geminiKeyPlaceholder" onchange="saveApiKey(true, 'gemini')" autocomplete="new-password">
         <div id="apiKeyStatus" style="font-size:11px; margin-top:6px; color:#888;" aria-live="polite" data-i18n-initial>Noch nicht geprueft.</div>
         </div>
         <div id="aiKeyOpenai" class="ai-provider-key" hidden>
         <label class="ai-key-field" for="openAiApiKeyInput">OpenAI API-Key</label>
+        <a class="ai-key-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" data-i18n="settings.dispatcher.openaiKeyLink">Key bei OpenAI holen oder verwalten</a>
         <input type="password" id="openAiApiKeyInput" placeholder="Optional. sk-..." data-i18n-placeholder="a11y.008" onchange="saveApiKey(true, 'openai')" autocomplete="new-password">
         <div id="openAiApiKeyStatus" style="font-size:11px; margin-top:6px; color:#888;" aria-live="polite" data-i18n-initial>Noch nicht geprueft.</div>
         </div>
@@ -2919,7 +2920,8 @@
 <script defer src="mission-charter-events-core.js?v=luggage-rank-20261116-01"></script>
 <script defer src="mission-charter-browser.js?v=recap-tolerant-20261118-01"></script>
 <script defer src="mission-poi-briefing-shared-core.js?v=20260929-01"></script>
-<script defer src="mission-poi-briefing-shared-browser.js?v=cached-idea-20261009-01"></script>
+<script defer src="mission-source-race-core.js?v=source-race-20261201-01"></script>
+<script defer src="mission-poi-briefing-shared-browser.js?v=source-race-20261201-01"></script>
 <script defer src="mission-news-briefing-core.js?v=person-gender-20261113-01"></script>
 <script defer src="mission-news-briefing-browser.js?v=quota-20261007-02"></script>
 <script defer src="mission-poi-followup-narrative-core.js?v=shared-writer-20261010-02"></script>
@@ -2962,7 +2964,7 @@
 <script defer src="mission-private-return-core.js?v=luggage-rank-20261116-01"></script>
 <script defer src="mission-definition-core.js?v=role-from-idea-20261115-01"></script>
 <script defer src="mission-variety-core.js?v=bush-adventure-ground-20260615-01"></script>
-<script defer src="mission-arrival-core.js?v=geo-gzip-20261116-01"></script>
+<script defer src="mission-arrival-core.js?v=source-race-20261201-01"></script>
 <script defer src="mission-location-core.js?v=mission-location-20260818-01"></script>
 <script defer src="mission-runtime-core.js?v=mission-location-20260818-01"></script>
 <script defer src="mission-transfer-core.js?v=1"></script>

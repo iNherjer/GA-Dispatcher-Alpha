@@ -30,7 +30,9 @@ test('production V4 planner applies Bush basis only to Bush; APT/POI prompt byte
  for(const mode of ['apt','poi','bush']){
   for(const compact of [false,true]){
    context.__draft={mode};context.__bundle={};context.__options={compact};
-   const before=vm.runInContext('beforePrompt(__draft,__bundle,__options)',context),after=vm.runInContext('_missionPipelineV4Prompt(__draft,__bundle,__options)',context);
+   // Authorized 01.12.2026: local facts only from supplied data, no story examples in the club rule.
+   const ruleOf=text=>text.split('\n').filter(l=>!/^5\. |^9f\. |"localFacts"|"operationalDetails"/.test(l.trim())).join('\n');
+   const before=ruleOf(vm.runInContext('beforePrompt(__draft,__bundle,__options)',context)),after=ruleOf(vm.runInContext('_missionPipelineV4Prompt(__draft,__bundle,__options)',context));
    if(mode==='bush'){assert.notEqual(after,before);assert.ok(after.includes('BUSH_SOURCE_BASIS'));}else assert.equal(after,before);
   }
  }

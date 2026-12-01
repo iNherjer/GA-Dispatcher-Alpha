@@ -6,7 +6,9 @@
  'use strict';
  const narrativeContract='Die Hauptaufgabe bleibt der Flug zum Zielplatz mit den bereits festgelegten Missionsbedingungen. Optionale Sidequests sind ausschließlich ergänzende Voice-Erzählmomente des mitfliegenden Kollegen. Persönliche und fachliche Beteiligung sowie technische Tätigkeiten dürfen die Geschichte tragen, ohne eine eigene überprüfbare Aufgabe zu werden. Entwickle sie frei aus Anlass, Personen und verfügbarer Umgebung. Sie verlangen keine Aktion oder Bestätigung des Piloten, ändern weder Route noch Manifest und haben keinen Einfluss auf Erfolg oder Abschluss. Ihr Auslassen ist folgenlos. Keine Aufgabenliste, Erledigt-Meldung oder neue Erfolgskontrolle erzeugen. Fiktive persönliche Erzählung ist erlaubt; reale Orts-, Wetter-, Funk- und Messbefunde bleiben an vorhandene Fakten gebunden.';
 
- function events(raw){
+ // anchors (id, lat, lon): a named anchor supplies its own coordinates; the model only has to name it.
+ // An unknown name stays as written and is rejected by the strand's own check.
+ function events(raw,anchors=null){
   if(raw==null)return [];
   if(!Array.isArray(raw)||raw.length>3)return null;
   const result=[];
@@ -19,7 +21,8 @@
     if(typeof e.atPercent!=='number'||!Number.isFinite(e.atPercent)||e.atPercent<=0||e.atPercent>=100)return null;
     result.push({id:'route-story-'+i,atPercent:e.atPercent,intent:e.intent.trim()});
    }else{
-    const g=e.geo;
+    const known=Array.isArray(anchors)?anchors.find(a=>a&&a.id===e.geo.anchorId&&Number.isFinite(a.lat)&&Number.isFinite(a.lon)):null;
+    const g=known?{...e.geo,lat:known.lat,lon:known.lon}:e.geo;
     if(!g||!Number.isFinite(g.lat)||Math.abs(g.lat)>90||!Number.isFinite(g.lon)||Math.abs(g.lon)>180||!Number.isFinite(g.radiusNm)||g.radiusNm<=0||g.radiusNm>50)return null;
     result.push({id:'route-story-'+i,geo:{lat:g.lat,lon:g.lon,radiusNm:g.radiusNm,...(typeof g.anchorId==='string'?{anchorId:g.anchorId}: {})},intent:e.intent.trim()});
    }

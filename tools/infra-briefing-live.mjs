@@ -33,7 +33,7 @@ const env={window:{MissionInfraBriefingCore:core,MissionPoiBriefingSharedCore:sh
  const body=await response.json();report.usage=body.usageMetadata;report.raw=body.candidates?.[0]?.content?.parts?.[0]?.text||'';report.rawResponses=report.rawResponses||[];report.rawResponses.push(report.raw);save();
  const parsed=parser._missionParseJsonTextDetailed(report.raw);report.parseMode=parsed.mode;return {parsed:parsed.parsed};
 }};
-vm.runInNewContext(fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
+vm.runInNewContext(fs.readFileSync('mission-source-race-core.js','utf8')+'\n'+fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
  vm.runInNewContext(fs.readFileSync('mission-infra-briefing-browser.js','utf8'),env);
 const api=env.window.MissionInfraBriefingBrowser,start={name:'Winzeln-Schramberg Airport',lat:48.27917,lon:8.42833},dest=alternateTarget||{name:'Sommerbergtunnel',lat:48.28977,lon:8.17377,poiCategory:'road'};
 const choices=await api.choices([dest],{start,selectedPoiCategory:'road'});report.target=dest;report.alternateTargetWithoutWeatherOrEnvironment=!!alternateTarget;report.idea=choices[0].infraProposal.idea;report.context=choices[0].infraProposal.context;

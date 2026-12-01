@@ -218,7 +218,13 @@ const aptArrivalGeoContextInflight = new Map();
 const APT_ARRIVAL_OVERPASS_ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const APT_ARRIVAL_OSM_MAP_RADII_M = [1400, 900, 600];
 const APT_ARRIVAL_GEO_COOLDOWN_MS = 2 * 60 * 1000;
+// Geduld je Overpass-Server und Staffelung (siehe mission-source-race-core.js).
+const APT_ARRIVAL_OVERPASS_PATIENCE_MS = 45000;
+const APT_ARRIVAL_SECOND_SERVER_DELAY_MS = 4000;
+const APT_ARRIVAL_MAP_DELAY_MS = 6000;
+const APT_ARRIVAL_FULL_ANSWER_AGE_MS = 9500;
 const aptArrivalGeoCooldowns = new Map();
+const aptArrivalPrefetchFailed = new Set();
 let aptArrivalGeoLastFailure = null;
 // gzip fuer Sitzungsspeicher und Upload (EDDS: 2,1 MB roh, sessionStorage fasst nur ~5 MB).
 // Ohne CompressionStream (alte Browser, Tests) bleibt alles unkomprimiert.
@@ -675,7 +681,7 @@ function normalizeAptArrivalGeoContext(raw = null, airportLat = null, airportLon
 }
 
 // fresh: nur OSM, ohne Sitzungsspeicher, Cloud-Abruf und Upload (Platz-Workbench, tools/airport-geo-workbench).
-async function fetchAptArrivalGeoContext(plan = null, { force = false, fresh = false } = {}) {
+async function fetchAptArrivalGeoContext(plan = null, { force = false, fresh = false, prefetch = false } = {}) {
     const airportLat = Number(plan?.airportLat ?? plan?.targetLat);
     const airportLon = Number(plan?.airportLon ?? plan?.targetLon);
     if (!Number.isFinite(airportLat) || !Number.isFinite(airportLon)) return null;
@@ -703,7 +709,9 @@ async function fetchAptArrivalGeoContext(plan = null, { force = false, fresh = f
         aptArrivalGeoOriginSessionHit(aptArrivalCloudGeoKey(airportLat, airportLon, stripHandoff), cached);
         return cached;
     }
-    if (!fresh && aptArrivalGeoContextInflight.has(key)) return aptArrivalGeoContextInflight.get(key);
+    let entry = fresh ? null : aptArrivalGeoContextInflight.get(key);
+    // Ein gescheiterter Vorabruf zaehlt nicht als Versuch des Piloten: hier noch einmal ohne Pause fragen.
+    if (!prefetch && !entry && aptArrivalPrefetchFailed.has(key)) force = true;
     const query = `[out:json][timeout:8];
 (
   node(around:${radiusM},${airportLat},${airportLon})["aeroway"="parking_position"];
@@ -726,22 +734,23 @@ async function fetchAptArrivalGeoContext(plan = null, { force = false, fresh = f
 out tags center geom;`;
     const cloudKey = aptArrivalCloudGeoKey(airportLat, airportLon, stripHandoff);
     const icao = String(plan?.icao || plan?.airportIcao || '').trim().toUpperCase();
-    const promise = (async () => {
-        const errors = [];
-        await null;
-        const store = normalized => {
-            aptArrivalSessionPut(key, normalized);
-            return normalized;
-        };
-        // OSM-Kette: zwei Overpass-Server, dann OSM-Karten-API in kleiner werdenden Ausschnitten.
-        // `report` meldet dem Piloten Zwischenstaende; die Hintergrund-Erneuerung bleibt stumm.
-        const osmChain = async (errors, report) => {
-            // Overpass ist oft ueberlastet: zwei Server nacheinander, jeder nach einem Fehler
-            // eine Weile pausiert, damit Erstellen und Akzeptieren ihn nicht doppelt treffen.
-            for (const endpoint of APT_ARRIVAL_OVERPASS_ENDPOINTS) {
-                if (!force && aptArrivalGeoCooldownActive(endpoint)) { errors.push(`${aptArrivalGeoHost(endpoint)}:cooldown`); continue; }
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 9500);
+    const store = normalized => {
+        const saved = aptArrivalSessionPut(key, normalized);
+        return { normalized, saved };
+    };
+    // OSM-Quellen gestaffelt (01.12.2026): Overpass ist oft ueberlastet, antwortet aber teils nach
+    // ueber 30 s doch noch. Deshalb laeuft der zweite Server bzw. die OSM-Karten-API daneben an, ohne
+    // die langsame Anfrage abzubrechen; eine spaete volle Antwort ersetzt die Karte.
+    // `report` meldet dem Piloten Zwischenstaende, sobald er wartet; der Vorabruf bleibt stumm.
+    const osmOpen = (errors, report, onBetter = null) => {
+        const sources = [];
+        for (const endpoint of APT_ARRIVAL_OVERPASS_ENDPOINTS) {
+            if (!force && aptArrivalGeoCooldownActive(endpoint)) { errors.push(`${aptArrivalGeoHost(endpoint)}:cooldown`); continue; }
+            const name = aptArrivalGeoHost(endpoint);
+            sources.push({ name, level: 0, delayMs: APT_ARRIVAL_SECOND_SERVER_DELAY_MS, run: async signal => {
+                const controller = new AbortController(), stop = () => controller.abort();
+                signal?.addEventListener?.('abort', stop);
+                const timeoutId = setTimeout(stop, APT_ARRIVAL_OVERPASS_PATIENCE_MS);
                 try {
                     const res = await fetch(endpoint, {
                         method: 'POST',
@@ -756,118 +765,159 @@ out tags center geom;`;
                     if (errors.length) report('done', 'Kartendaten gefunden, weiter geht’s.');
                     return normalized;
                 } catch (err) {
+                    if (signal?.aborted) return null;
                     const message = err?.name === 'AbortError' ? 'timeout' : String(err?.message || err || 'error');
-                    errors.push(`${aptArrivalGeoHost(endpoint)}:${message}`);
+                    errors.push(`${name}:${message}`);
                     if (message !== 'overpass_geometry_incomplete') aptArrivalGeoCooldownSet(endpoint);
                     console.warn('[APT ARRIVAL GEO] Overpass context unavailable', endpoint, err);
                     report('retry', endpoint === APT_ARRIVAL_OVERPASS_ENDPOINTS[APT_ARRIVAL_OVERPASS_ENDPOINTS.length - 1]
                         ? 'OSM antwortet nicht. Ich lade die Karte des Zielflugplatzes auf anderem Weg, bitte hab etwas Geduld …'
                         : 'OSM antwortet nicht. Ich versuche es bei einem anderen Server, bitte hab etwas Geduld …');
+                    return null;
                 } finally {
                     clearTimeout(timeoutId);
+                    signal?.removeEventListener?.('abort', stop);
                 }
-            }
-            // Ersatz: OSM-Karten-API (alle Wege/Knoten im Ausschnitt). Sie liefert hoechstens
-            // 50 000 Knoten; an Stadtflughaefen (Freiburg) wird der Ausschnitt dann verkleinert.
-            const mapEndpoint = 'https://api.openstreetmap.org/api/0.6/map';
-            if (!force && aptArrivalGeoCooldownActive(mapEndpoint)) {
-                errors.push('osm-map:cooldown');
-            } else {
-                for (const mapRadiusM of APT_ARRIVAL_OSM_MAP_RADII_M) {
-                    const mapController = new AbortController();
-                    const mapTimeout = setTimeout(() => mapController.abort(), 12000);
-                    try {
-                        const dy = mapRadiusM / 111320, dx = dy / Math.max(0.1, Math.cos(airportLat * Math.PI / 180));
-                        const bbox = [airportLon - dx, airportLat - dy, airportLon + dx, airportLat + dy].map(v => v.toFixed(6)).join(',');
-                        const response = await fetch(`${mapEndpoint}?bbox=${bbox}`, {signal: mapController.signal});
-                        if (!response.ok) {
-                            const body = response.status === 400 ? await response.text().catch(() => '') : '';
-                            if (/too many nodes/i.test(body)) {
-                                errors.push(`osm-map:${mapRadiusM}m:too_many_nodes`);
-                                report('retry', 'Der Kartenausschnitt ist OSM zu groß. Ich versuche einen kleineren, einen Moment …');
-                                continue;
-                            }
-                            throw new Error(`osm_map_http_${response.status}`);
-                        }
-                        const raw = aptArrivalParseOsmMapXml(await response.text());
-                        const normalized = normalizeAptArrivalGeoContext(raw, airportLat, airportLon, mapRadiusM, {stripHandoff});
-                        if (!normalized) throw new Error('osm_map_geometry_incomplete');
-                        normalized.source = 'osm-map';
-                        normalized.osmMapRadiusM = mapRadiusM;
-                        aptArrivalGeoCooldownClear(mapEndpoint);
-                        if (errors.length) report('done', 'Kartendaten gefunden, weiter geht’s.');
-                        return normalized;
-                    } catch (error) {
-                        const message = error?.name === 'AbortError' ? 'timeout' : String(error?.message || error || 'error');
-                        errors.push(`osm-map:${mapRadiusM}m:${message}`);
-                        console.warn('[APT ARRIVAL GEO] OSM map fallback unavailable', error);
-                        // Zu grosser Ausschnitt laeuft oft in die Zeitgrenze: kleiner weiterversuchen.
-                        if (message === 'timeout' && mapRadiusM !== APT_ARRIVAL_OSM_MAP_RADII_M[APT_ARRIVAL_OSM_MAP_RADII_M.length - 1]) {
-                            report('retry', 'OSM antwortet sehr langsam. Ich versuche einen kleineren Kartenausschnitt, bitte hab etwas Geduld …');
+            } });
+        }
+        // Ersatz: OSM-Karten-API (alle Wege/Knoten im Ausschnitt). Sie liefert hoechstens
+        // 50 000 Knoten; an Stadtflughaefen (Freiburg) wird der Ausschnitt dann verkleinert.
+        const mapEndpoint = 'https://api.openstreetmap.org/api/0.6/map';
+        if (!force && aptArrivalGeoCooldownActive(mapEndpoint)) errors.push('osm-map:cooldown');
+        else sources.push({ name: 'osm-map', level: 1, delayMs: APT_ARRIVAL_MAP_DELAY_MS, run: async signal => {
+            for (const mapRadiusM of APT_ARRIVAL_OSM_MAP_RADII_M) {
+                const mapController = new AbortController(); const stopMap = () => mapController.abort(); signal?.addEventListener?.('abort', stopMap);
+                const mapTimeout = setTimeout(() => mapController.abort(), 12000);
+                try {
+                    const dy = mapRadiusM / 111320, dx = dy / Math.max(0.1, Math.cos(airportLat * Math.PI / 180));
+                    const bbox = [airportLon - dx, airportLat - dy, airportLon + dx, airportLat + dy].map(v => v.toFixed(6)).join(',');
+                    const response = await fetch(`${mapEndpoint}?bbox=${bbox}`, {signal: mapController.signal});
+                    if (!response.ok) {
+                        const body = response.status === 400 ? await response.text().catch(() => '') : '';
+                        if (/too many nodes/i.test(body)) {
+                            errors.push(`osm-map:${mapRadiusM}m:too_many_nodes`);
+                            report('retry', 'Der Kartenausschnitt ist OSM zu groß. Ich versuche einen kleineren, einen Moment …');
                             continue;
                         }
-                        if (message !== 'osm_map_geometry_incomplete') aptArrivalGeoCooldownSet(mapEndpoint);
-                        break;
-                    } finally { clearTimeout(mapTimeout); }
-                }
+                        throw new Error(`osm_map_http_${response.status}`);
+                    }
+                    const raw = aptArrivalParseOsmMapXml(await response.text());
+                    const normalized = normalizeAptArrivalGeoContext(raw, airportLat, airportLon, mapRadiusM, {stripHandoff});
+                    if (!normalized) throw new Error('osm_map_geometry_incomplete');
+                    normalized.source = 'osm-map';
+                    normalized.osmMapRadiusM = mapRadiusM;
+                    aptArrivalGeoCooldownClear(mapEndpoint);
+                    if (errors.length) report('done', 'Kartendaten gefunden, weiter geht’s.');
+                    return normalized;
+                } catch (error) {
+                    if (signal?.aborted) return null;
+                    const message = error?.name === 'AbortError' ? 'timeout' : String(error?.message || error || 'error');
+                    errors.push(`osm-map:${mapRadiusM}m:${message}`);
+                    console.warn('[APT ARRIVAL GEO] OSM map fallback unavailable', error);
+                    // Zu grosser Ausschnitt laeuft oft in die Zeitgrenze: kleiner weiterversuchen.
+                    if (message === 'timeout' && mapRadiusM !== APT_ARRIVAL_OSM_MAP_RADII_M[APT_ARRIVAL_OSM_MAP_RADII_M.length - 1]) {
+                        report('retry', 'OSM antwortet sehr langsam. Ich versuche einen kleineren Kartenausschnitt, bitte hab etwas Geduld …');
+                        continue;
+                    }
+                    if (message !== 'osm_map_geometry_incomplete') aptArrivalGeoCooldownSet(mapEndpoint);
+                    break;
+                } finally { clearTimeout(mapTimeout); signal?.removeEventListener?.('abort', stopMap); }
             }
             return null;
-        };
+        } });
+        return globalThis.MissionSourceRace.open(sources, { onBetter });
+    };
+    const load = async state => {
         const origin = aptArrivalGeoOriginStart(cloudKey, icao);
-        try {
-            // Gemeinsamer Vorrat im Worker zuerst: ein Treffer erspart OSM ganz (auch veraltet).
-            const cloud = fresh ? { context: null, summary: { status: 'skipped' } } : await aptArrivalCloudGeoRead(cloudKey);
-            origin.cloud = cloud.summary;
-            if (cloud.context) {
-                const ctx = { ...cloud.context, cloud: cloud.summary };
-                origin.source = 'cloud';
-                if (cloud.refreshToken) {
-                    // Faelliger Eintrag: dieser Pilot hat den Erneuerungsauftrag; OSM im Hintergrund.
-                    origin.refresh = { status: 'running', at: Date.now() };
-                    aptArrivalGeoOriginSave(origin);
-                    (async () => {
-                        const bgErrors = [];
-                        const fresh = await osmChain(bgErrors, () => {});
-                        origin.refresh = fresh
-                            ? { status: await aptArrivalCloudGeoWrite(cloudKey, fresh, icao, cloud.refreshToken), at: Date.now(), osmSource: fresh.source }
-                            : { status: 'osm_failed', at: Date.now(), errors: bgErrors.slice(0, 8) };
-                        aptArrivalGeoOriginSave(origin);
-                    })();
-                }
+        const errors = [];
+        await null;
+        // Gemeinsamer Vorrat im Worker zuerst: ein Treffer erspart OSM ganz (auch veraltet).
+        const cloud = fresh ? { context: null, summary: { status: 'skipped' } } : await aptArrivalCloudGeoRead(cloudKey);
+        origin.cloud = cloud.summary;
+        if (cloud.context) {
+            const ctx = { ...cloud.context, cloud: cloud.summary };
+            origin.source = 'cloud';
+            if (cloud.refreshToken) {
+                // Faelliger Eintrag: dieser Pilot hat den Erneuerungsauftrag; OSM im Hintergrund.
+                origin.refresh = { status: 'running', at: Date.now() };
                 aptArrivalGeoOriginSave(origin);
-                return store(ctx);
-            }
-            const normalized = await osmChain(errors, aptArrivalGeoReportStatus);
-            origin.osm = { ok: !!normalized, errors: errors.slice(0, 8), source: normalized?.source || '' };
-            if (normalized && fresh) return normalized;
-            if (normalized) {
-                origin.source = normalized.source;
-                // Fuer alle: der naechste Pilot bekommt diesen Platz ohne OSM.
-                origin.upload = { status: 'running', at: Date.now() };
-                aptArrivalCloudGeoWrite(cloudKey, normalized, icao, '').then(status => {
-                    origin.upload = { status, at: Date.now() };
+                (async () => {
+                    const bgErrors = [];
+                    const renewed = await osmOpen(bgErrors, () => {}).finished;
+                    origin.refresh = renewed
+                        ? { status: await aptArrivalCloudGeoWrite(cloudKey, renewed, icao, cloud.refreshToken), at: Date.now(), osmSource: renewed.source }
+                        : { status: 'osm_failed', at: Date.now(), errors: bgErrors.slice(0, 8) };
                     aptArrivalGeoOriginSave(origin);
-                });
-                aptArrivalGeoOriginSave(origin);
-                return store(normalized);
+                })();
             }
-            origin.source = 'none';
             aptArrivalGeoOriginSave(origin);
-            aptArrivalGeoLastFailure = { key, errors, at: Date.now() };
-            aptArrivalGeoReportStatus('failed', errors.every(e => e.endsWith(':cooldown'))
-                ? 'OSM hat eben nicht geantwortet. Die Empfangsszene wird vorerst ohne Kartendaten geplant.'
-                : 'OSM antwortet nicht. Die Empfangsszene wird vorerst ohne Kartendaten geplant.');
-            return null;
-        } catch (err) {
-            aptArrivalGeoLastFailure = { key, errors: errors.concat(String(err?.message || err || 'error')), at: Date.now() };
-            return null;
+            store(ctx);
+            return { context: ctx, errors };
         }
-    })();
-    // Erst nach dem Eintragen aufraeumen: sind alle Server im Cooldown, endet der Abruf ohne await.
-    if (fresh) return promise;
-    aptArrivalGeoContextInflight.set(key, promise);
-    promise.finally(() => { if (aptArrivalGeoContextInflight.get(key) === promise) aptArrivalGeoContextInflight.delete(key); });
-    return promise;
+        const race = osmOpen(errors, (stage, text) => { if (state.foreground) aptArrivalGeoReportStatus(stage, text); },
+            normalized => { origin.late = { at: Date.now(), source: normalized.source }; });
+        const ended = race.finished.then(normalized => {
+            origin.osm = { ok: !!normalized, errors: errors.slice(0, 8), source: normalized?.source || '', trace: race.trace };
+            origin.source = normalized ? normalized.source : 'none';
+            aptArrivalGeoOriginSave(origin);
+            if (!normalized && prefetch && !state.foreground) aptArrivalPrefetchFailed.add(key);
+            if (!normalized || fresh) return;
+            // Erst die beste Antwort geht in den gemeinsamen Vorrat: der naechste Pilot bekommt diesen Platz ohne OSM.
+            origin.upload = { status: 'running', at: Date.now() };
+            aptArrivalCloudGeoWrite(cloudKey, normalized, icao, '').then(status => {
+                origin.upload = { status, at: Date.now() };
+                aptArrivalGeoOriginSave(origin);
+            });
+            aptArrivalGeoOriginSave(origin);
+            const { saved } = store(normalized);
+            if (origin.late) return Promise.resolve(saved).then(() => {
+                try { window.dispatchEvent(new CustomEvent('ga-apt-arrival-geo-better', { detail: { airportLat, airportLon, source: normalized.source } })); } catch (_) {}
+            });
+        });
+        return { race, ended, errors, origin };
+    };
+    if (!entry) {
+        entry = { foreground: false, task: null };
+        entry.task = load(entry);
+        if (!fresh) {
+            aptArrivalGeoContextInflight.set(key, entry);
+            const own = entry, drop = () => { if (aptArrivalGeoContextInflight.get(key) === own) aptArrivalGeoContextInflight.delete(key); };
+            entry.task.then(result => (result.ended ? result.ended.then(drop, drop) : drop()), drop);
+        }
+    }
+    if (prefetch) { entry.task.catch(() => {}); return null; }
+    entry.foreground = true;
+    aptArrivalPrefetchFailed.delete(key);
+    try {
+        const { context, race, ended, errors, origin } = await entry.task;
+        if (context) return context;
+        if (fresh) return await race.finished;
+        const normalized = await race.need({ minAgeMs: APT_ARRIVAL_FULL_ANSWER_AGE_MS, minWaitMs: 1500 });
+        if (normalized) {
+            origin.source = normalized.source;
+            // Voll beantwortet: ended speichert und laedt hoch. Nur Ersatz: schon speichern, Overpass laeuft weiter.
+            if (race.isDone()) { await ended; return normalized; }
+            origin.osm = { ok: true, errors: errors.slice(0, 8), source: normalized.source, trace: race.trace, pending: true };
+            aptArrivalGeoOriginSave(origin);
+            store(normalized);
+            return normalized;
+        }
+        await ended;
+        aptArrivalGeoLastFailure = { key, errors, at: Date.now() };
+        aptArrivalGeoReportStatus('failed', errors.every(e => e.endsWith(':cooldown'))
+            ? 'OSM hat eben nicht geantwortet. Die Empfangsszene wird vorerst ohne Kartendaten geplant.'
+            : 'OSM antwortet nicht. Die Empfangsszene wird vorerst ohne Kartendaten geplant.');
+        return null;
+    } catch (err) {
+        aptArrivalGeoLastFailure = { key, errors: [String(err?.message || err || 'error')], at: Date.now() };
+        return null;
+    } finally { entry.foreground = false; }
+}
+
+// Vorabruf, sobald das Ziel feststeht: OSM arbeitet, waehrend die KI schreibt. Nur Daten holen, nichts entscheiden.
+function prefetchAptArrivalGeoContext({ lat, lon, icao = '', strip = false } = {}) {
+    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return;
+    fetchAptArrivalGeoContext({ airportLat: Number(lat), airportLon: Number(lon), icao, role: strip ? 'bush_strip_handoff' : 'airport' }, { prefetch: true }).catch(() => {});
 }
 
 function aptArrivalParseOsmMapXml(xml) {

@@ -2947,6 +2947,7 @@ async function runOne({ seed, targetType, forcedIncidentType = '', pipelineV2 = 
   loadScript(context, 'mission-private-return-core.js');
   loadScript(context, 'mission-definition-core.js');
   loadScript(context, 'mission-variety-core.js');
+  loadScript(context, 'mission-source-race-core.js');
   loadScript(context, 'mission-arrival-core.js');
   loadScript(context, 'mission-runtime-core.js');
   loadScript(context, 'mission-cargo-core.js');

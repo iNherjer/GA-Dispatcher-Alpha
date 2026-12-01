@@ -36,10 +36,10 @@ test('common weather handles identical, different and absent observations indepe
 });
 test('browser script order and offline asset manifest load the shared APIs before photo adapter',()=>{
  const html=fs.readFileSync('index.html','utf8'),sw=fs.readFileSync('sw.js','utf8');
- const files=['mission-private-context-core.js','mission-private-outing-core.js','mission-private-episode-v6.js','mission-poi-briefing-shared-core.js','mission-poi-briefing-shared-browser.js','mission-poi-briefing-core.js','mission-poi-briefing-browser.js'];
+ const files=['mission-private-context-core.js','mission-private-outing-core.js','mission-private-episode-v6.js','mission-poi-briefing-shared-core.js','mission-source-race-core.js','mission-poi-briefing-shared-browser.js','mission-poi-briefing-core.js','mission-poi-briefing-browser.js'];
  const context=vm.createContext({console});vm.runInContext('window=globalThis;',context);
  for(const file of files)vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
- for(const file of files.slice(3,5)){assert.ok(html.indexOf(file)<html.indexOf('mission-poi-briefing-core.js'));assert.ok(sw.includes("'./"+file+"'"));}
+ for(const file of files.slice(3,6)){assert.ok(html.indexOf(file)<html.indexOf('mission-poi-briefing-core.js'));assert.ok(sw.includes("'./"+file+"'"));}
  assert.equal(typeof context.MissionPoiBriefingSharedCore.resolveWeather,'function');
  assert.equal(typeof context.MissionPoiBriefingSharedBrowser.enrichSelected,'function');
  assert.equal(typeof context.MissionPoiBriefingBrowser.story,'function');

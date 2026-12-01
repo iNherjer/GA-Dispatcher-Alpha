@@ -16,7 +16,7 @@ for(const target of cases){
   const nav=JSON.parse(prompt.split('NAVIGATION=')[1].split('\nFLUGDATEN=')[0]);
   return {parsed:{targetId:`poi:${target.lat.toFixed(6)}:${target.lon.toFixed(6)}`,title:'Umgebungsprobe',story:`Testperson möchte ${target.name} fotografieren.`,greetingSpeaker:'Testperson',greeting:'Hallo, ich möchte Fotos machen.',usedFactIds:[],report:{orientationIds:nav.facts.filter(f=>f.role==='orientation').slice(0,2).map(f=>f.id)}}};
  }};
- vm.runInNewContext(fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
+ vm.runInNewContext(fs.readFileSync('mission-source-race-core.js','utf8')+'\n'+fs.readFileSync('mission-poi-briefing-shared-browser.js','utf8'),env);
  vm.runInNewContext(fs.readFileSync('mission-poi-briefing-browser.js','utf8'),env);
  const api=env.window.MissionPoiBriefingBrowser,c=await api.context(target),start={name:'Start',lat:48.27917,lon:8.42833};
  const idea=core.validateIdea({schema:core.IDEA_VERSION,targetId:c.id,targetName:target.name,taskDomain:'media_photo',situation:'Die Fotografin plant eine Ausstellung.',intent:'Sie möchte Übersichtsfotos des Ziels machen.',person:{name:'Testperson',role:'Fotografin',relationshipToPilot:'Kundin'}},c);

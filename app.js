@@ -2614,7 +2614,7 @@ const SETTINGS_HELP_CONTENT = {
         items: [
             { term: 'Schalter', text: 'Schaltet die KI-Missionen ein oder aus. Aus bedeutet: Die App nutzt feste lokale Aufträge.' },
             { term: 'API-Key', text: 'Optionale Provider-Schluessel fuer Gemini und OpenAI. Der aktive Provider bestimmt, welcher Key fuer Text und Voice genutzt wird.' },
-            { term: 'Provider / Profil', text: 'Auto ist der Normalbetrieb, Sparsam priorisiert guenstigere Modelle, Qualitaet priorisiert staerkere Textmodelle. High Quality nutzt fuer Gemini zuerst Gemini 3.5 Flash.' },
+            { term: 'Provider / Profil', text: 'Auto ist der Normalbetrieb. Schnell & sparsam laesst Gemini weniger nachdenken. Qualitaet nutzt fuer Gemini zuerst Gemini 3.8 Flash und dauert etwas laenger. Die Passagierstimme bleibt davon unabhaengig schnell.' },
             { term: 'Kosten grob', text: () => getAiCostEstimateText() },
             { term: 'Status', text: 'Zeigt, ob der Key zuletzt erfolgreich geprueft wurde.' },
             { term: 'Sicherheit', text: 'Der Key wird nur in diesem Browser gespeichert und nicht in dein Profil geschrieben. Browser-Erweiterungen oder ein kompromittiertes Gerät können lokale Daten trotzdem auslesen.' }
@@ -7768,20 +7768,18 @@ const AI_TEXT_MODEL_PROFILES = {
     gemini: {
         auto: [
             ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
-            ['gemini-3.5-flash', 'Gemini 3.5 Flash', 'flash'],
+            ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash'],
             ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'lite']
         ],
+        // Schnell & sparsam: dasselbe Modell wie Auto, aber weniger Denken (missionProfileThinkingLevel).
         economy: [
-            ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'lite'],
-            ['gemini-3.5-flash', 'Gemini 3.5 Flash', 'flash']
+            ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
+            ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']
         ],
         quality: [
+            ['gemini-3.8-flash', 'Gemini 3.8 Flash', 'flash'],
             ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
-            ['gemini-3.5-flash', 'Gemini 3.5 Flash', 'flash']
-        ],
-        high_quality: [
-            ['gemini-3.5-flash', 'Gemini 3.5 Flash', 'flash'],
-            ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash']
+            ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']
         ]
     },
     openai: {
@@ -7796,26 +7794,32 @@ const AI_TEXT_MODEL_PROFILES = {
         quality: [
             ['gpt-5.5', 'OpenAI GPT-5.5', 'openaiText'],
             ['gpt-5.4', 'OpenAI GPT-5.4', 'openaiText']
-        ],
-        high_quality: [
-            ['gpt-5.5', 'OpenAI GPT-5.5', 'openaiText'],
-            ['gpt-5.4', 'OpenAI GPT-5.4', 'openaiText']
         ]
     }
+};
+
+// Passagierstimme: eigene Auswahl, damit ein Textprofil die Gespraeche im Flug nicht langsamer oder teurer macht.
+const AI_VOICE_TEXT_MODELS_GEMINI = {
+    economy: [
+        ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'lite'],
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']
+    ],
+    quality: [
+        ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']
+    ]
 };
 
 const AI_COST_ESTIMATE_COPY = {
     gemini: {
         auto: 'Text grob $0.01-0.05 pro Mission. Voice mit 5-15 TTS-Saetzen: ca. $0.01-0.08 extra, je nach Audiolaenge.',
-        economy: 'Text grob unter $0.01-0.02 pro Mission. Voice bleibt meist der groessere Anteil, ca. $0.01-0.08 extra.',
-        quality: 'Text grob $0.02-0.08 pro Mission. Voice mit 3.1 TTS: ca. $0.01-0.08 extra bei 5-15 Saetzen.',
-        high_quality: 'Text grob $0.04-0.16 pro Mission. Voice bleibt separat: ca. $0.01-0.08 extra bei 5-15 Saetzen.'
+        economy: 'Text grob $0.01-0.04 pro Mission. Voice bleibt meist der groessere Anteil, ca. $0.01-0.08 extra.',
+        quality: 'Text grob $0.03-0.12 pro Mission. Voice mit 3.1 TTS: ca. $0.01-0.08 extra bei 5-15 Saetzen.'
     },
     openai: {
         auto: 'Text grob $0.04-0.12 pro Mission. Voice mit 5-15 TTS-Saetzen: ca. $0.01-0.05 extra, je nach Audiolaenge.',
         economy: 'Text grob $0.005-0.02 pro Mission. Voice bleibt separat: ca. $0.01-0.05 extra bei 5-15 Saetzen.',
-        quality: 'Text grob $0.08-0.25 pro Mission. Voice zusaetzlich ca. $0.01-0.05 bei 5-15 Saetzen.',
-        high_quality: 'Text grob $0.08-0.25 pro Mission. Voice zusaetzlich ca. $0.01-0.05 bei 5-15 Saetzen.'
+        quality: 'Text grob $0.08-0.25 pro Mission. Voice zusaetzlich ca. $0.01-0.05 bei 5-15 Saetzen.'
     }
 };
 
@@ -7823,6 +7827,13 @@ const AI_USAGE_EVENT_LIMIT = 160;
 
 function normalizeAiUsageTokens(usage = {}) {
     if (!usage || typeof usage !== 'object') return null;
+    // Schon vereinheitlicht (Zusammenfassung liest gespeicherte Ereignisse): nicht noch einmal umrechnen.
+    if (Number.isFinite(usage.promptTokens) && Number.isFinite(usage.completionTokens)) return { ...usage };
+    // Gemini (usageMetadata): Denk-Tokens zaehlen dort zusaetzlich zu den Antwort-Tokens.
+    if ('promptTokenCount' in usage || 'candidatesTokenCount' in usage) usage = {
+        prompt_tokens: usage.promptTokenCount || 0, completion_tokens: (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),
+        total_tokens: usage.totalTokenCount, prompt_tokens_details: { cached_tokens: usage.cachedContentTokenCount || 0 },
+        completion_tokens_details: { reasoning_tokens: usage.thoughtsTokenCount || 0 } };
     const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? 0);
     const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? 0);
     const totalTokens = Number(usage.total_tokens ?? (promptTokens + completionTokens));
@@ -7862,6 +7873,8 @@ function recordAiUsageEvent(event = {}) {
         promptVersion: String(event.promptVersion || ''),
         status: String(event.status || 'ok'),
         error: event.error ? String(event.error).slice(0, 180) : '',
+        durationMs: Number.isFinite(event.durationMs) ? Math.round(event.durationMs) : null,
+        thinking: String(event.thinking || ''),
         usage
     };
     const events = Array.isArray(window.gaAiUsageEvents) ? window.gaAiUsageEvents : [];
@@ -7914,6 +7927,8 @@ function summarizeAiUsageEvents(events = []) {
             source: event.source || '',
             promptVersion,
             status: event.status || 'ok',
+            durationMs: event.durationMs ?? null,
+            ...(event.thinking ? { thinking: event.thinking } : {}),
             usage
         });
     });
@@ -7928,7 +7943,9 @@ function normalizeAiProvider(provider) {
 
 function normalizeAiModelProfile(profile) {
     const value = String(profile || '').toLowerCase();
-    return value === 'economy' || value === 'quality' || value === 'high_quality' ? value : 'auto';
+    // „High Quality“ ging am 01.12.2026 in „Qualität“ auf; gespeicherte Einstellungen gelten weiter.
+    if (value === 'high_quality') return 'quality';
+    return value === 'economy' || value === 'quality' ? value : 'auto';
 }
 
 function getSelectedAiProvider() {
@@ -7950,6 +7967,12 @@ function getAiTextModelCandidates(provider = getSelectedAiProvider(), profile = 
 }
 window.getAiTextModelCandidates = getAiTextModelCandidates;
 
+function getAiVoiceTextModelCandidates(provider = getSelectedAiProvider(), profile = getSelectedAiModelProfile()) {
+    const voice = normalizeAiProvider(provider) === 'gemini' ? AI_VOICE_TEXT_MODELS_GEMINI[normalizeAiModelProfile(profile)] : null;
+    return voice ? voice.slice() : getAiTextModelCandidates(provider, profile);
+}
+window.getAiVoiceTextModelCandidates = getAiVoiceTextModelCandidates;
+
 function getAiTextModelCandidatesForPrompt(provider = getSelectedAiProvider(), profile = getSelectedAiModelProfile(), promptVersion = '') {
     const normalizedProvider = normalizeAiProvider(provider);
     const normalizedProfile = normalizeAiModelProfile(profile);
@@ -7960,17 +7983,11 @@ function getAiTextModelCandidatesForPrompt(provider = getSelectedAiProvider(), p
         }
         return (AI_TEXT_MODEL_PROFILES.openai.auto || []).slice();
     }
-    if (normalizedProvider === 'gemini' && normalizedProfile === 'high_quality' && /^planner-v4/.test(prompt)) {
-        return [
-            ['gemini-3.5-flash', 'Gemini 3.5 Flash', 'flash'],
-            ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash']
-        ];
-    }
     if (normalizedProvider === 'gemini' && /^planner-v4/.test(prompt)) {
         const candidates = getAiTextModelCandidates(normalizedProvider, normalizedProfile)
             .filter(([model]) => !/flash-lite/i.test(String(model || '')));
         if (candidates.length) return candidates;
-        return [['gemini-3.5-flash', 'Gemini 3.5 Flash', 'flash']];
+        return [['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']];
     }
     return getAiTextModelCandidates(normalizedProvider, normalizedProfile);
 }
@@ -11626,10 +11643,10 @@ function setDispatchLampState(state = 'idle', dataSource = '') {
     if (state === 'done') {
         if (/V3 Tools/i.test(String(dataSource || ''))) btn.classList.add('dispatch-lamp-ai-g3');
         else if (/^OpenAI\b/i.test(String(dataSource || ''))) btn.classList.add('dispatch-lamp-ai-g3');
-        else if (dataSource === "Gemini 3.5 Flash") btn.classList.add('dispatch-lamp-ai-g3');
+        else if ((dataSource === "Gemini 3.8 Flash" || dataSource === "Gemini 3.6 Flash" || dataSource === "Gemini 3.5 Flash")) btn.classList.add('dispatch-lamp-ai-g3');
         else if (dataSource === "Gemini 3.0 Flash") btn.classList.add('dispatch-lamp-ai-g3');
         else if (dataSource === "Gemini 2.5 Flash") btn.classList.add('dispatch-lamp-ai-g25');
-        else if (dataSource === "Gemini 2.5 Flash Lite") btn.classList.add('dispatch-lamp-ai-lite');
+        else if ((dataSource === "Gemini 3.5 Flash Lite" || dataSource === "Gemini 2.5 Flash Lite")) btn.classList.add('dispatch-lamp-ai-lite');
         else btn.classList.add('dispatch-lamp-local');
     }
 }
@@ -27647,12 +27664,19 @@ out tags center geom ${reporter ? '' : '160'};`;
 
     const promise = (async () => {
         const localLandmarksPromise = fetchMissionLocalVisualLandmarks(lat, lon, MISSION_TARGET_GEO_CONTEXT_RADIUS_M).catch(() => []);
-        const overpass = async () => {
-            let lastError = new Error('overpass_cooldown');
-            for (const endpoint of MISSION_TARGET_OVERPASS_ENDPOINTS) {
-                if (missionGeoCooldownActive(endpoint)) continue;
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), reporter ? 25000 : 9000);
+        const full = raw => {
+            const normalized = normalizeMissionTargetGeoContext(raw, lat, lon, radiusM);
+            if (normalized && reporter) normalized.reporterPlacement = window.MissionReporterSceneCore.geometry(raw, { lat, lon });
+            return normalized;
+        };
+        // Wie bei der Ankunft (mission-source-race-core.js): langsame Server laufen weiter, der Ersatz startet
+        // daneben; kommt die volle Antwort spaeter, ersetzt sie den Ersatz im Zwischenspeicher.
+        const save = (value, stores) => { for (const store of stores) { try { window.GAMissionStorageCore.writeGeo(store, key, value); } catch (_) {} } };
+        const sources = MISSION_TARGET_OVERPASS_ENDPOINTS.filter(endpoint => !missionGeoCooldownActive(endpoint)).map(endpoint => ({
+            name: endpoint, level: 0, delayMs: 4000, run: async signal => {
+                const controller = new AbortController(), stop = () => controller.abort();
+                signal?.addEventListener?.('abort', stop);
+                const timeoutId = setTimeout(stop, 45000);
                 try {
                     const res = await fetch(endpoint, {
                         method: 'POST',
@@ -27663,46 +27687,40 @@ out tags center geom ${reporter ? '' : '160'};`;
                     if (!res.ok) throw new Error(`overpass_http_${res.status}`);
                     const raw = await res.json();
                     missionGeoCooldownClear(endpoint);
-                    return raw;
+                    const normalized = full(raw);
+                    return normalized ? { level: 'full', value: normalized } : null;
                 } catch (err) {
-                    lastError = err;
+                    if (signal?.aborted) return null;
                     missionGeoCooldownSet(endpoint);
                     console.warn('[MISSION GEO] Overpass context unavailable', endpoint, err);
-                } finally { clearTimeout(timeoutId); }
+                    return null;
+                } finally { clearTimeout(timeoutId); signal?.removeEventListener?.('abort', stop); }
             }
-            throw lastError;
+        }));
+        sources.push({ name: 'osm-map', level: 1, delayMs: 6000, run: async () => {
+            if (reporter) {
+                const directMap = await fetchReporterSceneMapFallback(lat, lon);
+                return directMap ? { level: 'map', value: directMap } : null;
+            }
+            const map = await fetchMissionTargetOsmMapRaw(lat, lon);
+            const mapped = map ? normalizeMissionTargetGeoContext(map.raw, lat, lon, map.radiusM) : null;
+            if (mapped) mapped.source = 'osm-map';
+            return mapped ? { level: 'map', value: mapped } : null;
+        } });
+        // Reporter-Ersatz bringt seine Szenengeometrie mit und bleibt wie bisher nur in der Sitzung.
+        const finalize = async answer => {
+            if (answer.level === 'map' && reporter) { save(answer.value, [sessionStorage]); return answer.value; }
+            const merged = mergeMissionVisualLandmarks(answer.value, await localLandmarksPromise);
+            if (answer.level === 'full' && reporter && answer.value.reporterPlacement) merged.reporterPlacement = answer.value.reporterPlacement;
+            if (answer.level === 'map') merged.source = 'osm-map';
+            save(merged, [sessionStorage, localStorage]);
+            return merged;
         };
         try {
-            const raw = await overpass();
-            const normalized = mergeMissionVisualLandmarks(
-                normalizeMissionTargetGeoContext(raw, lat, lon, radiusM),
-                await localLandmarksPromise
-            );
-            if (normalized && reporter) normalized.reporterPlacement = window.MissionReporterSceneCore.geometry(raw, {lat, lon});
-            if (normalized) {
-                try { window.GAMissionStorageCore.writeGeo(sessionStorage, key, normalized); } catch (_) {}
-                try { window.GAMissionStorageCore.writeGeo(localStorage, key, normalized); } catch (_) {}
-            }
-            return normalized;
-        } catch (err) {
-            if (reporter) {
-                const directMap = await fetchReporterSceneMapFallback(lat,lon);
-                if (directMap) {
-                    try { window.GAMissionStorageCore.writeGeo(sessionStorage,key,directMap); } catch (_) {}
-                    return directMap;
-                }
-            }
+            const race = window.MissionSourceRace.open(sources, { onBetter: answer => { finalize(answer).catch(() => {}); } });
+            const answer = await race.need({ minAgeMs: reporter ? 20000 : 9500, minWaitMs: 1500 });
+            if (answer) return await finalize(answer);
             const localLandmarks = await localLandmarksPromise;
-            if (!reporter) {
-                const map = await fetchMissionTargetOsmMapRaw(lat, lon);
-                const mapped = map ? mergeMissionVisualLandmarks(normalizeMissionTargetGeoContext(map.raw, lat, lon, map.radiusM), localLandmarks) : null;
-                if (mapped) {
-                    mapped.source = 'osm-map';
-                    try { window.GAMissionStorageCore.writeGeo(sessionStorage, key, mapped); } catch (_) {}
-                    try { window.GAMissionStorageCore.writeGeo(localStorage, key, mapped); } catch (_) {}
-                    return mapped;
-                }
-            }
             if (localLandmarks.length) {
                 const localOnly = mergeMissionVisualLandmarks(null, localLandmarks);
                 localOnly.center = { lat: Math.round(lat * 100000) / 100000, lon: Math.round(lon * 100000) / 100000 };
@@ -28322,16 +28340,10 @@ async function composeMissionScenePlanV3WithGemini({ missionData = null, mission
     const tools = [{ functionDeclarations: scenePlannerV3ToolDeclarations() }];
     const baseModels = [
         ['gemini-3-flash-preview', 'Gemini 3.0 Flash Scene Planner V3', 'flash'],
-        ['gemini-2.5-flash', 'Gemini 2.5 Flash Scene Planner V3', 'flash'],
-        ['gemini-2.5-flash-lite', 'Gemini 2.5 Flash Lite Scene Planner V3', 'lite']
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash Scene Planner V3', 'flash'],
+        ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite Scene Planner V3', 'lite']
     ];
-    const models = getSelectedAiModelProfile() === 'high_quality'
-        ? [
-            ['gemini-3.5-flash', 'Gemini 3.5 Flash Scene Planner V3', 'flash'],
-            ['gemini-2.5-pro', 'Gemini 2.5 Pro Scene Planner V3', 'flash'],
-            ...baseModels
-        ]
-        : baseModels;
+    const models = baseModels;
     let lastError = '';
     let lastRaw = null;
     const attempts = [];
@@ -28646,6 +28658,33 @@ async function retryMissionArrivalPlacement() {
     return ok;
 }
 window.retryMissionArrivalPlacement = retryMissionArrivalPlacement;
+
+// Spaete volle OSM-Antwort (Overpass nach der Karte): gleicher Platz, vollstaendigere Geometrie. Nur im noch
+// nicht angenommenen Entwurf und nur, wenn die volle Antwort ebenfalls einen geprueften Platz ergibt.
+async function adoptLateMissionArrivalGeo(detail = {}) {
+    const md = currentMissionData || null;
+    const plan = md?.aptArrivalPlan || null;
+    const open = () => md === currentMissionData && md.aptArrivalPlan === plan && md.sceneAccepted !== true
+        && !['composing', 'accepted'].includes(String(md.sceneCompositionStatus || ''))
+        && (!window.gaMissionDraftActive?.() || !['preparing', 'committing'].includes(window.gaMissionDraftPhase?.()));
+    if (!plan || !window.gaMissionDraftActive?.() || !open() || plan.placementGeometry?.source !== 'osm-map') return false;
+    if (Math.abs(Number(plan.airportLat) - Number(detail.airportLat)) > 1e-6 || Math.abs(Number(plan.airportLon) - Number(detail.airportLon)) > 1e-6) return false;
+    let resolved = null;
+    try { resolved = await resolveAptArrivalPlanPlacement(plan); } catch (_) { return false; }
+    if (!open() || resolved?.snapStatus?.spawnAllowed !== true || resolved.placementGeometry?.source === 'osm-map') return false;
+    md.aptArrivalPlan = resolved;
+    for (const target of [md.missionContract, window.activeMissionContract]) {
+        if (target && typeof target === 'object') target.aptArrivalPlan = resolved;
+    }
+    if (typeof attachAptArrivalPlanToMissionTruth === 'function') {
+        md.missionTruth = attachAptArrivalPlanToMissionTruth(md.missionTruth || md.missionContract?.missionTruth || null, resolved);
+        if (md.missionContract && typeof md.missionContract === 'object') md.missionContract.missionTruth = md.missionTruth;
+    }
+    try { window._missionPhaseDebugPush?.('apt_arrival_placement_late', { source: resolved.source || null }); } catch (_) {}
+    updateMissionAcceptanceUi();
+    return true;
+}
+window.addEventListener?.('ga-apt-arrival-geo-better', event => { adoptLateMissionArrivalGeo(event?.detail || {}); });
 
 // OSM-Zwischenstand sichtbar machen: beim Erstellen im Fortschrittsbalken, beim Akzeptieren
 // und beim Neuversuch im Annehmen-Feld (sonst wirkt die Wartezeit wie ein Haenger).
@@ -29398,6 +29437,27 @@ function geminiQuotaDetails(body) {
     };
 }
 
+// Testschalter fuer den Denkstufen-Vergleich (docs/Mission Generation Speed.md). Ohne Eintrag bleibt die Anfrage
+// unveraendert. ga_ai_thinking_test = 'low' fuer alles oder z. B. 'charter:low,mission-writer:low' je promptVersion-Anfang.
+function missionThinkingTestLevel(promptVersion = '', model = '') {
+    if (!/^gemini-3/.test(String(model))) return '';
+    let raw = '';
+    try { raw = String(localStorage.getItem('ga_ai_thinking_test') || '').trim().toLowerCase(); } catch (_) { return ''; }
+    const valid = value => (['low', 'medium', 'high'].includes(value) ? value : '');
+    if (!raw || !raw.includes(':')) return valid(raw);
+    const hit = raw.split(',').map(part => part.trim().split(':')).find(([prefix]) => prefix && String(promptVersion).toLowerCase().startsWith(prefix));
+    return hit ? valid(hit[1]) : '';
+}
+
+// Denkstufe je Profil. Auto laesst die Anfrage unveraendert (Google-Standard des Modells: high).
+// Schnell & sparsam: low nur, wo der Vergleich vom 01.12.2026 gleichwertige Texte ergab; alles andere medium.
+const AI_LOW_THINKING_PROMPTS = /^(?:charter-v1|bush-narrative-v1|ground-visual-)/;
+function missionProfileThinkingLevel(profile = 'auto', promptVersion = '', model = '') {
+    if (profile === 'economy' && model === 'gemini-3-flash-preview') return AI_LOW_THINKING_PROMPTS.test(String(promptVersion)) ? 'low' : 'medium';
+    if (profile === 'quality' && model === 'gemini-3.8-flash') return 'medium';
+    return '';
+}
+
 async function fetchAiJsonWithFallback(prompt, { apiKey = '', provider = '', promptVersion = 'planner-v2', timeoutMs = 14000 } = {}) {
     const selectedProvider = normalizeAiProvider(provider || getSelectedAiProvider());
     const explicitKey = String(apiKey || '').trim();
@@ -29473,10 +29533,18 @@ async function fetchAiJsonWithFallback(prompt, { apiKey = '', provider = '', pro
     for (const [model, source, usageKey] of models) {
         // One bounded retry for transient server overload; never repeat quota/auth/model failures.
         for (let retry = 0; retry < 2; retry++) {
+            const startedAt = Date.now();
+            const record = (status, error = '', usage = null) => {
+                if (typeof recordAiUsageEvent === 'function') recordAiUsageEvent({ provider: selectedProvider, model, source, promptVersion, status, error, usage, durationMs: Date.now() - startedAt, thinking });
+            };
+            let thinking = '';
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
             try {
                 const payload = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { response_mime_type: "application/json" } };
+                thinking = typeof missionThinkingTestLevel === 'function' ? missionThinkingTestLevel(promptVersion, model) : '';
+                if (!thinking && typeof missionProfileThinkingLevel === 'function') thinking = missionProfileThinkingLevel(getSelectedAiModelProfile(), promptVersion, model);
+                if (thinking) payload.generationConfig.thinkingConfig = { thinkingLevel: thinking };
                 const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(selectedKey)}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -29488,6 +29556,7 @@ async function fetchAiJsonWithFallback(prompt, { apiKey = '', provider = '', pro
                     const body = await res.json().catch(() => null);
                     const apiStatus = String(body?.error?.status || '').slice(0, 80);
                     attempts.push({ model, source, status: `http_${res.status}`, apiStatus, ...(res.status === 429 ? geminiQuotaDetails(body) : {}), error: lastError });
+                    record(`http_${res.status}`, lastError);
                     if ([502, 503, 504].includes(res.status) && retry === 0) {
                         clearTimeout(timeoutId);
                         await new Promise(resolve => setTimeout(resolve, 750));
@@ -29502,14 +29571,17 @@ async function fetchAiJsonWithFallback(prompt, { apiKey = '', provider = '', pro
                 if (parsedResult?.parsed === null || parsedResult?.parsed === undefined) {
                     lastError = `json_parse_${model}_${parsedResult?.mode || 'failed'}:${parsedResult?.error || 'unknown'}`;
                     attempts.push({ model, source, status: 'json_parse_failed', error: lastError });
+                    record('json_parse_failed', lastError, data?.usageMetadata);
                     break;
                 }
                 incrementApiUsage(usageKey);
                 attempts.push({ model, source, status: 'ok', error: '' });
+                record('ok', '', data?.usageMetadata);
                 return { parsed: parsedResult.parsed, source, provider: selectedProvider, model, promptVersion, parseMode: parsedResult.mode || 'direct', attempts };
             } catch (err) {
                 lastError = err?.name === 'AbortError' ? `timeout_${model}` : (err?.message || String(err || 'unknown'));
                 attempts.push({ model, source, status: err?.name === 'AbortError' ? 'timeout' : 'error', error: lastError });
+                record(err?.name === 'AbortError' ? 'timeout' : 'error', lastError);
                 break;
             } finally {
                 clearTimeout(timeoutId);
@@ -30108,17 +30180,9 @@ async function _missionPipelineV3RunModel(model, source, usageKey, draft, contex
 async function _missionPipelineV3GeminiJson(draft, context) {
     const baseModels = [
         ['gemini-3-flash-preview', 'Gemini 3.0 Flash Tool Planner V3', 'flash'],
-        ['gemini-2.5-flash', 'Gemini 2.5 Flash Tool Planner V3', 'flash'],
-        ['gemini-3.5-flash', 'Gemini 3.5 Flash Tool Planner V3', 'flash']
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash Tool Planner V3', 'flash']
     ];
-    const models = getSelectedAiModelProfile() === 'high_quality'
-        ? [
-            ['gemini-3.5-flash', 'Gemini 3.5 Flash Tool Planner V3', 'flash'],
-            ['gemini-2.5-pro', 'Gemini 2.5 Pro Tool Planner V3', 'flash'],
-            ['gemini-3-flash-preview', 'Gemini 3.0 Flash Tool Planner V3', 'flash'],
-            ['gemini-2.5-flash', 'Gemini 2.5 Flash Tool Planner V3', 'flash']
-        ]
-        : baseModels;
+    const models = baseModels;
     let last = null;
     for (const [model, source, usageKey] of models) {
         last = await _missionPipelineV3RunModel(model, source, usageKey, draft, context);
@@ -34463,7 +34527,7 @@ Arbeitsweise:
 2. taskDomain, roleProfile und targetLabel muessen zum Profil, Ziel und Missionsmodus passen.
 3. Wenn Details im Kontext fehlen, formuliere bewusst allgemein statt zu halluzinieren.
 4. weatherHooks duerfen nur konkrete Wetteranker aus dem Bundle enthalten.
-5. localFacts, narrativeHooks und operationalDetails muessen aus dem Bundle ableitbar sein.
+5. narrativeHooks und operationalDetails muessen aus dem Bundle ableitbar sein. localFacts uebernimmt ausschliesslich Ortsangaben, die als Text oder Zahl in DRAFT oder CONTEXT_BUNDLE stehen; eigenes Wissen ueber Orte, Landschaft, Plaetze und Verfahren ist kein Beleg. Liegt nichts vor, bleibt localFacts leer.
 	6. Bei POI bleibt das Zielgebiet ein Luftarbeits-, Sicht- oder Erkundungsziel mit Abschluss am Start-/Heimatplatz, ausser CONTEXT_BUNDLE.routeRules beschreibt explizit SAR-Heli-Bergung; dann muss Landung oder stabiler Hover an der Fundstelle und Weiterflug zum medizinischen Handoff klar sein. Diese Regel nicht als eigenen Briefing-Satz ausgeben.
 	6a. Bei SAR-Heli muss lockedFields.noLandingAtPoi=false und lockedFields.requiresRescueAtPoi=true sein; mustMention/mustAvoid duerfen keine normale POI-Rueckkehr als Ausschlussregel verlangen.
 7. Das Zielsubjekt und die TaskDomain bilden einen bindenden Fokus-Lock. Sekundaeranker duerfen nur Kontextrollen aus den semanticsRules uebernehmen.
@@ -34474,7 +34538,7 @@ Arbeitsweise:
 9c. Bei CONTEXT_BUNDLE.followUpContext plane eine Fortsetzung, keinen neuen Zufallsauftrag: lockedPassenger und sourceMission bleiben bindend, storyFrame/pickupStory liefern den inhaltlichen Anschluss. Formuliere Planfelder als natürliche Story-Anker, nicht als Systemanweisungen.
 9d. Bei APT-Sightseeing und CONTEXT_BUNDLE.knowledgeContext.status="accept": Nutze knowledgeContext.sightseeingLandmarks und knowledgeContext.facts als Rohmaterial fuer eine natuerliche Besuchsabsicht. Plane nicht "wir haben Fakten ueber X", sondern "der Gast fliegt dorthin, weil er nach der Landung X und Y anschauen, Fotos machen oder durch den Ort gehen will". Waehle 1-2 passende Sehenswuerdigkeiten aus; keine Listen weiterreichen, keine Begriffe wie Wiki, GeoSearch, Zielanker, Faktenbasis oder knowledgeContext im Plantext. Erfinde keine weiteren harten Ortsfakten, Namen, Baujahre oder touristischen Details ausserhalb von knowledgeContext, targetGeoContext und missionTruth. Wenn knowledgeContext fehlt oder abgelehnt ist, bleibe bei allgemeinen Zielort-Ankern wie Ortskern, Aussicht, Cafe, Spaziergang oder Fotos.
 9e. Bei APT-private_outing plane den privaten A-B-Flug zum Zielflugplatz. Bewahre belegte Zielinformationen als Kontext. Person, Anlass, Motivation und Gepäck werden anschließend gemeinsam im privaten Ideenvertrag erzeugt; lasse narrativeHooks und mustMention leer und erfinde hier keine eigene Ausflugsgeschichte. Keine verpflichtende Rückkehr, kein Luftarbeitsauftrag.
-9f. Bei APT-club_utility plane eine kleine, originelle Vereinsgeschichte statt "irgendwas liefern". Es gibt zwei gleichwertige Muster: (1) konkrete Vereinsladung mit Empfaenger und naechstem Club-, Hangar-, Flugtag-, Werkstatt- oder Briefingtisch-Schritt; (2) eingeladener Clubbesuch ohne Lieferauftrag, z.B. Fly-In mit Grillwurst, Vereinsstammtisch, VFR-Planungstool-Gespraech, bekannte Gesichter am Clubheim oder lockere Vereinsrunde. Nutze CONTEXT_BUNDLE.loadout.cargoText als Signal: Banner, Funkakkus, Helferlisten, Schluessel, Checkkarten, Leuchtmittel, Lash-Straps oder Werkzeugtasche bleiben Ladung; Clubjacke, Bordtasche, Notizbuch, Sonnenbrille oder persoenliche Sachen sind nur Bordzeug fuer den Besuch. Wenn es Ladung ist, benenne was genau damit am Ziel passiert. Wenn es Besuch ist, benenne warum die Runde den Flug wert ist. Bleibe A-B zum Zielplatz; kein POI-Arbeitsauftrag, kein kuenstlicher Notfall.
+9f. Bei APT-club_utility plane eine kleine, originelle Vereinsgeschichte statt "irgendwas liefern". Es gibt zwei gleichwertige Grundformen: (1) eine Vereinsladung mit benanntem Empfaenger und dem, was dort damit geschieht; (2) ein Besuch ohne Lieferung, getragen von einem Anlass aus dem Vereinsleben, der diesen Flug zu genau diesem Platz lohnt. Nutze CONTEXT_BUNDLE.loadout.cargoText als Signal: Gegenstaende fuer den Verein oder eine Aufgabe am Ziel sind Ladung; persoenliche Sachen der Reisenden sind nur Bordzeug fuer den Besuch. Wenn es Ladung ist, benenne was genau damit am Ziel passiert. Wenn es Besuch ist, benenne warum die Runde den Flug wert ist. Bleibe A-B zum Zielplatz; kein POI-Arbeitsauftrag, kein kuenstlicher Notfall.
 9g. Bei APT-cargo ist CONTEXT_BUNDLE.cargoOnlyPolicy bindend. Wenn cargoOnlyPolicy.enabled=true, plane einen reinen Frachtflug ohne Begleitperson: primaryObjective, missionTrigger, focusSubject, storyFrame, realismBrief, mustMention und objectFamilies duerfen keine transportierten Menschen enthalten. objectFamilies duerfen nur Fracht-, Uebergabe- oder Fahrzeuggruppen beschreiben, z.B. cargo_crates, cargo_equipment, transport_vehicle oder cargo_handoff; keine pax/person/crew/civilian-Werte. Keine Techniker, Servicetechniker, Experten, Frachtbegleiter, Fachpersonal oder Passagiere an Bord, keine "drei Passagiere", kein "Technikerteam reist mit", kein "Transport eines Technikers", kein objectFamily "ground_crew" oder "civilian_pax". Diese Personen duerfen nur als Zielkontakt, Werkstatt, Empfaenger oder Werkstransport am Zielflugplatz warten. Im Plan stehen Sendung, Zweck, Empfaenger, Wetter-/Routenanker und naechster Schritt nach der Landung.
 10. Fuer search_and_rescue gilt zusaetzlich: Lege eine konkrete Incident-Familie fest, z.B. missing_hiker, fallen_climber, missing_kayaker, vehicle_off_road, road_collision oder downed_ultralight. Waehle sie aus der Zielkategorie heraus; SAR ist nicht automatisch Personensuche. Benenne letzte Sichtung, Meldung, Ortung oder Funkkontakt, wahrscheinliche Lage und moegliche Suchhinweise.
 11. Wenn CONTEXT_BUNDLE.sarIncidentGuidance vorhanden ist: Nutze allowedIncidentTypes als erlaubten Rahmen. Nutze siteAnalysis/scoredIncidentTypes als primaere Lage-Evidenz und preferredIncidentTypes als weichen Varianz-Hinweis. Missing-Person bleibt erlaubt, aber bei Strasse/Kreuzung/Kreisverkehr/Stadtrand muss eine generische Wanderer-Vermisstenlage gegen eine Verkehrs- oder Fahrzeuglage fachlich begruendet sein.
@@ -34526,9 +34590,9 @@ ${JSON.stringify({ ...contextBundle, environmentContext: undefined })}
       "visibleClueCandidates": ["2-4 moegliche sichtbare Hinweise im Suchraum"]
     },
     "narrativeRules": ["harte Regeln fuer Story/PAX"],
-    "localFacts": ["1-4 sichere lokale/contextuelle Fakten"],
+    "localFacts": ["0-4 gelieferte Ortsangaben aus DRAFT oder CONTEXT_BUNDLE"],
     "weatherHooks": ["0-3 knappe Wetteranker"],
-    "operationalDetails": ["1-4 fliegerische oder dispatcherische Details"],
+    "operationalDetails": ["0-4 gelieferte fliegerische oder dispatcherische Details"],
     "realismBrief": "warum der Auftrag an diesem Ziel glaubwuerdig ist",
     "narrativeHooks": ["2-4 konkrete Story-Anker"],
     "mustMention": ["konkrete Pflichtpunkte"],
@@ -34550,7 +34614,7 @@ async function fetchMissionPlannerV4(context = {}) {
     const selectedProfile = getSelectedAiModelProfile();
     const normalizedProvider = normalizeAiProvider(selectedProvider);
     const useOpenAiCompactPlanner = normalizedProvider === 'openai';
-    const useGeminiHighQualityPlanner = normalizedProvider === 'gemini' && selectedProfile === 'high_quality';
+    const useGeminiHighQualityPlanner = normalizedProvider === 'gemini' && selectedProfile === 'quality';
     const promptDraft = useOpenAiCompactPlanner ? _missionPipelineV4CompactDraftForOpenAi(draft) : draft;
     const promptBundle = useOpenAiCompactPlanner ? _missionPipelineV4CompactPlannerBundleForOpenAi(bundle) : bundle;
     const timeoutMs = context.missionType === 'bush' ? 45000 : (useOpenAiCompactPlanner ? 30000 : (useGeminiHighQualityPlanner ? 28000 : 20000));
@@ -35030,8 +35094,8 @@ ${JSON.stringify({ ...contract, environmentContext: undefined })}
 {
   "title": "Kurzer Missionstitel",
   "story": "4-5 Saetze als Dispatch-Briefing fuer den Piloten, konkret, lokal plausibel und mit echtem Missionsanlass",
-  "pax": "z.B. 1 PAX (...) oder 0 PAX",
-  "cargo": "z.B. Messkoffer (45 lbs)",
+  "pax": "Anzahl, Leerzeichen, PAX; bei Personen dahinter die Rolle in Klammern",
+  "cargo": "Bezeichnung, dahinter in Klammern das Gewicht als Zahl mit lbs",
   "targetInfo": "Bei POI: 2-3 sachliche Sätze für die Ziel-Info-Seite aus belegten Contract-Daten; bei A-B leerer String",
   "passenger": {
     "name": "Vollstaendiger Name",
@@ -36638,7 +36702,7 @@ function buildMissionWriterV5Prompt(contract = {}, context = {}) {
             : '\n14. NEWS-COVERAGE APT: Dies ist ein reiner A-B-Reporterflug zum Zielflugplatz. KEIN Überflug, KEIN Kreisen, KEINE Luftbilder oder Luftarbeit als Missionsziel. Erfinde eine konkrete headline-taugliche Bodenstory am Zielplatz: kurioser Aufreger, Platzgerücht, PR-Gag, Streitfrage, ungewöhnliches Bildmotiv, spontane Aktion oder mediale Dokumentation. Es darf sich anfühlen, als wäre die Geschichte schon im Gang und wir bringen Reporter, Kamera oder Live-Rucksack mitten hinein. Der erste inhaltliche Satz muss die Sache selbst benennen, nicht nur "die Redaktion braucht einen Aufhänger". Nach der Landung beginnt Recherche, Fotoauswahl, Schalte oder Einordnung am Boden. Keine harten Ortsfakten, echten Veranstalternamen oder Termine behaupten.')
         : '';
     const historianPromptRule = promptTaskDomain === 'historian_guided_tour'
-        ? '\n14. HISTORIKER: Schreibe eine historische Ortslesart mit einem weichen fachlichen Anlass, nicht eine Checkliste. "Warum heute" bedeutet hier Arbeitsstand oder Weiterverwendung, z.B. Archivnotiz, Infotafel-Entwurf, Führungsvorbereitung oder kurzer Chronikbeitrag; es darf beiläufig sein und muss nicht als eigener Pflichtsatz erscheinen. Wetter ist nur Flugrahmen und darf nicht noch einmal als eigentliche Begründung dienen, wenn es schon genannt wurde. Wähle wenige passende Belege wie Lage, Wege, Ortsbild, Hang/Tal oder Bauwerk; nicht alles aufzählen.'
+        ? '\n14. HISTORIKER: Schreibe eine historische Ortslesart mit einem weichen fachlichen Anlass, nicht eine Checkliste. "Warum heute" bedeutet hier den Arbeitsstand der Person oder wofür die Beobachtung weiterverwendet wird; es darf beiläufig sein und muss nicht als eigener Pflichtsatz erscheinen. Wetter ist nur Flugrahmen und darf nicht noch einmal als eigentliche Begründung dienen, wenn es schon genannt wurde. Wähle wenige passende Belege wie Lage, Wege, Ortsbild, Hang/Tal oder Bauwerk; nicht alles aufzählen.'
         : '';
     const privateOutingPromptRule = '';
     const privateOutingDirectPromptRule = promptTaskDomain === 'private_outing'
@@ -36694,8 +36758,8 @@ Antworte ausschliesslich als JSON ohne Markdown:
 {
   "title": "Kurzer, passender Missionstitel",
   "story": "${personalCharterReturn ? 'Persönliche Geschichte aus dem Aufenthalt in Erzählerperspektive, mit konkreten Erlebnissen und Reaktionen, eingebettet in die vereinbarte Abholung' : (bushAdventureOutbound ? 'Persönlicher Dispatch an den Piloten über den Gast, seine Vorgeschichte und sein Vorhaben draußen; Umfang nach Erzählstoff' : bushSupplyDelivery ? 'Persönlicher Dispatch an den Piloten über den Empfänger, seine Arbeit draußen und was die Sendung ermöglicht; Umfang nach Erzählstoff' : bushCargoPickup ? 'Persönlicher Dispatch an den Piloten über den Kontakt draußen, die Geschichte der Sache und was an der Basis mit ihr passiert; Umfang nach Erzählstoff' : bushReconBriefing ? 'Persönlicher Dispatch an den Piloten über den Aufklärungsanlass, den Menschen, der den Befund braucht, und die Entscheidung danach; Umfang nach Erzählstoff' : '4-6 natuerliche Saetze als zusammenhaengender Dispatch-Zettel')}",
-  "pax": "z.B. 1 PAX (...) oder 0 PAX",
-  "cargo": "z.B. Tagesrucksack (12 lbs)",${bushCargoKindLine}
+  "pax": "Anzahl, Leerzeichen, PAX; bei Personen dahinter die Rolle in Klammern",
+  "cargo": "Bezeichnung, dahinter in Klammern das Gewicht als Zahl mit lbs",${bushCargoKindLine}
   "targetInfo": "Bei POI: 2-3 sachliche Saetze fuer die Ziel-Info-Seite aus belegten Daten; bei A-B leerer String",
   "passenger": {
     "name": "Vollstaendiger Name",
@@ -41087,7 +41151,12 @@ function sanitizeMissionWriterV5Payload(raw = null, context = {}) {
     const requiredRoleProfile = String(contract?.profile?.roleProfile || plan.roleProfile || 'general_passenger_v1').toLowerCase();
     const requiredTaskDomain = String(contract?.profile?.taskDomain || plan.taskDomain || 'general').toLowerCase();
     const plannedPassengerValue = contract?.plannedPassengerCount ?? contract?.passengerCount;
-    const missionHasNoPassenger = plannedPassengerValue !== null
+    // Bush-Abholung: Der Hinflug ist leer (0 PAX am Start), der Gast steigt am Zielstrip zu. Die 0 meint nur den Start;
+    // ohne diese Unterscheidung verwarf die App die Person des Writers und setzte eine Vorlage ein (01.12.2026).
+    const boardsPickupPassenger = context.missionType === 'bush' && requiredTaskDomain === 'bush_pickup_return'
+        && context.bushSpec?.targetMode === 'strip_then_return' && context.bushSpec?.pickupKind === 'passenger';
+    const missionHasNoPassenger = !boardsPickupPassenger
+        && plannedPassengerValue !== null
         && plannedPassengerValue !== undefined
         && plannedPassengerValue !== ''
         && Number.isFinite(Number(plannedPassengerValue))
@@ -45880,6 +45949,17 @@ async function generateMission(options = {}) {
     let totalDist = isPOI ? nav.dist * 2 : nav.dist;
     currentDestICAO = isPOI ? currentStartICAO : dest.icao;
     const currentDestDisplayIdent = isPOI ? 'POI' : airportDisplayIdent(dest);
+    // Kartendaten anfragen, sobald das Ziel feststeht: langsame Server arbeiten, waehrend die KI schreibt.
+    try {
+        if (aiModeEnabled && dispatchProfileId !== 'freeflight_planning' && isPOI) window.MissionPoiBriefingSharedBrowser?.prefetch?.(dest);
+        if (!isPOI && dispatchProfileId !== 'freeflight_planning' && dispatchProfileId !== 'private_return'
+            && String(selectedAptCategory || '').toLowerCase() !== 'trn' && typeof prefetchAptArrivalGeoContext === 'function') {
+            const prefetchBush = isBushDispatch ? buildBushMissionSpec({ profileId: dispatchProfileId, startAirport: start, destAirport: dest, distNm: totalDist }) : null;
+            if (!prefetchBush || !prefetchBush.requiresReturnHome || prefetchBush.targetMode === 'strip_then_return') {
+                prefetchAptArrivalGeoContext({ lat: dest.lat, lon: dest.lon, icao: String(dest.icao || ''), strip: !!prefetchBush });
+            }
+        }
+    } catch (err) { console.warn('[Dispatch] Vorabruf der Kartendaten nicht gestartet', err); }
     const needsMissionTerrainEnvelope = !!(
         isPOI
         || (isBushDispatch && String(dispatchProfileId || '').toLowerCase() === 'bush_recon_return')
@@ -46006,6 +46086,9 @@ async function generateMission(options = {}) {
             }
         });
     }
+
+    // Bush-Personenabholung: kein gewürfeltes Gewicht als bindende Ladung. Ausrüstung und Gewicht kommen aus der Idee.
+    if (dispatchProfileId === 'bush_pickup_strip' && aiModeEnabled && !followupSeed && !missionProposalChoice?.cargoText) cargoText = '';
 
     const isPlanningOnlyMode = dispatchProfileId === 'freeflight_planning';
     const generatedMissionPartyPlan = (!isPlanningOnlyMode && !followupSeed && !missionProposalChoice?.paxText)
@@ -46189,12 +46272,6 @@ async function generateMission(options = {}) {
             })) : null
     ]);
     let poiInformationContext = null;
-    if (requestedMissionType === 'poi' && aiModeEnabled && !isPlanningOnlyMode && window.MissionPoiBriefingSharedBrowser) {
-        try {
-            poiInformationContext = await window.MissionPoiBriefingSharedBrowser.context(dest, poiTerrainEnvelope);
-            poiInformationContext = await window.MissionPoiBriefingSharedBrowser.enrichSelected(poiInformationContext, _ensureDispatchAlive);
-        } catch (error) { _ensureDispatchAlive(); console.warn('[Briefing pages] POI context unavailable', error?.message); }
-    }
     const airportInfoContext = airportContexts?.airportInfoContext || null;
     const departureAirportInfoContext = airportContexts?.departureAirportInfoContext || null;
     _ensureDispatchAlive();
@@ -46285,6 +46362,17 @@ async function generateMission(options = {}) {
     const usePoiPhotoIdeas = window.MissionPoiBriefingBrowser?.enabled({isPOI, profileId: dispatchProfileId, category: selectedPoiCategory, aiModeEnabled, followup: !!followupSeed, planning: isPlanningOnlyMode, bush: isBushDispatch}) && !dest?.poiChain;
     const useCharterIdeas = !isPOI && !isBushDispatch && !isPlanningOnlyMode && !followupSeed && aiModeEnabled && selectedAptCategory === 'charter' && ['auto','apt_charter',''].includes(dispatchProfileId);
     const useClubIdeas = !isPOI && !isBushDispatch && !isPlanningOnlyMode && aiModeEnabled && dispatchProfileId === 'club_utility';
+    // Die POI-Straenge bauen denselben Kontext selbst auf und warten erst vor ihrem Writer auf die Umgebung.
+    const poiStrandOwnsContext = useChainIdeas || useKnowledgeIdeas || useMappingIdeas || usePoiContinuation || usePoiPhotoIdeas || useInfraInspectionIdeas
+        || useBioStudyIdeas || useSarIdeas || useFireWatchIdeas || useGeoStudyIdeas || usePoiNewsIdeas;
+    if (requestedMissionType === 'poi' && aiModeEnabled && !isPlanningOnlyMode && window.MissionPoiBriefingSharedBrowser) {
+        try {
+            poiInformationContext = await dispatchMeasure('poi_context', () => window.MissionPoiBriefingSharedBrowser.context(dest, poiTerrainEnvelope));
+            if (!poiStrandOwnsContext) poiInformationContext = await dispatchMeasure('poi_environment', () => window.MissionPoiBriefingSharedBrowser.enrichSelected(poiInformationContext, _ensureDispatchAlive));
+        } catch (error) { _ensureDispatchAlive(); console.warn('[Briefing pages] POI context unavailable', error?.message); }
+        _ensureDispatchAlive();
+        if (poiInformationContext) plannerContext.poiInformationContext = poiInformationContext;
+    }
     if (useChainIdeas) {
         missionContractV4={status:'ready',profile:getMissionTaskProfile('infra_chain_recon','poi')};
     } else if (useKnowledgeIdeas) {
@@ -46975,49 +47063,49 @@ async function generateMission(options = {}) {
         if (missionProposalChoice?.knowledgeProposal && !useKnowledgeIdeas) throw Error('Die Wissensauswahl benötigt den aktiven Wissensgenerator.');
         if (useChainIdeas) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionChainBriefingBrowser.story({start,dest,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionChainBriefingBrowser.story({start,dest,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4;paxText=m.pax;cargoText=m.cargo;
         } else if (useKnowledgeIdeas) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionKnowledgeBriefingBrowser.story({start,dest,profileId:dispatchProfileId,proposal:missionProposalChoice?.knowledgeProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionKnowledgeBriefingBrowser.story({start,dest,profileId:dispatchProfileId,proposal:missionProposalChoice?.knowledgeProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
             dest.knowledgeContext=m.knowledgeContext;
         } else if (useMappingIdeas) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionMappingBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.mappingProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,poiTerrainFt,poiTerrainMaxFt,missionTruth:preMissionTruth,followup:followupSeed,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionMappingBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.mappingProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,poiTerrainFt,poiTerrainMaxFt,missionTruth:preMissionTruth,followup:followupSeed,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (usePoiContinuation) {
             if (!followupDispatchMission?.mission) throw Error('Der POI-Folgeauftrag hat keinen gültigen fachlichen Vertrag.');
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionMappingBriefingBrowser.continuation({req:followupSeed,base:followupDispatchMission.mission,contract:missionContractV4,dest,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionMappingBriefingBrowser.continuation({req:followupSeed,base:followupDispatchMission.mission,contract:missionContractV4,dest,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (usePoiPhotoIdeas) {
             missionContractV4 = {...missionContractV4, route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m = await window.MissionPoiBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.poiProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m = await dispatchMeasure('writer_strand', () => window.MissionPoiBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.poiProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4 = m._missionContractV4; paxText = m.pax; cargoText = m.cargo;
         } else if (useInfraInspectionIdeas) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionInfraBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.infraProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionInfraBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.infraProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useBioStudyIdeas) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionBioBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.bioProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionBioBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.bioProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useSarIdeas) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionSarBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.sarProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionSarBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.sarProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4;paxText=m.pax;cargoText=m.cargo;
         } else if (useFireWatchIdeas) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionFireBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.fireProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionFireBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.fireProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4;paxText=m.pax;cargoText=m.cargo;
         } else if (useGeoStudyIdeas) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionGeoBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.geoProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionGeoBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.geoProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (usePoiNewsIdeas) {
             missionContractV4={...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:'POI',startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m=await window.MissionNewsBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.newsProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive});
+            m=await dispatchMeasure('writer_strand', () => window.MissionNewsBriefingBrowser.story({start,dest,proposal:missionProposalChoice?.newsProposal,contract:missionContractV4,terrainEnvelope:poiTerrainEnvelope,ensureAlive:_ensureDispatchAlive}));
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useCharterContinuation) {
             if (!followupDispatchMission?.mission) throw Error('Die Charter-Fortsetzung passt nicht zur gewählten Route.');
@@ -47030,48 +47118,48 @@ async function generateMission(options = {}) {
                     startName:c.visited.name,targetName:c.home.name,distanceNm:calcNav(c.visited.lat,c.visited.lon,c.home.lat,c.home.lon).dist},
                     weather:_missionPipelineV3WeatherBundle({dep:destWeatherSnap,dest:homeWeather})};
             }
-            m=await (followupSeed.charterContinuation?.original?.schema==='apt-news-idea.v1'?window.MissionAptNewsBrowser:window.MissionCharterBrowser).continuation({req:followupSeed,base:followupDispatchMission.mission,contract:missionContractV4,aiEnabled:aiModeEnabled});
+            m=await dispatchMeasure('writer_strand', () => (followupSeed.charterContinuation?.original?.schema==='apt-news-idea.v1'?window.MissionAptNewsBrowser:window.MissionCharterBrowser).continuation({req:followupSeed,base:followupDispatchMission.mission,contract:missionContractV4,aiEnabled:aiModeEnabled}));
             missionContractV4=m._missionContractV4;paxText=m.pax;cargoText=m.cargo;
         } else if (useSightseeingIdeas) {
             missionContractV4 = {...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:currentDestICAO,startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m = await window.MissionSightseeingBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.sightseeingProposal,contract:missionContractV4});
+            m = await dispatchMeasure('writer_strand', () => window.MissionSightseeingBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.sightseeingProposal,contract:missionContractV4}));
             missionPlanV2=m._missionPlanV2;
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useAptNewsIdeas) {
             missionContractV4 = {...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:currentDestICAO,startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m = await window.MissionAptNewsBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.aptNewsProposal,contract:missionContractV4});
+            m = await dispatchMeasure('writer_strand', () => window.MissionAptNewsBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.aptNewsProposal,contract:missionContractV4}));
             missionPlanV2=m._missionPlanV2;
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useMedicalTransferIdeas) {
             missionContractV4 = {...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:currentDestICAO,startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m = await window.MissionMedicalTransferBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.medicalTransferProposal,contract:missionContractV4});
+            m = await dispatchMeasure('writer_strand', () => window.MissionMedicalTransferBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.medicalTransferProposal,contract:missionContractV4}));
             missionPlanV2=m._missionPlanV2;
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useAnimalTransportIdeas) {
             missionContractV4 = {...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:currentDestICAO,startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m = await window.MissionAnimalTransportBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.animalTransportProposal,contract:missionContractV4});
+            m = await dispatchMeasure('writer_strand', () => window.MissionAnimalTransportBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.animalTransportProposal,contract:missionContractV4}));
             missionPlanV2=m._missionPlanV2;
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useFragileCargoIdeas) {
             missionContractV4 = {...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:currentDestICAO,startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m = await window.MissionFragileCargoBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.fragileCargoProposal,contract:missionContractV4});
+            m = await dispatchMeasure('writer_strand', () => window.MissionFragileCargoBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.fragileCargoProposal,contract:missionContractV4}));
             missionPlanV2=m._missionPlanV2;
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useCargoIdeas) {
             missionContractV4 = {...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:currentDestICAO,startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m = await window.MissionCargoBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.cargoProposal,contract:missionContractV4});
+            m = await dispatchMeasure('writer_strand', () => window.MissionCargoBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.cargoProposal,contract:missionContractV4}));
             missionPlanV2=m._missionPlanV2;
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useCharterIdeas) {
             missionContractV4 = {...missionContractV4,route:{startIcao:currentStartICAO,targetIcao:currentDestICAO,startName:start.n,targetName:dest.n,distanceNm:totalDist},weather:_missionPipelineV3WeatherBundle(missionWeather)};
-            m = await window.MissionCharterBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.charterProposal,contract:missionContractV4,fixedTarget:!!targetDest&&!missionProposalChoice});
+            m = await dispatchMeasure('writer_strand', () => window.MissionCharterBrowser.story({start:{...start,icao:currentStartICAO},dest:{...dest,icao:currentDestICAO},proposal:missionProposalChoice?.charterProposal,contract:missionContractV4,fixedTarget:!!targetDest&&!missionProposalChoice}));
             missionContractV4=m._missionContractV4; paxText=m.pax; cargoText=m.cargo;
         } else if (useClubIdeas) {
             missionContractV4 = { ...missionContractV4,
                 route: { startIcao: currentStartICAO, targetIcao: currentDestICAO, startName: start.n, targetName: dest.n, distanceNm: totalDist },
                 weather: _missionPipelineV3WeatherBundle(missionWeather) };
-            m = await window.MissionClubBrowser.story({ start: { ...start, icao: currentStartICAO }, dest: { ...dest, icao: currentDestICAO },
-                proposal: missionProposalChoice?.clubProposal || null, contract: missionContractV4 });
+            m = await dispatchMeasure('writer_strand', () => window.MissionClubBrowser.story({ start: { ...start, icao: currentStartICAO }, dest: { ...dest, icao: currentDestICAO },
+                proposal: missionProposalChoice?.clubProposal || null, contract: missionContractV4 }));
             missionContractV4 = m._missionContractV4;
         } else if (followupDispatchProfileId === 'private_return') {
             if (!followupDispatchMission?.mission) throw new Error('Die private Heimreise passt nicht mehr zu Start, Ziel oder Ursprungsmission.');
@@ -48607,10 +48695,10 @@ async function generateMission(options = {}) {
         if (led) {
             led.classList.remove('led-green', 'led-blue', 'led-red', 'led-flash3');
             if (/^OpenAI\b/i.test(String(dataSource || ''))) { led.classList.add('led-flash3'); }
-            else if (dataSource === "Gemini 3.5 Flash") { led.classList.add('led-flash3'); }
+            else if ((dataSource === "Gemini 3.8 Flash" || dataSource === "Gemini 3.6 Flash" || dataSource === "Gemini 3.5 Flash")) { led.classList.add('led-flash3'); }
             else if (dataSource === "Gemini 3.0 Flash") { led.classList.add('led-flash3'); }
             else if (dataSource === "Gemini 2.5 Flash") { led.classList.add('led-blue'); }
-            else if (dataSource === "Gemini 2.5 Flash Lite") { led.classList.add('led-green'); }
+            else if ((dataSource === "Gemini 3.5 Flash Lite" || dataSource === "Gemini 2.5 Flash Lite")) { led.classList.add('led-green'); }
             else { led.classList.add('led-red'); }
         }
 
@@ -48619,7 +48707,7 @@ async function generateMission(options = {}) {
             document.getElementById('mkO').classList.add('on');
             document.getElementById('mkM').classList.add('on');
         }
-        else if (dataSource === "Gemini 3.5 Flash") {
+        else if ((dataSource === "Gemini 3.8 Flash" || dataSource === "Gemini 3.6 Flash" || dataSource === "Gemini 3.5 Flash")) {
             document.getElementById('mkO').classList.add('on');
             document.getElementById('mkM').classList.add('on');
         }
@@ -48628,7 +48716,7 @@ async function generateMission(options = {}) {
             document.getElementById('mkM').classList.add('on');
         }
         else if (dataSource === "Gemini 2.5 Flash") document.getElementById('mkO').classList.add('on');
-        else if (dataSource === "Gemini 2.5 Flash Lite") document.getElementById('mkM').classList.add('on');
+        else if ((dataSource === "Gemini 3.5 Flash Lite" || dataSource === "Gemini 2.5 Flash Lite")) document.getElementById('mkM').classList.add('on');
         else document.getElementById('mkI').classList.add('on');
 
         window.debouncedSaveMissionState();

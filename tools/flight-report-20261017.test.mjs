@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { declaration } from './gemini-migration-harness.mjs';
 const require = createRequire(import.meta.url);
 const sync = fs.readFileSync(new URL('../sync.js', import.meta.url), 'utf8');
-const arrival = fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
+const arrival = fs.readFileSync(new URL('../mission-source-race-core.js', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
 const { planPickupReception } = require('../ga-tracker-client/tracker-arrival-reception-core.js');
 function arrivalFixture() {
   const c = vm.createContext({ Map, console, window: {} });

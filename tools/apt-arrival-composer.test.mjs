@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { declaration } from './gemini-migration-harness.mjs';
-const core=fs.readFileSync(new URL('../mission-arrival-core.js',import.meta.url),'utf8');
+const core=fs.readFileSync(new URL('../mission-source-race-core.js', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const raw=JSON.parse(fs.readFileSync(new URL('fixtures/arrival-edtf-osm-20261017.json',import.meta.url),'utf8'));
 const c=vm.createContext({window:{},console,Map});

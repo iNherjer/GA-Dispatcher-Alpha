@@ -125,6 +125,7 @@ export function createWorkbenchServer({ port = 8910, airports = [], token = '', 
     const files = {
         '/': ['index.html', 'text/html; charset=utf-8', HERE],
         '/index.html': ['index.html', 'text/html; charset=utf-8', HERE],
+        '/core/mission-source-race-core.js': ['mission-source-race-core.js', 'text/javascript; charset=utf-8', ROOT],
         '/core/mission-arrival-core.js': ['mission-arrival-core.js', 'text/javascript; charset=utf-8', ROOT]
     };
     const worker = async (url, init = {}) => {

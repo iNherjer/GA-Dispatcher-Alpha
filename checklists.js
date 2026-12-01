@@ -2504,7 +2504,9 @@ ${routeLines}`;
         const payload = {
             contents: [{ parts: [{ text: weatherAiPrompt(rows, assessment, validAt) }] }],
             generationConfig: {
-                maxOutputTokens: 260
+                maxOutputTokens: 260,
+                // Denken zaehlt in dieses Limit; beide Modelle unterstuetzen minimal.
+                thinkingConfig: { thinkingLevel: 'minimal' }
             }
         };
         const options = {
@@ -2513,7 +2515,7 @@ ${routeLines}`;
             body: JSON.stringify(payload)
         };
         if (signal) options.signal = signal;
-        const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+        const models = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'];
         for (const model of models) {
             try {
                 const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, options);

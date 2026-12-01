@@ -2720,7 +2720,11 @@ ${routeLines}`;
                 }]
               }],
               generationConfig: {
-                maxOutputTokens: 260
+                maxOutputTokens: 260,
+                // Denken zaehlt in dieses Limit; beide Modelle unterstuetzen minimal.
+                thinkingConfig: {
+                  thinkingLevel: 'minimal'
+                }
               }
             };
             options = {
@@ -2731,7 +2735,7 @@ ${routeLines}`;
               body: JSON.stringify(payload)
             };
             if (signal) options.signal = signal;
-            models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+            models = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'];
             _i = 0, _models = models;
           case 2:
             if (!(_i < _models.length)) {

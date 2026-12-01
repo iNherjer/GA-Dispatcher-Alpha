@@ -2919,6 +2919,16 @@ body.theme-retro .api-settings input {
     margin-top: 8px;
 }
 
+.ai-key-link {
+    display: inline-block;
+    margin: 0 0 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
 .api-hint a {
     color: var(--blue);
     text-decoration: none;

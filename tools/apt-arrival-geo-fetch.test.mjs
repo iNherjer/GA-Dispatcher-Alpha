@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 // Feldtest 15.11.2026 (Freiburg): Overpass war ueberlastet und die OSM-Karten-API lehnt den
 // 1,4-km-Ausschnitt einer Stadtnaehe ab („too many nodes“). Ohne Kartendaten keine Empfangsszene.
-const core = fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
+const core = fs.readFileSync(new URL('../mission-source-race-core.js', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../mission-arrival-core.js', import.meta.url), 'utf8');
 const osm = JSON.parse(fs.readFileSync(new URL('fixtures/arrival-edtw-osm-20261021.json', import.meta.url), 'utf8'));
 
 function setup(handler, cloud = null, extra = {}) {

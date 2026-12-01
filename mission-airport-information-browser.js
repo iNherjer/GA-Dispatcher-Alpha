@@ -124,7 +124,11 @@ const L=(de,en)=>root.MissionOutputLanguage?root.MissionOutputLanguage.text(de,e
  // Reuse the existing writer request; never add a page-only AI call.
  async function writePages(prompt,contract={},poiContext=null,request){
   const core=root.MissionAirportInformationCore;
-  const raw=await request(prompt+core.pagesPrompt(contract,poiContext));
+  // Same list for every strand: a missing gust has no key, and a value is never a key.
+  const flightApi=root.MissionPrivateEpisodeV6,keys=/WERTE/.test(prompt)&&contract.weather&&flightApi?.flightBindings?Object.keys(flightApi.flightBindings(flightApi.flightContext(contract))):[];
+  const references=keys.length?'\nFLUGREFERENZEN: In doppelten eckigen Klammern stehen für Flug- und Wetterwerte ausschließlich diese Schlüssel, niemals Werte: '+keys.map(k=>'[['+k+']]').join(', ')+'. Für eine Größe ohne Schlüssel gibt es keine Referenz; sie wird in Worten als nicht gemeldet bezeichnet.':'';
+  const raw=await request(prompt+references+core.pagesPrompt(contract,poiContext));
+  root.MissionPoiBriefingSharedBrowser?.adoptLate?.(poiContext);
   return core.acceptPages(raw,contract,poiContext);
  }
  root.MissionAirportInformationBrowser={writePages,enabled,load,loadPair,generate,render,renderDeparture,clear,clearCache:()=>memory.clear()};
