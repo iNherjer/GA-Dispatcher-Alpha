@@ -6607,6 +6607,12 @@ function _missionAptArrivalAssetForItem(item = {}, index = 0, options = {}) {
         pool = MISSION_SCENE_ASSET_POOLS.equipmentCases;
         fallback = semanticTitle || pool[0] || 'Cardboard';
         preferFirst = !semanticTitle;
+    } else if (role === 'cargo.small_box') {
+        // A small box is a box. The mixed cargo pool below also holds pallets and truck containers, which no
+        // light aircraft carries (field test 01.12.2026: container for two tablets).
+        pool = MISSION_SCENE_ASSET_POOLS.smallCargo;
+        fallback = pool[0] || 'Cardboard';
+        preferFirst = true;
     } else if (/^cargo\./.test(role)) {
         pool = MISSION_SCENE_ASSET_POOLS.cargo;
         fallback = semanticTitle || 'Cardboard';

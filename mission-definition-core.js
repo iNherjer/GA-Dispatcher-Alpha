@@ -1136,6 +1136,12 @@ function pickBushArrivalVehicleSpec({ bush = null, dest = null, mission = null, 
     return choices[hash % choices.length] || choices[0] || { role: 'vehicle.car', label: 'Geländewagen', cue: 'lokaler Kontakt seitlich der Bahn' };
 }
 
+// Nothing waits on the apron when a club visit hands nothing over.
+function clubArrivalEquipmentRole(mission = null) {
+    const idea = mission?.clubIdea;
+    return idea?.schema === 'club-idea.v1' && !idea.delivery ? '' : 'cargo.small_box';
+}
+
 function privateOutingAptArrivalRole() {
     return {
         role: 'tour_pickup',
@@ -1341,7 +1347,7 @@ function normalizeAptArrivalRole({ profileId = '', passenger = null, paxText = '
                 visibleCue: 'Vereinskontakt am Vorfeld',
                 vehicleRole: 'vehicle.car',
                 personRole: 'person.ground_crew',
-                equipmentRole: 'cargo.small_box',
+                equipmentRole: clubArrivalEquipmentRole(mission),
                 narrativeHint: 'Am Ziel wartet ein Platz- oder Vereinskontakt an einem sicheren Vorfeldbereich.'
             };
         }
@@ -1448,7 +1454,7 @@ function normalizeAptArrivalRole({ profileId = '', passenger = null, paxText = '
         visibleCue: 'Vereinskontakt am Vorfeld',
         vehicleRole: 'vehicle.car',
         personRole: 'person.ground_crew',
-        equipmentRole: 'cargo.small_box',
+        equipmentRole: clubArrivalEquipmentRole(mission),
         narrativeHint: 'Am Ziel wartet ein Platz- oder Vereinskontakt an einem sicheren Vorfeldbereich.'
     };
 }

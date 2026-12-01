@@ -103,3 +103,27 @@ test('Zielszene: Empfänger steigen mit ins Abholfahrzeug, ohne Plan bleibt es w
   const legacy = syncContext({ entry: null, crew: null, items: [near, person(1)] });
   assert.equal(legacy._missionAptArrivalSceneItems({})[1].departWithPickupVehicle, undefined);
 });
+
+test('kleine Kiste ist immer ein Karton, nie Container oder Palette (Feldtest 01.12.2026)', () => {
+  const c = vm.createContext({ MISSION_SCENE_ASSET_POOLS: { smallCargo: ['Cardboard', 'CoffeeCup'], cargo: ['Microsoft_Truck_Container_Blue', 'Pallet01_01'] },
+    _missionSceneRequestedGroupPlan: () => null, _scenePickTitle: pool => pool[pool.length - 1], _sceneAssetCandidates: (t, l) => [t, ...l] });
+  vm.runInContext(declaration(sync, '_missionAptArrivalAssetForItem'), c);
+  for (const objectTitle of ['Uebergabeausruestung', 'Frachtuebergabe']) {
+    const asset = c._missionAptArrivalAssetForItem({ role: 'cargo.small_box', objectTitle }, 0);
+    assert.equal(asset.title, 'Cardboard');
+    assert.equal(asset.candidates.some(t => /Container|Pallet/.test(t)), false);
+  }
+});
+
+test('Verein: Kiste am Ziel nur bei einer Lieferung, ältere Missionen unverändert', () => {
+  const definition = fs.readFileSync(new URL('../mission-definition-core.js', import.meta.url), 'utf8');
+  const c = vm.createContext({ normalizeMissionType: () => 'apt', sanitizeBushMissionSpec: () => null, getMissionPlanV2Plan: p => p?.plan || null, window: {}, console });
+  vm.runInContext(['clubArrivalEquipmentRole', 'normalizeAptArrivalRole'].map(n => declaration(definition, n)).join('\n') + '\n' + arrivalCore, c);
+  const run = clubIdea => c.normalizeAptArrivalRole({ profileId: 'club_utility', missionType: 'apt', mission: clubIdea ? { clubIdea } : {}, missionPlanV2: { plan: { taskDomain: 'club_utility' } } });
+  const boxes = role => c.buildAptArrivalSceneItems(role).map(i => i.kind);
+  const visit = run({ schema: 'club-idea.v1', delivery: null }), delivery = run({ schema: 'club-idea.v1', delivery: { label: 'Teil' } });
+  assert.equal(visit.role, 'club_meetup');
+  assert.equal(boxes(visit).join(), 'arrival_vehicle,arrival_person_1');
+  assert.ok(boxes(delivery).includes('arrival_equipment_1'));
+  assert.ok(boxes(run(null)).includes('arrival_equipment_1'));
+});
