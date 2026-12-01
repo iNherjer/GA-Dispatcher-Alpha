@@ -35,7 +35,7 @@ const c = vm.createContext({ URL, AbortController, setTimeout, clearTimeout, win
   }) });
 vm.runInContext(app.slice(app.indexOf('const _missionWxCache ='), app.indexOf('const _dwdWbiStationCache =')), c);
 for (const [source, names] of [[airport, ['_parseMetarPayloadToArray', '_fetchWithTimeout', '_fetchMetarArrayViaVariants']],
-  [app, ['calcNav', '_looksLikeIcao', 'fetchMissionWeatherSnapshot', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
+  [app, ['calcNav', '_looksLikeIcao', '_fetchMissionMetar', '_fetchMissionDwdWeather', '_missionWxKey', '_missionWxCached', '_missionWxStore', 'fetchMissionWeatherSnapshot', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
   for (const name of names) {
     const start = source.search(new RegExp('(?:async )?function ' + name + '\\('));
     assert.ok(start >= 0);

@@ -76,6 +76,7 @@
             return { scope: key === 'dep' ? 'departure' : 'destination',
                 airport: text(key === 'dep' ? route.startName : route.targetName, 150),
                 airportIcao: text(key === 'dep' ? route.startIcao : route.targetIcao, 10),
+                ...(text(raw?.model) ? { model: text(raw.model, 40), validAt: text(raw.validAt, 80) || null, note: 'Modellwert ohne Stationsmeldung; die App beschreibt diesen Platz selbst.' } : {}),
                 station: text(raw?.station, 20) || null,
                 source: text(raw?.source, 120) || (raw?.raw ? 'METAR' : null),
                 observedAt: text(raw?.observedAt, 80) || null,
@@ -120,6 +121,7 @@
         };
         add('route.distance', flight?.distanceNm, ' NM');
         for (const row of flight?.weather || []) {
+            if (row.model) continue; // never offered as a reported value
             const scope = row.scope === 'departure' ? 'start' : 'target';
             if (text(row.station)) values[`${scope}.station`] = text(row.station, 20);
             if (row.observedAt) values[`${scope}.observedAt`] = observationTime(row.observedAt);
@@ -154,6 +156,7 @@
      const weather=flight?.weather||[];
      const combined=weather.length===2&&sameWeatherObservation(weather[0],weather[1]);
      const rows=(combined?[weather[0]]:weather).map(w=>{
+      if(w.model)return sideNote(w,w.scope==='destination'?options.targetLabel:'');
       const label=combined?'Start und '+(options.targetLabel||'Ziel'):w.scope==='departure'?'Start':options.targetLabel||'Ziel';
       const location=w.station||'Station unbekannt';
       const distance=combined?` (${number(weather[0].stationDistanceNm)?fmt(Math.round(weather[0].stationDistanceNm*10)/10)+' NM vom Start':'Abstand zum Start unbekannt'}, ${number(weather[1].stationDistanceNm)?fmt(Math.round(weather[1].stationDistanceNm*10)/10)+' NM vom Ziel':'Abstand zum Ziel unbekannt'})`:number(w.stationDistanceNm)?`, ${fmt(Math.round(w.stationDistanceNm*10)/10)} NM vom Bezugspunkt`:'';
@@ -173,6 +176,7 @@
       if(!number(w.ceilingFtAgl)&&!number(w.cloudBaseFtAgl))missing.push('Wolkenhöhe');
       return (combined?`Für Start und ${options.targetLabel||'Ziel'} verwenden wir dieselbe Meldung von ${location}${distance}. ${timing}: ${parts.length?parts.join(', '):w.rawMetar}.`:`${label} – ${location}${distance} (${timing}): ${parts.length?parts.join(', '):w.rawMetar}.`)+(missing.length?` Zu ${missing.join(', ')} fehlen Angaben.`:'');
      });
+     if(weather.length&&weather.every(w=>w.model))return rows.join(' ');
      return rows.join(' ')+' Stationsbeobachtungen bei Erstellung, keine Strecken- oder Ankunftsprognose.';
     }
     // Same facts as weatherFallback, written in English (English UI, phase 4).
@@ -182,6 +186,7 @@
      const combined=weather.length===2&&sameWeatherObservation(weather[0],weather[1]);
      const target=options.targetLabel||'destination';
      const rows=(combined?[weather[0]]:weather).map(w=>{
+      if(w.model)return sideNote(w,w.scope==='destination'?options.targetLabel:'');
       const label=combined?'Departure and '+target:w.scope==='departure'?'Departure':(options.targetLabel||'Destination');
       const location=w.station||'unknown station';
       const nm=v=>number(v)?String(Math.round(v*10)/10)+' NM':'';
@@ -203,6 +208,7 @@
       if(!number(w.ceilingFtAgl)&&!number(w.cloudBaseFtAgl))missing.push('cloud height');
       return (combined?`For departure and ${target} we use the same report from ${location}${distance}. ${timing}: ${parts.length?parts.join(', '):w.rawMetar}.`:`${label} – ${location}${distance} (${timing}): ${parts.length?parts.join(', '):w.rawMetar}.`)+(missing.length?` No data for ${missing.join(', ')}.`:'');
      });
+     if(weather.length&&weather.every(w=>w.model))return rows.join(' ');
      return rows.join(' ')+' Station observations at creation time, no en-route or arrival forecast.';
     }
     // A value of one airfield told for the other (seen live 01.12.2026: start.wind with target.direction).
@@ -275,6 +281,14 @@
     }
     function sideNote(row, label) {
         const en = english(), departure = row.scope === 'departure';
+        if (row.model) {
+            const n = v => typeof v === 'number' && Number.isFinite(v), at = row.validAt ? observationTime(row.validAt) : '';
+            const wind = !n(row.windKts) ? '' : row.windKts < 3 ? (en ? 'light wind below 3 kt' : 'schwacher Wind unter 3 kt') : `${en ? 'wind' : 'Wind'} ${row.windKts} kt` + (n(row.windDeg) ? (en ? ` from ${row.windDeg}°` : ` aus ${row.windDeg}°`) : '');
+            const parts = [wind, n(row.ceilingFtAgl) ? (en ? `a ceiling around ${row.ceilingFtAgl} ft AGL` : `Hauptwolkenuntergrenze um ${row.ceilingFtAgl} ft über Grund`) : '',
+                n(row.cloudCoverPercent) ? (en ? `cloud cover ${row.cloudCoverPercent} %` : `Bedeckung ${row.cloudCoverPercent} %`) : ''].filter(Boolean).join(', ');
+            return en ? `No station report is available for the ${label || (departure ? 'departure' : 'destination')}. The DWD model ICON-EU computes there${at ? ` for ${at}` : ''}: ${parts}. These are model values, not observations; visibility and gusts are not included.`
+                : `Für ${label ? 'das ' + label : departure ? 'den Startplatz' : 'das Ziel'} liegt keine Stationsmeldung vor. Das DWD-Modell ICON-EU rechnet dort${at ? ` für ${at}` : ''} mit: ${parts}. Das sind Modellwerte, keine Beobachtung; Sicht und Böen sind nicht enthalten.`;
+        }
         return en ? `For the ${label || (departure ? 'departure' : 'destination')} no weather report is available.`
             : `Für ${label ? 'das ' + label : departure ? 'den Startplatz' : 'das Ziel'} liegt keine Wettermeldung vor.`;
     }

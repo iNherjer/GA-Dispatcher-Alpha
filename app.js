@@ -17226,6 +17226,11 @@ const _missionWxCache = new Map();
 const MISSION_WX_CACHE_TTL_MS = 10 * 60 * 1000;
 const MISSION_WX_EMPTY_CACHE_TTL_MS = 30 * 1000;
 const MISSION_WX_CACHE_MAX_ENTRIES = 128;
+const MISSION_WX_METAR_TIMEOUT_MS = 12000;
+const MISSION_WX_DWD_START_MS = 2500;
+const MISSION_WX_DECIDE_MS = 5000;
+const MISSION_WX_DWD_LIMIT_MS = 4000;
+const _missionWxPending = new Map();
 const _dwdWbiStationCache = { ts: 0, stations: [] };
 const _dwdWbiByStationCache = new Map();
 
@@ -17486,6 +17491,7 @@ function _summarizeMissionWeather(wx) {
     const tempTxt = Number.isFinite(wx.tempC) ? `${Math.round(wx.tempC)}°C` : 'Temp n/a';
     const wxTxt = wx.wxCode ? `WX ${wx.wxCode}` : 'WX NIL';
     const catTxt = wx.fltCat ? `Kategorie ${wx.fltCat}` : 'Kategorie n/a';
+    if (wx.model) return `${wx.model}-Modellwert, keine Stationsmeldung: Wind ${Number.isFinite(wx.windKts) ? wx.windKts + ' kt' : 'n/a'}${Number.isFinite(wx.windDeg) ? ' aus ' + wx.windDeg + '°' : ''}, ${tempTxt}; Sicht und Böen unbekannt`;
     return `${windTxt}, ${visTxt}, ${tempTxt}, ${wxTxt}, ${catTxt}`;
 }
 
@@ -17582,61 +17588,28 @@ function _looksLikeIcao(icao) {
     return /^[A-Z0-9]{4}$/.test(String(icao || '').trim().toUpperCase());
 }
 
-async function fetchMissionWeatherSnapshot(icao, lat, lon) {
+// The nearest station report; a place without its own METAR gets the one of the surroundings in the same answer.
+// One patient request instead of a quick repeat: single answers of the server took over 11 s (01.12.2026), and
+// giving up after 4 s to ask again only cost time.
+async function _fetchMissionMetar(icao, lat, lon) {
     const normIcao = String(icao || '').trim().toUpperCase();
-    const key = `${normIcao || 'POI'}_${Number(lat || 0).toFixed(3)}_${Number(lon || 0).toFixed(3)}`;
-    const now = Date.now();
-    for (const [cacheKey, entry] of _missionWxCache) {
-        if (entry.expiresAt <= now) _missionWxCache.delete(cacheKey);
-    }
-    const cached = _missionWxCache.get(key);
-    if (cached) {
-        if (!cached.value) return null;
-        const observationMs = Date.parse(cached.value.observedAt || '');
-        return {...cached.value, cacheHit: true,
-            freshness: !Number.isFinite(observationMs) ? 'unknown' : now-observationMs > 90*60000 ? 'stale' : 'recent'};
-    }
-
+    const options = { includeCodeTabs: false, includeDirect: false, retries: 2, retryErrorsOnly: true, retryDelayMs: 1500, timeoutMs: MISSION_WX_METAR_TIMEOUT_MS };
     let metar = null;
-    if (_looksLikeIcao(normIcao)) {
-        const arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?ids=${normIcao}&format=json`, {
-            includeCodeTabs: false,
-            includeDirect: false,
-            retries: 2,
-            retryErrorsOnly: true,
-            retryDelayMs: 200,
-            timeoutMs: 4000
-        });
-        if (arr && arr[0]) metar = arr[0];
-    }
-    if (!metar && Number.isFinite(lat) && Number.isFinite(lon)) {
-        const latMin = lat - 0.6, latMax = lat + 0.6;
-        const lonMin = lon - 0.8, lonMax = lon + 0.8;
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
         // AviationWeather lehnt Koordinaten mit vielen Nachkommastellen ab (HTTP 400); ohne Rundung fehlte das Wetter
         // an jedem Platz ohne eigenes METAR (Feldtest 01.12.2026).
-        const bbox = [latMin, lonMin, latMax, lonMax].map(coord => coord.toFixed(5)).join(',');
-        const arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?bbox=${bbox}&format=json`, {
-            includeCodeTabs: false,
-            includeDirect: false,
-            retries: 2,
-            retryErrorsOnly: true,
-            retryDelayMs: 200,
-            timeoutMs: 4000
-        });
-        if (arr && arr[0]) {
-            const cands = arr.filter(m => Number.isFinite(Number(m?.lat)) && Number.isFinite(Number(m?.lon)));
-            if (cands.length) {
-                let best = cands[0];
-                let bestD = calcNav(lat, lon, Number(best.lat), Number(best.lon)).dist;
-                for (let i = 1; i < cands.length; i++) {
-                    const d = calcNav(lat, lon, Number(cands[i].lat), Number(cands[i].lon)).dist;
-                    if (d < bestD) { bestD = d; best = cands[i]; }
-                }
-                metar = best;
-            }
+        const bbox = [lat - 0.6, lon - 0.8, lat + 0.6, lon + 0.8].map(coord => coord.toFixed(5)).join(',');
+        const arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?bbox=${bbox}&format=json`, options);
+        for (const row of Array.isArray(arr) ? arr : []) {
+            if (!Number.isFinite(Number(row?.lat)) || !Number.isFinite(Number(row?.lon))) continue;
+            const dist = calcNav(lat, lon, Number(row.lat), Number(row.lon)).dist;
+            if (!metar || dist < metar.dist) metar = { row, dist };
         }
+        metar = metar?.row || null;
+    } else if (_looksLikeIcao(normIcao)) {
+        const arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?ids=${normIcao}&format=json`, options);
+        metar = arr?.[0] || null;
     }
-
     let out = null;
     if (metar) {
         const raw = typeof metar.rawOb === 'string' ? metar.rawOb : (typeof metar.raw === 'string' ? metar.raw : '');
@@ -17677,17 +17650,102 @@ async function fetchMissionWeatherSnapshot(icao, lat, lon) {
         };
     }
 
+    return out;
+}
+
+// Our own DWD tiles (ICON-EU) answer in well under a second. They are a forecast model: no station, no gusts and
+// no visibility. `model` keeps them apart from observations in every text.
+async function _fetchMissionDwdWeather(lat, lon) {
+    if (typeof window.fetchStaticDwdWeatherPoints !== 'function' || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const [row] = await window.fetchStaticDwdWeatherPoints([{ lat, lon }], { includePressure: true });
+    const number = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
+    if (!row || number(row.wspd) === null) return null;
+    const ceiling = number(row.ceilingMslM) !== null && number(row.modelTerrainMslM) !== null
+        ? (row.ceilingMslM - row.modelTerrainMslM) * 3.280839895 : null;
+    const windKts = Math.round(row.wspd);
+    return {
+        station: null, raw: null, model: 'DWD ICON-EU', source: 'DWD ICON-EU (Modellwert, keine Beobachtung)',
+        // Below 3 kt the direction of a model says nothing.
+        windDeg: windKts >= 3 && number(row.wdir) !== null ? (Math.round(row.wdir / 10) * 10) % 360 || 360 : null,
+        windKts, gustKts: null, visKm: null, clouds: [], cloudBaseFtAgl: null,
+        ceilingFtAgl: ceiling !== null && ceiling > 0 && ceiling < 20000 ? Math.round(ceiling / 100) * 100 : null,
+        cloudCoverPercent: number(row.cloudTotalPct) === null ? null : Math.round(row.cloudTotalPct / 5) * 5,
+        validAt: number(row.contourValidAt) === null ? null : new Date(row.contourValidAt).toISOString(),
+        observedAt: null, fetchedAt: new Date().toISOString(), ageMinutesAtFetch: null, freshness: 'model',
+        stationDistanceNm: null, tempC: number(row.temp2mC) === null ? null : Math.round(row.temp2mC), wxCode: null, fltCat: null
+    };
+}
+
+function _missionWxKey(icao, lat, lon) {
+    return `${String(icao || '').trim().toUpperCase() || 'POI'}_${Number(lat || 0).toFixed(3)}_${Number(lon || 0).toFixed(3)}`;
+}
+
+function _missionWxCached(key) {
+    const now = Date.now();
+    for (const [cacheKey, entry] of _missionWxCache) {
+        if (entry.expiresAt <= now) _missionWxCache.delete(cacheKey);
+    }
+    const cached = _missionWxCache.get(key);
+    if (!cached || !cached.value || cached.value.model) return cached ? { value: cached.value } : null;
+    const observationMs = Date.parse(cached.value.observedAt || '');
+    return { value: {...cached.value, cacheHit: true,
+        freshness: !Number.isFinite(observationMs) ? 'unknown' : now-observationMs > 90*60000 ? 'stale' : 'recent'} };
+}
+
+function _missionWxStore(key, value) {
     // Briefings share short-lived snapshots, including a brief backoff for empty/error responses.
     // A failed request must not suppress weather for the rest of the browser session.
     _missionWxCache.delete(key);
     _missionWxCache.set(key, {
-        value: out,
-        expiresAt: Date.now() + (out ? MISSION_WX_CACHE_TTL_MS : MISSION_WX_EMPTY_CACHE_TTL_MS)
+        value,
+        expiresAt: Date.now() + (value && !value.model ? MISSION_WX_CACHE_TTL_MS : MISSION_WX_EMPTY_CACHE_TTL_MS)
     });
     while (_missionWxCache.size > MISSION_WX_CACHE_MAX_ENTRIES) {
         _missionWxCache.delete(_missionWxCache.keys().next().value);
     }
-    return out;
+}
+
+// Station report first. DWD starts when the report fails or keeps waiting, and takes over after
+// MISSION_WX_DECIDE_MS. A report arriving later replaces it (refreshMissionWeather).
+async function fetchMissionWeatherSnapshot(icao, lat, lon) {
+    const key = _missionWxKey(icao, lat, lon);
+    const cached = _missionWxCached(key);
+    if (cached) return cached.value;
+    if (_missionWxPending.has(key)) return _missionWxPending.get(key);
+    const run = (async () => {
+        let timer = null;
+        const wait = ms => new Promise(resolve => { timer = setTimeout(() => resolve('waiting'), ms); });
+        const stop = () => clearTimeout(timer);
+        const metar = _fetchMissionMetar(icao, lat, lon).catch(() => null);
+        let first = await Promise.race([metar, wait(MISSION_WX_DWD_START_MS)]);
+        stop();
+        if (first && first !== 'waiting') { _missionWxStore(key, first); return first; }
+        const dwd = _fetchMissionDwdWeather(lat, lon).catch(() => null);
+        if (first === 'waiting') {
+            first = await Promise.race([metar, wait(MISSION_WX_DECIDE_MS - MISSION_WX_DWD_START_MS)]);
+            stop();
+            if (first && first !== 'waiting') { _missionWxStore(key, first); return first; }
+        }
+        const late = first === 'waiting';
+        const model = await Promise.race([dwd, wait(MISSION_WX_DWD_LIMIT_MS).then(() => null)]);
+        stop();
+        _missionWxStore(key, model);
+        if (late) metar.then(value => { if (value) _missionWxStore(key, value); });
+        return model;
+    })().finally(() => _missionWxPending.delete(key));
+    _missionWxPending.set(key, run);
+    return run;
+}
+
+// Takes over a station report that arrived while the mission was being prepared.
+function refreshMissionWeather(missionWeather, places) {
+    for (const side of ['dep', 'dest']) {
+        const current = missionWeather?.[side], place = places?.[side];
+        if (!place || (current && !current.model)) continue;
+        const value = _missionWxCached(_missionWxKey(place.icao, place.lat, place.lon))?.value;
+        if (value && !value.model) missionWeather[side] = value;
+    }
+    return missionWeather;
 }
 
 function resolvePoiAltitudeTerrainFt(poiTerrainFt = null, poiTerrainMaxFt = null) {
@@ -45496,6 +45554,8 @@ async function generateMission(options = {}) {
     }
     currentStartICAO = normalizeAirportIdent(start.icao || currentStartICAO);
     const currentStartDisplayIdent = airportDisplayIdent(start);
+    // Weather of the departure is asked for while the target is still being chosen.
+    if (Number.isFinite(start.lat) && Number.isFinite(start.lon)) fetchMissionWeatherSnapshot(currentStartICAO, start.lat, start.lon).catch(() => null);
     if (!followupStartAirport) syncAirportFieldValue('startLoc', currentStartICAO, { resolved: true, record: start });
 
     const rangePref = document.getElementById("distRange").value;
@@ -45976,6 +46036,9 @@ async function generateMission(options = {}) {
             radiusNm: 1
         })
         : Promise.resolve(null);
+    if (!isPOI && !isBushDispatch && aiModeEnabled && dispatchProfileId === 'club_utility' && !missionProposalChoice?.clubProposal) {
+        try { window.MissionClubBrowser?.prefetchEvents?.({ ...dest, icao: currentDestICAO }); } catch (err) { console.warn('[CLUB] Vorabsuche nicht gestartet', err); }
+    }
     const depWeatherPromise = dispatchMeasure('weather_departure', async () => fetchMissionWeatherSnapshot(currentStartICAO, start.lat, start.lon), {
         icao: currentStartICAO
     });
@@ -47046,6 +47109,8 @@ async function generateMission(options = {}) {
             cargoText = followupDispatchMission.cargoText || cargoText;
             dataSource = followupDispatchMission.dataSource || 'Follow-up Dispatcher';
         }
+        refreshMissionWeather(missionWeather, { dep: { icao: currentStartICAO, lat: start.lat, lon: start.lon },
+            dest: { icao: isPOI ? 'POI' : currentDestICAO, lat: dest.lat, lon: dest.lon } });
         if (missionProposalChoice?.clubProposal && !useClubIdeas) throw new Error('Die gewählte Vereinsidee benötigt den aktiven KI-Vereinsgenerator.');
         if (missionProposalChoice?.privateProposal && (!aiModeEnabled || !isMissionPipelineV4Enabled()
             || missionContractV4?.status !== 'ready' || missionContractV4?.profile?.taskDomain !== 'private_outing')) {
@@ -47121,7 +47186,7 @@ async function generateMission(options = {}) {
                 _ensureDispatchAlive();
                 missionContractV4.returnFlight={route:{startIcao:c.visited.icao,targetIcao:c.home.icao,
                     startName:c.visited.name,targetName:c.home.name,distanceNm:calcNav(c.visited.lat,c.visited.lon,c.home.lat,c.home.lon).dist},
-                    weather:_missionPipelineV3WeatherBundle({dep:destWeatherSnap,dest:homeWeather})};
+                    weather:_missionPipelineV3WeatherBundle({dep:missionWeather.dest,dest:homeWeather})};
             }
             m=await dispatchMeasure('writer_strand', () => (followupSeed.charterContinuation?.original?.schema==='apt-news-idea.v1'?window.MissionAptNewsBrowser:window.MissionCharterBrowser).continuation({req:followupSeed,base:followupDispatchMission.mission,contract:missionContractV4,aiEnabled:aiModeEnabled}));
             missionContractV4=m._missionContractV4;paxText=m.pax;cargoText=m.cargo;

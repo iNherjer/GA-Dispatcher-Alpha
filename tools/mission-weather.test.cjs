@@ -27,13 +27,14 @@ function harness() {
   });
   vm.runInContext(app.slice(app.indexOf('const _missionWxCache ='), app.indexOf('const _dwdWbiStationCache =')), c);
   for (const [source, names] of [[airport, ['_parseMetarPayloadToArray', '_fetchWithTimeout', '_fetchMetarArrayViaVariants']],
-    [app, ['_looksLikeIcao', 'fetchMissionWeatherSnapshot', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
+    [app, ['_looksLikeIcao', '_fetchMissionMetar', '_fetchMissionDwdWeather', '_missionWxKey', '_missionWxCached', '_missionWxStore', 'fetchMissionWeatherSnapshot', 'refreshMissionWeather', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
     for (const name of names) {
       const start = source.search(new RegExp('(?:async )?function ' + name + '\\('));
       assert.ok(start >= 0);
       vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), c);
     }
   }
+  vm.runInContext('_fetchMetarArrayViaVariants = ((original) => (url, o) => original(url, { ...o, retryDelayMs: 0 }))(_fetchMetarArrayViaVariants)', c);
   return { c, calls, advance: ms => { now += ms; }, respond: fn => { respond = fn; } };
 }
 
@@ -42,8 +43,8 @@ test('airport without own METAR uses nearest regional station and reaches the V6
   h.respond(url => url.searchParams.has('ids') ? new Response(null, { status: 204 })
     : new Response(JSON.stringify([{ ...sample, icaoId: 'DIST', lat: 47, lon: 7 }, sample])));
   const wx = await h.c.fetchMissionWeatherSnapshot('EDSD', 48.63843, 8.81749);
-  assert.equal(h.calls.length, 2);
-  assert.ok(h.calls[1].searchParams.has('bbox'));
+  assert.equal(h.calls.length, 1);
+  assert.ok(h.calls[0].searchParams.has('bbox'));
   assert.equal(wx.station, 'EDDS');
   assert.equal(wx.windKts, 7);
   const weather = h.c._missionPipelineV3WeatherBundle({ dep: wx, dest: wx });
@@ -75,7 +76,7 @@ test('network errors and empty regions recover after a short backoff, without in
     h.respond(fail);
     assert.equal(await h.c.fetchMissionWeatherSnapshot('EDTW', 48.279, 8.428), null);
     const expectedCalls = h.calls.length;
-    assert.ok(expectedCalls === 2 || expectedCalls === 4);
+    assert.ok(expectedCalls === 1 || expectedCalls === 2);
     h.respond(() => new Response(JSON.stringify([sample])));
     h.advance(29999);
     assert.equal(await h.c.fetchMissionWeatherSnapshot('EDTW', 48.279, 8.428), null);
@@ -121,6 +122,48 @@ test('server failures retry once while rate limits do not retry',async()=>{
  for(const status of [503,429]){
   const h=harness();h.respond(()=>new Response('unavailable',{status}));
   assert.equal(await h.c.fetchMissionWeatherSnapshot('EDDS',48.69,9.22),null);
-  assert.equal(h.calls.length,status===503?4:2);
+  assert.equal(h.calls.length,status===503?2:1);
  }
+});
+
+const dwdRow = { wspd: 4.4, wdir: 113, ceilingMslM: 612, modelTerrainMslM: 268, cloudTotalPct: 84, temp2mC: 4.8, contourValidAt: Date.UTC(2026, 11, 1, 13) };
+function shortTimes(h) { h.c.setTimeout = (fn, ms) => setTimeout(fn, ms / 100); }
+const never = signalled => new Promise(resolve => { signalled.resolve = resolve; });
+test('DWD steps in when the report fails, as a model value without visibility or gusts', async () => {
+  const h = harness(); h.respond(() => new Response('[]')); let asked = 0;
+  h.c.window.fetchStaticDwdWeatherPoints = async (points, o) => { asked++; assert.equal(o.includePressure, true); return [dwdRow]; };
+  const wx = await h.c.fetchMissionWeatherSnapshot('EDTQ', 48.864, 9.225);
+  assert.equal(asked, 1); assert.equal(wx.model, 'DWD ICON-EU'); assert.equal(wx.windKts, 4); assert.equal(wx.windDeg, 110);
+  assert.equal(wx.ceilingFtAgl, 1100); assert.equal(wx.visKm, null); assert.equal(wx.gustKts, null); assert.equal(wx.station, null);
+  assert.match(h.c._summarizeMissionWeather(wx), /keine Stationsmeldung/);
+  const f = v6.flightContext({ route: { startName: 'Pattonville', targetName: 'Winzeln', distanceNm: 47.3 }, weather: { dep: { raw: wx }, dest: { raw: { station: 'EDTL', windKts: 3 } } } });
+  assert.equal(Object.keys(v6.flightBindings(f)).some(k => k.startsWith('start.')), false);
+  const text = v6.resolveFlightBriefing('Wir starten bei ruhigem Wetter über [[route.distance]]. Am Ziel weht [[target.wind]].', f);
+  assert.equal(text, 'Die Strecke ist 47,3 NM lang. Für den Startplatz liegt keine Stationsmeldung vor. Das DWD-Modell ICON-EU rechnet dort für 1.12.2026, 13:00 UTC mit: Wind 4 kt aus 110°, Hauptwolkenuntergrenze um 1100 ft über Grund, Bedeckung 85 %. Das sind Modellwerte, keine Beobachtung; Sicht und Böen sind nicht enthalten. Am Ziel weht 3 Knoten.');
+});
+test('a report arriving in time wins without asking DWD', async () => {
+  const h = harness(); h.c.window.fetchStaticDwdWeatherPoints = async () => { throw Error('not needed'); };
+  assert.equal((await h.c.fetchMissionWeatherSnapshot('EDDS', 48.69, 9.22)).station, 'EDDS');
+});
+test('a hanging report: DWD decides, the late report replaces it; parallel callers share one request', async () => {
+  const h = harness(), gate = {}; h.respond(() => never(gate)); 
+  h.c.AbortController = class { constructor() { this.signal = {}; } abort() {} };
+  h.c.window.fetchStaticDwdWeatherPoints = async () => [dwdRow]; shortTimes(h);
+  const both = await Promise.all([1, 2].map(() => h.c.fetchMissionWeatherSnapshot('EDTQ', 48.864, 9.225)));
+  assert.equal(h.calls.length, 1); assert.equal(both[0].model, 'DWD ICON-EU'); assert.equal(both[1], both[0]);
+  const weather = { dep: both[0], dest: null }, places = { dep: { icao: 'EDTQ', lat: 48.864, lon: 9.225 } };
+  assert.equal(h.c.refreshMissionWeather(weather, places).dep.model, 'DWD ICON-EU');
+  gate.resolve(new Response(JSON.stringify([sample]))); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(h.c.refreshMissionWeather(weather, places).dep.station, 'EDDS');
+});
+test('neither report nor DWD: no weather, nothing invented, an error of DWD stays silent', async () => {
+  for (const dwd of [undefined, async () => [null], async () => { throw Error('down'); }]) {
+    const h = harness(); h.respond(() => new Response('[]')); h.c.window.fetchStaticDwdWeatherPoints = dwd;
+    assert.equal(await h.c.fetchMissionWeatherSnapshot('EDTQ', 48.864, 9.225), null);
+  }
+});
+test('weak model wind has no direction; both places from DWD: app text only', () => {
+  const f = v6.flightContext({ route: { distanceNm: 20 }, weather: Object.fromEntries(['dep', 'dest'].map(k => [k, { raw: { model: 'DWD ICON-EU', windKts: 2, windDeg: null } }])) });
+  const text = v6.resolveFlightBriefing('Herrlich ruhig über [[route.distance]].', f);
+  assert.doesNotMatch(text, /Herrlich|Stationsbeobachtungen/); assert.equal(text.split('schwacher Wind unter 3 kt').length, 3);
 });
