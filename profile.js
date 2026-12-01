@@ -5055,7 +5055,7 @@ window.vpBuildWeatherDebugReport = function() {
                 ['Ziel', bushData.airportInfoContext, bushData.airportInformation, 'destinationInfo', 'wikiDestImageContainer']
             ]) {
                 lines.push(`- Briefingseite ${label}: Text=${info?.generated ? 'KI' : info ? 'Basisdaten-Fallback' : 'fehlt'} | ${info?.[textKey]?.length || 0} Zeichen | Bildcontainer=${document.getElementById(imageId)?.style.display || 'nicht gesetzt'}`);
-                if (context?.retrieval) lines.push(`- Briefingquellen ${label}: ${Object.entries(context.retrieval.sources || {}).map(([key, value]) => `${key}=${value.status}`).join(', ')} | ${context.retrieval.elapsedMs} ms`);
+                if (context?.retrieval) lines.push(`- Briefingquellen ${label}: ${Object.entries(context.retrieval.sources || {}).map(([key, value]) => `${key}=${value.status}${value.reason ? ` (${value.reason})` : ""}`).join(', ')} | ${context.retrieval.elapsedMs} ms`);
             }
             if (bushData.poiInformation) lines.push(`- POI-Zielseite: Text=${bushData.poiInformation.generated ? 'KI' : 'Lagebericht-Fallback'} | ${bushData.poiInformation.text?.length || 0} Zeichen`);
         }

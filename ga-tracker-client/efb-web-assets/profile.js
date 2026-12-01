@@ -7355,7 +7355,7 @@ window.vpBuildWeatherDebugReport = function () {
           var _ref28 = _slicedToArray(_ref27, 2),
             key = _ref28[0],
             value = _ref28[1];
-          return `${key}=${value.status}`;
+          return `${key}=${value.status}${value.reason ? ` (${value.reason})` : ""}`;
         }).join(', ')} | ${context.retrieval.elapsedMs} ms`);
       }
       if (bushData.poiInformation) lines.push(`- POI-Zielseite: Text=${bushData.poiInformation.generated ? 'KI' : 'Lagebericht-Fallback'} | ${((_bushData$poiInformat = bushData.poiInformation.text) === null || _bushData$poiInformat === void 0 ? void 0 : _bushData$poiInformat.length) || 0} Zeichen`);

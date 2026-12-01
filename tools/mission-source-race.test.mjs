@@ -228,3 +228,19 @@ test('profiles: thinking per profile, saved High Quality becomes Quality, voice 
   assert.equal(c.getAiVoiceTextModelCandidates('gemini', 'economy')[0][0], 'gemini-3.5-flash-lite');
   assert.equal(JSON.stringify(c.getAiVoiceTextModelCandidates('gemini', 'auto')), JSON.stringify(c.getAiTextModelCandidates('gemini', 'auto')));
 });
+
+test('weather of the surroundings: rounded coordinates, nearest station wins (field test 01.12.2026)', async () => {
+  const urls = [], c = vm.createContext({ Map, Date, calcNav: (a, b, x, y) => ({ dist: Math.hypot((a - x) * 60, (b - y) * 40) }), _looksLikeIcao: () => true,
+    _missionWxCache: new Map(), MISSION_WX_CACHE_TTL_MS: 1000, MISSION_WX_EMPTY_CACHE_TTL_MS: 1000, MISSION_WX_CACHE_MAX_ENTRIES: 9,
+    _fetchMetarArrayViaVariants: async url => { urls.push(url); return url.includes('bbox=') ? [{ icaoId: 'EDTL', lat: 48.37, lon: 7.83, rawOb: 'METAR EDTL 011050Z 01003KT 6000 BKN007 04/03 Q1029', wdir: 10, wspd: 3, clouds: [{ cover: 'BKN', base: 700 }] }, { icaoId: 'WEIT', lat: 50, lon: 9, rawOb: 'X' }] : null; } });
+  vm.runInContext(declaration(read('app.js'), 'fetchMissionWeatherSnapshot'), c);
+  const wx = await c.fetchMissionWeatherSnapshot('EDTW', 48.2791671753, 8.4283332825);
+  const bbox = new URL(urls[1]).searchParams.get('bbox').split(',');
+  assert.equal(bbox.length, 4); assert.ok(bbox.every(v => /^-?\d+\.\d{5}$/.test(v)), bbox.join());
+  assert.equal(wx.station, 'EDTL'); assert.equal(wx.ceilingFtAgl, 700); assert.equal(wx.visKm, 6);
+});
+
+test('AI times stay in the report after accepting', () => {
+  const app = read('app.js'), i = app.indexOf("restoreSource: String(options.source || '')"), snapshot = app.slice(i, i + 4500);
+  assert.match(snapshot, /aiUsage: md\.aiUsage \|\| null/);
+});

@@ -9225,6 +9225,8 @@ function refreshMissionDebugSnapshotFromRestoredState(state = {}, options = {}) 
         storyDebug: md._poiChainStoryDebug || md._missionWriterV4Debug || contract?._poiChainStoryDebug || null,
         bushReconOutcome: md.bushReconOutcome || contract?.bushReconOutcome || null,
         dispatchPerf: md.dispatchPerf || null,
+        // Dauer und Tokens je KI-Abruf gehoeren auch nach dem Annehmen in den Diagnosebericht.
+        aiUsage: md.aiUsage || null,
         missionContractV4: md.missionContractV4 || contract?.missionContractV4 || null,
         aptArrivalPlan: md.aptArrivalPlan || contract?.aptArrivalPlan || null,
         targetScene: md.targetScene || contract?.targetScene || null,
@@ -17610,7 +17612,10 @@ async function fetchMissionWeatherSnapshot(icao, lat, lon) {
     if (!metar && Number.isFinite(lat) && Number.isFinite(lon)) {
         const latMin = lat - 0.6, latMax = lat + 0.6;
         const lonMin = lon - 0.8, lonMax = lon + 0.8;
-        const arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?bbox=${latMin},${lonMin},${latMax},${lonMax}&format=json`, {
+        // AviationWeather lehnt Koordinaten mit vielen Nachkommastellen ab (HTTP 400); ohne Rundung fehlte das Wetter
+        // an jedem Platz ohne eigenes METAR (Feldtest 01.12.2026).
+        const bbox = [latMin, lonMin, latMax, lonMax].map(coord => coord.toFixed(5)).join(',');
+        const arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?bbox=${bbox}&format=json`, {
             includeCodeTabs: false,
             includeDirect: false,
             retries: 2,
