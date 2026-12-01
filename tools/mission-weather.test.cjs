@@ -139,7 +139,7 @@ test('DWD steps in when the report fails, as a model value without visibility or
   const f = v6.flightContext({ route: { startName: 'Pattonville', targetName: 'Winzeln', distanceNm: 47.3 }, weather: { dep: { raw: wx }, dest: { raw: { station: 'EDTL', windKts: 3 } } } });
   assert.equal(Object.keys(v6.flightBindings(f)).some(k => k.startsWith('start.')), false);
   const text = v6.resolveFlightBriefing('Wir starten bei ruhigem Wetter über [[route.distance]]. Am Ziel weht [[target.wind]].', f);
-  assert.equal(text, 'Die Strecke ist 47,3 NM lang. Für den Startplatz liegt keine Stationsmeldung vor. Das DWD-Modell ICON-EU rechnet dort für 1.12.2026, 13:00 UTC mit: Wind 4 kt aus 110°, Hauptwolkenuntergrenze um 1100 ft über Grund, Bedeckung 85 %. Das sind Modellwerte, keine Beobachtung; Sicht und Böen sind nicht enthalten. Am Ziel weht 3 Knoten.');
+  assert.equal(text, 'Die Strecke ist 47,3 NM lang. Der DWD erwartet gegen 13:00 UTC am Start Wind mit 4 kt aus 110°, eine Hauptwolkenuntergrenze um 1100 ft über Grund und 85 % Bedeckung. Zu Böen und Sicht liegen keine Angaben vor. Am Ziel weht 3 Knoten.');
 });
 test('a report arriving in time wins without asking DWD', async () => {
   const h = harness(); h.c.window.fetchStaticDwdWeatherPoints = async () => { throw Error('not needed'); };
@@ -168,5 +168,11 @@ test('neither report nor DWD: no weather, nothing invented, an error of DWD stay
 test('weak model wind has no direction; both places from DWD: app text only', () => {
   const f = v6.flightContext({ route: { distanceNm: 20 }, weather: Object.fromEntries(['dep', 'dest'].map(k => [k, { raw: { model: 'DWD ICON-EU', windKts: 2, windDeg: null } }])) });
   const text = v6.resolveFlightBriefing('Herrlich ruhig über [[route.distance]].', f);
-  assert.doesNotMatch(text, /Herrlich|Stationsbeobachtungen/); assert.equal(text.split('schwacher Wind unter 3 kt').length, 3);
+  assert.doesNotMatch(text, /Herrlich|Stationsbeobachtungen/); assert.equal(text.split('schwachen Wind unter 3 kt').length, 3);
+});
+test('both places from DWD become one short sentence', () => {
+  const raw = { model: 'DWD ICON-EU', windKts: 2, ceilingFtAgl: 1900, cloudCoverPercent: 90, validAt: '2026-12-01T19:00:00.000Z' };
+  const f = v6.flightContext({ route: { distanceNm: 47.3 }, weather: { dep: { raw }, dest: { raw: { ...raw, ceilingFtAgl: 1400, cloudCoverPercent: 65 } } } });
+  assert.equal(v6.weatherFallback(f), 'Der DWD erwartet gegen 19:00 UTC am Start schwachen Wind unter 3 kt, eine Hauptwolkenuntergrenze um 1900 ft über Grund und 90 % Bedeckung; am Ziel schwachen Wind unter 3 kt, eine Hauptwolkenuntergrenze um 1400 ft über Grund und 65 % Bedeckung. Zu Böen und Sicht liegen keine Angaben vor.');
+  assert.match(v6.weatherFallback(f, { targetLabel: 'Zielgebiet' }), /; im Zielgebiet schwachen/);
 });

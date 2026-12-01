@@ -11571,6 +11571,68 @@ function getMissionGenerationPhaseLabel(phase, completed = false) {
     return typeof label === 'function' ? label(String(phase || '').trim().toLowerCase(), completed) : String(label || '');
 }
 
+// Long AI waits (15 s and more) looked like a hang (field test 01.12.2026). While an AI request runs, the line tells
+// the step that is really running and changes every few seconds. First line: the plain fact.
+const MISSION_AI_STEP_LINES = {
+    proposals: ['KI denkt sich drei Missionen zur Auswahl aus...', 'Drei Ideen streiten sich um den Flugplan...', 'Der Dispatcher blättert im Auftragsbuch...', 'Vorschlag zwei findet Vorschlag eins langweilig...', 'Die Kaffeemaschine stimmt auch mit ab...', 'Die besten Ideen kommen nach vorne...'],
+    idea: ['KI sucht einen Anlass für deinen Flug...', 'Wer fliegt hier eigentlich warum wohin?', 'Der Dispatcher kaut nachdenklich auf dem Bleistift...', 'Gewöhnliche Idee verworfen, die nächste bitte...', 'Kurzer Anruf bei jemandem, den es gar nicht gibt...', 'Die Kaffeemaschine wird um Rat gefragt...', 'Ein Geistesblitz ist im Anflug...', 'Namen werden verteilt, Rollen auch...'],
+    writing: ['KI schreibt die Geschichte zu deinem Flug...', 'Das Farbband der Schreibmaschine wird gewechselt...', 'Ein Satz wird gestrichen. Er war zu schön...', 'Wetterabsatz und Geschichte lernen sich kennen...', 'Kommas werden gleichmäßig beladen...', 'Der Dispatcher liest laut vor und nickt...', 'Zweiter Kaffee, dritter Absatz...', 'Das Papier rattert durch den Drucker...', 'Noch schnell ein Kaffeefleck für die Echtheit...', 'Der letzte Satz sucht noch seinen Punkt...'],
+    fix: ['KI bessert ihren Entwurf nach...', 'Der Rotstift war schneller als der Bleistift...', 'Ein Formularfeld war leer. Peinlich...', 'Zweiter Anlauf, diesmal mit Brille...', 'Der Dispatcher radiert...']
+};
+const MISSION_AI_STEP_LIMIT = { proposals: 58, idea: 80.2, writing: 83.7, fix: 83.7 };
+const MISSION_AI_LINE_MS = 3200;
+let _missionAiTicker = null;
+
+function missionAiStepForPrompt(prompt = '', promptVersion = '', phase = '') {
+    // Run beside the writer; their texts would interrupt the step the user is waiting for.
+    if (/^(ground-visual|charter-recap)/.test(String(promptVersion))) return '';
+    if (/FORMATKORREKTUR|KORREKTURBEDARF/.test(String(prompt))) return 'fix';
+    if (phase === 'mission_proposals') return 'proposals';
+    if (/^planner_/.test(phase)) return 'idea';
+    return /flightBriefing/.test(String(prompt)) ? 'writing' : 'idea';
+}
+
+function _missionAiPhase(phase) {
+    return /^(writer_|private_|planner_|mission_proposals$)/.test(String(phase || ''));
+}
+
+function stopMissionAiTicker() {
+    if (_missionAiTicker?.timer) clearInterval(_missionAiTicker.timer);
+    _missionAiTicker = null;
+}
+
+function startMissionAiStep(prompt, promptVersion) {
+    const phase = _missionAiTicker?.phase;
+    const step = phase ? missionAiStepForPrompt(prompt, promptVersion, phase) : '';
+    if (!step || _missionAiTicker.step === step) return;
+    clearInterval(_missionAiTicker.timer);
+    const [first, ...rest] = MISSION_AI_STEP_LINES[step];
+    const offset = Math.floor(Math.random() * rest.length);
+    const lines = [first, ...rest.slice(offset), ...rest.slice(0, offset)];
+    const limit = phase.startsWith('planner_') ? 66 : MISSION_AI_STEP_LIMIT[step];
+    const ticker = { phase, step, startedAt: Date.now(), shown: 0, timer: 0 };
+    let raw = Number(document.getElementById('missionGenerationProgress')?.dataset.progress || 0);
+    const target = missionProgressShare(limit);
+    const tick = () => {
+        if (_missionAiTicker !== ticker) { clearInterval(ticker.timer); return; }
+        if (!window.gaIsDispatchBusy?.()) { stopMissionAiTicker(); return; }
+        const index = Math.floor((Date.now() - ticker.startedAt) / MISSION_AI_LINE_MS);
+        raw = Math.max(raw, raw + (target - raw) * 0.07);
+        setMissionGenerationProgress({ share: raw, status: index !== ticker.shown ? lines[index % lines.length] : '' });
+        ticker.shown = index;
+    };
+    _missionAiTicker = ticker;
+    ticker.timer = setInterval(tick, 1000);
+    setMissionGenerationStatusText(first);
+}
+
+// Share of the bar. The AI phases (77-84) take most of the time and get half of it.
+function missionProgressShare(raw) {
+    if (raw <= 77) return raw * 45 / 77;
+    if (raw <= 84) return 45 + (raw - 77) * 45 / 7;
+    return 90 + (raw - 84) * 10 / 16;
+}
+
 function setMissionGenerationStatusText(text) {
     const indicator = document.getElementById('searchIndicator');
     if (indicator && text) indicator.innerText = text;
@@ -11583,6 +11645,13 @@ function setMissionGenerationProgress(phaseOrOptions = '', options = {}) {
     const container = document.getElementById('missionGenerationProgress');
     if (!container) return;
     const label = document.getElementById('missionGenerationProgressLabel');
+
+    const phaseKey = String(config.phase || '').trim().toLowerCase();
+    if (config.reset || config.visible === false || config.error || config.completed) stopMissionAiTicker();
+    else if (phaseKey) {
+        stopMissionAiTicker();
+        if (_missionAiPhase(phaseKey)) _missionAiTicker = { phase: phaseKey, step: '', timer: 0 };
+    }
 
     if (config.reset || config.visible === false) {
         container.hidden = true;
@@ -11598,9 +11667,8 @@ function setMissionGenerationProgress(phaseOrOptions = '', options = {}) {
     if (!Number.isFinite(nextProgress)) {
         nextProgress = getMissionGenerationPhaseProgress(config.phase, !!config.completed);
     }
-    if (!Number.isFinite(nextProgress)) {
-        nextProgress = Number(container.dataset.progress || 0);
-    }
+    nextProgress = Number.isFinite(nextProgress) ? missionProgressShare(nextProgress)
+        : Number(config.share ?? container.dataset.progress ?? 0);
     nextProgress = Math.max(0, Math.min(100, nextProgress));
 
     const currentProgress = Number(container.dataset.progress || 0);
@@ -29540,6 +29608,7 @@ async function fetchAiJsonWithFallback(prompt, { apiKey = '', provider = '', pro
         : String(getSelectedAiApiKey(selectedProvider) || explicitKey || '').trim();
     if (!selectedKey) return { parsed: null, source: 'none', provider: selectedProvider, promptVersion, error: 'missing_api_key' };
     const models = getAiTextModelCandidatesForPrompt(selectedProvider, getSelectedAiModelProfile(), promptVersion);
+    try { if (typeof startMissionAiStep === 'function') startMissionAiStep(prompt, promptVersion); } catch (_) {}
     let lastError = '';
     const attempts = [];
     if (selectedProvider === 'openai') {

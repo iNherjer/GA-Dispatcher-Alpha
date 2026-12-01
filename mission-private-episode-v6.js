@@ -163,6 +163,7 @@
      const number=v=>typeof v==='number'&&Number.isFinite(v);
      const fmt=v=>String(v).replace('.',',');
      const weather=flight?.weather||[];
+     if(weather.length===2&&weather.every(w=>w.model))return modelNote(weather,options.targetLabel);
      const combined=weather.length===2&&sameWeatherObservation(weather[0],weather[1]);
      const rows=(combined?[weather[0]]:weather).map(w=>{
       if(w.model)return sideNote(w,w.scope==='destination'?options.targetLabel:'');
@@ -192,6 +193,7 @@
     function weatherFallbackEnglish(flight, options={}){
      const number=v=>typeof v==='number'&&Number.isFinite(v);
      const weather=flight?.weather||[];
+     if(weather.length===2&&weather.every(w=>w.model))return modelNote(weather,options.targetLabel);
      const combined=weather.length===2&&sameWeatherObservation(weather[0],weather[1]);
      const target=options.targetLabel||'destination';
      const rows=(combined?[weather[0]]:weather).map(w=>{
@@ -378,15 +380,31 @@
         const report = plainNote(kept, flight), raw = rawNote(kept, flight, values);
         return [distance, ...(missing === start ? [note, told, report] : [told, report, note]), raw].filter(Boolean).join(' ');
     }
+    // "The DWD expects" already says forecast; one sentence for both places.
+    function modelNote(rows, label = '') {
+        const en = english(), n = v => typeof v === 'number' && Number.isFinite(v);
+        const time = row => row.validAt ? observationTime(row.validAt).split(', ').pop() : '';
+        const side = row => {
+            const place = row.scope === 'departure' ? (en ? 'at the departure' : 'am Start') : label ? (en ? `in the ${label}` : `im ${label}`) : (en ? 'at the destination' : 'am Ziel');
+            const wind = !n(row.windKts) ? '' : row.windKts < 3 ? (en ? 'light wind below 3 kt' : 'schwachen Wind unter 3 kt')
+                : (en ? `wind ${row.windKts} kt` : `Wind mit ${row.windKts} kt`) + (n(row.windDeg) ? (en ? ` from ${row.windDeg}°` : ` aus ${row.windDeg}°`) : '');
+            const parts = [wind, n(row.ceilingFtAgl) ? (en ? `a ceiling around ${row.ceilingFtAgl} ft AGL` : `eine Hauptwolkenuntergrenze um ${row.ceilingFtAgl} ft über Grund`) : '',
+                n(row.cloudCoverPercent) ? (en ? `${row.cloudCoverPercent} % cloud cover` : `${row.cloudCoverPercent} % Bedeckung`) : ''].filter(Boolean);
+            const last = parts.length > 1 ? parts.pop() : '';
+            return `${place} ${parts.join(', ')}${last ? (en ? ' and ' : ' und ') + last : ''}`;
+        };
+        const same = rows.every(row => time(row) === time(rows[0]));
+        const groups = same ? [rows] : rows.map(row => [row]);
+        const told = groups.map(group => {
+            const at = time(group[0]), text = group.map(side).join('; ');
+            return en ? `The DWD expects${at ? ` around ${at}` : ''} ${text}.` : `Der DWD erwartet${at ? ` gegen ${at}` : ''} ${text}.`;
+        }).join(' ');
+        return `${told} ${en ? 'No data on gusts and visibility.' : 'Zu Böen und Sicht liegen keine Angaben vor.'}`;
+    }
     function sideNote(row, label) {
         const en = english(), departure = row.scope === 'departure';
         if (row.model) {
-            const n = v => typeof v === 'number' && Number.isFinite(v), at = row.validAt ? observationTime(row.validAt) : '';
-            const wind = !n(row.windKts) ? '' : row.windKts < 3 ? (en ? 'light wind below 3 kt' : 'schwacher Wind unter 3 kt') : `${en ? 'wind' : 'Wind'} ${row.windKts} kt` + (n(row.windDeg) ? (en ? ` from ${row.windDeg}°` : ` aus ${row.windDeg}°`) : '');
-            const parts = [wind, n(row.ceilingFtAgl) ? (en ? `a ceiling around ${row.ceilingFtAgl} ft AGL` : `Hauptwolkenuntergrenze um ${row.ceilingFtAgl} ft über Grund`) : '',
-                n(row.cloudCoverPercent) ? (en ? `cloud cover ${row.cloudCoverPercent} %` : `Bedeckung ${row.cloudCoverPercent} %`) : ''].filter(Boolean).join(', ');
-            return en ? `No station report is available for the ${label || (departure ? 'departure' : 'destination')}. The DWD model ICON-EU computes there${at ? ` for ${at}` : ''}: ${parts}. These are model values, not observations; visibility and gusts are not included.`
-                : `Für ${label ? 'das ' + label : departure ? 'den Startplatz' : 'das Ziel'} liegt keine Stationsmeldung vor. Das DWD-Modell ICON-EU rechnet dort${at ? ` für ${at}` : ''} mit: ${parts}. Das sind Modellwerte, keine Beobachtung; Sicht und Böen sind nicht enthalten.`;
+            return modelNote([row], label);
         }
         return en ? `For the ${label || (departure ? 'departure' : 'destination')} no weather report is available.`
             : `Für ${label ? 'das ' + label : departure ? 'den Startplatz' : 'das Ziel'} liegt keine Wettermeldung vor.`;
