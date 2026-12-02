@@ -29,5 +29,6 @@ Der Tracker liefert EFB-Webassets mit Revision 66701. Der zugehörige Web-Cache 
 ## Artefakt
 
 - [Tracker v667 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v667)
-  aus Commit `RELEASE_COMMIT`. Windows-x64-EXE mit SIZE Bytes.
-- SHA-256 `SHA256`.
+  aus Commit `4e40d6ce6`. Windows-x64-EXE mit 177259149 Bytes.
+- SHA-256 `b14aa05c6096d5566af8b4368b852e238c784c5c145eef0206f47dbb1d309537`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal.
