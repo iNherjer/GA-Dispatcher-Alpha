@@ -996,6 +996,8 @@ function updateMapWeatherSourceBtn() {
     btn.classList.toggle('active', source !== 'metar');
     btn.textContent = _mapUiText('map.weatherSource.button', '🌐 Kartenquelle: {source}', { source: vpWeatherSourceLabel(source) });
     btn.title = _mapUiText('map.weatherSource.next', 'Klicken für {source}', { source: vpWeatherSourceLabel(vpNextWeatherSource(source)) });
+    const allBtn = document.getElementById('hintToggleMetarAll');
+    if (allBtn) allBtn.style.display = source === 'metar' ? 'block' : 'none';
 }
 
 window.toggleMapWeatherSource = function() {
@@ -1037,6 +1039,7 @@ function applyMapHintEffects(key) {
         if (weatherOn && isVfrIndexWeatherLayerEnabled()) vpScheduleVfrOverlayUpdate(false);
         if (typeof vpUpdateVfrUi === 'function') vpUpdateVfrUi();
     }
+    if (key === 'metarAll' && typeof renderWeatherMarkers === 'function') renderWeatherMarkers(false);
     if (key === 'vfrIndex') {
         if (window.mapHints.vfrIndex === false) {
             vpClearVfrLayer();
@@ -9950,6 +9953,87 @@ function resetMapMetarRequests() {
     wxMapMetarRetry = null;
 }
 
+// All stations in the map view (option "metarAll"), from the own METAR store with the usual fallback.
+// Not at wide zoom levels: there the map would only show a carpet of labels.
+const WX_ALL_METAR_MIN_ZOOM = 7;
+const WX_ALL_METAR_TTL_MS = 5 * 60 * 1000;
+const WX_ALL_METAR_FAIL_MS = 60 * 1000;
+const WX_ALL_METAR_MAX = 300;
+const wxAllMetar = { key: '', rows: null, at: 0, request: null, failKey: '', failAt: 0, renderedKey: '', moveTimer: null };
+
+function wxAllMetarViewKey() {
+    if (!map || window.mapHints?.metarAll !== true || getMapWeatherSource() !== 'metar') return '';
+    if (!isMapWeatherMasterEnabled() || !window.vpShowMapMetar || map.getZoom() < WX_ALL_METAR_MIN_ZOOM) return '';
+    const b = map.getBounds();
+    const down = v => Math.floor(v * 2) / 2 - 0.5;
+    const up = v => Math.ceil(v * 2) / 2 + 0.5;
+    const box = [Math.max(-90, down(b.getSouth())), Math.max(-180, down(b.getWest())),
+        Math.min(90, up(b.getNorth())), Math.min(180, up(b.getEast()))];
+    return box.map(v => v.toFixed(1)).join(',');
+}
+
+async function wxLoadAllMetarRows(key) {
+    if (typeof _fetchMetarArrayViaVariants !== 'function' || wxAllMetar.request?.key === key) return;
+    if (window.gaShouldPauseNetwork?.('map-weather')) return;
+    const request = { key };
+    wxAllMetar.request = request;
+    let rows = null;
+    try {
+        rows = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?format=json&bbox=${key}`, { timeoutMs: 4000 });
+    } catch (_) {}
+    if (wxAllMetar.request !== request) return;
+    wxAllMetar.request = null;
+    if (!Array.isArray(rows)) {
+        wxAllMetar.failKey = key;
+        wxAllMetar.failAt = Date.now();
+        return;
+    }
+    Object.assign(wxAllMetar, { key, rows, at: Date.now(), failKey: '' });
+    if (wxAllMetarViewKey() === key && typeof renderWeatherMarkers === 'function') renderWeatherMarkers(false);
+}
+
+function wxAllMetarRowsForView() {
+    const key = wxAllMetarViewKey();
+    wxAllMetar.renderedKey = key;
+    if (!key) return [];
+    const now = Date.now();
+    const fresh = key === wxAllMetar.key && now - wxAllMetar.at < WX_ALL_METAR_TTL_MS;
+    const failedRecently = key === wxAllMetar.failKey && now - wxAllMetar.failAt < WX_ALL_METAR_FAIL_MS;
+    if (!fresh && !failedRecently) void wxLoadAllMetarRows(key);
+    // Older rows of a neighbouring view stay until the new box arrives.
+    if (!Array.isArray(wxAllMetar.rows)) return [];
+    const view = map.getBounds().pad(0.1);
+    return wxAllMetar.rows
+        .filter(row => Number.isFinite(Number(row?.lat)) && Number.isFinite(Number(row?.lon)) && view.contains([Number(row.lat), Number(row.lon)]))
+        .slice(0, WX_ALL_METAR_MAX);
+}
+
+function wxZoneFromMetarRow(row) {
+    const raw = String(row.rawOb || '');
+    const clouds = [];
+    const cloudRegex = /\b(FEW|SCT|BKN|OVC|VV)(\d{3})/g;
+    let match;
+    while ((match = cloudRegex.exec(raw)) !== null) clouds.push({ type: match[1], baseAgl: parseInt(match[2], 10) * 100 });
+    return {
+        icao: row.icaoId, stnLat: Number(row.lat), stnLon: Number(row.lon), fltCat: row.fltCat || '',
+        wdir: row.wdir, wspd: row.wspd, clouds, raw, wxSource: 'metar'
+    };
+}
+
+function wxBindAllMetarMove() {
+    if (!map || map._wxAllMetarBound) return;
+    map._wxAllMetarBound = true;
+    map.on('moveend', () => {
+        clearTimeout(wxAllMetar.moveTimer);
+        wxAllMetar.moveTimer = setTimeout(() => {
+            if (wxAllMetarViewKey() === wxAllMetar.renderedKey) return;
+            // An open station popup pans the map; rebuilding the markers would close it.
+            if (wxMapMarkers.some(marker => marker.isPopupOpen?.())) return;
+            if (typeof renderWeatherMarkers === 'function') renderWeatherMarkers(false);
+        }, 350);
+    });
+}
+
 window.toggleMapMetars = function() {
     const next = !window.vpShowMapMetar;
     window.vpShowMapMetar = next;
@@ -10352,14 +10436,17 @@ window.renderWeatherMarkers = function(forceFetch = false) {
 
     const mapWeatherSource = getMapWeatherSource();
     if (mapWeatherSource !== 'metar') {
+        wxAllMetar.renderedKey = '';
         return;
     }
 
-    if (!window.vpShowMapMetar) return;
-    if (window.mapHints && window.mapHints.weather === false) return;
-    const sourceData = wxMapWeatherLastKey === buildMapWeatherRouteKey() ? wxMapWeatherData : null;
+    wxBindAllMetarMove();
+    if (!window.vpShowMapMetar) { wxAllMetar.renderedKey = ''; return; }
+    if (window.mapHints && window.mapHints.weather === false) { wxAllMetar.renderedKey = ''; return; }
+    const routeData = wxMapWeatherLastKey === buildMapWeatherRouteKey() ? wxMapWeatherData : null;
     void ensureMapWeatherData(forceFetch);
-    if (!sourceData?.length) return;
+    const sourceData = (Array.isArray(routeData) ? routeData : []).concat(wxAllMetarRowsForView().map(wxZoneFromMetarRow));
+    if (!sourceData.length) return;
     const cloudsToggleEnabled = (typeof localStorage !== 'undefined')
         ? (localStorage.getItem('ga_show_clouds') !== 'false')
         : true;

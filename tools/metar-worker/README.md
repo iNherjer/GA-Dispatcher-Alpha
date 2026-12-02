@@ -18,6 +18,8 @@ Eigener Worker, getrennt von `ga-proxy`. Er hält die weltweiten METAR-Meldungen
 ## App
 Alle METAR-Abrufe der Web-App und des EFB fragen zuerst den Vorrat: `_fetchMetarStoreRows` in `airport-weather.js` (2 s Grenze; Stand älter als 20 Minuten oder leer gilt als Fehlschlag). `_fetchMetarArrayViaVariants` nutzt ihn standardmäßig (Flugplatz-Wetter, Kartenpopup „Was ist hier?“, Missionswetter), Checklisten-Routenwetter und Höhenprofil rufen ihn vor ihren Proxys auf. Danach geht es wie bisher über `ga-proxy` und, beim Missionswetter, DWD. Der Missionsbericht nennt die Quelle („Wetterabruf: … METAR-Vorrat / METAR direkt / DWD“).
 
+Karte: Die Option „Alle METAR-Stationen“ (Wetter-Menü, nur bei Kartenquelle METAR, ab Zoomstufe 7) lädt alle Stationen im Ausschnitt über `_fetchMetarArrayViaVariants` (bbox auf 0,5° gerundet, 5 Minuten zwischengespeichert, höchstens 300 Marker). Nur Web seit v2588, das EFB zeigt weiter nur die Route.
+
 Tracker: METAR-Anfragen des EFB (`tracker-profile-data.js`) und die Wetterdiagnose (`tracker-weather-diagnostics.js`) fragen über `tracker-metar-store.js` zuerst den Vorrat. Wirksam erst mit einer neuen Tracker-EXE.
 
 Nicht im Vorrat: Stationsname (`name`), `receiptTime`, `qcField`. `altim` wird bei A-Meldungen aus inHg umgerechnet und kann um 0,1 hPa von der API abweichen.

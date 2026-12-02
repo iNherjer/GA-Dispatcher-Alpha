@@ -749,6 +749,8 @@
     'map.quickWeather.latest': 'Latest image',
     'map.hint.windBarbs': '🪁 Wind barbs',
     'map.hint.cloudFields': '☁️ Cloud fields',
+    'map.hint.metarAll': '📍 All METAR stations',
+    'map.hint.metarAllTitle': 'All METAR stations in the map view, not only along the route. Only with map source METAR and from zoom level 7.',
     'map.hint.favoriteAirports': '⭐ Favourites',
     'map.hint.zoomControl': '🔎 Zoom control',
     'map.hint.telemetry': '📟 Telemetry',
