@@ -5174,6 +5174,8 @@ window.vpBuildWeatherDebugReport = function() {
         lines.push(`- Mission Pipeline: ${pipelineMode}`);
         const writerMode = String(missionSnap.storyDebug?.writerMode || missionSnap.missionWriterMode || (window.getMissionWriterMode ? window.getMissionWriterMode() : '') || '').toUpperCase();
         if (writerMode) lines.push(`- Mission Writer: ${writerMode}`);
+        const weatherFetches = (Array.isArray(window.gaMissionWeatherFetches) ? window.gaMissionWeatherFetches : []).filter(f => Date.now() - f.at < 30 * 60000);
+        if (weatherFetches.length) lines.push(`- Wetterabruf: ${weatherFetches.map(f => `${f.icao} ${f.via}${f.station && f.station !== f.icao ? ` (${f.station})` : ''} ${(f.ms / 1000).toFixed(1)} s`).join(' | ')}`);
         const weatherDebug = missionSnap.storyDebug;
         if (weatherDebug?.flightBriefingStatus) {
             const issues = Array.isArray(weatherDebug.flightBriefingIssues) ? weatherDebug.flightBriefingIssues : [];

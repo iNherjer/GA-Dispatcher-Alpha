@@ -1,0 +1,19 @@
+# World METAR store: a cron run fetches the AviationWeather cache file, a Durable Object keeps it, apps ask by place.
+# Deploy: npx wrangler deploy --config tools/metar-worker/wrangler.toml
+name = "ga-metar"
+main = "worker.js"
+compatibility_date = "2026-04-16"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[durable_objects.bindings]]
+name = "METAR_STORE"
+class_name = "MetarStore"
+
+[[migrations]]
+tag = "metar-store-v1"
+new_sqlite_classes = ["MetarStore"]
+
+[observability]
+enabled = true

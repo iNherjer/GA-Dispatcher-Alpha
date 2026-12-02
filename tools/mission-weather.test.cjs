@@ -13,11 +13,13 @@ const sample = { icaoId: 'EDDS', lat: 48.69, lon: 9.22, wdir: 240, wspd: 7, temp
 function harness() {
   let now = 1000000;
   let respond = () => new Response(JSON.stringify([sample]));
-  const calls = [];
+  let store = () => { throw new Error('store offline'); };
+  const calls = [], storeCalls = [];
   const c = vm.createContext({ URL, AbortController, setTimeout, clearTimeout,
     Date: class extends Date { constructor(...args){super(...(args.length?args:[now]));} static now(){return now;} }, window: {},
     calcNav: (a, b, x, y) => ({ dist: Math.hypot(a - x, b - y) }),
     fetch: async url => {
+      if (String(url).startsWith('https://ga-metar.einherjer.workers.dev/')) { storeCalls.push(new URL(url)); return store(new URL(url)); }
       const upstream = new URL(new URL(url).searchParams.get('src'));
       calls.push(upstream);
       // Model the real upstream's strict rejection, rather than silently accepting malformed URLs.
@@ -27,7 +29,7 @@ function harness() {
   });
   vm.runInContext(app.slice(app.indexOf('const _missionWxCache ='), app.indexOf('const _dwdWbiStationCache =')), c);
   for (const [source, names] of [[airport, ['_parseMetarPayloadToArray', '_fetchWithTimeout', '_fetchMetarArrayViaVariants']],
-    [app, ['_looksLikeIcao', '_fetchMissionMetar', '_fetchMissionDwdWeather', '_missionWxKey', '_missionWxCached', '_missionWxStore', 'fetchMissionWeatherSnapshot', '_missionWxAtPlace', 'refreshMissionWeather', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
+    [app, ['_looksLikeIcao', '_fetchMissionMetarStore', '_fetchMissionMetar', '_missionWxNoteFetch', '_fetchMissionDwdWeather', '_missionWxKey', '_missionWxCached', '_missionWxStore', 'fetchMissionWeatherSnapshot', '_missionWxAtPlace', 'refreshMissionWeather', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
     for (const name of names) {
       const start = source.search(new RegExp('(?:async )?function ' + name + '\\('));
       assert.ok(start >= 0);
@@ -35,7 +37,7 @@ function harness() {
     }
   }
   vm.runInContext('_fetchMetarArrayViaVariants = ((original) => (url, o) => original(url, { ...o, retryDelayMs: 0 }))(_fetchMetarArrayViaVariants)', c);
-  return { c, calls, advance: ms => { now += ms; }, respond: fn => { respond = fn; } };
+  return { c, calls, storeCalls, advance: ms => { now += ms; }, respond: fn => { respond = fn; }, store: fn => { store = fn; } };
 }
 
 test('airport without own METAR uses nearest regional station and reaches the V6 weather input', async () => {
@@ -175,4 +177,33 @@ test('both places from DWD become one short sentence', () => {
   const f = v6.flightContext({ route: { distanceNm: 47.3 }, weather: { dep: { raw }, dest: { raw: { ...raw, ceilingFtAgl: 1400, cloudCoverPercent: 65 } } } });
   assert.equal(v6.weatherFallback(f), 'Der DWD erwartet gegen 19:00 UTC am Start schwachen Wind unter 3 kt, eine Hauptwolkenuntergrenze um 1900 ft über Grund und 90 % Bedeckung; am Ziel schwachen Wind unter 3 kt, eine Hauptwolkenuntergrenze um 1400 ft über Grund und 65 % Bedeckung. Zu Böen und Sicht liegen keine Angaben vor.');
   assert.match(v6.weatherFallback(f, { targetLabel: 'Zielgebiet' }), /; im Zielgebiet schwachen/);
+});
+
+test('the own METAR store answers first; the direct way stays the fallback', async () => {
+  const h = harness();
+  h.store(() => new Response(JSON.stringify({ ageSec: 120, rows: [{ ...sample, icaoId: 'DIST', lat: 47, lon: 7 }, { ...sample, wspd: 9 }] })));
+  const wx = await h.c.fetchMissionWeatherSnapshot('EDSD', 48.63843, 8.81749);
+  assert.equal(h.storeCalls.length, 1); assert.equal(h.calls.length, 0);
+  assert.ok(h.storeCalls[0].searchParams.has('bbox'));
+  assert.equal(wx.station, 'EDDS'); assert.equal(wx.windKts, 9); assert.equal(wx.via, 'store');
+  const note = h.c.window.gaMissionWeatherFetches.at(-1);
+  assert.equal(note.via, 'METAR-Vorrat'); assert.equal(note.station, 'EDDS');
+  for (const fail of [() => new Response(JSON.stringify({ ageSec: 1500, rows: [sample] })),
+    () => new Response(JSON.stringify({ ageSec: 60, rows: [] })), () => new Response('down', { status: 503 })]) {
+    const g = harness(); g.store(fail);
+    const direct = await g.c.fetchMissionWeatherSnapshot('EDDS', 48.69, 9.22);
+    assert.equal(g.storeCalls.length, 1); assert.equal(g.calls.length, 1);
+    assert.equal(direct.windKts, 7); assert.equal(direct.via, 'direct');
+    assert.equal(g.c.window.gaMissionWeatherFetches.at(-1).via, 'METAR direkt');
+  }
+});
+
+test('a store that hangs is left after its own short limit, not the long METAR limit', async () => {
+  const h = harness(); shortTimes(h);
+  h.store(url => new Promise(() => {}));
+  const realFetch = h.c.fetch;
+  h.c.fetch = (url, o) => String(url).includes('ga-metar') ? new Promise((_, reject) => o.signal.addEventListener('abort', () => reject(new Error('aborted')))) : realFetch(url, o);
+  const started = Date.now();
+  const wx = await h.c.fetchMissionWeatherSnapshot('EDDS', 48.69, 9.22);
+  assert.equal(wx.via, 'direct'); assert.ok(Date.now() - started < 1000);
 });

@@ -1,5 +1,5 @@
 // VFR Multitool – Service Worker
-const CACHE = 'ga-dispatcher-v2584';
+const CACHE = 'ga-dispatcher-v2585';
 
 const STATIC = [
     './',
@@ -335,6 +335,7 @@ const STATIC = [
 const NETWORK_ONLY = [
     'ga-proxy.einherjer.workers.dev',
     'ga-dwd-alpha.einherjer.workers.dev',
+    'ga-metar.einherjer.workers.dev',
     'inherjer.github.io',
     'aviationweather.gov',
     'api.codetabs.com',
