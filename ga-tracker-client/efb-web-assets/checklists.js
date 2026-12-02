@@ -2405,7 +2405,7 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
   }
   function _fetchRouteMetarsForWeather() {
     _fetchRouteMetarsForWeather = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee3(points, signal) {
-      var bounds, src, payload, metars;
+      var bounds, src, stored, payload, metars, _t3, _t4;
       return _regenerator().w(function (_context3) {
         while (1) switch (_context3.n) {
           case 0:
@@ -2416,11 +2416,38 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
             }
             return _context3.a(2, []);
           case 1:
-            src = `https://aviationweather.gov/api/data/metar?bbox=${bounds.minLat},${bounds.minLon},${bounds.maxLat},${bounds.maxLon}&format=json`;
+            src = `https://aviationweather.gov/api/data/metar?bbox=${bounds.minLat},${bounds.minLon},${bounds.maxLat},${bounds.maxLon}&format=json`; // Own METAR store first (airport-weather.js), then the proxy as before.
+            if (!(typeof _fetchMetarStoreRows === 'function')) {
+              _context3.n = 3;
+              break;
+            }
             _context3.n = 2;
-            return fetchJson(`${ROUTE_TOOLS_PROXY}/api/metar?src=${encodeURIComponent(src)}`, signal);
+            return _fetchMetarStoreRows(src);
           case 2:
-            payload = _context3.v;
+            _t3 = _context3.v;
+            _context3.n = 4;
+            break;
+          case 3:
+            _t3 = null;
+          case 4:
+            stored = _t3;
+            if (!(signal !== null && signal !== void 0 && signal.aborted)) {
+              _context3.n = 5;
+              break;
+            }
+            throw new DOMException('Aborted', 'AbortError');
+          case 5:
+            _t4 = stored;
+            if (_t4) {
+              _context3.n = 7;
+              break;
+            }
+            _context3.n = 6;
+            return fetchJson(`${ROUTE_TOOLS_PROXY}/api/metar?src=${encodeURIComponent(src)}`, signal);
+          case 6:
+            _t4 = _context3.v;
+          case 7:
+            payload = _t4;
             metars = parseMetarPayload(payload).filter(m => m && Number.isFinite(Number(m.lat)) && Number.isFinite(Number(m.lon)));
             cacheMetarsForWidgets(metars);
             return _context3.a(2, metars);
@@ -2702,7 +2729,7 @@ ${routeLines}`;
   }
   function _fetchGeminiWeatherText() {
     _fetchGeminiWeatherText = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee4(rows, assessment, validAt, signal) {
-      var apiKey, payload, options, models, _i, _models, model, _data$candidates, res, data, text, _t3;
+      var apiKey, payload, options, models, _i, _models, model, _data$candidates, res, data, text, _t5;
       return _regenerator().w(function (_context4) {
         while (1) switch (_context4.p = _context4.n) {
           case 0:
@@ -2777,12 +2804,12 @@ ${routeLines}`;
             break;
           case 8:
             _context4.p = 8;
-            _t3 = _context4.v;
-            if (!((_t3 === null || _t3 === void 0 ? void 0 : _t3.name) === 'AbortError')) {
+            _t5 = _context4.v;
+            if (!((_t5 === null || _t5 === void 0 ? void 0 : _t5.name) === 'AbortError')) {
               _context4.n = 9;
               break;
             }
-            throw _t3;
+            throw _t5;
           case 9:
             _i++;
             _context4.n = 2;
@@ -2803,7 +2830,7 @@ ${routeLines}`;
   function _refreshWeatherAi() {
     _refreshWeatherAi = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee5() {
       var _window$gaChecklistHo17, _window$gaChecklistHo18;
-      var entry, data, rows, controller, current, result, _data$ai, _t4;
+      var entry, data, rows, controller, current, result, _data$ai, _t6;
       return _regenerator().w(function (_context5) {
         while (1) switch (_context5.p = _context5.n) {
           case 0:
@@ -2843,7 +2870,7 @@ ${routeLines}`;
             break;
           case 5:
             _context5.p = 5;
-            _t4 = _context5.v;
+            _t6 = _context5.v;
             if (current()) data.ai = {
               error: 'KI-Einschätzung konnte nicht geladen werden.'
             };
@@ -2896,9 +2923,9 @@ ${routeLines}`;
         display,
         enrich,
         _args7 = arguments,
-        _t5,
-        _t6,
-        _t7;
+        _t7,
+        _t8,
+        _t9;
       return _regenerator().w(function (_context7) {
         while (1) switch (_context7.p = _context7.n) {
           case 0:
@@ -2960,7 +2987,7 @@ ${routeLines}`;
               _context7.n = 5;
               break;
             }
-            _t5 = [];
+            _t7 = [];
             _context7.n = 10;
             break;
           case 5:
@@ -2971,18 +2998,18 @@ ${routeLines}`;
             _context7.n = 6;
             return fetchRouteMetarsForWeather(points, signal).catch(() => []);
           case 6:
-            _t6 = _context7.v;
+            _t8 = _context7.v;
             _context7.n = 9;
             break;
           case 7:
             _context7.n = 8;
             return awReadModelWeather(source, points, signal, validAt);
           case 8:
-            _t6 = _context7.v;
+            _t8 = _context7.v;
           case 9:
-            _t5 = _t6;
+            _t7 = _t8;
           case 10:
-            weather = _t5;
+            weather = _t7;
             if (!(entry.controller !== controller || signal.aborted || source !== awWeatherSource() || validAt !== awWeatherValidAt())) {
               _context7.n = 11;
               break;
@@ -3064,7 +3091,7 @@ ${routeLines}`;
             break;
           case 13:
             _context7.p = 13;
-            _t7 = _context7.v;
+            _t9 = _context7.v;
             if (entry.controller === controller && !signal.aborted) {
               entry.data = null;
               entry.error = 'Wetterdaten konnten nicht geladen werden.';
@@ -3362,7 +3389,7 @@ ${routeLines}`;
         key,
         hasAirspaces,
         _args8 = arguments,
-        _t8;
+        _t0;
       return _regenerator().w(function (_context8) {
         while (1) switch (_context8.p = _context8.n) {
           case 0:
@@ -3419,7 +3446,7 @@ ${routeLines}`;
             break;
           case 6:
             _context8.p = 6;
-            _t8 = _context8.v;
+            _t0 = _context8.v;
             entry.error = 'Luftraum-Warnungen konnten nicht geladen werden.';
           case 7:
             _context8.p = 7;
@@ -3544,8 +3571,8 @@ ${routeLines}`;
         airspaceItems,
         airportsForRadio,
         _args0 = arguments,
-        _t9,
-        _t0;
+        _t1,
+        _t10;
       return _regenerator().w(function (_context0) {
         while (1) switch (_context0.p = _context0.n) {
           case 0:
@@ -3610,7 +3637,7 @@ ${routeLines}`;
             break;
           case 7:
             _context0.p = 7;
-            _t9 = _context0.v;
+            _t1 = _context0.v;
           case 8:
             if (!(typeof activeAirspaces !== 'undefined' && Array.isArray(activeAirspaces) && typeof fetchAirportFreq === 'function')) {
               _context0.n = 10;
@@ -3715,8 +3742,8 @@ ${routeLines}`;
             break;
           case 15:
             _context0.p = 15;
-            _t0 = _context0.v;
-            if (commitAllowed() && (_t0 === null || _t0 === void 0 ? void 0 : _t0.name) !== 'AbortError') entry.error = 'Radio-Daten konnten nicht geladen werden.';
+            _t10 = _context0.v;
+            if (commitAllowed() && (_t10 === null || _t10 === void 0 ? void 0 : _t10.name) !== 'AbortError') entry.error = 'Radio-Daten konnten nicht geladen werden.';
           case 16:
             _context0.p = 16;
             if (commitAllowed()) {
@@ -4255,7 +4282,7 @@ ${routeLines}`;
         items,
         airports,
         _args1 = arguments,
-        _t1;
+        _t11;
       return _regenerator().w(function (_context1) {
         while (1) switch (_context1.p = _context1.n) {
           case 0:
@@ -4317,8 +4344,8 @@ ${routeLines}`;
             break;
           case 6:
             _context1.p = 6;
-            _t1 = _context1.v;
-            if ((_t1 === null || _t1 === void 0 ? void 0 : _t1.name) !== 'AbortError') entry.error = 'Nearest konnte nicht geladen werden.';
+            _t11 = _context1.v;
+            if ((_t11 === null || _t11 === void 0 ? void 0 : _t11.name) !== 'AbortError') entry.error = 'Nearest konnte nicht geladen werden.';
           case 7:
             _context1.p = 7;
             entry.loading = false;
@@ -4892,7 +4919,7 @@ ${routeLines}`;
   function _saveEditorDraft() {
     _saveEditorDraft = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee11() {
       var _sanitized$chapters$;
-      var draft, error, previous, now, sanitized, result, _t10;
+      var draft, error, previous, now, sanitized, result, _t12;
       return _regenerator().w(function (_context11) {
         while (1) switch (_context11.p = _context11.n) {
           case 0:
@@ -4959,8 +4986,8 @@ ${routeLines}`;
             break;
           case 8:
             _context11.p = 8;
-            _t10 = _context11.v;
-            setStatus(`${txPhrase('Lokal gespeichert.')} ${txPhrase(communityStatusMessage(_t10))}`, 'warn');
+            _t12 = _context11.v;
+            setStatus(`${txPhrase('Lokal gespeichert.')} ${txPhrase(communityStatusMessage(_t12))}`, 'warn');
           case 9:
             return _context11.a(2);
         }
@@ -4978,7 +5005,7 @@ ${routeLines}`;
   }
   function _deleteChecklist() {
     _deleteChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee12(id) {
-      var checklist, _t11, _t12;
+      var checklist, _t13, _t14;
       return _regenerator().w(function (_context12) {
         while (1) switch (_context12.p = _context12.n) {
           case 0:
@@ -5015,7 +5042,7 @@ ${routeLines}`;
             break;
           case 5:
             _context12.p = 5;
-            _t11 = _context12.v;
+            _t13 = _context12.v;
           case 6:
             if (state.selectedId === id) {
               state.selectedId = '';
@@ -5033,7 +5060,7 @@ ${routeLines}`;
             break;
           case 9:
             _context12.p = 9;
-            _t12 = _context12.v;
+            _t14 = _context12.v;
             setStatus('Lokal gelöscht, Cloud-Index nicht aktualisiert.', 'warn');
           case 10:
             return _context12.a(2);
@@ -5180,7 +5207,7 @@ ${routeLines}`;
   }
   function _exportChecklist() {
     _exportChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee13(id) {
-      var checklist, code, _t13;
+      var checklist, code, _t15;
       return _regenerator().w(function (_context13) {
         while (1) switch (_context13.p = _context13.n) {
           case 0:
@@ -5207,7 +5234,7 @@ ${routeLines}`;
             break;
           case 5:
             _context13.p = 5;
-            _t13 = _context13.v;
+            _t15 = _context13.v;
             window.prompt(txPhrase('Share-Code'), code);
             setStatus('Share-Code bereit.', 'good');
           case 6:
@@ -5234,7 +5261,7 @@ ${routeLines}`;
   }
   function _importChecklist() {
     _importChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee14() {
-      var textarea, _fresh$chapters$, incoming, now, fresh, result, _t14, _t15;
+      var textarea, _fresh$chapters$, incoming, now, fresh, result, _t16, _t17;
       return _regenerator().w(function (_context14) {
         while (1) switch (_context14.p = _context14.n) {
           case 0:
@@ -5275,14 +5302,14 @@ ${routeLines}`;
             break;
           case 5:
             _context14.p = 5;
-            _t14 = _context14.v;
+            _t16 = _context14.v;
             setStatus('Importiert, Cloud nicht erreichbar.', 'warn');
           case 6:
             _context14.n = 8;
             break;
           case 7:
             _context14.p = 7;
-            _t15 = _context14.v;
+            _t17 = _context14.v;
             setStatus('Import-Code ungültig.', 'error');
           case 8:
             return _context14.a(2);
@@ -5512,11 +5539,11 @@ ${routeLines}`;
         entrySignature,
         nextIndex,
         _args20 = arguments,
-        _t16,
-        _t17,
         _t18,
         _t19,
-        _t20;
+        _t20,
+        _t21,
+        _t22;
       return _regenerator().w(function (_context20) {
         while (1) switch (_context20.p = _context20.n) {
           case 0:
@@ -5547,18 +5574,18 @@ ${routeLines}`;
             _context20.n = 5;
             return kvGet(kvIndexKey(credentials), credentials);
           case 5:
-            _t16 = _context20.v;
-            if (_t16) {
+            _t18 = _context20.v;
+            if (_t18) {
               _context20.n = 6;
               break;
             }
-            _t16 = {
+            _t18 = {
               kind: 'checklist-index-v1',
               lastModified: 0,
               entries: []
             };
           case 6:
-            index = _t16;
+            index = _t18;
             if (Array.isArray(index.entries)) {
               _context20.n = 7;
               break;
@@ -5591,7 +5618,7 @@ ${routeLines}`;
             break;
           case 12:
             _context20.p = 12;
-            _t17 = _context20.v;
+            _t19 = _context20.v;
             failedRemoteIds.add(String((_entry === null || _entry === void 0 ? void 0 : _entry.id) || ''));
           case 13:
             _context20.n = 9;
@@ -5601,8 +5628,8 @@ ${routeLines}`;
             break;
           case 15:
             _context20.p = 15;
-            _t18 = _context20.v;
-            _iterator4.e(_t18);
+            _t20 = _context20.v;
+            _iterator4.e(_t20);
           case 16:
             _context20.p = 16;
             _iterator4.f();
@@ -5659,8 +5686,8 @@ ${routeLines}`;
             break;
           case 22:
             _context20.p = 22;
-            _t19 = _context20.v;
-            _iterator5.e(_t19);
+            _t21 = _context20.v;
+            _iterator5.e(_t21);
           case 23:
             _context20.p = 23;
             _iterator5.f();
@@ -5690,7 +5717,7 @@ ${routeLines}`;
             break;
           case 27:
             _context20.p = 27;
-            _t20 = _context20.v;
+            _t22 = _context20.v;
             if (state.view === 'list' || state.view === 'manager') setStatus('Cloud-Listen nicht erreichbar.', 'warn');
           case 28:
             _context20.p = 28;
@@ -5717,7 +5744,7 @@ ${routeLines}`;
         nextMeta,
         known,
         _args21 = arguments,
-        _t21;
+        _t23;
       return _regenerator().w(function (_context21) {
         while (1) switch (_context21.p = _context21.n) {
           case 0:
@@ -5797,7 +5824,7 @@ ${routeLines}`;
             break;
           case 12:
             _context21.p = 12;
-            _t21 = _context21.v;
+            _t23 = _context21.v;
             if (state.view === 'manager') setStatus('Community nicht erreichbar.', 'warn');
           case 13:
             _context21.p = 13;
@@ -5870,7 +5897,7 @@ ${routeLines}`;
         _step6,
         _loop3,
         _args24 = arguments,
-        _t23;
+        _t25;
       return _regenerator().w(function (_context24) {
         while (1) switch (_context24.p = _context24.n) {
           case 0:
@@ -5879,7 +5906,7 @@ ${routeLines}`;
             _iterator6 = _createForOfIteratorHelper(ids);
             _context24.p = 1;
             _loop3 = /*#__PURE__*/_regenerator().m(function _loop3() {
-              var id, meta, cached, _t22;
+              var id, meta, cached, _t24;
               return _regenerator().w(function (_context23) {
                 while (1) switch (_context23.p = _context23.n) {
                   case 0:
@@ -5900,7 +5927,7 @@ ${routeLines}`;
                     break;
                   case 3:
                     _context23.p = 3;
-                    _t22 = _context23.v;
+                    _t24 = _context23.v;
                   case 4:
                     return _context23.a(2);
                 }
@@ -5927,8 +5954,8 @@ ${routeLines}`;
             break;
           case 6:
             _context24.p = 6;
-            _t23 = _context24.v;
-            _iterator6.e(_t23);
+            _t25 = _context24.v;
+            _iterator6.e(_t25);
           case 7:
             _context24.p = 7;
             _iterator6.f();
@@ -5945,7 +5972,7 @@ ${routeLines}`;
   }
   function _setCommunitySubscribed() {
     _setCommunitySubscribed = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee24(id, subscribed) {
-      var _t24;
+      var _t26;
       return _regenerator().w(function (_context25) {
         while (1) switch (_context25.p = _context25.n) {
           case 0:
@@ -5964,7 +5991,7 @@ ${routeLines}`;
             break;
           case 3:
             _context25.p = 3;
-            _t24 = _context25.v;
+            _t26 = _context25.v;
             delete communitySubscriptions[id];
             setStatus('Community-Liste nicht erreichbar.', 'error');
           case 4:
@@ -5989,7 +6016,7 @@ ${routeLines}`;
   }
   function _copyCommunity() {
     _copyCommunity = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee25(id) {
-      var checklist, _t25;
+      var checklist, _t27;
       return _regenerator().w(function (_context26) {
         while (1) switch (_context26.p = _context26.n) {
           case 0:
@@ -6005,7 +6032,7 @@ ${routeLines}`;
             break;
           case 3:
             _context26.p = 3;
-            _t25 = _context26.v;
+            _t27 = _context26.v;
             setStatus('Community-Kopie nicht möglich.', 'error');
           case 4:
             return _context26.a(2);
@@ -6020,7 +6047,7 @@ ${routeLines}`;
   function _copyChecklistToCustom() {
     _copyChecklistToCustom = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee26(source) {
       var _copy$chapters$;
-      var copy, _t26;
+      var copy, _t28;
       return _regenerator().w(function (_context27) {
         while (1) switch (_context27.p = _context27.n) {
           case 0:
@@ -6047,7 +6074,7 @@ ${routeLines}`;
             break;
           case 4:
             _context27.p = 4;
-            _t26 = _context27.v;
+            _t28 = _context27.v;
           case 5:
             return _context27.a(2);
         }
@@ -6075,7 +6102,7 @@ ${routeLines}`;
   }
   function _communityResponseError() {
     _communityResponseError = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee27(res, fallback) {
-      var message, _data3, text, error, _t27, _t28;
+      var message, _data3, text, error, _t29, _t30;
       return _regenerator().w(function (_context28) {
         while (1) switch (_context28.p = _context28.n) {
           case 0:
@@ -6090,7 +6117,7 @@ ${routeLines}`;
             break;
           case 3:
             _context28.p = 3;
-            _t27 = _context28.v;
+            _t29 = _context28.v;
             _context28.p = 4;
             _context28.n = 5;
             return res.text();
@@ -6101,7 +6128,7 @@ ${routeLines}`;
             break;
           case 6:
             _context28.p = 6;
-            _t28 = _context28.v;
+            _t30 = _context28.v;
           case 7:
             error = new Error(message);
             error.status = res.status;
@@ -6239,7 +6266,7 @@ ${routeLines}`;
   }
   function _setCustomPublished() {
     _setCustomPublished = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee30(id, published) {
-      var checklist, idx, previous, _t29;
+      var checklist, idx, previous, _t31;
       return _regenerator().w(function (_context31) {
         while (1) switch (_context31.p = _context31.n) {
           case 0:
@@ -6296,10 +6323,10 @@ ${routeLines}`;
             break;
           case 10:
             _context31.p = 10;
-            _t29 = _context31.v;
+            _t31 = _context31.v;
             customLists[idx] = previous;
             saveCustomLists();
-            setStatus(communityStatusMessage(_t29), 'error');
+            setStatus(communityStatusMessage(_t31), 'error');
           case 11:
             render();
           case 12:

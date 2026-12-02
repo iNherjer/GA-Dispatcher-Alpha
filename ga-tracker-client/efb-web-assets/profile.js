@@ -5101,6 +5101,7 @@ function _fetchRouteWeatherMetar() {
               var retryCount,
                 proxyDefs,
                 infraBlocked,
+                stored,
                 i,
                 r,
                 txt,
@@ -5115,7 +5116,8 @@ function _fetchRouteWeatherMetar() {
                 _args38 = arguments,
                 _t33,
                 _t34,
-                _t35;
+                _t35,
+                _t36;
               return _regenerator().w(function (_context39) {
                 while (1) switch (_context39.p = _context39.n) {
                   case 0:
@@ -5127,149 +5129,175 @@ function _fetchRouteWeatherMetar() {
                       key: 'codetabs',
                       mk: u => `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(u)}`
                     }];
-                    infraBlocked = false;
-                    i = 0;
-                  case 1:
-                    if (!(i < retryCount)) {
-                      _context39.n = 27;
-                      break;
-                    }
-                    if (!(signal && signal.aborted)) {
+                    infraBlocked = false; // Own METAR store first (airport-weather.js); the proxies below stay the fallback.
+                    if (!(typeof _fetchMetarStoreRows === 'function')) {
                       _context39.n = 2;
                       break;
                     }
-                    throw new DOMException('Aborted', 'AbortError');
+                    _context39.n = 1;
+                    return _fetchMetarStoreRows(urlObj);
+                  case 1:
+                    _t33 = _context39.v;
+                    _context39.n = 3;
+                    break;
                   case 2:
-                    if (skipDirectMetarFetch) {
-                      _context39.n = 9;
+                    _t33 = null;
+                  case 3:
+                    stored = _t33;
+                    if (!(signal && signal.aborted)) {
+                      _context39.n = 4;
                       break;
                     }
-                    _context39.p = 3;
-                    _context39.n = 4;
-                    return fetchWithTimeout(urlObj);
+                    throw new DOMException('Aborted', 'AbortError');
                   case 4:
-                    r = _context39.v;
-                    if (!(r.ok && r.status !== 204)) {
-                      _context39.n = 6;
+                    if (!stored) {
+                      _context39.n = 5;
                       break;
                     }
-                    _context39.n = 5;
-                    return r.text();
+                    return _context39.a(2, stored);
                   case 5:
-                    txt = _context39.v;
-                    arr = parseMetarJsonText(txt);
-                    if (!arr) {
-                      _context39.n = 6;
+                    i = 0;
+                  case 6:
+                    if (!(i < retryCount)) {
+                      _context39.n = 32;
                       break;
                     }
-                    return _context39.a(2, arr);
-                  case 6:
-                    if (![400, 401, 403, 404].includes(r.status)) {
+                    if (!(signal && signal.aborted)) {
                       _context39.n = 7;
                       break;
                     }
-                    return _context39.a(3, 27);
+                    throw new DOMException('Aborted', 'AbortError');
                   case 7:
-                    _context39.n = 9;
-                    break;
-                  case 8:
+                    if (skipDirectMetarFetch) {
+                      _context39.n = 14;
+                      break;
+                    }
                     _context39.p = 8;
-                    _t33 = _context39.v;
+                    _context39.n = 9;
+                    return fetchWithTimeout(urlObj);
                   case 9:
+                    r = _context39.v;
+                    if (!(r.ok && r.status !== 204)) {
+                      _context39.n = 11;
+                      break;
+                    }
+                    _context39.n = 10;
+                    return r.text();
+                  case 10:
+                    txt = _context39.v;
+                    arr = parseMetarJsonText(txt);
+                    if (!arr) {
+                      _context39.n = 11;
+                      break;
+                    }
+                    return _context39.a(2, arr);
+                  case 11:
+                    if (![400, 401, 403, 404].includes(r.status)) {
+                      _context39.n = 12;
+                      break;
+                    }
+                    return _context39.a(3, 32);
+                  case 12:
+                    _context39.n = 14;
+                    break;
+                  case 13:
+                    _context39.p = 13;
+                    _t34 = _context39.v;
+                  case 14:
                     activeProxies = proxyDefs.filter(p => !vpProxyIsCoolingDown(p.key));
                     if (!(activeProxies.length === 0)) {
-                      _context39.n = 11;
+                      _context39.n = 16;
                       break;
                     }
                     window.vpMetarLastInfraBlockAt = Date.now();
                     infraBlocked = true;
                     vpWeatherDebugEvent('METAR proxies in cooldown -> skip network');
                     if (!(i < retryCount - 1)) {
-                      _context39.n = 10;
+                      _context39.n = 15;
                       break;
                     }
-                    _context39.n = 10;
+                    _context39.n = 15;
                     return new Promise(res => setTimeout(res, fastFail ? 120 : 300));
-                  case 10:
-                    return _context39.a(3, 26);
-                  case 11:
+                  case 15:
+                    return _context39.a(3, 31);
+                  case 16:
                     _iterator93 = _createForOfIteratorHelper(activeProxies);
-                    _context39.p = 12;
+                    _context39.p = 17;
                     _iterator93.s();
-                  case 13:
+                  case 18:
                     if ((_step93 = _iterator93.n()).done) {
-                      _context39.n = 22;
+                      _context39.n = 27;
                       break;
                     }
                     proxy = _step93.value;
-                    _context39.p = 14;
-                    _context39.n = 15;
+                    _context39.p = 19;
+                    _context39.n = 20;
                     return fetchWithTimeout(proxy.mk(urlObj));
-                  case 15:
+                  case 20:
                     pr = _context39.v;
                     if (!(!pr.ok || pr.status === 204)) {
-                      _context39.n = 16;
+                      _context39.n = 21;
                       break;
                     }
                     if ([400, 401, 403, 404, 408, 429].includes(pr.status) || pr.status >= 500) {
                       vpProxyMarkFailed(proxy.key);
                     }
-                    return _context39.a(3, 21);
-                  case 16:
-                    _context39.n = 17;
+                    return _context39.a(3, 26);
+                  case 21:
+                    _context39.n = 22;
                     return pr.text();
-                  case 17:
+                  case 22:
                     ptxt = _context39.v;
                     _arr7 = parseMetarJsonText(ptxt);
                     if (!_arr7) {
-                      _context39.n = 18;
+                      _context39.n = 23;
                       break;
                     }
                     vpProxyMarkOk(proxy.key);
                     return _context39.a(2, _arr7);
-                  case 18:
+                  case 23:
                     vpProxyMarkFailed(proxy.key);
                     if (![400, 401, 403, 404].includes(pr.status)) {
-                      _context39.n = 19;
+                      _context39.n = 24;
                       break;
                     }
-                    return _context39.a(3, 21);
-                  case 19:
-                    _context39.n = 21;
-                    break;
-                  case 20:
-                    _context39.p = 20;
-                    _t34 = _context39.v;
-                    vpProxyMarkFailed(proxy.key);
-                  case 21:
-                    _context39.n = 13;
-                    break;
-                  case 22:
-                    _context39.n = 24;
-                    break;
-                  case 23:
-                    _context39.p = 23;
-                    _t35 = _context39.v;
-                    _iterator93.e(_t35);
+                    return _context39.a(3, 26);
                   case 24:
-                    _context39.p = 24;
-                    _iterator93.f();
-                    return _context39.f(24);
-                  case 25:
-                    if (!(i < retryCount - 1)) {
-                      _context39.n = 26;
-                      break;
-                    }
                     _context39.n = 26;
-                    return new Promise(res => setTimeout(res, fastFail ? 250 : 600));
+                    break;
+                  case 25:
+                    _context39.p = 25;
+                    _t35 = _context39.v;
+                    vpProxyMarkFailed(proxy.key);
                   case 26:
-                    i++;
-                    _context39.n = 1;
+                    _context39.n = 18;
                     break;
                   case 27:
+                    _context39.n = 29;
+                    break;
+                  case 28:
+                    _context39.p = 28;
+                    _t36 = _context39.v;
+                    _iterator93.e(_t36);
+                  case 29:
+                    _context39.p = 29;
+                    _iterator93.f();
+                    return _context39.f(29);
+                  case 30:
+                    if (!(i < retryCount - 1)) {
+                      _context39.n = 31;
+                      break;
+                    }
+                    _context39.n = 31;
+                    return new Promise(res => setTimeout(res, fastFail ? 250 : 600));
+                  case 31:
+                    i++;
+                    _context39.n = 6;
+                    break;
+                  case 32:
                     return _context39.a(2, infraBlocked ? null : []);
                 }
-              }, _callee34, null, [[14, 20], [12, 23, 24, 25], [3, 8]]);
+              }, _callee34, null, [[19, 25], [17, 28, 29, 30], [8, 13]]);
             }));
             return _safeFetchMetarJson.apply(this, arguments);
           };
@@ -6223,7 +6251,7 @@ function vpFetchElevationFromTerrarium(_x28, _x29) {
 }
 function _vpFetchElevationFromTerrarium() {
   _vpFetchElevationFromTerrarium = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee36(samplePts, signal) {
-    var zoom, tileMap, _iterator95, _step95, p, _tawsLatLonToPixel2, tile, key, loads, result, _iterator96, _step96, _tileMap$get, _p4, _tawsLatLonToPixel3, _tile, px, py, _key6, imageData, _t36, _t37;
+    var zoom, tileMap, _iterator95, _step95, p, _tawsLatLonToPixel2, tile, key, loads, result, _iterator96, _step96, _tileMap$get, _p4, _tawsLatLonToPixel3, _tile, px, py, _key6, imageData, _t37, _t38;
     return _regenerator().w(function (_context43) {
       while (1) switch (_context43.p = _context43.n) {
         case 0:
@@ -6276,8 +6304,8 @@ function _vpFetchElevationFromTerrarium() {
           break;
         case 9:
           _context43.p = 9;
-          _t36 = _context43.v;
-          _iterator95.e(_t36);
+          _t37 = _context43.v;
+          _iterator95.e(_t37);
         case 10:
           _context43.p = 10;
           _iterator95.f();
@@ -6337,8 +6365,8 @@ function _vpFetchElevationFromTerrarium() {
           break;
         case 19:
           _context43.p = 19;
-          _t37 = _context43.v;
-          _iterator96.e(_t37);
+          _t38 = _context43.v;
+          _iterator96.e(_t38);
         case 20:
           _context43.p = 20;
           _iterator96.f();
@@ -6601,7 +6629,7 @@ function vpProbeMetarRecovery(_x31, _x32, _x33) {
 }
 function _vpProbeMetarRecovery() {
   _vpProbeMetarRecovery = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee37(routePts, elevData, signal) {
-    var metar, _t38;
+    var metar, _t39;
     return _regenerator().w(function (_context44) {
       while (1) switch (_context44.p = _context44.n) {
         case 0:
@@ -6621,12 +6649,12 @@ function _vpProbeMetarRecovery() {
           return _context44.a(2, !!(Array.isArray(metar) && metar.length > 0));
         case 3:
           _context44.p = 3;
-          _t38 = _context44.v;
-          if (!(_t38 && _t38.name === 'AbortError')) {
+          _t39 = _context44.v;
+          if (!(_t39 && _t39.name === 'AbortError')) {
             _context44.n = 4;
             break;
           }
-          throw _t38;
+          throw _t39;
         case 4:
           return _context44.a(2, false);
       }
@@ -8732,7 +8760,7 @@ function _vpFetchOpenMeteoPoint() {
         case 5:
           loadPromise = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee38() {
             var _data$hourly$pressure, _vpGetHourlyAt, _vpGetHourlyAt2, _vpGetHourlyAt3, _vpGetHourlyAt4, _vpGetHourlyAt7, _vpGetHourlyAt8, _vpGetHourlyAt9, _vpGetHourlyAt0, _vpGetHourlyAt1;
-            var hourlyVars, levels, term, hours, url, res, _window$vpRecordOpenM, _window4, data, idx, lowPct, midPct, highPct, totalCloudPct, mslPressureHpa, pressureAnomalyFt, pressureProfile, _iterator97, _step97, _loop14, _ret5, sample, _t39;
+            var hourlyVars, levels, term, hours, url, res, _window$vpRecordOpenM, _window4, data, idx, lowPct, midPct, highPct, totalCloudPct, mslPressureHpa, pressureAnomalyFt, pressureProfile, _iterator97, _step97, _loop14, _ret5, sample, _t40;
             return _regenerator().w(function (_context46) {
               while (1) switch (_context46.p = _context46.n) {
                 case 0:
@@ -8881,8 +8909,8 @@ function _vpFetchOpenMeteoPoint() {
                   break;
                 case 12:
                   _context46.p = 12;
-                  _t39 = _context46.v;
-                  _iterator97.e(_t39);
+                  _t40 = _context46.v;
+                  _iterator97.e(_t40);
                 case 13:
                   _context46.p = 13;
                   _iterator97.f();
@@ -9311,11 +9339,11 @@ function _fetchRouteWeather() {
       metarInfraBlockedRecently,
       _om,
       _args49 = arguments,
-      _t40,
       _t41,
       _t42,
       _t43,
-      _t44;
+      _t44,
+      _t45;
     return _regenerator().w(function (_context50) {
       while (1) switch (_context50.p = _context50.n) {
         case 0:
@@ -9406,15 +9434,15 @@ function _fetchRouteWeather() {
           break;
         case 13:
           _context50.p = 13;
-          _t40 = _context50.v;
-          if (!(_t40 && _t40.name === 'AbortError')) {
+          _t41 = _context50.v;
+          if (!(_t41 && _t41.name === 'AbortError')) {
             _context50.n = 14;
             break;
           }
-          throw _t40;
+          throw _t41;
         case 14:
-          console.warn('[Wetter] Open-Meteo fehlgeschlagen, Fallback auf METAR:', _t40);
-          vpWeatherDebugSetError(_t40, 'openmeteo route');
+          console.warn('[Wetter] Open-Meteo fehlgeschlagen, Fallback auf METAR:', _t41);
+          vpWeatherDebugSetError(_t41, 'openmeteo route');
         case 15:
           if (!(!autoFallback && !((_window$vpIsOpenMeteo2 = (_window6 = window).vpIsOpenMeteoDailyLimited) !== null && _window$vpIsOpenMeteo2 !== void 0 && _window$vpIsOpenMeteo2.call(_window6)))) {
             _context50.n = 16;
@@ -9476,12 +9504,12 @@ function _fetchRouteWeather() {
           break;
         case 23:
           _context50.p = 23;
-          _t41 = _context50.v;
-          if (!(_t41 && _t41.name === 'AbortError')) {
+          _t42 = _context50.v;
+          if (!(_t42 && _t42.name === 'AbortError')) {
             _context50.n = 24;
             break;
           }
-          throw _t41;
+          throw _t42;
         case 24:
           vpSetWeatherFallbackMode('metar_to_openmeteo', 'metar cooldown active');
         case 25:
@@ -9509,14 +9537,14 @@ function _fetchRouteWeather() {
           break;
         case 31:
           _context50.p = 31;
-          _t42 = _context50.v;
-          if (!(_t42 && _t42.name === 'AbortError')) {
+          _t43 = _context50.v;
+          if (!(_t43 && _t43.name === 'AbortError')) {
             _context50.n = 32;
             break;
           }
-          throw _t42;
+          throw _t43;
         case 32:
-          vpWeatherDebugSetError(_t42, 'metar cooldown openmeteo fallback');
+          vpWeatherDebugSetError(_t43, 'metar cooldown openmeteo fallback');
         case 33:
           metarData = null;
           _context50.p = 34;
@@ -9530,14 +9558,14 @@ function _fetchRouteWeather() {
           break;
         case 36:
           _context50.p = 36;
-          _t43 = _context50.v;
-          if (!(_t43 && _t43.name === 'AbortError')) {
+          _t44 = _context50.v;
+          if (!(_t44 && _t44.name === 'AbortError')) {
             _context50.n = 37;
             break;
           }
-          throw _t43;
+          throw _t44;
         case 37:
-          vpWeatherDebugSetError(_t43, 'metar route');
+          vpWeatherDebugSetError(_t44, 'metar route');
         case 38:
           if (!(Array.isArray(metarData) && metarData.length > 0)) {
             _context50.n = 39;
@@ -9586,14 +9614,14 @@ function _fetchRouteWeather() {
           break;
         case 44:
           _context50.p = 44;
-          _t44 = _context50.v;
-          if (!(_t44 && _t44.name === 'AbortError')) {
+          _t45 = _context50.v;
+          if (!(_t45 && _t45.name === 'AbortError')) {
             _context50.n = 45;
             break;
           }
-          throw _t44;
+          throw _t45;
         case 45:
-          vpWeatherDebugSetError(_t44, 'metar fallback openmeteo route');
+          vpWeatherDebugSetError(_t45, 'metar fallback openmeteo route');
         case 46:
           _context50.n = 48;
           break;
@@ -12849,7 +12877,7 @@ function fetchHighResElevation() {
 }
 function _fetchHighResElevation() {
   _fetchHighResElevation = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee42() {
-    var routeKey, requestedRoute, isCurrent, interpolated, cumulativeDist, i, p1, p2, lat1, lon1, lat2, lon2, segDist, steps, j, f, samplePts, _i39, idx, lats, lons, terrariumData, res, data, _t45;
+    var routeKey, requestedRoute, isCurrent, interpolated, cumulativeDist, i, p1, p2, lat1, lon1, lat2, lon2, segDist, steps, j, f, samplePts, _i39, idx, lats, lons, terrariumData, res, data, _t46;
     return _regenerator().w(function (_context51) {
       while (1) switch (_context51.p = _context51.n) {
         case 0:
@@ -12988,8 +13016,8 @@ function _fetchHighResElevation() {
           break;
         case 20:
           _context51.p = 20;
-          _t45 = _context51.v;
-          console.error('High-res elevation fetch error:', _t45);
+          _t46 = _context51.v;
+          console.error('High-res elevation fetch error:', _t46);
         case 21:
           return _context51.a(2);
       }
@@ -16257,7 +16285,7 @@ function vpUpdateHdgWeather(_x55, _x56, _x57, _x58, _x59, _x60) {
 }
 function _vpUpdateHdgWeather() {
   _vpUpdateHdgWeather = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee43(lat, lon, hdg, gs, dHdg, dPos) {
-    var weatherNeeded, now, dtSec, dTurn, highTurn, mediumTurn, signature, sigHeadingDelta, k, elevNm, routePts, areaKey, coverageKey, hdgChunkKey, cachedZonesNm, zonesMin, blendAlpha, areaChanged, refreshDue, minFetchIntervalMs, signal, zonesNm, _zonesMin, _blendAlpha, _t46;
+    var weatherNeeded, now, dtSec, dTurn, highTurn, mediumTurn, signature, sigHeadingDelta, k, elevNm, routePts, areaKey, coverageKey, hdgChunkKey, cachedZonesNm, zonesMin, blendAlpha, areaChanged, refreshDue, minFetchIntervalMs, signal, zonesNm, _zonesMin, _blendAlpha, _t47;
     return _regenerator().w(function (_context52) {
       while (1) switch (_context52.p = _context52.n) {
         case 0:
@@ -16400,15 +16428,15 @@ function _vpUpdateHdgWeather() {
           break;
         case 15:
           _context52.p = 15;
-          _t46 = _context52.v;
-          if (!(_t46 && _t46.name === 'AbortError')) {
+          _t47 = _context52.v;
+          if (!(_t47 && _t47.name === 'AbortError')) {
             _context52.n = 16;
             break;
           }
           return _context52.a(2);
         case 16:
-          console.warn('[HDG] Wetter-Update fehlgeschlagen:', _t46);
-          vpWeatherDebugSetError(_t46, 'hdg update');
+          console.warn('[HDG] Wetter-Update fehlgeschlagen:', _t47);
+          vpWeatherDebugSetError(_t47, 'hdg update');
         case 17:
           _context52.p = 17;
           vpHdgWeatherInFlight = false;
@@ -16560,7 +16588,7 @@ function generateHdgProfile(_x61, _x62, _x63, _x64, _x65) {
 } // ── Landmarks (Städte & Airports) entlang Heading ────────
 function _generateHdgProfile() {
   _generateHdgProfile = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee45(lat, lon, hdg, alt, gs) {
-    var totalMin, totalNM, stepNM, backNM, points, i, ahead, bearing, dist, pt, timeMin, tileSet, tilePromises, _i40, _points, p, z, n, tx, latRad, ty, key, result, _i41, _points2, _p5, elevFt, _t47;
+    var totalMin, totalNM, stepNM, backNM, points, i, ahead, bearing, dist, pt, timeMin, tileSet, tilePromises, _i40, _points, p, z, n, tx, latRad, ty, key, result, _i41, _points2, _p5, elevFt, _t48;
     return _regenerator().w(function (_context54) {
       while (1) switch (_context54.p = _context54.n) {
         case 0:
@@ -16661,7 +16689,7 @@ function _generateHdgProfile() {
           break;
         case 9:
           _context54.p = 9;
-          _t47 = _context54.v;
+          _t48 = _context54.v;
           result.push({
             distNM: _p5.distNM,
             elevFt: 0,

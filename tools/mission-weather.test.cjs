@@ -28,8 +28,9 @@ function harness() {
     }
   });
   vm.runInContext(app.slice(app.indexOf('const _missionWxCache ='), app.indexOf('const _dwdWbiStationCache =')), c);
-  for (const [source, names] of [[airport, ['_parseMetarPayloadToArray', '_fetchWithTimeout', '_fetchMetarArrayViaVariants']],
-    [app, ['_looksLikeIcao', '_fetchMissionMetarStore', '_fetchMissionMetar', '_missionWxNoteFetch', '_fetchMissionDwdWeather', '_missionWxKey', '_missionWxCached', '_missionWxStore', 'fetchMissionWeatherSnapshot', '_missionWxAtPlace', 'refreshMissionWeather', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
+  vm.runInContext("const METAR_STORE_URL = 'https://ga-metar.einherjer.workers.dev/metar'; const METAR_STORE_MAX_AGE_SEC = 1200;", c);
+  for (const [source, names] of [[airport, ['_parseMetarPayloadToArray', '_fetchWithTimeout', '_fetchMetarStoreRows', '_fetchMetarArrayViaVariants']],
+    [app, ['_looksLikeIcao', '_fetchMissionMetar', '_missionWxNoteFetch', '_fetchMissionDwdWeather', '_missionWxKey', '_missionWxCached', '_missionWxStore', 'fetchMissionWeatherSnapshot', '_missionWxAtPlace', 'refreshMissionWeather', '_summarizeMissionWeather', '_missionPipelineV3WeatherBundle']]]) {
     for (const name of names) {
       const start = source.search(new RegExp('(?:async )?function ' + name + '\\('));
       assert.ok(start >= 0);

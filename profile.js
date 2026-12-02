@@ -3552,6 +3552,10 @@ async function fetchRouteWeatherMetar(routePts, elevData, signal, options = {}) 
             { key: 'codetabs', mk: (u) => `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(u)}` }
         ];
         let infraBlocked = false;
+        // Own METAR store first (airport-weather.js); the proxies below stay the fallback.
+        const stored = typeof _fetchMetarStoreRows === 'function' ? await _fetchMetarStoreRows(urlObj) : null;
+        if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        if (stored) return stored;
         for (let i = 0; i < retryCount; i++) {
             if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
             if (!skipDirectMetarFetch) {

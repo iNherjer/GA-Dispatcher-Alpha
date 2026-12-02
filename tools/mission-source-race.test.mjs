@@ -232,7 +232,7 @@ test('profiles: thinking per profile, saved High Quality becomes Quality, voice 
 test('weather of the surroundings: rounded coordinates, nearest station wins (field test 01.12.2026)', async () => {
   const urls = [], c = vm.createContext({ Map, Date, calcNav: (a, b, x, y) => ({ dist: Math.hypot((a - x) * 60, (b - y) * 40) }), _looksLikeIcao: () => true,
     _missionWxCache: new Map(), MISSION_WX_CACHE_TTL_MS: 1000, MISSION_WX_EMPTY_CACHE_TTL_MS: 1000, MISSION_WX_CACHE_MAX_ENTRIES: 9, MISSION_WX_METAR_TIMEOUT_MS: 1000, MISSION_WX_DWD_START_MS: 100, MISSION_WX_DECIDE_MS: 200, MISSION_WX_DWD_LIMIT_MS: 100, _missionWxPending: new Map(), setTimeout, clearTimeout, window: {},
-    _fetchMissionMetarStore: async () => null, _missionWxNoteFetch: () => {},
+    _missionWxNoteFetch: () => {},
     _fetchMetarArrayViaVariants: async url => { urls.push(url); return url.includes('bbox=') ? [{ icaoId: 'EDTL', lat: 48.37, lon: 7.83, rawOb: 'METAR EDTL 011050Z 01003KT 6000 BKN007 04/03 Q1029', wdir: 10, wspd: 3, clouds: [{ cover: 'BKN', base: 700 }] }, { icaoId: 'WEIT', lat: 50, lon: 9, rawOb: 'X' }] : null; } });
   for (const name of ['_fetchMissionMetar', '_fetchMissionDwdWeather', '_missionWxKey', '_missionWxCached', '_missionWxStore', 'fetchMissionWeatherSnapshot']) vm.runInContext(declaration(read('app.js'), name), c);
   const wx = await c.fetchMissionWeatherSnapshot('EDTW', 48.2791671753, 8.4283332825);

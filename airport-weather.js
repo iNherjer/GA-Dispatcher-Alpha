@@ -35,14 +35,39 @@ async function _fetchWithTimeout(url, timeoutMs = 2500) {
     }
 }
 
+// Own METAR store (worker ga-metar, tools/metar-worker/README.md): worldwide reports, reloaded every 5 minutes,
+// reports older than 35 minutes fetched directly by the worker. Answers in well under a second where AviationWeather
+// took up to 20 s (01.12.2026). Every METAR request of the app asks it first; null means: go the direct way.
+const METAR_STORE_URL = 'https://ga-metar.einherjer.workers.dev/metar';
+const METAR_STORE_MAX_AGE_SEC = 20 * 60;
+async function _fetchMetarStoreRows(sourceUrl, timeoutMs = 2000) {
+    try {
+        const source = new URL(sourceUrl);
+        if (source.origin !== 'https://aviationweather.gov' || source.pathname !== '/api/data/metar') return null;
+        const ids = source.searchParams.get('ids'), bbox = source.searchParams.get('bbox');
+        if (!ids && !bbox) return null;
+        const res = await _fetchWithTimeout(`${METAR_STORE_URL}?${ids ? 'ids=' + encodeURIComponent(ids) : 'bbox=' + encodeURIComponent(bbox)}`, timeoutMs);
+        if (!res.ok) return null;
+        const body = JSON.parse(await res.text());
+        const rows = Array.isArray(body?.rows) ? body.rows : [];
+        return rows.length && Number(body.ageSec) <= METAR_STORE_MAX_AGE_SEC ? rows : null;
+    } catch (_) { return null; }
+}
+
+// The answer array carries `metarVia` ('store' or 'direct') for reports.
 async function _fetchMetarArrayViaVariants(sourceUrl, {
     includeCodeTabs = false,
     includeDirect = false,
     retries = 1,
     timeoutMs = 2500,
     retryDelayMs = 0,
-    retryErrorsOnly = false
+    retryErrorsOnly = false,
+    store = true
 } = {}) {
+    if (store) {
+        const rows = await _fetchMetarStoreRows(sourceUrl);
+        if (rows) { rows.metarVia = 'store'; return rows; }
+    }
     const variants = [];
     if (includeDirect) variants.push(sourceUrl);
     variants.push(`https://ga-proxy.einherjer.workers.dev/api/metar?src=${encodeURIComponent(sourceUrl)}`);
@@ -60,7 +85,7 @@ async function _fetchMetarArrayViaVariants(sourceUrl, {
                 }
                 const txt = await res.text();
                 const arr = _parseMetarPayloadToArray(txt);
-                if (Array.isArray(arr) && arr.length) return arr;
+                if (Array.isArray(arr) && arr.length) { arr.metarVia = 'direct'; return arr; }
             } catch (_) { retryable = true; }
         }
         if (retryErrorsOnly && !retryable) break;

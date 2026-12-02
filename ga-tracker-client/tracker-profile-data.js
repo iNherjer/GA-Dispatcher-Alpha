@@ -3,6 +3,7 @@ const { validatePng } = require('./tracker-navigation-data');
 const { gunzipSync } = require('node:zlib');
 const { PNG } = require('pngjs');
 const { createTrackerDwdWeather } = require('./tracker-dwd-weather');
+const { fetchMetarStoreRows } = require('./tracker-metar-store');
 const ROOT = 'https://inherjer.github.io/GA-Dispatcher-Alpha/';
 const EUMET_VIEW = 'https://view.eumetsat.int';
 const SATELLITE_PRODUCTS = { clouds: ['msg_fes', 'clm'], infrared: ['mtg_fd', 'ir105_hrfi'] };
@@ -74,7 +75,7 @@ function resourceUrl(input, body) {
   }
   for (const key of ['t', 'v', '_']) url.searchParams.delete(key);
   url.searchParams.sort();
-  return { url: url.href, ttlMs: hosted || hostedProxy || airportData ? 3600000 : overpass ? 86400000 : metar ? 300000 : url.pathname.endsWith('elevation') ? 15552000000 : 300000 };
+  return { url: url.href, metar, ttlMs: hosted || hostedProxy || airportData ? 3600000 : overpass ? 86400000 : metar ? 300000 : url.pathname.endsWith('elevation') ? 15552000000 : 300000 };
 }
 function profilePoints(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 2048) throw new Error('invalid_profile_points');
@@ -114,6 +115,11 @@ function createProfileData(data) {
           return { time: match[1] };
         };
         return decode(await data.cache.get(request.url, { ttlMs: request.ttlMs, limit: 512 * 1024, validate: decode }));
+      }
+      if (request.metar) {
+        // Own METAR store first; the cached AviationWeather request below stays the fallback.
+        const rows = await fetchMetarStoreRows(request.url, { signal: options.signal, fetchImpl: data.fetch || fetch });
+        if (rows) return rows;
       }
       const decode = bytes => JSON.parse((bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes, { maxOutputLength: 32 * 1024 ** 2 }) : bytes).toString('utf8'));
       return decode(await data.cache.get(request.url, { ttlMs: request.ttlMs, limit: 32 * 1024 ** 2, validate: decode }));

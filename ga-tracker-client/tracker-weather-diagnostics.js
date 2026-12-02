@@ -8,7 +8,9 @@
 //                     once (at most every 10 s) when visibility band, cloud or precipitation
 //                     changes. voiceHint is the weather line the passenger prompts build.
 // SIM_WEATHER_METAR   nearest METAR every 10 min (aviationweather.gov, bbox around the
-//                     aircraft), with temperature/dew point spread as a fog hint.
+//                     aircraft; own METAR store first), with temperature/dew point spread as a fog hint.
+
+const { fetchMetarStoreRows } = require('./tracker-metar-store');
 
 const INTERVAL_MS = 60 * 1000;
 const CHANGE_MIN_MS = 10 * 1000;
@@ -89,10 +91,15 @@ function createWeatherDiagnostics(options = {}) {
     metarInFlight = true;
     try {
       const bbox = [pos.lat - 0.6, pos.lon - 0.9, pos.lat + 0.6, pos.lon + 0.9].map(v => v.toFixed(2)).join(',');
-      const response = await fetchImpl(METAR_URL + bbox, { headers: { 'User-Agent': 'VFR-Multitool-Tracker' } });
-      if (!response?.ok) { log(`SIM_WEATHER_METAR status=${response?.status ?? '?'}`); return; }
-      const best = nearestMetar(await response.json(), pos);
-      log(best ? metarLine(best) : 'SIM_WEATHER_METAR station=none');
+      const stored = await fetchMetarStoreRows(METAR_URL + bbox, { fetchImpl });
+      let rows = stored;
+      if (!rows) {
+        const response = await fetchImpl(METAR_URL + bbox, { headers: { 'User-Agent': 'VFR-Multitool-Tracker' } });
+        if (!response?.ok) { log(`SIM_WEATHER_METAR status=${response?.status ?? '?'}`); return; }
+        rows = await response.json();
+      }
+      const best = nearestMetar(rows, pos);
+      log(best ? `${metarLine(best)} src=${stored ? 'store' : 'direct'}` : 'SIM_WEATHER_METAR station=none');
     } catch (error) {
       log(`SIM_WEATHER_METAR error=${String(error?.message || error).slice(0, 80)}`);
     } finally {

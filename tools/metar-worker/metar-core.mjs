@@ -41,11 +41,28 @@ export function rowAt(index, i) {
     const text = name => { const value = cell(name); return value && value !== 'null' ? value : null; };
     // The file writes 0 for a variable wind; only the report itself tells (01.12.2026, against the JSON API).
     const wdir = /\bVRB\d{2,3}(G\d{2,3})?(KT|MPS|KMH)\b/.test(cell('raw_text') || '') ? 'VRB' : cell('wind_dir_degrees');
-    return { icaoId: cell('station_id'), rawOb: cell('raw_text'), obsTime: Number.isFinite(observed) ? observed / 1000 : null,
+    const raw = cell('raw_text') || '';
+    // QNH as the API gives it: whole hPa from Q, otherwise converted from inches.
+    const q = raw.match(/\bQ(\d{4})\b/), inHg = num(cell('altim_in_hg'));
+    const altim = q ? Number(q[1]) : inHg !== null ? Math.round(inHg * 338.639) / 10 : null;
+    // The file writes 0 when a report has no visibility at all; the API leaves it empty.
+    const visibText = text('visibility_statute_mi');
+    const visib = visibText !== null && Number(visibText) === 0 && !/\s(0000|0SM|M1\/4SM)\s/.test(` ${raw} `) ? null : visibText;
+    // Summary cover like the API: the densest layer, VV as OVX, otherwise the clear-sky code.
+    const rank = ['FEW', 'SCT', 'BKN', 'OVC', 'OVX'];
+    let cover = clouds.reduce((best, layer) => rank.indexOf(layer.cover) > rank.indexOf(best) ? layer.cover : best, null)
+        || clouds.find(layer => /^(CAVOK|CLR|SKC|NSC|NCD)$/.test(layer.cover))?.cover
+        || (/\sVV(\d{3}|\/\/\/)\s/.test(` ${raw} `) ? 'OVX' : (` ${raw} `.match(/\s(CAVOK|CLR|SKC|NSC|NCD)\s/) || [])[1]) || null;
+    if (cover === 'NSC' || cover === 'NCD') cover = 'CLR';  // as the API writes it
+    // Without layers the API gives [] when the report states the sky (CAVOK, VV, NCD ...) and null when it does not.
+    const cloudList = clouds.length ? clouds : cover ? [] : null;
+    return { icaoId: cell('station_id'), rawOb: raw, obsTime: Number.isFinite(observed) ? observed / 1000 : null,
+        reportTime: Number.isFinite(observed) ? new Date(observed).toISOString() : null, metarType: text('metar_type'),
         lat: num(cell('latitude')), lon: num(cell('longitude')), elev: num(cell('elevation_m')),
         temp: num(cell('temp_c')), dewp: num(cell('dewpoint_c')), wdir: wdir === 'VRB' ? 'VRB' : num(wdir), wspd: num(cell('wind_speed_kt')),
-        wgst: num(cell('wind_gust_kt')), visib: text('visibility_statute_mi'), wxString: text('wx_string'),
-        vertVis: num(cell('vert_vis_ft')), clouds, fltCat: text('flight_category') };
+        wgst: num(cell('wind_gust_kt')), visib: visib === null ? null : num(visib) ?? visib, altim, slp: num(cell('sea_level_pressure_mb')),
+        wxString: text('wx_string'), vertVis: num(cell('vert_vis_ft')), cover, clouds: cloudList,
+        fltCat: text('flight_category'), precip: num(cell('precip_in')) };
 }
 
 export function parseQuery(params) {
@@ -72,12 +89,12 @@ export function find(index, query, limit = 400) {
 // The package lags behind the API by a few minutes after the :20/:50 reports (measured 02.12.2026).
 // Stations whose report is older than this, or that are asked for by id and missing, are fetched once directly.
 export const TOP_UP_AGE_SEC = 35 * 60;
-export const TOP_UP_MAX = 12;
+export const TOP_UP_MAX = 40;
 export function topUpIds(rows, query, nowSec, recent = () => false) {
     const have = new Set(rows.map(row => row.icaoId));
     const ids = rows.filter(row => !(Number(row.obsTime) > nowSec - TOP_UP_AGE_SEC)).map(row => row.icaoId);
     if (query.ids) ids.push(...query.ids.filter(id => !have.has(id)));
-    return rows.length > 30 ? [] : [...new Set(ids)].filter(id => !recent(id)).slice(0, TOP_UP_MAX);
+    return [...new Set(ids)].filter(id => !recent(id)).slice(0, TOP_UP_MAX);
 }
 // Newer direct reports replace stored ones; a station missing from the package is added when it was asked for by id.
 export function mergeNewer(rows, fresh, query) {

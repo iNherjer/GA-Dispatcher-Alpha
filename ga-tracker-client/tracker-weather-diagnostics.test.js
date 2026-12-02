@@ -26,7 +26,9 @@ test('logs raw simulator weather with the passenger visibility hint and the near
   assert.match(h.logs[0], /^SIM_WEATHER reason=interval visM=138600 visKm=138\.6 cloud=0 precip=2\(kein Niederschlag\)/);
   assert.match(h.logs[0], / qnh=1031\.2 pressInHg=29\.71 density=0\.00241 tat=-3\.2 ice=0 windVert=\? voiceHint/);
   assert.match(h.logs[0], /preset=0:"Live" mission=1 qnh=.* voiceHint="Sicht 138\.6 km \(ausgezeichnet\)"$/);
-  assert.match(h.urls[0], /bbox=49\.03,1\.71,50\.23,3\.51$/);
+  assert.match(h.urls[0], /^https:\/\/ga-metar\.einherjer\.workers\.dev\/metar\?bbox=49\.03%2C1\.71%2C50\.23%2C3\.51$/);
+  assert.match(h.urls[1], /bbox=49\.03,1\.71,50\.23,3\.51$/);
+  assert.match(h.logs[1], / src=direct$/);
   assert.match(h.logs[1], /^SIM_WEATHER_METAR station=LFOB distNm=\d+(\.\d)? visib=1\/2sm wx=FG cat=LIFR temp=-3 dewp=-3 spread=0 raw="LFOB 262030Z/);
 });
 
@@ -39,9 +41,9 @@ test('interval, immediate change line and METAR throttle', async () => {
   assert.match(h.logs.at(-1), /reason=change:6\|0\|2>0\|1\|2 visM=900 visKm=0\.9 cloud=1/);
   h.advance(INTERVAL_MS); h.diag.observe({ ...fog, visMeters: 900, inCloud: true }); await h.flush();
   assert.match(h.logs.filter(l => l.startsWith('SIM_WEATHER ')).at(-1), /reason=interval/);
-  assert.equal(h.urls.length, 1, 'METAR at most every 10 min');
+  assert.equal(h.urls.filter(u => u.includes('aviationweather')).length, 1, 'METAR at most every 10 min');
   h.advance(METAR_INTERVAL_MS); h.diag.observe(fog); await h.flush();
-  assert.equal(h.urls.length, 2);
+  assert.equal(h.urls.filter(u => u.includes('aviationweather')).length, 2);
   assert.ok(h.logs.includes('SIM_WEATHER_METAR station=none'));
 });
 

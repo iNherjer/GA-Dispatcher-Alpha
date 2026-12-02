@@ -17296,9 +17296,6 @@ const MISSION_WX_CACHE_TTL_MS = 10 * 60 * 1000;
 const MISSION_WX_EMPTY_CACHE_TTL_MS = 30 * 1000;
 const MISSION_WX_CACHE_MAX_ENTRIES = 128;
 const MISSION_WX_METAR_TIMEOUT_MS = 12000;
-const MISSION_METAR_STORE_URL = 'https://ga-metar.einherjer.workers.dev/metar';
-const MISSION_METAR_STORE_TIMEOUT_MS = 2000;
-const MISSION_METAR_STORE_MAX_AGE_SEC = 20 * 60;
 const MISSION_WX_DWD_START_MS = 2500;
 const MISSION_WX_DECIDE_MS = 5000;
 const MISSION_WX_DWD_LIMIT_MS = 4000;
@@ -17663,19 +17660,6 @@ function _looksLikeIcao(icao) {
 // The nearest station report; a place without its own METAR gets the one of the surroundings in the same answer.
 // One patient request instead of a quick repeat: single answers of the server took over 11 s (01.12.2026), and
 // giving up after 4 s to ask again only cost time.
-// Own METAR store (worker ga-metar, tools/metar-worker): loads the worldwide AviationWeather package every 5 minutes
-// and answered in 0.08-0.16 s while the direct way took up to 20 s (measurement 01.12.2026). Anything it cannot
-// answer quickly and freshly goes the direct way as before.
-async function _fetchMissionMetarStore(query) {
-    try {
-        const res = await _fetchWithTimeout(`${MISSION_METAR_STORE_URL}?${query}`, MISSION_METAR_STORE_TIMEOUT_MS);
-        if (!res.ok) return null;
-        const body = await res.json();
-        const rows = Array.isArray(body?.rows) ? body.rows : [];
-        return rows.length && Number(body.ageSec) <= MISSION_METAR_STORE_MAX_AGE_SEC ? rows : null;
-    } catch (_) { return null; }
-}
-
 async function _fetchMissionMetar(icao, lat, lon) {
     const normIcao = String(icao || '').trim().toUpperCase();
     const options = { includeCodeTabs: false, includeDirect: false, retries: 2, retryErrorsOnly: true, retryDelayMs: 1500, timeoutMs: MISSION_WX_METAR_TIMEOUT_MS };
@@ -17685,8 +17669,9 @@ async function _fetchMissionMetar(icao, lat, lon) {
         // AviationWeather lehnt Koordinaten mit vielen Nachkommastellen ab (HTTP 400); ohne Rundung fehlte das Wetter
         // an jedem Platz ohne eigenes METAR (Feldtest 01.12.2026).
         const bbox = [lat - 0.6, lon - 0.8, lat + 0.6, lon + 0.8].map(coord => coord.toFixed(5)).join(',');
-        let arr = await _fetchMissionMetarStore(`bbox=${bbox}`);
-        if (!arr) { via = 'direct'; arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?bbox=${bbox}&format=json`, options); }
+        // Asks the own METAR store first (airport-weather.js), then AviationWeather directly.
+        const arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?bbox=${bbox}&format=json`, options);
+        via = arr?.metarVia || 'direct';
         for (const row of Array.isArray(arr) ? arr : []) {
             if (!Number.isFinite(Number(row?.lat)) || !Number.isFinite(Number(row?.lon))) continue;
             const dist = calcNav(lat, lon, Number(row.lat), Number(row.lon)).dist;
@@ -17694,8 +17679,8 @@ async function _fetchMissionMetar(icao, lat, lon) {
         }
         metar = metar?.row || null;
     } else if (_looksLikeIcao(normIcao)) {
-        let arr = await _fetchMissionMetarStore(`ids=${normIcao}`);
-        if (!arr) { via = 'direct'; arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?ids=${normIcao}&format=json`, options); }
+        const arr = await _fetchMetarArrayViaVariants(`https://aviationweather.gov/api/data/metar?ids=${normIcao}&format=json`, options);
+        via = arr?.metarVia || 'direct';
         metar = arr?.[0] || null;
     }
     let out = null;

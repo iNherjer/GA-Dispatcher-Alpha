@@ -50,7 +50,9 @@ function _parseMetarPayloadToArray(txt) {
 }
 function _fetchWithTimeout(_x) {
   return _fetchWithTimeout2.apply(this, arguments);
-}
+} // Own METAR store (worker ga-metar, tools/metar-worker/README.md): worldwide reports, reloaded every 5 minutes,
+// reports older than 35 minutes fetched directly by the worker. Answers in well under a second where AviationWeather
+// took up to 20 s (01.12.2026). Every METAR request of the app asks it first; null means: go the direct way.
 function _fetchWithTimeout2() {
   _fetchWithTimeout2 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee2(url) {
     var _window$gaAirportWeat2;
@@ -88,11 +90,73 @@ function _fetchWithTimeout2() {
   }));
   return _fetchWithTimeout2.apply(this, arguments);
 }
-function _fetchMetarArrayViaVariants(_x2) {
+var METAR_STORE_URL = 'https://ga-metar.einherjer.workers.dev/metar';
+var METAR_STORE_MAX_AGE_SEC = 20 * 60;
+function _fetchMetarStoreRows(_x2) {
+  return _fetchMetarStoreRows2.apply(this, arguments);
+} // The answer array carries `metarVia` ('store' or 'direct') for reports.
+function _fetchMetarStoreRows2() {
+  _fetchMetarStoreRows2 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee3(sourceUrl) {
+    var timeoutMs,
+      source,
+      ids,
+      bbox,
+      res,
+      body,
+      rows,
+      _args3 = arguments,
+      _t,
+      _t2;
+    return _regenerator().w(function (_context3) {
+      while (1) switch (_context3.p = _context3.n) {
+        case 0:
+          timeoutMs = _args3.length > 1 && _args3[1] !== undefined ? _args3[1] : 2000;
+          _context3.p = 1;
+          source = new URL(sourceUrl);
+          if (!(source.origin !== 'https://aviationweather.gov' || source.pathname !== '/api/data/metar')) {
+            _context3.n = 2;
+            break;
+          }
+          return _context3.a(2, null);
+        case 2:
+          ids = source.searchParams.get('ids'), bbox = source.searchParams.get('bbox');
+          if (!(!ids && !bbox)) {
+            _context3.n = 3;
+            break;
+          }
+          return _context3.a(2, null);
+        case 3:
+          _context3.n = 4;
+          return _fetchWithTimeout(`${METAR_STORE_URL}?${ids ? 'ids=' + encodeURIComponent(ids) : 'bbox=' + encodeURIComponent(bbox)}`, timeoutMs);
+        case 4:
+          res = _context3.v;
+          if (res.ok) {
+            _context3.n = 5;
+            break;
+          }
+          return _context3.a(2, null);
+        case 5:
+          _t = JSON;
+          _context3.n = 6;
+          return res.text();
+        case 6:
+          body = _t.parse.call(_t, _context3.v);
+          rows = Array.isArray(body === null || body === void 0 ? void 0 : body.rows) ? body.rows : [];
+          return _context3.a(2, rows.length && Number(body.ageSec) <= METAR_STORE_MAX_AGE_SEC ? rows : null);
+        case 7:
+          _context3.p = 7;
+          _t2 = _context3.v;
+          return _context3.a(2, null);
+      }
+    }, _callee3, null, [[1, 7]]);
+  }));
+  return _fetchMetarStoreRows2.apply(this, arguments);
+}
+function _fetchMetarArrayViaVariants(_x3) {
   return _fetchMetarArrayViaVariants2.apply(this, arguments);
 }
 function _fetchMetarArrayViaVariants2() {
-  _fetchMetarArrayViaVariants2 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee3(sourceUrl) {
+  _fetchMetarArrayViaVariants2 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee4(sourceUrl) {
     var _ref8,
       _ref8$includeCodeTabs,
       includeCodeTabs,
@@ -106,6 +170,9 @@ function _fetchMetarArrayViaVariants2() {
       retryDelayMs,
       _ref8$retryErrorsOnly,
       retryErrorsOnly,
+      _ref8$store,
+      store,
+      rows,
       variants,
       maxRetries,
       attempt,
@@ -116,98 +183,114 @@ function _fetchMetarArrayViaVariants2() {
       res,
       txt,
       arr,
-      _args3 = arguments,
-      _t,
-      _t2;
-    return _regenerator().w(function (_context3) {
-      while (1) switch (_context3.p = _context3.n) {
+      _args4 = arguments,
+      _t3,
+      _t4;
+    return _regenerator().w(function (_context4) {
+      while (1) switch (_context4.p = _context4.n) {
         case 0:
-          _ref8 = _args3.length > 1 && _args3[1] !== undefined ? _args3[1] : {}, _ref8$includeCodeTabs = _ref8.includeCodeTabs, includeCodeTabs = _ref8$includeCodeTabs === void 0 ? false : _ref8$includeCodeTabs, _ref8$includeDirect = _ref8.includeDirect, includeDirect = _ref8$includeDirect === void 0 ? false : _ref8$includeDirect, _ref8$retries = _ref8.retries, retries = _ref8$retries === void 0 ? 1 : _ref8$retries, _ref8$timeoutMs = _ref8.timeoutMs, timeoutMs = _ref8$timeoutMs === void 0 ? 2500 : _ref8$timeoutMs, _ref8$retryDelayMs = _ref8.retryDelayMs, retryDelayMs = _ref8$retryDelayMs === void 0 ? 0 : _ref8$retryDelayMs, _ref8$retryErrorsOnly = _ref8.retryErrorsOnly, retryErrorsOnly = _ref8$retryErrorsOnly === void 0 ? false : _ref8$retryErrorsOnly;
+          _ref8 = _args4.length > 1 && _args4[1] !== undefined ? _args4[1] : {}, _ref8$includeCodeTabs = _ref8.includeCodeTabs, includeCodeTabs = _ref8$includeCodeTabs === void 0 ? false : _ref8$includeCodeTabs, _ref8$includeDirect = _ref8.includeDirect, includeDirect = _ref8$includeDirect === void 0 ? false : _ref8$includeDirect, _ref8$retries = _ref8.retries, retries = _ref8$retries === void 0 ? 1 : _ref8$retries, _ref8$timeoutMs = _ref8.timeoutMs, timeoutMs = _ref8$timeoutMs === void 0 ? 2500 : _ref8$timeoutMs, _ref8$retryDelayMs = _ref8.retryDelayMs, retryDelayMs = _ref8$retryDelayMs === void 0 ? 0 : _ref8$retryDelayMs, _ref8$retryErrorsOnly = _ref8.retryErrorsOnly, retryErrorsOnly = _ref8$retryErrorsOnly === void 0 ? false : _ref8$retryErrorsOnly, _ref8$store = _ref8.store, store = _ref8$store === void 0 ? true : _ref8$store;
+          if (!store) {
+            _context4.n = 2;
+            break;
+          }
+          _context4.n = 1;
+          return _fetchMetarStoreRows(sourceUrl);
+        case 1:
+          rows = _context4.v;
+          if (!rows) {
+            _context4.n = 2;
+            break;
+          }
+          rows.metarVia = 'store';
+          return _context4.a(2, rows);
+        case 2:
           variants = [];
           if (includeDirect) variants.push(sourceUrl);
           variants.push(`https://ga-proxy.einherjer.workers.dev/api/metar?src=${encodeURIComponent(sourceUrl)}`);
           if (includeCodeTabs) variants.push(`https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(sourceUrl)}`);
           maxRetries = Math.max(1, Number(retries) || 1);
           attempt = 0;
-        case 1:
+        case 3:
           if (!(attempt < maxRetries)) {
-            _context3.n = 17;
+            _context4.n = 19;
             break;
           }
           retryable = false;
           _iterator2 = _createForOfIteratorHelper(variants);
-          _context3.p = 2;
+          _context4.p = 4;
           _iterator2.s();
-        case 3:
+        case 5:
           if ((_step2 = _iterator2.n()).done) {
-            _context3.n = 11;
+            _context4.n = 13;
             break;
           }
           url = _step2.value;
-          _context3.p = 4;
-          _context3.n = 5;
+          _context4.p = 6;
+          _context4.n = 7;
           return _fetchWithTimeout(url, timeoutMs);
-        case 5:
-          res = _context3.v;
+        case 7:
+          res = _context4.v;
           if (!(!res.ok || res.status === 204)) {
-            _context3.n = 6;
+            _context4.n = 8;
             break;
           }
           if (res.status >= 500) retryable = true;
-          return _context3.a(3, 10);
-        case 6:
-          _context3.n = 7;
+          return _context4.a(3, 12);
+        case 8:
+          _context4.n = 9;
           return res.text();
-        case 7:
-          txt = _context3.v;
+        case 9:
+          txt = _context4.v;
           arr = _parseMetarPayloadToArray(txt);
           if (!(Array.isArray(arr) && arr.length)) {
-            _context3.n = 8;
+            _context4.n = 10;
             break;
           }
-          return _context3.a(2, arr);
-        case 8:
-          _context3.n = 10;
-          break;
-        case 9:
-          _context3.p = 9;
-          _t = _context3.v;
-          retryable = true;
+          arr.metarVia = 'direct';
+          return _context4.a(2, arr);
         case 10:
-          _context3.n = 3;
+          _context4.n = 12;
           break;
         case 11:
-          _context3.n = 13;
-          break;
+          _context4.p = 11;
+          _t3 = _context4.v;
+          retryable = true;
         case 12:
-          _context3.p = 12;
-          _t2 = _context3.v;
-          _iterator2.e(_t2);
-        case 13:
-          _context3.p = 13;
-          _iterator2.f();
-          return _context3.f(13);
-        case 14:
-          if (!(retryErrorsOnly && !retryable)) {
-            _context3.n = 15;
-            break;
-          }
-          return _context3.a(3, 17);
-        case 15:
-          if (!(attempt < maxRetries - 1 && retryDelayMs > 0)) {
-            _context3.n = 16;
-            break;
-          }
-          _context3.n = 16;
-          return new Promise(resolve => setTimeout(resolve, retryDelayMs));
-        case 16:
-          attempt++;
-          _context3.n = 1;
+          _context4.n = 5;
           break;
+        case 13:
+          _context4.n = 15;
+          break;
+        case 14:
+          _context4.p = 14;
+          _t4 = _context4.v;
+          _iterator2.e(_t4);
+        case 15:
+          _context4.p = 15;
+          _iterator2.f();
+          return _context4.f(15);
+        case 16:
+          if (!(retryErrorsOnly && !retryable)) {
+            _context4.n = 17;
+            break;
+          }
+          return _context4.a(3, 19);
         case 17:
-          return _context3.a(2, null);
+          if (!(attempt < maxRetries - 1 && retryDelayMs > 0)) {
+            _context4.n = 18;
+            break;
+          }
+          _context4.n = 18;
+          return new Promise(resolve => setTimeout(resolve, retryDelayMs));
+        case 18:
+          attempt++;
+          _context4.n = 3;
+          break;
+        case 19:
+          return _context4.a(2, null);
       }
-    }, _callee3, null, [[4, 9], [2, 12, 13, 14]]);
+    }, _callee4, null, [[6, 11], [4, 14, 15, 16]]);
   }));
   return _fetchMetarArrayViaVariants2.apply(this, arguments);
 }
@@ -427,11 +510,11 @@ window.renderAirportMetarLoadingWidget = function (icao, runwayText) {
             </div>
         </div>`;
 };
-function awLoadMetarWidget(_x3, _x4, _x5, _x6) {
+function awLoadMetarWidget(_x4, _x5, _x6, _x7) {
   return _awLoadMetarWidget.apply(this, arguments);
 } // Shared weather source and forecast cursor for all weather widgets.
 function _awLoadMetarWidget() {
-  _awLoadMetarWidget = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee4(icao, containerId, lat, lon) {
+  _awLoadMetarWidget = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee5(icao, containerId, lat, lon) {
     var forceModern,
       options,
       container,
@@ -533,27 +616,27 @@ function _awLoadMetarWidget() {
       _windValue,
       _isRetro,
       _isOps,
-      _args4 = arguments,
-      _t3;
-    return _regenerator().w(function (_context4) {
-      while (1) switch (_context4.p = _context4.n) {
+      _args5 = arguments,
+      _t5;
+    return _regenerator().w(function (_context5) {
+      while (1) switch (_context5.p = _context5.n) {
         case 0:
-          forceModern = _args4.length > 4 && _args4[4] !== undefined ? _args4[4] : false;
-          options = _args4.length > 5 && _args4[5] !== undefined ? _args4[5] : {};
+          forceModern = _args5.length > 4 && _args5[4] !== undefined ? _args5[4] : false;
+          options = _args5.length > 5 && _args5[5] !== undefined ? _args5[5] : {};
           container = document.getElementById(containerId);
           if (container) {
-            _context4.n = 1;
+            _context5.n = 1;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 1:
           loadOptions = options && typeof options === 'object' ? options : {};
           commitAllowed = () => (!loadOptions.weatherCommit || loadOptions.weatherCommit()) && (typeof _dispatchUiCommitAllowed !== 'function' || _dispatchUiCommitAllowed(loadOptions));
           if (commitAllowed()) {
-            _context4.n = 2;
+            _context5.n = 2;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 2:
           requestedRunwayIcao = String(loadOptions.runwayIcao || '').trim().toUpperCase(); // Zwingt das Widget ins "Modern"-Design, auch wenn das Retro-Theme aktiv ist (wichtig für Karten-Popups)
           isRetro = !forceModern && document.body.classList.contains('theme-retro');
@@ -571,17 +654,17 @@ function _awLoadMetarWidget() {
           }
           hasCoordinates = Number.isFinite(Number(lat)) && Number.isFinite(Number(lon));
           if (!(icao === 'POI' || !icao && !hasCoordinates)) {
-            _context4.n = 3;
+            _context5.n = 3;
             break;
           }
           container.style.display = 'none';
-          return _context4.a(2);
+          return _context5.a(2);
         case 3:
           icaoNorm = String(icao || '').trim().toUpperCase();
           looksLikeIcao = /^[A-Z0-9]{4}$/.test(icaoNorm);
           weatherLocationLabel = icaoNorm || 'diesem Platz';
           container.style.display = 'block';
-          _context4.p = 4;
+          _context5.p = 4;
           metarDataList = [];
           isFallback = false;
           foundIcao = icaoNorm; // Zehn Minuten gültiger In-Memory-Cache. Neben exakten Platz-/Koordinaten-
@@ -591,33 +674,33 @@ function _awLoadMetarWidget() {
           cacheKey = (icaoNorm || 'COORDS') + (hasCoordinates ? `_${Number(lat).toFixed(2)}_${Number(lon).toFixed(2)}` : '');
           cachedEntry = _getMetarMemoryEntry(cacheKey) || _getMetarMemoryEntry(icaoNorm);
           if (!cachedEntry) {
-            _context4.n = 5;
+            _context5.n = 5;
             break;
           }
           metarDataList = cachedEntry.data;
           isFallback = cachedEntry.isFallback;
           foundIcao = cachedEntry.foundIcao;
-          _context4.n = 13;
+          _context5.n = 13;
           break;
         case 5:
           cachedRegion = hasCoordinates ? _getCachedMetarRegionForPoint(lat, lon) : null;
           cachedRegionSelection = cachedRegion ? _selectMetarForAirport(cachedRegion.data, icaoNorm, lat, lon) : null;
           if (!(cachedRegionSelection !== null && cachedRegionSelection !== void 0 && cachedRegionSelection.station)) {
-            _context4.n = 6;
+            _context5.n = 6;
             break;
           }
           metarDataList = [cachedRegionSelection.station];
           isFallback = cachedRegionSelection.isFallback;
           foundIcao = String(cachedRegionSelection.station.icaoId || cachedRegionSelection.station.icao || icaoNorm).trim().toUpperCase();
-          _context4.n = 9;
+          _context5.n = 9;
           break;
         case 6:
           if (!looksLikeIcao) {
-            _context4.n = 9;
+            _context5.n = 9;
             break;
           }
           directUrl = `https://aviationweather.gov/api/data/metar?ids=${icaoNorm}&format=json`;
-          _context4.n = 7;
+          _context5.n = 7;
           return _fetchMetarArrayViaVariants(directUrl, {
             includeCodeTabs: true,
             includeDirect: false,
@@ -626,24 +709,24 @@ function _awLoadMetarWidget() {
             retryDelayMs: 350
           });
         case 7:
-          mainData = _context4.v;
+          mainData = _context5.v;
           if (commitAllowed()) {
-            _context4.n = 8;
+            _context5.n = 8;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 8:
           if (Array.isArray(mainData)) metarDataList = mainData;
         case 9:
           if (!((!metarDataList || metarDataList.length === 0) && hasCoordinates)) {
-            _context4.n = 12;
+            _context5.n = 12;
             break;
           }
           latMin = lat - 0.6, latMax = lat + 0.6;
           lonMin = lon - 0.8, lonMax = lon + 0.8;
           bbox = [latMin, lonMin, latMax, lonMax].map(coord => coord.toFixed(5)).join(',');
           fbUrl = `https://aviationweather.gov/api/data/metar?bbox=${bbox}&format=json`;
-          _context4.n = 10;
+          _context5.n = 10;
           return _fetchMetarArrayViaVariants(fbUrl, {
             includeCodeTabs: true,
             includeDirect: false,
@@ -652,12 +735,12 @@ function _awLoadMetarWidget() {
             retryDelayMs: 350
           });
         case 10:
-          fbData = _context4.v;
+          fbData = _context5.v;
           if (commitAllowed()) {
-            _context4.n = 11;
+            _context5.n = 11;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 11:
           if (Array.isArray(fbData)) {
             _storeMetarRegion(fbData, {
@@ -702,27 +785,27 @@ function _awLoadMetarWidget() {
           }
         case 13:
           if (commitAllowed()) {
-            _context4.n = 14;
+            _context5.n = 14;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 14:
           container = document.getElementById(containerId);
           if (container) {
-            _context4.n = 15;
+            _context5.n = 15;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 15:
           if (!Array.isArray(metarDataList)) metarDataList = [];
           metarDataList = metarDataList.filter(m => m && typeof m === 'object');
           if (!(!metarDataList || metarDataList.length === 0)) {
-            _context4.n = 17;
+            _context5.n = 17;
             break;
           }
           loadingCard = (_container$querySelec = (_container = container).querySelector) === null || _container$querySelec === void 0 ? void 0 : _container$querySelec.call(_container, '[data-ga-metar-loading="true"]');
           if (!(loadOptions.preserveLoadingContent && loadingCard)) {
-            _context4.n = 16;
+            _context5.n = 16;
             break;
           }
           status = loadingCard.querySelector('.ga-weather-loading-status');
@@ -737,7 +820,7 @@ function _awLoadMetarWidget() {
             windValue.style.color = '#555';
           }
           loadingCard.removeAttribute('data-ga-metar-loading');
-          return _context4.a(2);
+          return _context5.a(2);
         case 16:
           if (isRetro) {
             container.innerHTML = `
@@ -758,17 +841,17 @@ function _awLoadMetarWidget() {
                         ${looksLikeIcao ? `<a data-ga-airport-weather="${icaoNorm}" href="https://metar-taf.com/de/${icaoNorm}" target="_blank" style="display:inline-block; background:#4da6ff; color:#111; padding:6px 12px; border-radius:4px; text-decoration:none; font-size:12px; font-weight:bold; transition: background 0.2s;">${_awText('airportWx.manualSearch', 'Manuell suchen ➔')}</a>` : ''}
                     </div>`;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 17:
           metar = metarDataList[0];
           if (!(!metar || typeof metar !== 'object')) {
-            _context4.n = 18;
+            _context5.n = 18;
             break;
           }
           container.innerHTML = `<div style="padding:10px; text-align:center; color:#d93829; font-size:12px; background:#1a1a1a;">${_awText('airportWx.noUsable', 'Kein verwertbares METAR für {icao} gefunden.', {
             icao
           })}</div>`;
-          return _context4.a(2);
+          return _context5.a(2);
         case 18:
           if (loadOptions.onMetar) loadOptions.onMetar(metar);
           raw = typeof metar.rawOb === 'string' ? metar.rawOb : typeof metar.raw === 'string' ? metar.raw : "";
@@ -795,39 +878,39 @@ function _awLoadMetarWidget() {
           runwayIcao = requestedRunwayIcao || (looksLikeIcao ? icaoNorm : foundIcao); // Für Vollansicht: auf Pisten-Daten warten; für Mini-Popup direkt aus Cache lesen
           retries = 0;
           if (!(!isMini && !loadOptions.skipRunwayWait)) {
-            _context4.n = 22;
+            _context5.n = 22;
             break;
           }
         case 19:
           if (!(runwayIcao && !runwayCache[runwayIcao] && retries < 15)) {
-            _context4.n = 22;
+            _context5.n = 22;
             break;
           }
-          _context4.n = 20;
+          _context5.n = 20;
           return new Promise(r => setTimeout(r, 200));
         case 20:
           if (commitAllowed()) {
-            _context4.n = 21;
+            _context5.n = 21;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 21:
           retries++;
-          _context4.n = 19;
+          _context5.n = 19;
           break;
         case 22:
           if (commitAllowed()) {
-            _context4.n = 23;
+            _context5.n = 23;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 23:
           container = document.getElementById(containerId);
           if (container) {
-            _context4.n = 24;
+            _context5.n = 24;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 24:
           headerText = isFallback ? `Nearest: ${foundIcao}` : `Station: ${icaoNorm}`;
           modernHeaderText = isFallback ? `▶ NEAREST: ${foundIcao}` : `▶ STATION: ${icaoNorm}`;
@@ -949,28 +1032,28 @@ function _awLoadMetarWidget() {
                     </div>
                 </div>`;
           }
-          _context4.n = 29;
+          _context5.n = 29;
           break;
         case 25:
-          _context4.p = 25;
-          _t3 = _context4.v;
-          console.error("METAR fetch error:", _t3);
+          _context5.p = 25;
+          _t5 = _context5.v;
+          console.error("METAR fetch error:", _t5);
           if (commitAllowed()) {
-            _context4.n = 26;
+            _context5.n = 26;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 26:
           container = document.getElementById(containerId);
           if (container) {
-            _context4.n = 27;
+            _context5.n = 27;
             break;
           }
-          return _context4.a(2);
+          return _context5.a(2);
         case 27:
           _loadingCard = (_container$querySelec2 = (_container2 = container).querySelector) === null || _container$querySelec2 === void 0 ? void 0 : _container$querySelec2.call(_container2, '[data-ga-metar-loading="true"]');
           if (!(loadOptions.preserveLoadingContent && _loadingCard)) {
-            _context4.n = 28;
+            _context5.n = 28;
             break;
           }
           _status = _loadingCard.querySelector('.ga-weather-loading-status');
@@ -985,19 +1068,19 @@ function _awLoadMetarWidget() {
             _windValue.style.color = '#555';
           }
           _loadingCard.removeAttribute('data-ga-metar-loading');
-          return _context4.a(2);
+          return _context5.a(2);
         case 28:
           _isRetro = document.body.classList.contains('theme-retro');
           _isOps = document.body.classList.contains('theme-ops1940');
           if (_isRetro || _isOps) {
-            container.innerHTML = `<div style="padding:10px; text-align:center; color:#d93829; font-family: 'Caveat', cursive; font-size:20px; transform: rotate(-1deg);">${_awText('airportWx.loadError', 'Fehler beim Laden des METARs:')} <br/>${_t3.message || _t3}</div>`;
+            container.innerHTML = `<div style="padding:10px; text-align:center; color:#d93829; font-family: 'Caveat', cursive; font-size:20px; transform: rotate(-1deg);">${_awText('airportWx.loadError', 'Fehler beim Laden des METARs:')} <br/>${_t5.message || _t5}</div>`;
           } else {
-            container.innerHTML = `<div style="padding:10px; text-align:center; color:#d93829; font-size:12px; background:#1a1a1a;">${_awText('airportWx.loadError', 'Fehler beim Laden des METARs:')} <br/>${_t3.message || _t3}</div>`;
+            container.innerHTML = `<div style="padding:10px; text-align:center; color:#d93829; font-size:12px; background:#1a1a1a;">${_awText('airportWx.loadError', 'Fehler beim Laden des METARs:')} <br/>${_t5.message || _t5}</div>`;
           }
         case 29:
-          return _context4.a(2);
+          return _context5.a(2);
       }
-    }, _callee4, null, [[4, 25]]);
+    }, _callee5, null, [[4, 25]]);
   }));
   return _awLoadMetarWidget.apply(this, arguments);
 }
@@ -1182,23 +1265,23 @@ function awFlightCategoryBadge(category, estimated, ceilingCategory) {
   var label = ceilingOnly ? _awText('airportWx.categoryCeilingOnly', 'Obergrenze anhand des Ceilings. Sichtweite fehlt.') : estimated ? _awText('airportWx.categoryEstimate', 'Aus Sichtweite und Ceiling geschätzt') : _awText('airportWx.categoryMetar', 'Wetterkategorie aus METAR');
   return '<span class="route-weather-badge is-' + cat.toLowerCase() + '" title="' + _escapeMetarWidgetText(label) + '" aria-label="' + text + ' · ' + _escapeMetarWidgetText(label) + '">' + text + '</span>';
 }
-function awReadModelWeather(_x7, _x8, _x9) {
+function awReadModelWeather(_x8, _x9, _x0) {
   return _awReadModelWeather.apply(this, arguments);
 }
 function _awReadModelWeather() {
-  _awReadModelWeather = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee5(source, points, signal) {
+  _awReadModelWeather = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee6(source, points, signal) {
     var validAt,
       options,
       output,
       samples,
       missing,
       _samples,
-      _args5 = arguments,
-      _t4;
-    return _regenerator().w(function (_context5) {
-      while (1) switch (_context5.p = _context5.n) {
+      _args6 = arguments,
+      _t6;
+    return _regenerator().w(function (_context6) {
+      while (1) switch (_context6.p = _context6.n) {
         case 0:
-          validAt = _args5.length > 3 && _args5[3] !== undefined ? _args5[3] : null;
+          validAt = _args6.length > 3 && _args6[3] !== undefined ? _args6[3] : null;
           options = {
             signal,
             includePressure: true,
@@ -1208,49 +1291,49 @@ function _awReadModelWeather() {
           };
           output = points.map(() => null);
           if (!(source === 'dwd' && (window.GA_DWD_WEATHER_URL || window.fetchStaticDwdWeatherPoints))) {
-            _context5.n = 4;
+            _context6.n = 4;
             break;
           }
-          _context5.p = 1;
-          _context5.n = 2;
+          _context6.p = 1;
+          _context6.n = 2;
           return window.fetchDwdWeatherPoints(points, options);
         case 2:
-          samples = _context5.v;
+          samples = _context6.v;
           samples.forEach((sample, i) => {
             if (sample) output[i] = {
               source: 'dwd',
               sample
             };
           });
-          _context5.n = 4;
+          _context6.n = 4;
           break;
         case 3:
-          _context5.p = 3;
-          _t4 = _context5.v;
-          if (!(signal !== null && signal !== void 0 && signal.aborted || (_t4 === null || _t4 === void 0 ? void 0 : _t4.name) === 'AbortError')) {
-            _context5.n = 4;
+          _context6.p = 3;
+          _t6 = _context6.v;
+          if (!(signal !== null && signal !== void 0 && signal.aborted || (_t6 === null || _t6 === void 0 ? void 0 : _t6.name) === 'AbortError')) {
+            _context6.n = 4;
             break;
           }
-          throw _t4;
+          throw _t6;
         case 4:
           if (!(source === 'dwd' && validAt !== null)) {
-            _context5.n = 5;
+            _context6.n = 5;
             break;
           }
-          return _context5.a(2, output);
+          return _context6.a(2, output);
         case 5:
           missing = points.map((point, i) => output[i] ? null : {
             point,
             i
           }).filter(Boolean);
           if (!missing.length) {
-            _context5.n = 7;
+            _context6.n = 7;
             break;
           }
-          _context5.n = 6;
+          _context6.n = 6;
           return window.fetchOpenMeteoWeatherPoints(missing.map(row => row.point), options);
         case 6:
-          _samples = _context5.v;
+          _samples = _context6.v;
           _samples.forEach((sample, i) => {
             if (sample) output[missing[i].i] = {
               source: 'openmeteo',
@@ -1258,9 +1341,9 @@ function _awReadModelWeather() {
             };
           });
         case 7:
-          return _context5.a(2, output);
+          return _context6.a(2, output);
       }
-    }, _callee5, null, [[1, 3]]);
+    }, _callee6, null, [[1, 3]]);
   }));
   return _awReadModelWeather.apply(this, arguments);
 }
@@ -1361,7 +1444,7 @@ function awFetchSigmetLayer(id) {
         }
       }, _callee);
     }));
-    return function (_x0) {
+    return function (_x1) {
       return _ref.apply(this, arguments);
     };
   }()).catch(() => {
@@ -1401,28 +1484,28 @@ function awWarningContains(geometry, lat, lon) {
   var polygons = (geometry === null || geometry === void 0 ? void 0 : geometry.type) === 'Polygon' ? [geometry.coordinates] : (geometry === null || geometry === void 0 ? void 0 : geometry.type) === 'MultiPolygon' ? geometry.coordinates : [];
   return polygons.some(rings => rings.length && contains(rings[0]) && !rings.slice(1).some(contains));
 }
-function awReadPointSigmets(_x1) {
+function awReadPointSigmets(_x10) {
   return _awReadPointSigmets.apply(this, arguments);
 }
 function _awReadPointSigmets() {
-  _awReadPointSigmets = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee6(points) {
+  _awReadPointSigmets = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee7(points) {
     var isConus, international, conus, _yield$Promise$all, _yield$Promise$all2, world, us, now, active;
-    return _regenerator().w(function (_context6) {
-      while (1) switch (_context6.n) {
+    return _regenerator().w(function (_context7) {
+      while (1) switch (_context7.n) {
         case 0:
           if (points.length) {
-            _context6.n = 1;
+            _context7.n = 1;
             break;
           }
-          return _context6.a(2, []);
+          return _context7.a(2, []);
         case 1:
           isConus = p => p.lat >= 24 && p.lat <= 50 && p.lon >= -127 && p.lon <= -65;
           international = awFetchSigmetLayer(112);
           conus = points.some(isConus) ? awFetchSigmetLayer(111) : Promise.resolve([]);
-          _context6.n = 2;
+          _context7.n = 2;
           return Promise.all([international, conus]);
         case 2:
-          _yield$Promise$all = _context6.v;
+          _yield$Promise$all = _context7.v;
           _yield$Promise$all2 = _slicedToArray(_yield$Promise$all, 2);
           world = _yield$Promise$all2[0];
           us = _yield$Promise$all2[1];
@@ -1432,7 +1515,7 @@ function _awReadPointSigmets() {
             var p = feature.properties || {};
             return awWarningTime((_p$validtimef = p.validtimef) !== null && _p$validtimef !== void 0 ? _p$validtimef : p.valid_time_from) <= now && now < awWarningTime((_p$validtimet = p.validtimet) !== null && _p$validtimet !== void 0 ? _p$validtimet : p.valid_time_to);
           });
-          return _context6.a(2, points.map(point => {
+          return _context7.a(2, points.map(point => {
             var seen = new Set();
             return active.filter(feature => awWarningContains(feature.geometry, point.lat, point.lon)).map(feature => {
               var _p$base, _p$top, _p$validtimet2;
@@ -1453,7 +1536,7 @@ function _awReadPointSigmets() {
             });
           }));
       }
-    }, _callee6);
+    }, _callee7);
   }));
   return _awReadPointSigmets.apply(this, arguments);
 }
@@ -1655,11 +1738,11 @@ function awBriefingRunwayText(icao, airport) {
   if (!/^[A-Z0-9]{4}$/.test(icao || '')) return '';
   return typeof formatOpenAipAirportRunways === 'function' && formatOpenAipAirportRunways(airport) || typeof runwayCache !== 'undefined' && runwayCache[icao] || '';
 }
-function loadMetarWidget(_x10, _x11, _x12, _x13) {
+function loadMetarWidget(_x11, _x12, _x13, _x14) {
   return _loadMetarWidget.apply(this, arguments);
 }
 function _loadMetarWidget() {
-  _loadMetarWidget = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee7(icao, containerId, lat, lon) {
+  _loadMetarWidget = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee8(icao, containerId, lat, lon) {
     var _awNumber3, _awNumber4, _prior$controller, _window$gaProfileData, _window$gaProfileData2;
     var forceModern,
       options,
@@ -1705,20 +1788,20 @@ function _loadMetarWidget() {
       rose,
       renderRose,
       updateRose,
-      _args7 = arguments,
-      _t5,
-      _t6;
-    return _regenerator().w(function (_context7) {
-      while (1) switch (_context7.p = _context7.n) {
+      _args8 = arguments,
+      _t7,
+      _t8;
+    return _regenerator().w(function (_context8) {
+      while (1) switch (_context8.p = _context8.n) {
         case 0:
-          forceModern = _args7.length > 4 && _args7[4] !== undefined ? _args7[4] : false;
-          options = _args7.length > 5 && _args7[5] !== undefined ? _args7[5] : {};
+          forceModern = _args8.length > 4 && _args8[4] !== undefined ? _args8[4] : false;
+          options = _args8.length > 5 && _args8[5] !== undefined ? _args8[5] : {};
           container = document.getElementById(containerId);
           if (!(!container || typeof _dispatchUiCommitAllowed === 'function' && !_dispatchUiCommitAllowed(options))) {
-            _context7.n = 1;
+            _context8.n = 1;
             break;
           }
-          return _context7.a(2);
+          return _context8.a(2);
         case 1:
           awWidgetLoads.forEach((load, id) => {
             if (load.container !== document.getElementById(id)) {
@@ -1732,13 +1815,13 @@ function _loadMetarWidget() {
           lonValue = (_awNumber4 = awNumber(lon)) !== null && _awNumber4 !== void 0 ? _awNumber4 : awNumber(airport === null || airport === void 0 ? void 0 : airport.lon);
           hasPoint = latValue !== null && lonValue !== null;
           if (!(icao === 'POI' || !icao && !hasPoint)) {
-            _context7.n = 2;
+            _context8.n = 2;
             break;
           }
           (_awWidgetLoads$get = awWidgetLoads.get(containerId)) === null || _awWidgetLoads$get === void 0 || _awWidgetLoads$get.controller.abort();
           awWidgetLoads.delete(containerId);
           container.style.display = 'none';
-          return _context7.a(2);
+          return _context8.a(2);
         case 2:
           source = awWeatherSource();
           validAt = awWeatherValidAt();
@@ -1789,11 +1872,11 @@ function _loadMetarWidget() {
             updateAlerts();
           });
           if (!(source === 'metar')) {
-            _context7.n = 4;
+            _context8.n = 4;
             break;
           }
           heights = '';
-          _context7.n = 3;
+          _context8.n = 3;
           return awLoadMetarWidget(icao, contentId, lat, lon, forceModern, _objectSpread(_objectSpread({}, options), {}, {
             weatherCommit: isCurrent,
             preserveLoadingContent: true,
@@ -1807,40 +1890,40 @@ function _loadMetarWidget() {
             details.innerHTML = heights;
             finish();
           }
-          return _context7.a(2);
+          return _context8.a(2);
         case 4:
           if (!content.firstChild) content.textContent = _awText('airportWx.searching', 'Sucht lokales Wetter...');
-          _context7.p = 5;
+          _context8.p = 5;
           if (!hasPoint) {
-            _context7.n = 7;
+            _context8.n = 7;
             break;
           }
-          _context7.n = 6;
+          _context8.n = 6;
           return awReadModelWeather(source, [point], controller.signal, validAt);
         case 6:
-          _t5 = _context7.v;
-          _context7.n = 8;
+          _t7 = _context8.v;
+          _context8.n = 8;
           break;
         case 7:
-          _t5 = [];
+          _t7 = [];
         case 8:
-          _ref0 = _t5;
+          _ref0 = _t7;
           _ref1 = _slicedToArray(_ref0, 1);
           result = _ref1[0];
           if (isCurrent()) {
-            _context7.n = 9;
+            _context8.n = 9;
             break;
           }
-          return _context7.a(2);
+          return _context8.a(2);
         case 9:
           details.innerHTML = '';
           if (result) {
-            _context7.n = 10;
+            _context8.n = 10;
             break;
           }
           content.textContent = validAt === null ? _awText('airportWx.noAuto', 'Kein automatisches Wetter verfügbar.') : _awText('airportWx.noForecastHour', 'Für diese Stunde fehlen DWD-Daten.');
           finish();
-          return _context7.a(2);
+          return _context8.a(2);
         case 10:
           weather = awModelFields(result, airport === null || airport === void 0 ? void 0 : airport.elevation);
           hours = Number.isFinite(weather.observedAt) ? ' · ' + new Date(weather.observedAt).toISOString().slice(11, 16) + ' UTC' : '';
@@ -1858,28 +1941,28 @@ function _loadMetarWidget() {
           updateRose();
           finish(weather.observedAt);
           if (!(/^[A-Z0-9]{4}$/.test(airportCode) && !awBriefingRunwayText(airportCode, airport) && typeof readAirportRunwayDetails === 'function')) {
-            _context7.n = 12;
+            _context8.n = 12;
             break;
           }
-          _context7.n = 11;
+          _context8.n = 11;
           return readAirportRunwayDetails(latValue, lonValue, airportCode).catch(() => null);
         case 11:
           if (isCurrent()) updateRose();
         case 12:
-          _context7.n = 14;
+          _context8.n = 14;
           break;
         case 13:
-          _context7.p = 13;
-          _t6 = _context7.v;
+          _context8.p = 13;
+          _t8 = _context8.v;
           if (isCurrent()) {
             content.textContent = _awText('airportWx.noAuto', 'Kein automatisches Wetter verfügbar.');
             details.innerHTML = '';
             finish();
           }
         case 14:
-          return _context7.a(2);
+          return _context8.a(2);
       }
-    }, _callee7, null, [[5, 13]]);
+    }, _callee8, null, [[5, 13]]);
   }));
   return _loadMetarWidget.apply(this, arguments);
 }

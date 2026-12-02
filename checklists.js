@@ -2237,7 +2237,10 @@
         const bounds = routeBounds(points, WEATHER_METAR_RADIUS_NM);
         if (!bounds) return [];
         const src = `https://aviationweather.gov/api/data/metar?bbox=${bounds.minLat},${bounds.minLon},${bounds.maxLat},${bounds.maxLon}&format=json`;
-        const payload = await fetchJson(`${ROUTE_TOOLS_PROXY}/api/metar?src=${encodeURIComponent(src)}`, signal);
+        // Own METAR store first (airport-weather.js), then the proxy as before.
+        const stored = typeof _fetchMetarStoreRows === 'function' ? await _fetchMetarStoreRows(src) : null;
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        const payload = stored || await fetchJson(`${ROUTE_TOOLS_PROXY}/api/metar?src=${encodeURIComponent(src)}`, signal);
         const metars = parseMetarPayload(payload)
             .filter(m => m && Number.isFinite(Number(m.lat)) && Number.isFinite(Number(m.lon)));
         cacheMetarsForWidgets(metars);

@@ -27,6 +27,13 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-02 · METAR aus dem eigenen Vorrat (ga-metar) im Tracker und EFB
+
+- **Artefakt:** Tracker-EXE (neues Modul, EFB-Assets).
+- **Dateien:** `tracker-metar-store.js` (neu), `tracker-profile-data.js`, `tracker-weather-diagnostics.js`, `efb-web-assets/airport-weather.js`, `checklists.js`, `profile.js`, `app.js`.
+- **Änderungen:** METAR-Anfragen des EFB (Flugplatz-Wetter, Kartenpopup, Routenwetter, Höhenprofil, Kartenwetter) und die Wetterdiagnose fragen zuerst den Vorrat, Rückfall wie bisher. `SIM_WEATHER_METAR` endet mit `src=store|direct`. Web seit v2586.
+- **Im Feld prüfen:** EFB-Flugplatz-Wetter und Kartenwetter laden, Tracker-Log `SIM_WEATHER_METAR … src=store`.
+
 ### 2026-12-01 · Ersatzmodelle, Checklisten-Wetter und Bahnrichtungen im Tracker/EFB
 
 - **Artefakt:** Tracker-EXE (Boarding-Core, EFB-Assets). Keine Eile: Google leitet die alten Modellnamen um.
