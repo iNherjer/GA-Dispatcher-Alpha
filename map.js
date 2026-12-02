@@ -9961,7 +9961,7 @@ const WX_ALL_METAR_FAIL_MS = 60 * 1000;
 const WX_ALL_METAR_MAX = 300;
 // Below this zoom the station markers are compact (identifier in the category frame, on the airfield, no
 // dodging) and a marker that would cover another one is left out; route stations come first.
-const WX_MARKER_DETAIL_ZOOM = 10;
+const WX_MARKER_DETAIL_ZOOM = 9;
 const wxAllMetar = { key: '', rows: null, at: 0, request: null, failKey: '', failAt: 0, renderedKey: '', moveTimer: null };
 
 function wxAllMetarViewKey() {
