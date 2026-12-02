@@ -9959,6 +9959,9 @@ const WX_ALL_METAR_MIN_ZOOM = 7;
 const WX_ALL_METAR_TTL_MS = 5 * 60 * 1000;
 const WX_ALL_METAR_FAIL_MS = 60 * 1000;
 const WX_ALL_METAR_MAX = 300;
+// Below this zoom the station markers are compact (identifier in the category frame, on the airfield, no
+// dodging) and a marker that would cover another one is left out; route stations come first.
+const WX_MARKER_DETAIL_ZOOM = 10;
 const wxAllMetar = { key: '', rows: null, at: 0, request: null, failKey: '', failAt: 0, renderedKey: '', moveTimer: null };
 
 function wxAllMetarViewKey() {
@@ -10026,7 +10029,7 @@ function wxBindAllMetarMove() {
     map.on('moveend', () => {
         clearTimeout(wxAllMetar.moveTimer);
         wxAllMetar.moveTimer = setTimeout(() => {
-            if (wxAllMetarViewKey() === wxAllMetar.renderedKey) return;
+            if (wxAllMetarViewKey() === wxAllMetar.renderedKey && map.getZoom() === wxAllMetar.renderedZoom) return;
             // An open station popup pans the map; rebuilding the markers would close it.
             if (wxMapMarkers.some(marker => marker.isPopupOpen?.())) return;
             if (typeof renderWeatherMarkers === 'function') renderWeatherMarkers(false);
@@ -10453,6 +10456,16 @@ window.renderWeatherMarkers = function(forceFetch = false) {
     const cloudDiscEnabled = (window.mapHints && window.mapHints.cloudFields !== false) && cloudsToggleEnabled;
 
     let seenIcao = new Set();
+    const zoom = map.getZoom();
+    wxAllMetar.renderedZoom = zoom;
+    const compact = zoom < WX_MARKER_DETAIL_ZOOM;
+    const placedBoxes = [];
+    const coversPlaced = (px, w, h) => {
+        const box = { x0: px.x - w / 2, x1: px.x + w / 2, y0: px.y - h / 2, y1: px.y + h / 2 };
+        if (placedBoxes.some(b => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)) return true;
+        placedBoxes.push(box);
+        return false;
+    };
 
     sourceData.forEach((zone, markerIndex) => {
         if (/^OM\d+$/i.test(String(zone && zone.icao || ''))) return;
@@ -10468,6 +10481,20 @@ window.renderWeatherMarkers = function(forceFetch = false) {
         else if (catText === "IFR") catColor = "#ff4444";
         else if (catText === "LIFR") catColor = "#ff33ff";
 
+        const stnPos = L.latLng(zLat, zLon);
+        let icon;
+        if (compact) {
+            const w = String(zone.icao).length * 7 + 12;
+            if (coversPlaced(map.latLngToLayerPoint(stnPos), w + 4, 20)) return;
+            icon = L.divIcon({
+                className: 'custom-pin',
+                html: `<div class="wx-marker-compact" title="${zone.icao} ${catText}" style="box-sizing:border-box; width:${w}px; height:16px; line-height:12px; text-align:center; background:rgba(10,10,10,0.85); border:2px solid ${catColor}; border-radius:3px; color:#fff; font-family:monospace; font-size:10px; font-weight:bold; box-shadow:0 1px 3px rgba(0,0,0,0.6);">${zone.icao}</div>`,
+                iconSize: [w, 16],
+                iconAnchor: [w / 2, 8]
+            });
+        }
+
+        if (!icon) {
         let windHtml = '';
         let wdir = zone.wdir;
         let wspd = zone.wspd || 0;
@@ -10531,13 +10558,12 @@ window.renderWeatherMarkers = function(forceFetch = false) {
             </div>
         `;
 
-        const icon = L.divIcon({ className: 'custom-pin', html: html, iconSize: [92, 58], iconAnchor: [46, 21] });
-        const stnPos = L.latLng(zLat, zLon);
-        const stnPx = map.latLngToLayerPoint(stnPos);
+        // The offset sits in the icon anchor (pixels), so it does not drift while zooming.
         const angle = (markerIndex % 8) * (Math.PI / 4);
-        const offsetPx = L.point(Math.round(Math.cos(angle) * 14), Math.round(Math.sin(angle) * 14) - 10);
-        const drawPos = map.layerPointToLatLng(stnPx.add(offsetPx));
-        const marker = L.marker(drawPos, { icon: icon, interactive: !measureMode }).addTo(map);
+        const offsetX = Math.round(Math.cos(angle) * 14), offsetY = Math.round(Math.sin(angle) * 14) - 10;
+        icon = L.divIcon({ className: 'custom-pin', html: html, iconSize: [92, 58], iconAnchor: [46 - offsetX, 21 - offsetY] });
+        }
+        const marker = L.marker(stnPos, { icon: icon, interactive: !measureMode }).addTo(map);
 
         // Kompaktes Popup-Container
         const popupId = `wxPopup_${zone.icao}`;
