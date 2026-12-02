@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.client import HTTPException
 from io import BytesIO
 import json
 import math
@@ -17,7 +18,7 @@ import socket
 import tempfile
 import threading
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, unquote, urlsplit
 from urllib.request import Request, urlopen
 
@@ -152,8 +153,20 @@ class IconEu:
         raise ValueError("No published ICON-EU run for forecast hour")
 
     def download_field(self, run, valid, field):
-        with urlopen(url_for(run, valid, field), timeout=20) as response:
-            body = response.read(8 * 1024 * 1024 + 1)
+        # opendata.dwd.de occasionally drops single connections under load.
+        # Retry transient failures briefly instead of failing a whole export.
+        for attempt in range(4):
+            try:
+                with urlopen(url_for(run, valid, field), timeout=20) as response:
+                    body = response.read(8 * 1024 * 1024 + 1)
+                break
+            except HTTPError as exc:
+                if attempt == 3 or (exc.code != 429 and exc.code < 500):
+                    raise
+            except (URLError, ConnectionError, TimeoutError, HTTPException):
+                if attempt == 3:
+                    raise
+            time.sleep(2 + attempt * 3)
         if len(body) > 8 * 1024 * 1024:
             raise ValueError("ICON-EU field exceeded size limit")
         return decode_field(body, run, valid, field)

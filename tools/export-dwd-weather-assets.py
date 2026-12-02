@@ -4,6 +4,7 @@
 import argparse
 from datetime import datetime, timedelta, timezone
 import gzip
+from http.client import HTTPException
 import json
 from pathlib import Path
 from runpy import run_path
@@ -198,7 +199,7 @@ def export(output, dates, cache, source, current, check, hours_back):
             print(f"DWD returned HTTP {error.code}; retaining the published forecast window.", flush=True)
             return
         raise
-    except (URLError, TimeoutError):
+    except (URLError, ConnectionError, TimeoutError, HTTPException):
         if covered:
             print("DWD temporarily unreachable; retaining the published forecast window.", flush=True)
             return
