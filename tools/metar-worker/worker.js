@@ -7,7 +7,8 @@ const MAX_BYTES = 4 * 1024 * 1024;
 const STALE_MS = 12 * 60 * 1000;     // a query then starts a refresh of its own
 const RETRY_MS = 60 * 1000;
 const API = 'https://aviationweather.gov/api/data/metar?format=json&ids=';
-const TOP_UP_TIMEOUT_MS = 1200;
+const TOP_UP_TIMEOUT_MS = 1200;   // what a query waits for the direct reports
+const TOP_UP_LIMIT_MS = 10000;    // how long the direct request may run on for the next queries
 const TOP_UP_REMEMBER_MS = 3 * 60 * 1000;  // one direct try per station and 3 minutes, also when nothing newer came
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 const json = (body, status = 200, cache = 'no-store') => new Response(JSON.stringify(body), {
@@ -83,17 +84,26 @@ export class MetarStore extends DurableObject {
     }
     async topUp(rows, query) {
         const now = Date.now();
-        for (const [id, entry] of this.direct) if (now - entry.at > TOP_UP_REMEMBER_MS) this.direct.delete(id);
+        for (const [id, entry] of this.direct) if (!entry.pending && now - entry.at > TOP_UP_REMEMBER_MS) this.direct.delete(id);
         const ids = topUpIds(rows, query, now / 1000, id => this.direct.has(id));
-        const abort = new AbortController(), timer = setTimeout(() => abort.abort(), TOP_UP_TIMEOUT_MS);
-        try {
-            if (ids.length) {
-                const response = await fetch(API + ids.join(','), { signal: abort.signal, headers: { 'User-Agent': 'ga-metar/1.0' } });
-                const fresh = response.ok && response.status !== 204 ? await response.json() : [];
-                for (const id of ids) this.direct.set(id, { at: now, row: null });
-                for (const row of Array.isArray(fresh) ? fresh : []) if (row?.icaoId) this.direct.set(row.icaoId, { at: now, row });
-            }
-        } catch (_) { /* the stored reports stay */ } finally { clearTimeout(timer); }
+        if (ids.length) {
+            // The query waits at most TOP_UP_TIMEOUT_MS; a slower answer still lands for the next queries.
+            for (const id of ids) this.direct.set(id, { at: now, row: null, pending: true });
+            const abort = new AbortController(), timer = setTimeout(() => abort.abort(), TOP_UP_LIMIT_MS);
+            const run = fetch(API + ids.join(','), { signal: abort.signal, headers: { 'User-Agent': 'ga-metar/1.0' } })
+                .then(response => response.ok && response.status !== 204 ? response.json() : [])
+                .catch(() => [])
+                .then(fresh => {
+                    const at = Date.now();
+                    for (const id of ids) this.direct.set(id, { at, row: null });
+                    for (const row of Array.isArray(fresh) ? fresh : []) if (row?.icaoId) this.direct.set(row.icaoId, { at, row });
+                })
+                .finally(() => clearTimeout(timer));
+            this.ctx.waitUntil(run);
+            let wait;
+            await Promise.race([run, new Promise(resolve => { wait = setTimeout(resolve, TOP_UP_TIMEOUT_MS); })]);
+            clearTimeout(wait);
+        }
         const known = [...this.direct.values()].map(entry => entry.row).filter(Boolean);
         const merged = mergeNewer(rows, known, query);
         return { rows: merged.rows, direct: merged.replaced };
