@@ -27,26 +27,16 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-02 · METAR aus dem eigenen Vorrat (ga-metar) im Tracker und EFB
-
-- **Artefakt:** Tracker-EXE (neues Modul, EFB-Assets).
-- **Dateien:** `tracker-metar-store.js` (neu), `tracker-profile-data.js`, `tracker-weather-diagnostics.js`, `efb-web-assets/airport-weather.js`, `checklists.js`, `profile.js`, `app.js`.
-- **Änderungen:** METAR-Anfragen des EFB (Flugplatz-Wetter, Kartenpopup, Routenwetter, Höhenprofil, Kartenwetter) und die Wetterdiagnose fragen zuerst den Vorrat, Rückfall wie bisher. `SIM_WEATHER_METAR` endet mit `src=store|direct`. Web seit v2586.
-- **Im Feld prüfen:** EFB-Flugplatz-Wetter und Kartenwetter laden, Tracker-Log `SIM_WEATHER_METAR … src=store`.
-
-### 2026-12-01 · Ersatzmodelle, Checklisten-Wetter und Bahnrichtungen im Tracker/EFB
-
-- **Artefakt:** Tracker-EXE (Boarding-Core, EFB-Assets). Keine Eile: Google leitet die alten Modellnamen um.
-- **Dateien:** `mission-boarding-voice-core.js`, `mission-route-voice-core.js`, `efb-web-assets/checklists.js`, `profile.js`, `styles.css`, `i18n/en.js`, `i18n/en-help.js`.
-- **Änderungen:** 3.6 Flash und 3.5 Flash-Lite statt der am 01.12.2026 abgeschalteten Namen; Checklisten-Wetter denkt minimal; Diagnose mit Dauer je KI-Abruf und Anlassart (v2580), Befund zum Wetterabsatz (v2582).
-- **Im Feld prüfen:** Checklisten-Wettertext, Passagierstimme mit Ersatzmodell.
-
-### 2026-11-30 · Hilfetexte Auto-Sync/Push/Pull und Rundgang-Stile im EFB
-
-- **Artefakt:** Tracker-EXE (EFB-Assets). Nur Kopien geteilter Web-Dateien, keine Eile.
-- **Dateien:** `efb-web-assets/i18n/en.js`, `en-help.js`, `styles.css`.
+_Keine offenen Einträge._
 
 ## Ausgeliefert
+
+### 2026-12-02 · METAR aus dem eigenen Vorrat, Ersatzmodelle, EFB-Hilfetexte – Tracker v667 Alpha
+
+- **Artefakt:** Tracker-EXE mit EFB-Assets 66701 und Web-Cache v2587.
+- **Änderungen:** METAR-Anfragen des EFB und die Wetterdiagnose fragen zuerst `ga-metar` (`src=store|direct` im Log); Ersatzmodelle 3.6 Flash/3.5 Flash-Lite, Checklisten-Wetter minimal, KI-Diagnose (01.12.); Hilfetexte Auto-Sync/Push/Pull und Rundgang-Stile im EFB (30.11.).
+- **Im Feld prüfen:** EFB-Flugplatz-Wetter und Kartenwetter, Log `SIM_WEATHER_METAR … src=store`, Checklisten-Wettertext, Passagierstimme mit Ersatzmodell.
+- **Details:** [Tracker v667](Tracker-v667-Release.md).
 
 ### 2026-11-30 · Große Ansicht ist Standard – Desktop 1.7.1
 
