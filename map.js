@@ -10434,8 +10434,11 @@ window.renderMapWeatherOverlays = async function(forceFetch = false) {
 
 window.renderWeatherMarkers = function(forceFetch = false) {
     if (!map) return;
-    wxMapMarkers.forEach(m => map.removeLayer(m));
-    wxMapMarkers = [];
+    // A station with an open popup stays as it is: rebuilding it would close the popup (reloads, panning).
+    const weatherWanted = getMapWeatherSource() === 'metar' && window.vpShowMapMetar && window.mapHints?.weather !== false;
+    const keptMarker = weatherWanted ? wxMapMarkers.find(m => m.isPopupOpen?.()) : null;
+    wxMapMarkers.forEach(m => { if (m !== keptMarker) map.removeLayer(m); });
+    wxMapMarkers = keptMarker ? [keptMarker] : [];
 
     const mapWeatherSource = getMapWeatherSource();
     if (mapWeatherSource !== 'metar') {
@@ -10466,6 +10469,11 @@ window.renderWeatherMarkers = function(forceFetch = false) {
         placedBoxes.push(box);
         return false;
     };
+    if (keptMarker) {
+        seenIcao.add(keptMarker._wxIcao);
+        const keptEl = keptMarker._icon?.firstElementChild;
+        coversPlaced(map.latLngToLayerPoint(keptMarker.getLatLng()), keptEl?.offsetWidth || 50, keptEl?.offsetHeight || 20);
+    }
 
     sourceData.forEach((zone, markerIndex) => {
         if (/^OM\d+$/i.test(String(zone && zone.icao || ''))) return;
@@ -10564,6 +10572,7 @@ window.renderWeatherMarkers = function(forceFetch = false) {
         icon = L.divIcon({ className: 'custom-pin', html: html, iconSize: [92, 58], iconAnchor: [46 - offsetX, 21 - offsetY] });
         }
         const marker = L.marker(stnPos, { icon: icon, interactive: !measureMode }).addTo(map);
+        marker._wxIcao = zone.icao;
 
         // Kompaktes Popup-Container
         const popupId = `wxPopup_${zone.icao}`;
@@ -10577,6 +10586,10 @@ window.renderWeatherMarkers = function(forceFetch = false) {
             }
             if (typeof loadMetarWidget === 'function') loadMetarWidget(zone.icao, popupId, zLat, zLon, true);
         });
+        // A marker kept for its popup may belong to an older view or zoom: bring it up to date afterwards.
+        marker.on('popupclose', () => setTimeout(() => {
+            if (wxMapMarkers.includes(marker) && typeof renderWeatherMarkers === 'function') renderWeatherMarkers(false);
+        }, 0));
 
         wxMapMarkers.push(marker);
     });
