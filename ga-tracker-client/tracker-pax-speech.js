@@ -36,11 +36,13 @@ function createPaxSpeech(options = {}) {
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   let busy = false, counter = 0;
 
-  async function handle(audio) {
+  // options.test: nur erkennen und zeigen, wohin die Frage ginge; nie einreichen (Mikrofon-Test).
+  async function handle(audio, options = {}) {
+    const test = options.test === true;
     const startedAt = now();
     const buffer = Buffer.isBuffer(audio) ? audio : audio instanceof Uint8Array ? Buffer.from(audio) : null;
     const done = (result) => {
-      log(`PAX_SPEECH status=${result.ok ? 'ok' : result.error} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}`);
+      log(`PAX_SPEECH${test ? '_TEST' : ''} status=${result.ok ? 'ok' : result.error} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}`);
       return result;
     };
     if (!submitIntent || typeof voiceService?.transcribe !== 'function') return done({ ok: false, error: 'pax_speech_unavailable' });
@@ -51,7 +53,7 @@ function createPaxSpeech(options = {}) {
     const run = getActiveRun();
     const view = getExecutionView() || {};
     const allowedActions = Array.isArray(view.allowedActions) ? view.allowedActions : [];
-    if (!run?.missionId || !run?.runId || (!allowedActions.length && view.paxFreeQuestion !== true)) {
+    if (!test && (!run?.missionId || !run?.runId || (!allowedActions.length && view.paxFreeQuestion !== true))) {
       return done({ ok: false, error: 'pax_not_available' });
     }
     if (busy) return done({ ok: false, error: 'pax_speech_busy' });
@@ -66,6 +68,7 @@ function createPaxSpeech(options = {}) {
       const fresh = getExecutionView() || view;
       const current = getActiveRun() || run;
       const matched = speechCore.match(transcript, { allowedActions: fresh.allowedActions, freeQuestion: fresh.paxFreeQuestion === true });
+      if (test) return done({ ok: true, test: true, transcript, intent: matched.intent || null, matchedBy: matched.matchedBy, reason: matched.reason, durationMs: info.durationMs });
       if (!matched.intent) return done({ ok: false, error: matched.reason || 'no_match', transcript });
       counter += 1;
       const result = await submitIntent({

@@ -9,7 +9,9 @@ const { TrackerProcess } = require('../lib/tracker-process');
 const root = path.resolve(__dirname, '..');
 
 test('pax talk settings keep at most four valid inputs and default to off', () => {
-  assert.deepEqual(normalizePaxTalkSettings(), { enabled: false, bindings: [] });
+  assert.deepEqual(normalizePaxTalkSettings(), { enabled: false, bindings: [], micDeviceId: '' });
+  assert.equal(normalizePaxTalkSettings({ micDeviceId: 'abc123' }).micDeviceId, 'abc123');
+  assert.equal(normalizePaxTalkSettings({ micDeviceId: 'bad id\n' }).micDeviceId, '');
   const keys = [0x41, 0x42, 0x43, 0x44, 0x45, 0x41].map(vk => ({ type: 'key', vk }));
   const settings = normalizePaxTalkSettings({ enabled: true, bindings: [{ type: 'key', vk: 1 }, ...keys] });
   assert.equal(settings.enabled, true);
@@ -22,7 +24,9 @@ test('pax talk is wired from window to main process, microphone stays audio-only
   for (const id of Array.from(script.matchAll(/\$\('([^']+)'\)/g), match => match[1])) assert.match(html, new RegExp(`id="${id}"`), id);
   for (const method of new Set(Array.from(script.matchAll(/api\.([A-Za-z]+)/g), match => match[1]))) assert.match(preload, new RegExp(`\\b${method}\\s*:`), method);
   assert.match(html, /<script src="\.\/pax-talk\.js"><\/script>/);
-  for (const channel of ['pax-talk:learn', 'pax-talk:remove', 'settings:set-pax-talk', 'pax-talk:submit']) assert.match(main, new RegExp(`ipcMain\\.handle\\('${channel}'`));
+  assert.match(read('ui/view.js'), /id: 'intercom', icon: 'mic'/);
+  assert.match(html, /data-part="intercom"/);
+  for (const channel of ['pax-talk:learn', 'pax-talk:remove', 'settings:set-pax-talk', 'pax-talk:submit', 'pax-talk:test']) assert.match(main, new RegExp(`ipcMain\\.handle\\('${channel}'`));
   assert.match(main, /permission === 'media' && audioOnly\(details\)/);
   assert.match(main, /paxTalkInput\.close\(\)/);
 });
@@ -46,6 +50,8 @@ test('tracker process sends the recording with the desktop control token', async
   assert.deepEqual(result, { ok: true, intent: 'pax_eta', transcript: 'Wie lange noch?' });
   assert.deepEqual(seen[0], { path: '/api/v1/pax/speech', token: 'secret-token', bytes: 2000 });
   assert.equal((await tracker.paxSpeech(new Uint8Array(700 * 1024))).error, 'audio_too_long');
+  await tracker.paxSpeech(new Uint8Array(2000), { test: true });
+  assert.equal(seen[1].path, '/api/v1/pax/speech-test');
   tracker.child = null;
   assert.equal((await tracker.paxSpeech(new Uint8Array(10))).error, 'tracker_not_running');
 });

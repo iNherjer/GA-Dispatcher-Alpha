@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('trackerDesktop', {
   removePaxTalkButton: index => ipcRenderer.invoke('pax-talk:remove', index),
   setPaxTalk: settings => ipcRenderer.invoke('settings:set-pax-talk', settings),
   getPaxTalkState: () => ipcRenderer.invoke('pax-talk:state'),
+  testPaxSpeech: bytes => ipcRenderer.invoke('pax-talk:test', bytes instanceof Uint8Array ? bytes : new Uint8Array(0)),
   submitPaxSpeech: bytes => ipcRenderer.invoke('pax-talk:submit', bytes instanceof Uint8Array ? bytes : new Uint8Array(0)),
   onPaxTalkRecord: (callback) => {
     if (typeof callback !== 'function') return () => {};

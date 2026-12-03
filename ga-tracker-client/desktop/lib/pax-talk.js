@@ -11,7 +11,9 @@ function normalizePaxTalkSettings(value = {}) {
   const source = value && typeof value === 'object' ? value : {};
   return {
     enabled: source.enabled === true,
-    bindings: normalizeBindings(source.bindings).slice(0, MAX_PAX_TALK_BINDINGS)
+    bindings: normalizeBindings(source.bindings).slice(0, MAX_PAX_TALK_BINDINGS),
+    // Mikrofon-Geraete-ID aus dem Fenster (enumerateDevices); leer = Windows-Standard.
+    micDeviceId: typeof source.micDeviceId === 'string' && /^[\x21-\x7e]{1,256}$/.test(source.micDeviceId) ? source.micDeviceId : ''
   };
 }
 

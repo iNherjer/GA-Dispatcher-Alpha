@@ -352,6 +352,10 @@ in der Oberflaeche **„Intercom“**, die Sprechtaste „Intercom-Taste“.
   Desktop `INTERCOM SPEECH status= intent= bytes=`.
 - Ohne Desktop-App (nur Tracker-EXE) kein Intercom. EFB-Knopf als
   Intercom-Taste spaeter.
+- **Ergaenzung (User 2026-12-03):** Intercom ist eigener Menuepunkt (gross)
+  bzw. direkt unter Audio (kompakt); Mikrofon-Auswahl + Mikrofon-Test
+  (Pegel, Probe vorspielen, Erkennung ueber `/api/v1/pax/speech-test`, ohne
+  Frage an den Pax).
 - Braucht Tracker-Release **und** Desktop-Release.
 
 ## Befund 2026-12-03: Pax-Aktionen in der Tracker-Freigabeliste fehlten

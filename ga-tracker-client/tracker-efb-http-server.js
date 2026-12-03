@@ -39,6 +39,8 @@ const EFB_MISSION_INTENT_PATH = '/api/v1/mission/intents';
 const TRACKER_MISSION_HARD_RESET_PATH = '/api/v1/tracker/mission/hard-reset';
 // Intercom der Desktop-App (Pax-Gespraech E4): WAV rein, erkannte Frage raus.
 const TRACKER_PAX_SPEECH_PATH = '/api/v1/pax/speech';
+// Mikrofon-Test: nur erkennen, nie eine Frage stellen (eigener Pfad, alte Tracker antworten 404).
+const TRACKER_PAX_SPEECH_TEST_PATH = '/api/v1/pax/speech-test';
 const MAX_PAX_SPEECH_BYTES = 640 * 1024;
 const TRACKER_MAP_TILE_CACHE_PATH = '/api/v1/tracker/map-tile-cache';
 const TRACKER_MAP_RENDER_STATUS_PATH = '/api/v1/map-render/status';
@@ -602,7 +604,7 @@ function createTrackerEfbHttpServer(options = {}) {
       }
       return;
     }
-    if (request.method === 'POST' && pathname === TRACKER_PAX_SPEECH_PATH) {
+    if (request.method === 'POST' && (pathname === TRACKER_PAX_SPEECH_PATH || pathname === TRACKER_PAX_SPEECH_TEST_PATH)) {
       if (!hasDesktopControlToken(request, desktopControlToken)) {
         request.resume();
         jsonResponse(response, 403, { error: 'tracker_desktop_control_rejected' });
@@ -615,7 +617,7 @@ function createTrackerEfbHttpServer(options = {}) {
       }
       try {
         const audio = await readRawBody(request, MAX_PAX_SPEECH_BYTES);
-        const result = await paxSpeech(audio);
+        const result = await paxSpeech(audio, { test: pathname === TRACKER_PAX_SPEECH_TEST_PATH });
         jsonResponse(response, 200, { hello, message: createMessage('tracker.pax.speech', result) });
       } catch (error) {
         log(`PAX_SPEECH_ERROR error=${sanitizeLogField(error?.message || error, 120)}`);
@@ -1010,6 +1012,7 @@ module.exports = {
   EFB_MISSION_INTENT_PATH,
   TRACKER_MISSION_HARD_RESET_PATH,
   TRACKER_PAX_SPEECH_PATH,
+  TRACKER_PAX_SPEECH_TEST_PATH,
   TRACKER_MAP_TILE_CACHE_CLEAR_PATH,
   TRACKER_MAP_TILE_CACHE_PATH,
   EFB_VOICE_JOB_PATH,

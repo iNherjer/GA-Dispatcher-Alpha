@@ -330,6 +330,22 @@
               </div>
               </div>
             </details>
+            <section class="media-control radio-hold pax-talk" aria-label="Intercom" data-part="intercom" data-i18n-aria-label="desk.intercom">
+              <h3 data-part="none" data-i18n="desk.intercom">Intercom</h3>
+              <p class="subtle" data-i18n="desk.intercom-info">Gespräch mit dem Passagier: Intercom-Taste halten, Frage sprechen, loslassen. Der Tracker erkennt die Frage mit deinem Stimmen-Schlüssel, der Pax antwortet. Aufgenommen wird nur, solange die Taste gedrückt ist. Am besten eine Taste wählen, die im Simulator nichts auslöst.</p>
+              <label class="toggle-row"><span><strong data-i18n="desk.intercom-aktiv">Intercom aktiv</strong></span><span class="toggle-control"><input id="paxTalkEnabled" type="checkbox"><span class="toggle-track" aria-hidden="true"></span></span></label>
+              <label><span data-i18n="desk.intercom-tasten">Intercom-Tasten</span></label>
+              <ul id="paxTalkBindings" class="radio-hold-bindings"></ul>
+              <button id="paxTalkLearn" type="button" class="secondary-button" data-i18n-initial>+ Intercom-Taste hinzufügen</button>
+              <label><span data-i18n="desk.mikrofon">Mikrofon</span><select id="paxTalkMic"><option value="" data-i18n="desk.windows-standardmikrofon">Windows-Standardmikrofon</option></select></label>
+              <div class="media-buttons">
+                <button id="paxTalkMicRefresh" type="button" class="secondary-button" data-i18n-initial>Mikrofone aktualisieren</button>
+                <button id="paxTalkTest" type="button" class="secondary-button" data-i18n-initial>Mikrofon testen</button>
+              </div>
+              <span id="paxTalkMeter" class="radio-hold-meter pax-talk-meter" aria-hidden="true"><span></span></span>
+              <p id="paxTalkTestStatus" class="subtle" role="status" data-i18n-initial>Test: 4 Sekunden sprechen, danach hörst du die Aufnahme und siehst, was der Tracker verstanden hat.</p>
+              <p id="paxTalkStatus" class="form-message" role="status" data-i18n-initial>Intercom ist aus.</p>
+            </section>
             <section class="media-control" aria-label="Windows-Mediensteuerung" data-part="music" data-i18n-aria-label="desk.windows-mediensteuerung">
               <h3 data-part="none" data-i18n="desk.musik-windows-player">Musik / Windows-Player</h3>
               <p class="subtle" data-i18n="desk.spotify-oder-einen-anderen-windows-playe">Spotify oder einen anderen Windows-Player öffnen und dort anmelden.</p>
@@ -370,14 +386,6 @@
                 <button id="radioHoldResumeNow" type="button" class="secondary-button" disabled data-i18n-initial>Jetzt fortsetzen</button>
               </div>
               <p id="radioHoldStatus" class="form-message" role="status" data-i18n-initial>Funk-Pause ist aus.</p>
-            </section>
-            <section class="media-control radio-hold pax-talk" aria-label="Intercom" data-part="radio" data-i18n-aria-label="desk.intercom">
-              <h3 data-part="none" data-i18n="desk.intercom">Intercom</h3>
-              <p class="subtle" data-i18n="desk.intercom-info">Gespräch mit dem Passagier: Intercom-Taste halten, Frage sprechen, loslassen. Der Tracker erkennt die Frage mit deinem Stimmen-Schlüssel, der Pax antwortet. Aufgenommen wird nur, solange die Taste gedrückt ist. Am besten eine Taste wählen, die im Simulator nichts auslöst.</p>
-              <label class="toggle-row"><span><strong data-i18n="desk.intercom-aktiv">Intercom aktiv</strong></span><span class="toggle-control"><input id="paxTalkEnabled" type="checkbox"><span class="toggle-track" aria-hidden="true"></span></span></label>
-              <ul id="paxTalkBindings" class="radio-hold-bindings"></ul>
-              <button id="paxTalkLearn" type="button" class="secondary-button" data-i18n-initial>+ Intercom-Taste hinzufügen</button>
-              <p id="paxTalkStatus" class="form-message" role="status" data-i18n-initial>Intercom ist aus.</p>
             </section>
           </section>
         </div>

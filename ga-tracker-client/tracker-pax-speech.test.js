@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const http=require('node:http');
 const speechCore=require('../mission-pax-speech-core.js');
 const {createPaxSpeech,wavInfo}=require('./tracker-pax-speech.js');
-const {createTrackerEfbHttpServer,createTrackerEfbHttpHello,TRACKER_PAX_SPEECH_PATH}=require('./tracker-efb-http-server.js');
+const {createTrackerEfbHttpServer,createTrackerEfbHttpHello,TRACKER_PAX_SPEECH_PATH,TRACKER_PAX_SPEECH_TEST_PATH}=require('./tracker-efb-http-server.js');
 const {createTrackerVoiceService}=require('./tracker-voice-service.js');
 
 function wav(ms,rate=16000){
@@ -127,4 +127,29 @@ test('speech endpoint needs the desktop control token and passes the raw recordi
  assert.equal(received[0].length,wav(500).length);
  const big=await post(address,TRACKER_PAX_SPEECH_PATH,Buffer.alloc(700*1024),{'X-GA-Tracker-Desktop-Control':'speech-test-token'});
  assert.equal(big.statusCode,413);
+});
+
+test('microphone test only recognises and previews the mapping, never submits, works without a mission',async()=>{
+ const submitted=[];
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Wie lange noch?'})},
+  getActiveRun:()=>null,getExecutionView:()=>({allowedActions:[],paxFreeQuestion:false}),submitIntent:async r=>{submitted.push(r);return {ok:true};}});
+ const result=await speech.handle(wav(1000),{test:true});
+ assert.equal(result.ok,true);assert.equal(result.test,true);assert.equal(result.transcript,'Wie lange noch?');assert.equal(result.intent,null);
+ assert.equal(submitted.length,0);
+ const inFlight=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Wie lange noch?'})},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:['pax_eta']}),submitIntent:async r=>{submitted.push(r);return {ok:true};}});
+ assert.equal((await inFlight.handle(wav(1000),{test:true})).intent,'pax_eta');
+ assert.equal(submitted.length,0,'the test never asks the passenger');
+});
+
+test('speech test endpoint passes the test flag',async t=>{
+ const seen=[];
+ const server=createTrackerEfbHttpServer({host:'127.0.0.1',port:0,hello:createTrackerEfbHttpHello({trackerVersion:'v672',trackerVersionCode:672,runtimeChannel:'alpha',id:'hello-speech-test-2',timestamp:1}),
+  desktopControlToken:'speech-test-token',paxSpeech:async (audio,options)=>{seen.push(options);return {ok:true,test:options.test};}});
+ t.after(()=>server.stop());
+ const address=await server.start();
+ assert.equal((await post(address,TRACKER_PAX_SPEECH_TEST_PATH,wav(500))).statusCode,403);
+ await post(address,TRACKER_PAX_SPEECH_TEST_PATH,wav(500),{'X-GA-Tracker-Desktop-Control':'speech-test-token'});
+ await post(address,TRACKER_PAX_SPEECH_PATH,wav(500),{'X-GA-Tracker-Desktop-Control':'speech-test-token'});
+ assert.deepEqual(seen,[{test:true},{test:false}]);
 });

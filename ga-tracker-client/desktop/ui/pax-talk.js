@@ -5,15 +5,16 @@
   // geht als WAV (16 kHz mono) an den Tracker, der erkennt und die Frage stellt.
   // Das Mikrofon bleibt nach der letzten Frage eine Minute offen, damit der
   // Anfang der naechsten Frage nicht verloren geht, und wird dann geschlossen.
+  // Mikrofon-Test: 4 s aufnehmen, vorspielen, Erkennung zeigen (ohne Frage an den Pax).
   const _dT = text => (window.gaDesktopT ? window.gaDesktopT(text) : window.GAI18n ? window.GAI18n.phrase(text) : text);
   const api = window.trackerDesktop;
   const $ = id => document.getElementById(id);
   if (!api || !api.setPaxTalk || !$('paxTalkEnabled')) return;
 
-  const TARGET_RATE = 16000, MAX_SECONDS = 15, MIN_MS = 400, MIC_IDLE_MS = 60000;
-  let settings = null, learning = false, message = '', busy = false;
-  let stream = null, context = null, source = null, processor = null, idleTimer = null;
-  let recording = false, startedAt = 0, chunks = [], frames = 0;
+  const TARGET_RATE = 16000, MAX_SECONDS = 15, MIN_MS = 400, MIC_IDLE_MS = 60000, TEST_MS = 4000;
+  let settings = null, learning = false, message = '', busy = false, testing = false, testMessage = '';
+  let stream = null, context = null, source = null, processor = null, idleTimer = null, openedFor = null;
+  let recording = false, startedAt = 0, chunks = [], frames = 0, level = 0, meterTimer = null;
 
   const ERRORS = {
     nothing_heard: 'Nichts verstanden. Bitte nochmal deutlicher.',
@@ -28,10 +29,24 @@
     tracker_not_running: 'Tracker ist nicht gestartet.',
     tracker_too_old: 'Der Tracker kennt das Intercom noch nicht (Update nötig).',
     mission_intent_not_allowed: 'Diese Frage ist gerade nicht möglich.',
-    mic_denied: 'Kein Zugriff aufs Mikrofon.'
+    mic_denied: 'Kein Zugriff aufs Mikrofon.',
+    mic_missing: 'Das gewählte Mikrofon wurde nicht gefunden. Windows-Standardmikrofon wird verwendet.'
   };
   const errorText = code => _dT(ERRORS[code] || 'Frage konnte nicht gestellt werden.');
+  const TEST_TARGETS = {
+    pax_eta: 'Wie lange noch?', pax_wellbeing: 'Wohlbefinden', pax_cargo: 'Ladung', pax_weather: 'Wetter',
+    pax_flight_mood: 'Wie gefällt dir der Flug?', pax_destination_plans: 'Was hast du am Ziel vor?',
+    pax_flight_review: 'Wie war der Flug?', training_repeat_instruction: 'Anweisung wiederholen', pax_free_question: 'Freie Frage'
+  };
 
+  function renderMeter() {
+    const bar = $('paxTalkMeter');
+    if (!bar) return;
+    // Wahrnehmungsnahe Skala wie bei der Funk-Pause: 0,001 (-60 dB) .. 1 (0 dB).
+    const percent = level <= 0.001 ? 0 : Math.min(100, Math.max(0, (Math.log10(level) + 3) / 3 * 100));
+    bar.firstChild.style.width = percent + '%';
+    bar.hidden = !(recording || testing);
+  }
   function render() {
     if (settings) {
       if (document.activeElement !== $('paxTalkEnabled')) $('paxTalkEnabled').checked = settings.enabled;
@@ -51,12 +66,42 @@
         item.append(label, remove); list.append(item);
       });
       if (!settings.bindings.length) { const empty = document.createElement('li'); empty.className = 'empty'; empty.textContent = _dT('Noch keine Eingabe belegt.'); list.append(empty); }
+      const mic = $('paxTalkMic');
+      if (document.activeElement !== mic && mic.value !== (settings.micDeviceId || '')) {
+        if (settings.micDeviceId && ![...mic.options].some(option => option.value === settings.micDeviceId)) mic.append(new Option(_dT('Gespeichertes Mikrofon'), settings.micDeviceId));
+        mic.value = settings.micDeviceId || '';
+      }
     }
     $('paxTalkLearn').disabled = learning || (settings && settings.bindings.length >= 4);
     $('paxTalkLearn').textContent = _dT(learning ? 'Warte auf Button …' : '+ Intercom-Taste hinzufügen');
+    $('paxTalkTest').disabled = testing || recording || busy;
+    $('paxTalkTest').textContent = _dT(testing ? 'Test läuft – bitte sprechen …' : 'Mikrofon testen');
+    if (testMessage) $('paxTalkTestStatus').textContent = testMessage;
     $('paxTalkStatus').textContent = message || _dT(recording ? 'Höre zu …' : busy ? 'Erkenne …'
       : !settings || !settings.enabled ? 'Intercom ist aus.' : settings.bindings.length ? 'Bereit: Intercom-Taste halten und sprechen.' : 'Bitte zuerst eine Intercom-Taste hinzufügen.');
     $('paxTalkStatus').classList.toggle('active', recording);
+    renderMeter();
+  }
+
+  // Mikrofonliste; Namen gibt Windows erst nach einer Freigabe heraus (unlock).
+  async function refreshMics(unlock) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+      let devices = await navigator.mediaDevices.enumerateDevices();
+      if (unlock && devices.filter(device => device.kind === 'audioinput').every(device => !device.label)) {
+        const probe = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        probe.getTracks().forEach(track => track.stop());
+        devices = await navigator.mediaDevices.enumerateDevices();
+      }
+      const mic = $('paxTalkMic');
+      const chosen = settings ? settings.micDeviceId || '' : mic.value;
+      const inputs = devices.filter(device => device.kind === 'audioinput' && device.deviceId && device.deviceId !== 'default' && device.deviceId !== 'communications');
+      mic.replaceChildren(new Option(_dT('Windows-Standardmikrofon'), ''));
+      inputs.forEach((device, index) => mic.append(new Option(device.label || _dT('Mikrofon ') + (index + 1), device.deviceId)));
+      if (chosen && !inputs.some(device => device.deviceId === chosen)) mic.append(new Option(_dT('Gespeichertes Mikrofon (nicht verbunden)'), chosen));
+      mic.value = chosen;
+    } catch (_) { message = errorText('mic_denied'); }
+    render();
   }
 
   function closeMic() {
@@ -64,29 +109,51 @@
     try { processor && processor.disconnect(); source && source.disconnect(); } catch (_) {}
     if (stream) stream.getTracks().forEach(track => track.stop());
     if (context) context.close().catch(() => {});
-    stream = context = source = processor = null;
+    stream = context = source = processor = null; openedFor = null; level = 0;
+  }
+  async function getStream(deviceId) {
+    const base = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    if (!deviceId) return navigator.mediaDevices.getUserMedia({ audio: base, video: false });
+    try { return await navigator.mediaDevices.getUserMedia({ audio: { ...base, deviceId: { exact: deviceId } }, video: false }); }
+    catch (error) {
+      if (error && (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')) {
+        message = errorText('mic_missing');
+        return navigator.mediaDevices.getUserMedia({ audio: base, video: false });
+      }
+      throw error;
+    }
   }
   async function openMic() {
     clearTimeout(idleTimer); idleTimer = null;
-    if (stream) return;
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+    const wanted = (settings && settings.micDeviceId) || '';
+    if (stream && openedFor === wanted) return;
+    if (stream) closeMic();
+    stream = await getStream(wanted);
+    openedFor = wanted;
     context = new AudioContext();
     source = context.createMediaStreamSource(stream);
     processor = context.createScriptProcessor(4096, 1, 1);
     processor.onaudioprocess = event => {
-      if (!recording) return;
+      if (!recording && !testing) return;
       const data = event.inputBuffer.getChannelData(0);
+      let peak = 0;
+      for (let i = 0; i < data.length; i++) { const value = Math.abs(data[i]); if (value > peak) peak = value; }
+      level = Math.max(peak, level * 0.6);
       chunks.push(new Float32Array(data)); frames += data.length;
-      if (frames > context.sampleRate * MAX_SECONDS) stop();
+      if (recording && frames > context.sampleRate * MAX_SECONDS) stop();
     };
     source.connect(processor); processor.connect(context.destination);
   }
 
   // Lineares Heruntertakten auf 16 kHz, 16 bit PCM, WAV-Kopf.
-  function encodeWav(sampleRate) {
+  function collect() {
     const input = new Float32Array(frames);
     let offset = 0;
     for (const chunk of chunks) { input.set(chunk, offset); offset += chunk.length; }
+    chunks = []; frames = 0;
+    return input;
+  }
+  function encodeWav(input, sampleRate) {
     const ratio = sampleRate / TARGET_RATE, length = Math.floor(input.length / ratio);
     const buffer = new ArrayBuffer(44 + length * 2), view = new DataView(buffer);
     const text = (at, value) => { for (let i = 0; i < value.length; i++) view.setUint8(at + i, value.charCodeAt(i)); };
@@ -100,21 +167,23 @@
     }
     return new Uint8Array(buffer);
   }
+  function startMeter() { clearInterval(meterTimer); meterTimer = setInterval(() => { level *= 0.85; renderMeter(); }, 80); }
+  function stopMeter() { clearInterval(meterTimer); meterTimer = null; level = 0; renderMeter(); }
 
   async function start() {
-    if (!settings || !settings.enabled || recording || busy) return;
-    message = ''; chunks = []; frames = 0; startedAt = Date.now(); recording = true; render();
+    if (!settings || !settings.enabled || recording || busy || testing) return;
+    message = ''; chunks = []; frames = 0; startedAt = Date.now(); recording = true; startMeter(); render();
     try { await openMic(); }
-    catch (_) { recording = false; message = errorText('mic_denied'); closeMic(); render(); }
+    catch (_) { recording = false; stopMeter(); message = errorText('mic_denied'); closeMic(); render(); }
   }
   async function stop() {
     if (!recording) return;
-    recording = false;
+    recording = false; stopMeter();
     const heldMs = Date.now() - startedAt, rate = context ? context.sampleRate : 48000;
     clearTimeout(idleTimer); idleTimer = setTimeout(closeMic, MIC_IDLE_MS);
     if (heldMs < MIN_MS || frames < rate * MIN_MS / 1000) { message = errorText('audio_too_short'); chunks = []; frames = 0; render(); return; }
-    const wav = encodeWav(rate);
-    chunks = []; frames = 0; busy = true; render();
+    const wav = encodeWav(collect(), rate);
+    busy = true; render();
     try {
       const result = await api.submitPaxSpeech(wav);
       message = result && result.ok
@@ -122,6 +191,42 @@
         : (result && result.transcript ? _dT('Gehört: ') + '„' + result.transcript + '“ – ' : '') + errorText(result && result.error);
     } catch (error) { message = errorText(''); }
     busy = false; render();
+  }
+
+  // Probe abspielen ueber das Standard-Ausgabegeraet (AudioContext, keine Blob-URL wegen CSP).
+  async function playBack(input, rate) {
+    const player = new AudioContext();
+    const buffer = player.createBuffer(1, input.length, rate);
+    buffer.copyToChannel(input, 0);
+    const node = player.createBufferSource();
+    node.buffer = buffer; node.connect(player.destination); node.start();
+    await new Promise(resolve => { node.onended = resolve; setTimeout(resolve, input.length / rate * 1000 + 500); });
+    player.close().catch(() => {});
+  }
+  async function runTest() {
+    if (testing || recording || busy) return;
+    testing = true; testMessage = _dT('Bitte jetzt 4 Sekunden sprechen, zum Beispiel „Wie lange noch?“'); chunks = []; frames = 0; startMeter(); render();
+    try { await openMic(); }
+    catch (_) { testing = false; stopMeter(); testMessage = errorText('mic_denied'); closeMic(); render(); return; }
+    await new Promise(resolve => setTimeout(resolve, TEST_MS));
+    const rate = context ? context.sampleRate : 48000;
+    let peak = 0;
+    const input = collect();
+    for (let i = 0; i < input.length; i++) peak = Math.max(peak, Math.abs(input[i]));
+    testing = false; stopMeter();
+    clearTimeout(idleTimer); idleTimer = setTimeout(closeMic, MIC_IDLE_MS);
+    if (peak < 0.02) { testMessage = _dT('Fast nichts zu hören. Richtiges Mikrofon gewählt und nicht stummgeschaltet?'); render(); return; }
+    testMessage = _dT('Aufnahme wird abgespielt …'); render();
+    await playBack(input, rate).catch(() => {});
+    testMessage = _dT('Erkenne …'); render();
+    try {
+      const result = await api.testPaxSpeech(encodeWav(input, rate));
+      if (result && result.ok) {
+        const target = result.intent ? _dT(TEST_TARGETS[result.intent] || 'Frage') : _dT('keine passende Frage gerade');
+        testMessage = _dT('Verstanden: ') + '„' + result.transcript + '“ → ' + target;
+      } else testMessage = (result && result.transcript ? _dT('Verstanden: ') + '„' + result.transcript + '“ – ' : '') + errorText(result && result.error);
+    } catch (_) { testMessage = errorText(''); }
+    render();
   }
 
   async function save(patch) {
@@ -133,6 +238,9 @@
     render();
   }
   $('paxTalkEnabled').onchange = () => save({ enabled: $('paxTalkEnabled').checked });
+  $('paxTalkMic').onchange = () => { closeMic(); save({ micDeviceId: $('paxTalkMic').value }); };
+  $('paxTalkMicRefresh').onclick = () => { message = ''; refreshMics(true); };
+  $('paxTalkTest').onclick = () => runTest();
   $('paxTalkLearn').onclick = async () => {
     learning = true; message = ''; render();
     try {
@@ -143,8 +251,9 @@
     learning = false; render();
   };
   api.onPaxTalkRecord(state => { if (state && state.active) start(); else stop(); });
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => refreshMics(false));
   window.addEventListener('pagehide', closeMic);
-  if (window.GAI18n) window.GAI18n.onChange(render);
-  api.getState().then(state => { settings = (state.settings && state.settings.paxTalk) || null; render(); }).catch(() => {});
+  if (window.GAI18n) window.GAI18n.onChange(() => { refreshMics(false); render(); });
+  api.getState().then(state => { settings = (state.settings && state.settings.paxTalk) || null; refreshMics(false); }).catch(() => {});
   if (api.onStateChanged) api.onStateChanged(state => { if (state && state.settings && state.settings.paxTalk) { settings = state.settings.paxTalk; render(); } });
 })();

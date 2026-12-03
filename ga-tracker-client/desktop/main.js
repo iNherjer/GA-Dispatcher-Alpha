@@ -528,9 +528,20 @@ function registerIpc() {
     return { ok: true, settings };
   });
   ipcMain.handle('settings:set-pax-talk', (_event, payload) => {
-    const settings = configStore.setPaxTalk({ enabled: payload?.enabled === true });
+    const patch = {};
+    if (typeof payload?.enabled === 'boolean') patch.enabled = payload.enabled;
+    if (typeof payload?.micDeviceId === 'string') patch.micDeviceId = payload.micDeviceId;
+    const settings = configStore.setPaxTalk(patch);
     configurePaxTalk(settings); broadcastState();
     return { ok: true, settings };
+  });
+  // Mikrofon-Test: nur Erkennung, der Tracker stellt keine Frage.
+  ipcMain.handle('pax-talk:test', async (_event, bytes) => {
+    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_PAX_SPEECH_BYTES) return { ok: false, error: 'audio_invalid' };
+    if (!trackerProcess) return { ok: false, error: 'tracker_not_running' };
+    const result = await trackerProcess.paxSpeech(Buffer.from(bytes), { test: true });
+    radioHoldLog(`INTERCOM TEST status=${result?.ok ? 'ok' : (result?.error || 'failed')} bytes=${bytes.length}`);
+    return result;
   });
   ipcMain.handle('pax-talk:state', () => ({ input: paxTalkInput.publicState() }));
   // Aufnahme aus dem Fenster: nur rohe Bytes, Groesse begrenzt; der Inhalt wird nie geloggt.

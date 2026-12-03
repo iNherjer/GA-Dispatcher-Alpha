@@ -281,14 +281,14 @@ class TrackerProcess extends EventEmitter {
   }
 
   // Intercom (Pax-Gespraech E4): WAV an den Tracker, Antwort { ok, transcript, intent, error }.
-  paxSpeech(audio) {
+  paxSpeech(audio, { test = false } = {}) {
     if (!this.child || !this.desktopControlToken) return Promise.resolve({ ok: false, error: 'tracker_not_running' });
     const body = Buffer.isBuffer(audio) ? audio : audio instanceof Uint8Array ? Buffer.from(audio) : null;
     if (!body || !body.length) return Promise.resolve({ ok: false, error: 'audio_empty' });
     if (body.length > 640 * 1024) return Promise.resolve({ ok: false, error: 'audio_too_long' });
     return new Promise((resolve) => {
       const request = http.request({ host: '127.0.0.1', port: this.localControlPort || DEFAULT_EFB_HTTP_PORT,
-        path: '/api/v1/pax/speech', method: 'POST', headers: {
+        path: test ? '/api/v1/pax/speech-test' : '/api/v1/pax/speech', method: 'POST', headers: {
           'Content-Type': 'audio/wav', 'Content-Length': body.length, 'X-GA-Tracker-Desktop-Control': this.desktopControlToken
         } }, response => {
         const chunks = []; let length = 0;

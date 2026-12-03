@@ -6033,7 +6033,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
             : Promise.resolve({ ok: false, error: 'mission_execution_authority_not_enabled' })),
           log: debugLog
         });
-        return audio => paxSpeech.handle(audio);
+        return (audio, options) => paxSpeech.handle(audio, options);
       })(),
       shutdown: () => shutdownTracker('desktop-stop'),
       log: debugLog

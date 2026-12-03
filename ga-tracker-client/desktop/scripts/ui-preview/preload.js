@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('trackerDesktop', {
   removePaxTalkButton: () => ok({ settings: structuredClone(state.settings.paxTalk) }),
   setPaxTalk: (patch) => { Object.assign(state.settings.paxTalk, patch); push(); return ok({ settings: structuredClone(state.settings.paxTalk) }); },
   getPaxTalkState: () => ok({ input: { supported: false, connected: null, pressed: false } }),
+  testPaxSpeech: () => ok({ ok: true, test: true, transcript: 'Wie lange noch?', intent: 'pax_eta' }),
   submitPaxSpeech: () => ok({ ok: false, error: 'tracker_not_running' }),
   onPaxTalkRecord: () => () => {},
   setRadioHold: (patch) => { Object.assign(state.settings.radioHold, patch); push(); return ok({ settings: structuredClone(state.settings.radioHold) }); },

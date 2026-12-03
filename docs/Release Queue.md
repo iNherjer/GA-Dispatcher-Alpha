@@ -27,7 +27,11 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-_Keine offenen Einträge._
+### 2026-12-03 · Intercom: eigener Menüpunkt, Mikrofon-Auswahl und Mikrofon-Test – Desktop 1.7.3 + Tracker v672
+- Desktop: Intercom als eigene Seite links (nach „Stimmen & Warnungen“), kompakt direkt unter den Audio-Einstellungen; Mikrofon wählbar (gespeichert, Rückfall Windows-Standard), Pegelanzeige beim Sprechen, „Mikrofon testen“ (4 s aufnehmen, vorspielen, Erkennung zeigen).
+- Tracker: `POST /api/v1/pax/speech-test` erkennt nur und zeigt, wohin die Frage ginge; stellt nie eine Frage (alter Tracker antwortet 404 → „Update nötig“).
+- Dateien: Desktop `ui/pax-talk.js`, `ui/index.html`, `ui/view.js`, `ui/i18n-en.js`, `lib/pax-talk.js`, `lib/tracker-process.js`, `main.js`, `preload.js`; Tracker `tracker-pax-speech.js`, `tracker-efb-http-server.js`, `tracker.js`.
+
 
 ## Ausgeliefert
 

@@ -15,6 +15,7 @@
     sound: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11',
     music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
     radio: 'M8 3v4M6 7h12v14H6zM9 11h6M9 15h.01M12 15h.01M15 15h.01',
+    mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M8 21h8',
     tablet: 'M5 3h14v18H5zM11 18h2',
     hangar: 'M3 21V9l9-5 9 5v12M7 21v-8h10v8M7 17h10',
     motion: 'M3 12h4l3-8 4 16 3-8h4',
@@ -40,6 +41,9 @@
     { id: 'audio', icon: 'sound', group: ['Ton', 'Sound'], title: ['Stimmen & Warnungen', 'Voices & warnings'], panels: ['voiceProviderSelect'],
       lead: ['Wo du Ansagen hörst, wie laut sie sind und welche du hören möchtest.', 'Where you hear announcements, how loud they are and which ones you want.'],
       info: ['Wähle als „PC-Ausgang“ das Gerät, das du beim Fliegen benutzt, zum Beispiel dein Headset. Die Einstellungen werden aktiv, sobald der Tracker läuft.', 'As “PC output”, choose the device you use while flying, for example your headset. The settings become active once the tracker is running.'] },
+    { id: 'intercom', icon: 'mic', title: ['Intercom', 'Intercom'], panels: ['voiceProviderSelect'],
+      lead: ['Sprich mit deinem Passagier: Taste halten, fragen, loslassen.', 'Talk to your passenger: hold the key, ask, release.'],
+      info: ['Braucht den KI-Schlüssel und den Alpha-Tracker ab v671. Wähle dein Headset-Mikrofon und mach einmal den Mikrofon-Test. Der Passagier antwortet auf Fragen wie „Wie lange noch?“, „Wie geht es dir?“ oder „Was ist das für ein See links?“.', 'Needs the AI key and the alpha tracker from v671. Choose your headset microphone and run the microphone test once. The passenger answers questions like “How long to go?”, “How are you?” or “What lake is that on the left?”.'] },
     { id: 'music', icon: 'music', title: ['Musik', 'Music'], panels: ['voiceProviderSelect'],
       lead: ['Musik im Cockpit, die bei Ansagen von selbst leiser wird.', 'Music in the cockpit that gets quieter by itself during announcements.'],
       info: ['Es wird dein normaler Musikplayer gesteuert, zum Beispiel Spotify. Öffne ihn und starte die Musik, dann erscheint er hier in der Liste.', 'This controls your normal music player, for example Spotify. Open it and start the music, then it appears in this list.'] },
@@ -88,6 +92,9 @@
     audioAirspaceVertical: ['Warnt auch, wenn über oder unter dir ein Luftraum beginnt.', 'Also warns when an airspace begins above or below you.'],
     audioTraffic: ['Warnt vor anderen Flugzeugen in der Nähe.', 'Warns about other aircraft nearby.'],
     mediaDuckFactor: ['So viel von der Musik bleibt während einer Ansage hörbar.', 'How much of the music stays audible during an announcement.'],
+    paxTalkLearn: ['Klicken und dann die Taste oder den Joystick-Knopf drücken, mit dem du den Passagier ansprechen willst.', 'Click, then press the key or joystick button you want to use to talk to the passenger.'],
+    paxTalkMic: ['Das Mikrofon, in das du beim Fliegen sprichst, meist das Headset. Fehlen Namen, „Mikrofone aktualisieren“ drücken.', 'The microphone you speak into while flying, usually the headset. If names are missing, press “Refresh microphones”.'],
+    paxTalkTest: ['Nimmt 4 Sekunden auf, spielt sie dir vor und zeigt, was der Tracker verstanden hat. Es wird keine Frage an den Passagier gestellt.', 'Records 4 seconds, plays them back and shows what the tracker understood. No question is asked to the passenger.'],
     radioHoldLearn: ['Klicken und dann den Sprech-Knopf am Joystick oder auf der Tastatur drücken.', 'Click, then press the talk button on your joystick or keyboard.'],
     radioHoldDetectEnabled: ['Für Programme wie Discord: Spricht dort jemand, pausieren die Ansagen.', 'For programs like Discord: when someone talks there, announcements pause.'],
     radioHoldResume: ['Zeit nach dem Loslassen des Knopfs. So hörst du noch die Antwort im Funk.', 'Time after releasing the button, so you can still hear the radio reply.'],
@@ -148,6 +155,7 @@
     if (id === 'bridge') return state?.bridge?.installed ? (state.bridge.updateAvailable ? 'todo' : 'ok') : '';
     if (id === 'autostart') return state?.autostart?.enabled ? 'ok' : '';
     if (id === 'radio') return settings.radioHold?.enabled ? 'ok' : '';
+    if (id === 'intercom') return settings.paxTalk?.enabled ? (settings.paxTalk.bindings?.length ? 'ok' : 'todo') : '';
     if (id === 'fleet') return state?.wiliFleet?.enabled ? (state.wiliFleet.phase === 'error' ? 'todo' : 'ok') : '';
     if (id === 'updates') return [state?.update?.phase, state?.desktopUpdate?.phase].some((phase) => ['choice-required', 'ready', 'error'].includes(phase)
       && !(phase === 'ready' && state?.desktopUpdate?.phase !== 'ready')) ? 'todo' : '';
