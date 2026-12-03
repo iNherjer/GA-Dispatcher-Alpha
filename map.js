@@ -6085,6 +6085,11 @@ const OPEN_TOPO_PRIMARY_TIMEOUT_MS = 4500;
 const OPEN_TOPO_BACKUP_TIMEOUT_MS = 7000;
 // Hard limit per load attempt; afterwards the tile counts as failed and is retried later.
 const OPEN_TOPO_TILE_DEADLINE_MS = 25000;
+// When the primary servers stop answering, every tile would wait the primary timeout
+// before the backup is asked. After a few failures in a row the backup is used directly
+// for a while; then a single tile tries the primary again.
+const OPEN_TOPO_BYPASS_AFTER_FAILURES = 3;
+const OPEN_TOPO_BYPASS_MS = 5 * 60 * 1000;
 const OPENAIP_DATA_MODE_STORAGE_KEY = 'ga_aviation_data_mode_v3';
 const OPENAIP_LEGACY_DATA_MODE_STORAGE_KEY = 'ga_openaip_data_mode';
 const OPENAIP_DATA_MODE_HOSTED = 'hosted';
@@ -6125,8 +6130,37 @@ const openTopoTileState = {
     primaryTimeouts: 0,
     fallbackRequests: 0,
     fallbackLoaded: 0,
-    fallbackErrors: 0
+    fallbackErrors: 0,
+    directBackupRequests: 0,
+    primaryFailureStreak: 0,
+    bypassUntil: 0,
+    bypassCount: 0,
+    probeActive: false
 };
+
+function noteOpenTopoPrimaryResult(ok) {
+    openTopoTileState.probeActive = false;
+    if (ok) {
+        openTopoTileState.primaryFailureStreak = 0;
+        openTopoTileState.bypassUntil = 0;
+        return;
+    }
+    openTopoTileState.primaryFailureStreak += 1;
+    if (openTopoTileState.primaryFailureStreak >= OPEN_TOPO_BYPASS_AFTER_FAILURES
+        && Date.now() >= openTopoTileState.bypassUntil) {
+        openTopoTileState.bypassUntil = Date.now() + OPEN_TOPO_BYPASS_MS;
+        openTopoTileState.bypassCount += 1;
+    }
+}
+
+function openTopoUseBackupDirect() {
+    if (openTopoTileState.primaryFailureStreak < OPEN_TOPO_BYPASS_AFTER_FAILURES) return false;
+    if (Date.now() < openTopoTileState.bypassUntil) return true;
+    // Bypass expired: let exactly one tile probe the primary, the rest stay on the backup.
+    if (openTopoTileState.probeActive) return true;
+    openTopoTileState.probeActive = true;
+    return false;
+}
 const openAipOverlayRenderState = {
     airspaceKey: '',
     airspaceToken: '',
@@ -8356,6 +8390,7 @@ function createResilientOpenTopoLayer(options = {}) {
                     backupStarted = true;
                     if (reason === 'timeout') openTopoTileState.primaryTimeouts += 1;
                     else openTopoTileState.primaryErrors += 1;
+                    noteOpenTopoPrimaryResult(false);
                     openTopoTileState.fallbackRequests += 1;
                     backupImg = new Image();
                     if (crossOrigin !== null) backupImg.crossOrigin = crossOrigin;
@@ -8383,7 +8418,33 @@ function createResilientOpenTopoLayer(options = {}) {
                     backupImg.src = backupUrl;
                 };
 
-                tile.onload = () => finish(null, 'primary');
+                deadlineTimer = setTimeout(
+                    () => finish(new Error('opentopo_tile_deadline')),
+                    OPEN_TOPO_TILE_DEADLINE_MS
+                );
+                if (openTopoUseBackupDirect()) {
+                    // Primary is known to be down: ask the backup first, the primary
+                    // only if the backup fails for this tile.
+                    openTopoTileState.directBackupRequests += 1;
+                    tile.dataset.gaTopoSource = 'backup';
+                    tile.onload = () => finish(null, 'backup');
+                    tile.onerror = () => {
+                        if (settled || thisRun !== run) return;
+                        tile.dataset.gaTopoSource = 'primary';
+                        tile.onload = () => {
+                            noteOpenTopoPrimaryResult(true);
+                            finish(null, 'primary');
+                        };
+                        tile.onerror = () => finish(new Error('opentopo_tile_failed'));
+                        tile.src = primaryUrl;
+                    };
+                    tile.src = backupUrl;
+                    return;
+                }
+                tile.onload = () => {
+                    noteOpenTopoPrimaryResult(true);
+                    finish(null, 'primary');
+                };
                 tile.onerror = () => {
                     primaryFailed = true;
                     if (!backupStarted) startBackup('error');
@@ -8392,10 +8453,6 @@ function createResilientOpenTopoLayer(options = {}) {
                 tile.dataset.gaTopoSource = 'primary';
                 tile.src = primaryUrl;
                 primaryTimer = setTimeout(() => startBackup('timeout'), OPEN_TOPO_PRIMARY_TIMEOUT_MS);
-                deadlineTimer = setTimeout(
-                    () => finish(new Error('opentopo_tile_deadline')),
-                    OPEN_TOPO_TILE_DEADLINE_MS
-                );
             };
 
             tile._gaRetryLoad = load;
