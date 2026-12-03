@@ -7269,7 +7269,10 @@ window.vpBuildWeatherDebugReport = function () {
   if (typeof window.getOpenTopoTileStatus === 'function') {
     try {
       var topoStatus = window.getOpenTopoTileStatus();
-      lines.push(`- OpenTopoMap Tiles: Primary ok/Fehler/Timeout ${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.primaryLoaded) || 0}/${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.primaryErrors) || 0}/${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.primaryTimeouts) || 0}` + ` | Backup Abruf/ok/Fehler ${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.fallbackRequests) || 0}/${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.fallbackLoaded) || 0}/${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.fallbackErrors) || 0}`);
+      lines.push(`- OpenTopoMap Tiles: Primary ok/Fehler/Timeout ${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.primaryLoaded) || 0}/${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.primaryErrors) || 0}/${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.primaryTimeouts) || 0}` + ` | Backup Abruf/ok/Fehler ${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.fallbackRequests) || 0}/${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.fallbackLoaded) || 0}/${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.fallbackErrors) || 0}` + ` | direkt Backup ${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.directBackupRequests) || 0}` + ` | Primary übersprungen ${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.bypassUntil) > Date.now() ? 'bis ' + new Date(topoStatus.bypassUntil).toLocaleTimeString('de-DE', {
+        hour: '2-digit',
+        minute: '2-digit'
+      }) : 'nein'} (${Number(topoStatus === null || topoStatus === void 0 ? void 0 : topoStatus.bypassCount) || 0}×)`);
     } catch (_) {}
   }
   if (typeof window.getGaTileRetryStatus === 'function') {

@@ -79,3 +79,16 @@ test('PAX button reopens the last confirmed APT or POI message and holds the all
   assert.equal(panel.hidden,true); assert.equal(h.nodes.get('paxVoiceText').textContent,'Noch keine Nachricht.');
   h.context.renderPaxWidget(null);assert.equal(h.nodes.get('paxVoiceWidget').hidden,true);
 });
+
+test('EFB renders the tracker pax menu list in its order and hides the fixed buttons', () => {
+  const h = harness();
+  const menu = [{ id: 'pax_eta', kind: 'question', label: 'Wie lange noch?' }, { id: 'fire_position', kind: 'command', label: 'Brandposition melden' }];
+  h.context.renderMissionToolbar({ control: { recipe: 'apt', phase: 'active', allowedActions: ['pax_eta', 'fire_position'], paxMenu: menu } });
+  const container = h.nodes.get('paxMissionActionMenu') || h.nodes.get('mapMissionToggleBtn').parentNode;
+  const visible = container.children.filter(child => child.style.display === 'inline-flex').map(child => child.textContent);
+  assert.deepEqual(visible, ['Wie lange noch?', 'Brandposition melden']);
+  visible.length && container.children.find(child => child.textContent === 'Brandposition melden').onclick({ stopPropagation() {} });
+  assert.deepEqual(h.calls.map(call => call.intent), ['fire_position']);
+  h.context.renderMissionToolbar({ control: { recipe: 'apt', phase: 'active', allowedActions: [], paxMenu: [] } });
+  assert.equal(container.children.filter(child => child.style.display === 'inline-flex').length, 0);
+});

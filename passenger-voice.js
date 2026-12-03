@@ -3551,6 +3551,31 @@ function _cargoMissionSpeaker(kind = 'boarding') {
     };
 }
 
+// Pax-Gespraechsfragen aus dem Tracker-Katalog (docs/Pax Conversation Plan.md, E1).
+// Die festen Knoepfe oben bleiben; hier kommen nur die neuen Fragen dazu.
+const _PAX_CONVERSATION_INTENTS = ['pax_eta', 'pax_flight_mood', 'pax_destination_plans', 'pax_flight_review'];
+function _renderTrackerPaxConversation(menu, paxMenu) {
+    const entries = Array.isArray(paxMenu) ? paxMenu.filter(entry => _PAX_CONVERSATION_INTENTS.includes(entry?.id)) : [];
+    const shown = new Set(entries.map(entry => entry.id));
+    menu.querySelectorAll('[data-pax-conversation]').forEach(button => {
+        if (!shown.has(button.dataset.paxConversation)) button.remove();
+    });
+    entries.forEach(entry => {
+        let button = menu.querySelector(`[data-pax-conversation="${entry.id}"]`);
+        if (!button) {
+            button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pax-fire-btn pax-mission-action-btn';
+            button.dataset.paxConversation = entry.id;
+            button.addEventListener('click', () => window.gaTrackerExecutionSubmitIntent?.(entry.id));
+            menu.appendChild(button);
+        }
+        button.textContent = _paxUiPhrase(String(entry.label || entry.id));
+        button.style.display = 'block';
+        button.disabled = window.gaMissionControlIntentPending === true;
+    });
+}
+
 function _refreshMissionActionMenu() {
     const menu = document.getElementById('paxMissionActionMenu');
     if (!menu) return;
@@ -3590,7 +3615,9 @@ function _refreshMissionActionMenu() {
         setVisible('paxAptWellbeingBtn', allowed.includes('pax_wellbeing'));
         setVisible('paxCargoConditionBtn', allowed.includes('pax_cargo'));
         setVisible('paxWeatherReactionBtn', allowed.includes('pax_weather'));
+        _renderTrackerPaxConversation(menu, window.gaTrackerExecutionControl?.paxMenu);
     } else {
+        _renderTrackerPaxConversation(menu, null);
         setVisible('paxAptWellbeingBtn', !isPoi && hasPax);
         setVisible('paxCargoConditionBtn', !isPoi && (cargoFocus || !!_activeCargoText()));
         setVisible('paxWeatherReactionBtn', hasPax || cargoFocus);

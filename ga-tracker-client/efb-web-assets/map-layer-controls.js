@@ -295,14 +295,24 @@ var GA_SAT_PRODUCTS = {
   clouds: {
     workspace: 'msg_fes',
     layer: 'clm',
-    maxNativeZoom: 6
+    maxNativeZoom: 6,
+    stepMin: 15
   },
   infrared: {
     workspace: 'mtg_fd',
     layer: 'ir105_hrfi',
-    maxNativeZoom: 7
+    maxNativeZoom: 7,
+    stepMin: 10
   }
 };
+// Tiles without a time are cached by the browser for up to 7 days (EUMETView
+// sends max-age=604800), so a failed time lookup must still request a dated
+// frame. The server snaps to the nearest existing image.
+function gaSatelliteFallbackStamp(product) {
+  var now = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : Date.now();
+  var step = product.stepMin * 60000;
+  return new Date(Math.floor((now - 30 * 60000) / step) * step).toISOString().replace('.000Z', 'Z');
+}
 function createMapSatelliteOverlay(map, pane, onChange) {
   var enabled = localStorage.getItem('ga_satellite_clouds_enabled') === 'true';
   var mode = localStorage.getItem('ga_satellite_clouds_mode') === 'infrared' ? 'infrared' : 'clouds';
@@ -415,7 +425,7 @@ function createMapSatelliteOverlay(map, pane, onChange) {
   }
   function _refresh2() {
     _refresh2 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee2() {
-      var product, layerName, controller, timeout, url, fetchMetadata, response, data, xml, entry, nextDimension, stamp, _t2, _t3;
+      var product, layerName, controller, timeout, estimated, url, fetchMetadata, response, data, xml, entry, nextDimension, stamp, _t2, _t3;
       return _regenerator().w(function (_context2) {
         while (1) switch (_context2.p = _context2.n) {
           case 0:
@@ -430,6 +440,7 @@ function createMapSatelliteOverlay(map, pane, onChange) {
             controller = window.gaProfileDataProvider ? window.gaProfileDataProvider.createAbortController() : new AbortController();
             timeout = setTimeout(() => controller.abort(), 12000);
             request = controller;
+            estimated = false;
             _context2.p = 2;
             url = GA_SAT_WMS + '/' + product.workspace + '/' + product.layer + '/wms?service=WMS&version=1.3.0&request=GetCapabilities';
             fetchMetadata = window.gaMapSatelliteFetch || fetch;
@@ -501,7 +512,10 @@ function createMapSatelliteOverlay(map, pane, onChange) {
             }
             return _context2.a(2);
           case 13:
-            if (!window.gaMapSatelliteTileUrl && (!layer || state === 'unavailable')) showFrame('');
+            if (!window.gaMapSatelliteTileUrl && (!layer || state === 'unavailable')) {
+              showFrame(gaSatelliteFallbackStamp(product));
+              estimated = true;
+            }
             if (!layer) state = 'unavailable';
             console.warn('[EUMETView]', _t3);
           case 14:
@@ -509,7 +523,7 @@ function createMapSatelliteOverlay(map, pane, onChange) {
             clearTimeout(timeout);
             if (request === controller) {
               request = null;
-              if (visible()) timer = setTimeout(refresh, time && state !== 'unavailable' ? GA_MAP_WEATHER_REFRESH_MS : GA_SAT_RETRY_MS);
+              if (visible()) timer = setTimeout(refresh, time && !estimated && state !== 'unavailable' ? GA_MAP_WEATHER_REFRESH_MS : GA_SAT_RETRY_MS);
               onChange();
             }
             return _context2.f(14);

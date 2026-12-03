@@ -4161,6 +4161,36 @@
     }
   }
 
+  var paxMenuButtons = {};
+  var paxMenuOrderKey = '';
+  function renderPaxMenu(menu, primaryButton) {
+    var shown = {};
+    var orderKey = menu ? menu.map(function(entry) { return entry && entry.id; }).join('|') : '';
+    var reorder = orderKey !== paxMenuOrderKey;
+    paxMenuOrderKey = orderKey;
+    var container = byId('paxMissionActionMenu') || (primaryButton && primaryButton.parentNode);
+    if (menu) {
+      for (var i = 0; i < 12; i++) { var legacy = byId('gaEfbPoiAction' + i); if (legacy) legacy.style.display = 'none'; }
+      menu.forEach(function(entry) {
+        if (!entry || typeof entry.id !== 'string' || !container) return;
+        var button = paxMenuButtons[entry.id];
+        if (!button) {
+          button = document.createElement('button'); button.type = 'button';
+          button.className = primaryButton ? primaryButton.className : '';
+          button.onclick = (function(intent) { return function(event) { event.stopPropagation(); requestMissionIntent(intent, {}); }; })(entry.id);
+          paxMenuButtons[entry.id] = button;
+        }
+        if (reorder || button.parentNode !== container) container.appendChild(button);
+        button.textContent = _hT(String(entry.label || entry.id));
+        button.setAttribute('data-pax-kind', entry.kind === 'command' ? 'command' : 'question');
+        button.style.display = 'inline-flex';
+        button.disabled = missionIntentPending;
+        shown[entry.id] = true;
+      });
+    }
+    Object.keys(paxMenuButtons).forEach(function(id) { if (!shown[id]) paxMenuButtons[id].style.display = 'none'; });
+  }
+
   function renderMissionToolbar(payload) {
     renderPaxWidget(payload);
     var model = missionToolbarProjection(payload);
@@ -4168,7 +4198,11 @@
     var cargoButton = byId('mapGroundCargoBtn');
     var resetButton = byId('mapMissionResetBtn');
     var poiControl = payload && payload.control;
-    ['poi_status', 'poi_orientation', 'pax_wellbeing', 'pax_cargo', 'pax_weather', 'poi_tell_more', 'fire_no_smoke', 'fire_smoke_visible', 'training_ready', 'training_abort', 'training_extra', 'poi_report_found'].forEach(function(intent, index) {
+    // Pax-Menue aus der Tracker-Liste (Katalog + Flugzustand); ohne Liste der
+    // bisherige feste Knopfsatz.
+    var paxMenu = poiControl && Object.prototype.toString.call(poiControl.paxMenu) === '[object Array]' ? poiControl.paxMenu : null;
+    renderPaxMenu(paxMenu, primaryButton);
+    if (!paxMenu) ['poi_status', 'poi_orientation', 'pax_wellbeing', 'pax_cargo', 'pax_weather', 'poi_tell_more', 'fire_no_smoke', 'fire_smoke_visible', 'training_ready', 'training_abort', 'training_extra', 'poi_report_found'].forEach(function(intent, index) {
       var id = 'gaEfbPoiAction' + index;
       var button = byId(id);
       if (!button && primaryButton && primaryButton.parentNode) {

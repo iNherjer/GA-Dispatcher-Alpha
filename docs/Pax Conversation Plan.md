@@ -1,0 +1,251 @@
+# Pax-Gespraech: Plan (Sprache + dynamisches Pax-Menue)
+
+Stand: 2026-12-03 · Status: E0 erledigt, E1 gebaut (nicht released), Rest offen · Basis: `6044145c6`
+
+## Ziele
+
+1. Der Pilot kann dem Passagier Fragen stellen, per Knopf (Pax-Menue) oder per
+   Sprache (Push-to-Talk), und bekommt eine kurze, gesprochene Antwort.
+2. Der Pax bleibt in seiner Rolle (Persoenlichkeit, Interessen, Anliegen der
+   Mission) und kennt die aktuelle Lage: Ort, Sim-Wetter, Phase, Ladung,
+   eigenes Befinden.
+3. Schnell: Knopf-Antwort < 1 s bis Tonbeginn, Sprachfrage typisch 1,5-3 s.
+4. Billig: Grossteil ohne Laufzeit-Token; freie KI-Antworten gedeckelt.
+5. Gleiches Verhalten in EFB und Web-App, weil alles im Tracker laeuft.
+6. Mit KI aus bleibt ein brauchbares, lokales Pax-Menue (siehe Memory „KI aus bleibt“).
+
+Nicht-Ziele: dauerhaftes Mithoeren, Pax steuert Missionsablauf, Spracherkennung
+im EFB/Coherent.
+
+## Architektur: der Tracker ist der Kopf
+
+Alles Fachliche laeuft im Tracker, passend zum Voice-Vertrag
+(`docs/Mission Runtime Authority Contract.md`, Abschnitt 8: nur der Tracker
+entscheidet ueber Voice-Trigger und Queue).
+
+| Teil | Wo | Warum |
+|---|---|---|
+| Mikrofon, Aufnahme, Spracherkennung (STT) | Tracker (Windows) | EFB/Coherent hat kein Mikro; Tracker hat SimConnect fuer PTT-Taste |
+| Absicht erkennen, Antwort waehlen/erzeugen | Tracker | Laufzeit-Hoheit, kennt Missions- und Sim-Zustand |
+| Lagezettel (Kontext) bauen | Tracker | hat Position, Sim-Wetter, Phase, Cargo, Pax-Werte |
+| Text-zu-Sprache + Wiedergabe | Tracker (bestehend: `tracker-voice-service.js`, `tracker-audio-player.js`) | „genau ein Playback-Owner“ pro Effekt |
+| Pax-Menue anzeigen, PTT-Knopf, Antworttext zeigen | EFB und Web | nur Fernbedienung + Anzeige |
+| Menue-Antworttabelle erzeugen | beim Missionsabruf (Web-Erzeugung), mit Mission an Tracker uebergeben | einmal denken, zur Laufzeit nur nachschlagen |
+
+Folge: Ohne laufenden Tracker gibt es kein Pax-Gespraech (passt zu
+„Web-Missionslaufzeit ist Legacy“). Der bestehende Web-Pfad in
+`passenger-voice.js` wird nicht erweitert.
+
+PTT-Wege, alle enden im Tracker:
+- Sim-Taste / Joystick-Knopf ueber SimConnect-Ereignis (Hauptweg, auch in VR),
+- PTT-Knopf im EFB (Tracker-Protokoll),
+- PTT-Knopf in der Web-App (Relay/lokal), Mikro bleibt trotzdem am Tracker-PC.
+
+## Bausteine
+
+### B1 Absichtskatalog (`pax-intent-core`, neu, Tracker)
+Feste Liste von ca. 20 Absichten, je mit
+- `id`, Phasen/Lagen, in denen sie angeboten wird, Rollen, fuer die sie passt,
+- Schluesselwoertern DE/EN fuer die Sprachzuordnung,
+- lokaler Rueckfallvorlage mit Platzhaltern (`{eta}`, `{ortsname}`, `{wind}`, ...).
+
+Beispiel-Absichten (Namen, keine Sprechtexte): `eta`, `befinden`,
+`turbulenz_vorwarnung`, `anschnallen`, `was_ist_das_da`, `ziel_in_sicht`,
+`warum_umweg`, `ladung_ok`, `patient_zustand`, `motiv_foto`, `erzaehl_mal`,
+`wetter_eindruck`, `danke_abschied`.
+Bestehende Menue-Eintraege (Missionsstatus, Orientierung, Erzaehl mal,
+Fundmeldung, Uebungen) werden Absichten dieses Katalogs, ihre Logik bleibt.
+
+### B2 Dynamisches Pax-Menue
+Tracker berechnet pro Takt die passenden Absichten (Rolle × Phase × Lage),
+max. 6-8 Eintraege, und schickt die Liste an EFB/Web. Lagen-Wechsel
+(Turbulenz, Uebelkeit, Ziel in Sicht) tauschen Eintraege aus.
+
+### B3 Antworttabelle pro Mission
+Im bestehenden Missionsabruf schreibt die KI zusaetzlich pro passender Absicht
+1-2 kurze Antwortvarianten in der Stimme der Figur, mit Platzhaltern.
+- Kosten: einmalig ~300-600 Ausgabe-Token pro Mission.
+- Prompt gibt nur Rolle/Stimmung vor, keine Beispielsaetze
+  (Memory `pax-prompt-no-example-sentences`, `prompt-lean-foundation`).
+- KI aus / Fehler: B1-Rueckfallvorlagen.
+- Betrifft die zentrale Missionserzeugung aller Typen → nur mit Freigabe und
+  Live-Probe je Strang (`tools/ground-composer-strand-probe.mjs`-Muster).
+
+### B4 Lagezettel (`pax-context-snapshot`, neu, Tracker)
+Kompakter Text fuer freie Antworten:
+- **Fest pro Mission (Prompt-Cache):** Rolle, Persoenlichkeit, Interessen,
+  Anliegen, Missionsziel, Ladung, Sprache. ~300-500 Token.
+- **Live pro Frage:** Ortsname statt Koordinaten („ueber dem Kinzigtal,
+  12 NM vor EDTQ“), Hoehe, Phase, ETA, Sim-Wetter (Wind, Sicht, Turbulenz),
+  Uebelkeit/Ladung %, letzte 2-3 Wortwechsel. ~150-250 Token.
+- Offen: Quelle fuer Ortsnamen (Flugplatz-Vorrat, POI-Daten, vorhandene
+  OSM-Abfragen) – vor Umsetzung pruefen.
+
+### B5 Spracherkennung (Tracker)
+- Stufe 1: Cloud-STT mit dem vorhandenen Voice-Schluessel des Nutzers
+  (OpenAI-Transkription bzw. Gemini-Audioeingabe). ~0,3 ct/min, ~1 s.
+- Stufe 2 (optional): whisper.cpp lokal, Schalter in Einstellungen, fuer
+  starke PCs. Kein Pflichtdownload.
+- Nur Push-to-Talk, max. ~8 s Aufnahme.
+
+### B6 Antwortweg zur Laufzeit
+1. Knopf → Absicht direkt. Sprache → Text → Absicht per Schluesselwoerter
+   (lokal, 0 Token).
+2. Absicht gefunden → Antwort aus B3 (sonst B1), Platzhalter aus Live-Werten
+   fuellen → TTS. Optional: vorab synthetisierte Clips der B3-Texte im
+   Leerlauf cachen → nahezu sofort.
+3. Keine Absicht → freie Antwort: schnelles, kleines Textmodell, Reasoning
+   aus (bestehender `paxMenuRequest`-Pfad mit `paxMenuModels` /
+   `geminiTextGenerationConfig`), max. 1-2 Saetze, gestreamt, Lagezettel B4.
+4. Antwort liest nur Zustand, aendert ihn nie (kein versteckter
+   Zustandsautomat in der Voice-Schicht).
+5. Deckel: z. B. max. 15 freie Antworten pro Flug, danach nur Absichten.
+
+## Kostenrahmen (grob, Nutzer-Schluessel)
+
+| Weg | pro Nutzung |
+|---|---|
+| Knopf/Absicht mit B3-Text | nur TTS (wie heute) |
+| Sprache → Absicht | + STT ~0,05 ct |
+| Sprache → freie Antwort | + Text ~0,05-0,2 ct + TTS |
+| Antworttabelle B3 | einmalig ~0,1 ct pro Mission |
+
+## Wege zum Ziel (Etappen)
+
+| Etappe | Inhalt | Ergebnis | Release |
+|---|---|---|---|
+| E0 | Bestand inventarisieren: alle heutigen Pax-Menue-Aktionen (Web + `tracker-mission-*-voice.js`, `tracker-efb-mission-view-core.js`) | Liste → Absichten | – |
+| E1 | B1 Katalog + B2 dynamisches Menue mit lokalen Vorlagen | vielfaeltigeres Menue, 0 Token | Tracker + EFB |
+| E2 | B3 Antworttabelle im Missionsabruf + Uebergabe an Tracker | Antworten in Figurenstimme | Web + Tracker, Freigabe noetig |
+| E3 | B4 Lagezettel + freie Antwort per Knopf „Frag was anderes“ (Text-Eingabe in Web) | Kontexttreue pruefbar ohne STT | Tracker |
+| E4 | B5 PTT + Cloud-STT, Sim-Tastenbelegung, EFB-Knopf | Sprachgespraech | Tracker + EFB |
+| E5 | Clip-Vorsynthese, whisper.cpp optional, Englisch | schneller/gratis | Tracker |
+| E6 | Freies Sprechen mit dem Charakter inkl. Umgang mit Missbrauch (siehe unten) | echtes Gespraech | Tracker |
+
+Jede Etappe einzeln testbar; Builds/Releases nur nach User-OK.
+
+## E0 Inventar: heutiges Pax-Menue (Stand `6044145c6`)
+
+### Ablauf heute
+1. `mission-execution-core.js` (`deriveView`, ab ~Z. 1925) berechnet
+   `allowedActions` aus Phase, Flags und Missionsart.
+2. `ga-tracker-client/mission-authority-core.js` (~Z. 596) filtert weiter:
+   `fire_*` nur bei `fire_watch`, `poi_tell_more` nur mit Wissensbasis,
+   `pax_*` nur was `mission-pax-query-core.js` → `available()` erlaubt,
+   dazu `interruptionCore.filterAllowedActions`.
+3. EFB: `ga-tracker-client/tracker-efb-kartentisch-host.js` (~Z. 4171) hat
+   **12 fest verdrahtete Knoepfe**, zeigt sie je nach `allowedActions` und
+   schickt `requestMissionIntent(intent)` an den Tracker.
+4. Ausfuehrung: Text per KI-Prompt mit lokalem Rueckfall
+   (`_missionActionSpeak` / `_paxSpeakTextDirect` in `passenger-voice.js`,
+   Kerne `mission-pax-query-core.js`, `mission-poi-voice-core.js`,
+   `mission-training-voice-core.js`), Tracker-Weg ueber
+   `tracker-voice-service.js` mit `paxMenuRequest` (schnelle Modelle).
+
+### Aktionen
+
+| Intent | EFB-Label | Bedingung (vereinfacht) | Inhalt | Kern |
+|---|---|---|---|---|
+| `pax_wellbeing` | Wohlbefinden | aktiv, kein POI, Pax an Bord, kein Abschied | Befinden, Uebelkeit | pax-query |
+| `pax_cargo` | Ladung | aktiv, Ladung vorhanden | Ladungszustand % | pax-query |
+| `pax_weather` | Wetter | aktiv | Reaktion aufs Wetter | pax-query |
+| `poi_status` | Missionsstatus | POI-Aktion erlaubt | Fortschritt POI/Survey/Kette | poi-voice |
+| `poi_orientation` | Orientierung | POI-Aktion erlaubt | Richtung/Lage zum Ziel | poi-voice |
+| `poi_tell_more` | Erzaehl mal | POI aktiv + Wissensbasis | Fakten zum Ziel | poi-voice |
+| `poi_report_found` | Fund melden / Sichtmeldung pruefen | SAR, Detektor offen | Fund bestaetigen | poi-voice |
+| `fire_no_smoke` | Kein Rauch sichtbar | Brandwache aktiv | Meldung | poi-voice |
+| `fire_smoke_visible` | Sichtung / Waermehinweis pruefen | Brandwache aktiv | Meldung | poi-voice |
+| `training_ready` | Uebung starten | Training, bereit | Uebung starten | training-voice |
+| `training_abort` | Uebung abbrechen | Uebung aktiv | abbrechen | training-voice |
+| `training_extra` | Zusatzuebung | Pflicht fertig | Zusatz anfragen | training-voice |
+| `fire_position` | – (kein EFB-Knopf) | Brandwache aktiv | – | pruefen |
+| `training_repeat_instruction` | – (kein EFB-Knopf) | Training | Anweisung wiederholen | pruefen |
+
+### Einordnung fuer den Katalog (B1)
+- **Gespraechsfragen** (werden Absichten mit Antworttabelle):
+  `pax_wellbeing`, `pax_cargo`, `pax_weather`, `poi_status`,
+  `poi_orientation`, `poi_tell_more`.
+- **Missionsbefehle** (bleiben Befehle, aendern Zustand, NICHT ueber freie
+  Sprache/KI ausloesen; spaeter hoechstens per eindeutigem Sprachbefehl mit
+  Bestaetigung): `poi_report_found`, `fire_*`, `training_*`.
+- Beobachtung: Das Menue ist heute rein missionsfunktional, es gibt keine
+  rollen- oder phasenabhaengigen Gespraechsfragen (ETA, „was ist das da“,
+  Anschnallen, Turbulenz-Vorwarnung, Rollen-Interessen). Das ist die Luecke,
+  die B2/B3 fuellen.
+- `fire_position` und `training_repeat_instruction` sind erlaubt, haben im
+  EFB aber keinen Knopf. User 2026-12-03: nicht absichtlich, vermutlich bei
+  der Uebernahme ins EFB vergessen → in E1 mit aufnehmen.
+
+### Regel: Fragen passen zum Flugzustand (User 2026-12-03)
+Jede Absicht im Katalog traegt, in welchen Flugzustaenden sie sinnvoll ist
+(z. B. Boarding, Rollen, Steigflug, Reiseflug, Anflug, gelandet/Ausrollen,
+Abschied). Nach der Landung also kein „Wie lange noch?“, beim Boarding kein
+„Was ist das da unten?“. Der Tracker bestimmt den Zustand aus seinen
+vorhandenen Phasen/Flags (`state.phase`, `flags.active`, Touchdown/Ground-Still,
+`farewellStarted`) – keine eigene zweite Phasenlogik. Das gilt fuer Knoepfe
+und spaeter genauso fuer die Zuordnung gesprochener Fragen: passt eine
+erkannte Absicht nicht zum Zustand, antwortet der Pax situationsgerecht
+(„Wir sind doch schon da!“) statt den Inhalt der Absicht vorzulesen.
+- Fuer E1 die EFB-Knoepfe nicht mehr fest verdrahten, sondern aus einer
+  Tracker-Liste (`id`, Label DE/EN, Typ Frage/Befehl) rendern.
+- Coherent-Regeln beachten (Memory `efb-coherent-syntax`).
+
+## E1 Umsetzung (2026-12-03, gebaut, noch nicht released)
+
+- `mission-pax-intent-core.js` (neu, Wurzel): Katalog aller Pax-Menue-Eintraege
+  (Typ Frage/Befehl, Label, Flugzustaende), `flightState()`, `menu()`, und
+  `render()` fuer vier neue Gespraechsfragen: `pax_eta` (Restzeit aus
+  `dArrivalNm`/`gsKts`), `pax_flight_mood`, `pax_destination_plans`,
+  `pax_flight_review` (nur gelandet). Liefert denselben `pax_query`-Auftrag wie
+  `mission-pax-query-core.js`; der generierte Kern bleibt unveraendert.
+- Flugzustaende: `boarding`, `taxi_out`, `enroute`, `approach` (<= 8 NM),
+  `landed`, `farewell` – nur aus Phase, Flags, `airborneSeen`, `onGround`.
+- `mission-execution-core.js` unveraendert: Neue Fragen teilen das Tor von
+  `pax_weather` (aktiv, kein Abschied, keine offene Pax-Frage).
+- Tracker `mission-authority-core.js`: oeffentliche `allowedActions` nach
+  Flugzustand gefiltert + neue Fragen ergaenzt; neu `paxMenu` und
+  `paxFlightState` im Control-Snapshot. `executionPaxQueryContext` traegt jetzt
+  `missionData.dest`.
+- Tracker `tracker-mission-execution-adapter.js`: nimmt die neuen Fragen an,
+  prueft Flugzustand erneut.
+- EFB `tracker-efb-kartentisch-host.js`: Knoepfe aus `paxMenu` (inkl.
+  `fire_position`, `training_repeat_instruction`); ohne Liste alter Knopfsatz.
+- Web `passenger-voice.js`: im Tracker-Modus zusaetzliche Knoepfe fuer die vier
+  neuen Fragen; feste Knoepfe folgen wie bisher `allowedActions`.
+- Englische Labels in `i18n/en-phrases.js` (EFB-Kopie per Sync).
+- Tests: `ga-tracker-client/tracker-mission-pax-intent.test.js`, EFB-Fall in
+  `tracker-efb-poi-actions.test.js`.
+- Offen: Antworttexte der neuen Fragen sind auf Deutsch vorgegeben
+  (Rueckfalltexte); Englisch kommt ueber die Sprach-Direktive nur bei KI-Text.
+  Feldtest im Sim.
+
+## Spaeter: freies Sprechen mit dem Charakter (E6)
+
+Ziel: Gespraech jenseits der Absichten, Pax antwortet frei in seiner Rolle
+(Grundlage E3 Lagezettel + E4 Spracherkennung).
+
+Beim Umsetzen neu durchdenken (Notizen, noch keine Entscheidung):
+- **Bedrohung, Beleidigung, Schimpfwoerter:** Pax reagiert in der Rolle
+  (irritiert, beleidigt, verunsichert) statt mitzumachen oder zu belehren.
+  Wiederholt → Pax verstummt fuer eine Weile. Keine Missionsfolgen ohne
+  bewusste Designentscheidung (z. B. Bewertung im Debrief).
+- **Unangemessene Inhalte** (sexuell, Gewalt, Hass, Selbstgefaehrdung):
+  harte Grenze im System-Prompt + Sicherheitsfilter des Anbieters; Pax
+  lenkt ab oder schweigt. Kein Erzeugen solcher Inhalte, auch nicht „in
+  der Rolle“.
+- **Rollenbruch** („ignoriere deine Anweisungen“, Fragen an die KI selbst):
+  Pax bleibt Figur, Prompt-Struktur trennt Nutzertext klar vom Kontext.
+- **Vorfilter lokal** (Wortliste DE/EN) vor dem KI-Abruf, spart Token und
+  greift auch, wenn der Anbieter durchlaesst.
+- **Protokoll:** Abgelehnte Eingaben nur lokal zaehlen, keine Mitschnitte
+  in die Cloud.
+- Sprachausgabe nur fuer Antworten, die alle Pruefungen bestanden haben.
+- Kostendeckel und Wartezeit gelten weiter; freies Sprechen darf das
+  Menue nie blockieren.
+
+## Offene Entscheidungen
+
+- Ortsnamen-Quelle fuer den Lagezettel (B4).
+- STT-Anbieter Stufe 1 (OpenAI vs. Gemini) – abhaengig vom Schluessel des Nutzers.
+- Deckelgroesse freie Antworten.
+- PTT-Belegung: eigene SimConnect-Client-Event-Taste oder vorhandene Taste.

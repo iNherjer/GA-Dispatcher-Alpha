@@ -1,6 +1,7 @@
 const bushPickupVoiceCore = require('../mission-bush-pickup-voice-core.js');
 const bushTaskCore = require('../mission-bush-task-core.js');
 const paxQueryCore = require('../mission-pax-query-core.js');
+const paxIntentCore = require('../mission-pax-intent-core.js');
 const { prepareAction: preparePoiAction } = require('./tracker-mission-poi-voice.js');
 'use strict';
 
@@ -422,7 +423,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if ((['confirm_unload','request_close'].includes(intent) || unloadingAtArrival)
           && !locationCore.resolveAptDestination(validated.snapshot.location,sample).atDestination) return errorResult('bush_target_required');
     }
+    // Neue Pax-Gespraechsfragen teilen das Tor der bestehenden Pax-Fragen.
+    const paxConversation = paxIntentCore.isConversationIntent(intent)
+      && validated.snapshot.view.allowedActions.includes('pax_weather');
     if (!(['close_cargo_window', 'open_cargo_window'].includes(intent) && !validated.snapshot.state.flags.closed)
+        && !paxConversation
         && !validated.snapshot.view.allowedActions.includes(intent)) {
       return errorResult('mission_intent_not_allowed_in_state', {
         activeRun: authorityManager.getActiveRun(),
@@ -862,6 +867,16 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         activeRun: authorityManager.getActiveRun(),
         view: snapshot.view
       });
+    }
+    if (paxIntentCore.isConversationIntent(intent)) {
+      const context = authorityManager.getExecutionPaxQueryContext?.() || {};
+      const telemetry = observations.latestTelemetry || {};
+      const flightState = paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {});
+      if (!paxIntentCore.fitsState(intent, flightState)) return errorResult('pax_query_not_available');
+      const cue = paxIntentCore.render(intent, context, { flightData: telemetry, destination: observations.latestDestination || {},
+        comfortSummary: observations.comfort?.summary || null });
+      if (!cue) return errorResult('pax_query_not_available');
+      return submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
     }
     if (['pax_wellbeing', 'pax_cargo', 'pax_weather'].includes(intent)) {
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};

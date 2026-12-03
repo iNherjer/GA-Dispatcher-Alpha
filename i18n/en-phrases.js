@@ -56,6 +56,18 @@
         "Übung neu starten": "Restart exercise",
         "Übung starten": "Start exercise",
 
+        // Pax menu catalog (mission-pax-intent-core.js), button labels only.
+        "Wie lange noch?": "How much longer?",
+        "Wie gefällt dir der Flug?": "How are you enjoying the flight?",
+        "Was hast du am Ziel vor?": "What are your plans at the destination?",
+        "Wie war der Flug?": "How was the flight?",
+        "Brandposition melden": "Report fire position",
+        "Zusatzübung": "Extra exercise",
+        "Kein Rauch sichtbar": "No smoke visible",
+        "Sichtung / Wärmehinweis prüfen": "Check sighting / heat signature",
+        "Fund melden": "Report find",
+        "Sichtmeldung prüfen": "Check sighting report",
+
         // POI status lines in the mission card (mission-poi-lifecycle-core.js). The left part
         // "Nächster Schritt" is joined by displayText ("Label: value").
         "Nächster Schritt": "Next step",

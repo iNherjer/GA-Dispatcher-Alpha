@@ -31,6 +31,13 @@ _Keine offenen Einträge._
 
 ## Ausgeliefert
 
+### 2026-12-03 · Pax-Menü aus dem Tracker, Fragen passend zum Flugzustand – Tracker v668 Alpha
+
+- **Artefakt:** Tracker-EXE mit EFB-Assets 66801 und Web-Cache v2594.
+- **Änderungen:** Pax-Menü-Katalog mit Flugzuständen, vier neue Gesprächsfragen, EFB-Knöpfe aus der Tracker-Liste inkl. Brandposition und Anweisung wiederholen.
+- **Im Feld prüfen:** Menü je Flugzustand, neue Fragen, Brand-/Trainingsknöpfe.
+- **Details:** [Tracker v668](Tracker-v668-Release.md).
+
 ### 2026-12-02 · METAR aus dem eigenen Vorrat, Ersatzmodelle, EFB-Hilfetexte – Tracker v667 Alpha
 
 - **Artefakt:** Tracker-EXE mit EFB-Assets 66701 und Web-Cache v2587.

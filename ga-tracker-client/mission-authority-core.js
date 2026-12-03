@@ -4,6 +4,7 @@ const aptTraining = require('./tracker-mission-apt-training.js');
 const poiVoiceAvailability = require('../mission-poi-voice-core.js');
 const followupCore = require('./tracker-mission-followup.js');
 const paxQueryCore = require('../mission-pax-query-core.js');
+const paxIntentCore = require('../mission-pax-intent-core.js');
 const poiLifecycleCore = require('../mission-poi-lifecycle-core.js');
 const crypto = require('crypto');
 const routeEditCore = require('../map-route-edit-core.js');
@@ -484,7 +485,22 @@ function executionComfortContext(run) {
 function executionPaxQueryContext(run) {
  const bundle=safeObject(run?.resumeBundle);
  const voice=bundle.executionPoiRecipe?.voiceContext || bundle.executionEffectPlan?.effects?.["voice.approach"]?.context || bundle.executionEffectPlan?.effects?.["voice.farewell"]?.context || {};
- return {...executionComfortContext(run), baseContext:voice.baseContext, toneHint:voice.toneHint, isPoi:run?.executionRecipe==='poi'};
+ const comfort=executionComfortContext(run);
+ const root=safeObject(bundle.missionState);
+ const md=safeObject(root.currentMissionData || root);
+ return {...comfort, missionData:{...safeObject(comfort.missionData), dest:cleanString(md.dest || md.destination, 120) || undefined},
+   baseContext:voice.baseContext, toneHint:voice.toneHint, isPoi:run?.executionRecipe==='poi'};
+}
+
+// Pax-Menue (docs/Pax Conversation Plan.md, E1): neue Gespraechsfragen teilen
+// das Tor der bestehenden Pax-Fragen; alle Fragen passen zum Flugzustand.
+function publicPaxActions(actions, run, state, runtime) {
+  const context = executionPaxQueryContext(run);
+  const flightState = paxIntentCore.flightState(state, runtime?.latestTelemetry || {}, runtime?.latestDestination || {});
+  const withConversation = actions.includes('pax_weather')
+    ? actions.concat(paxIntentCore.conversationAvailable(context).filter(action => !actions.includes(action)))
+    : actions;
+  return { flightState, allowedActions: withConversation.filter(action => paxIntentCore.fitsState(action, flightState)) };
 }
 
 function publicExecutionSnapshot(run) {
@@ -593,10 +609,14 @@ function publicExecutionSnapshot(run) {
       }))
     },
     interruption: interruptionCore.publicProjection(interruption, run.executionInterruptionHistory),
-    allowedActions: interruptionCore.filterAllowedActions(view.allowedActions.filter(action => (action.startsWith('fire_') ? poiRecipe?.taskDomain === 'fire_watch' : true)
-      && (action === 'poi_tell_more'
-      ? poiVoiceAvailability.knowledgeAvailable(run.resumeBundle?.executionPoiRecipe?.voiceContext, state.voice?.poiMemory, state.flags.active)
-      : !action.startsWith('pax_') || paxQueryCore.available(executionPaxQueryContext(run), runtime?.latestTelemetry || {}).includes(action))), interruption),
+    ...(() => {
+      const pax = publicPaxActions(interruptionCore.filterAllowedActions(view.allowedActions.filter(action => (action.startsWith('fire_') ? poiRecipe?.taskDomain === 'fire_watch' : true)
+        && (action === 'poi_tell_more'
+        ? poiVoiceAvailability.knowledgeAvailable(run.resumeBundle?.executionPoiRecipe?.voiceContext, state.voice?.poiMemory, state.flags.active)
+        : !action.startsWith('pax_') || paxQueryCore.available(executionPaxQueryContext(run), runtime?.latestTelemetry || {}).includes(action))), interruption), run, state, runtime);
+      return { allowedActions: pax.allowedActions, paxFlightState: pax.flightState,
+        paxMenu: paxIntentCore.menu(pax.allowedActions, pax.flightState, { sarSearch: !!(state.poiTask && poiRuntime.project(state.poiTask)?.sarSearch) }) };
+    })(),
     blockingReasons: view.blockingReasons.slice(),
     nextStep: view.nextStep
   };
