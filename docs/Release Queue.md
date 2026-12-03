@@ -27,14 +27,16 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-03 · Pax-Antworttabelle (E2)
-
-- **Dateien:** `ga-tracker-client/tracker-pax-answer-table.js` (neu), `tracker-mission-boarding-voice.js`, `tracker-voice-service.js`, `mission-pax-intent-core.js`.
-- **Änderung:** Der Tracker lässt beim ersten Sprachauftrag eines Laufs einmal kurze Antworten für die Gesprächsfragen (Wie lange noch, Flug gefallen, Pläne am Ziel, Wie war der Flug) schreiben; danach werden sie ohne Text-Abruf vertont.
-- **Doku beim Release:** Release-Doku mit Log-Zeilen `PAX_ANSWER_TABLE`/`PAX_ANSWER_TABLE_USED`.
-- **Im Feld prüfen:** Antwortzeit der Gesprächsfragen, Rollentreue, Englisch.
+_Keine offenen Einträge._
 
 ## Ausgeliefert
+
+### 2026-12-03 · Pax-Antworttabelle – Tracker v669 Alpha
+
+- **Artefakt:** Tracker-EXE mit EFB-Assets 66901 und Web-Cache v2596.
+- **Änderungen:** Antworttabelle für die Pax-Gesprächsfragen einmal pro Lauf, danach Vertonung ohne Text-Abruf.
+- **Im Feld prüfen:** `PAX_ANSWER_TABLE`-Log, Antwortzeit, Rollentreue, Englisch.
+- **Details:** [Tracker v669](Tracker-v669-Release.md).
 
 ### 2026-12-03 · Pax-Menü aus dem Tracker, Fragen passend zum Flugzustand – Tracker v668 Alpha
 
