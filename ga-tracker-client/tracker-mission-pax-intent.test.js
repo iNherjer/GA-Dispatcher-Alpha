@@ -76,3 +76,12 @@ test('free question prompt keeps role, sticks to facts and quotes the pilot',()=
  assert.equal(core.renderFreeQuestion('Hallo',{hasPassenger:true,baseContext:'x'},{},'boarding'),null);
  assert.equal(core.renderFreeQuestion('Hallo',{hasPassenger:true},{},'enroute').prompt,null,'no role context: fallback only');
 });
+
+test('every pax menu action and the free question pass the cockpit intent allowlist',async()=>{
+ const cockpit=require('./tracker-cockpit-control-core.js');
+ for(const entry of core.CATALOG)assert.ok(cockpit.MISSION_INTENTS.has(entry.id),entry.id);
+ assert.ok(cockpit.MISSION_INTENTS.has(core.FREE_QUESTION));
+ const control=cockpit.createTrackerCockpitControl({getMissionRun:()=>({missionId:'m',runId:'r',executionAuthority:'tracker'}),executeIntent:async r=>({ok:true,intent:r.intent})});
+ const result=await control.submitTrustedIntent({commandId:'c1',intent:'pax_weather',missionId:'m',runId:'r',expectedRevision:0},{clientId:'web-1',role:'web'});
+ assert.equal(result.ok,true,JSON.stringify(result));
+});

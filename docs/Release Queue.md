@@ -27,6 +27,12 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-03 · Pax-Aktionen in der Tracker-Freigabeliste (Fehlerbehebung)
+
+- **Dateien:** `ga-tracker-client/tracker-cockpit-control-core.js`.
+- **Änderung:** `pax_wellbeing`, `pax_cargo`, `pax_weather`, `poi_report_found`, `fire_position`, `fire_no_smoke`, `fire_smoke_visible` und die neuen Pax-Fragen wurden vom Tracker mit `mission_intent_not_allowed` abgelehnt (EFB und Web). Jetzt freigegeben; Adapter prüft weiter den Zustand.
+- **Im Feld prüfen:** Pax-Knöpfe Wohlbefinden/Ladung/Wetter, Fund- und Brandmeldung, neue Fragen im EFB und Web.
+
 ### 2026-12-03 · Freie Frage an den Pax mit Lagezettel (E3)
 
 - **Dateien:** `mission-pax-intent-core.js`, `ga-tracker-client/tracker-mission-execution-adapter.js`, `ga-tracker-client/mission-authority-core.js`; Web: `passenger-voice.js`, `i18n/en-phrases.js` (Web v2597).

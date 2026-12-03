@@ -282,6 +282,40 @@ Umsetzung:
 - Offen: Ortsnamen im Lagezettel (heute nur Restweg zum Ziel), Antworten des
   Pax im Verlauf (heute nur die Fragen), Missbrauchsfilter vor dem Abruf (E6).
 
+## E3b Fragen zur Landschaft (Idee, User 2026-12-03)
+
+„Was ist das fuer eine Autobahn links von uns?“, „Schau mal die Bruecke da
+vorne“: Erkennt der Tracker in einer freien Frage Richtungs- oder
+Landschaftswoerter (links, rechts, vorne, unter uns, Autobahn, Bruecke, Fluss,
+See, Stadt, Burg, Kirche …), fragt er im passenden Sektor (Position, Kurs,
+~5 NM) Kartendaten ab und schreibt die Treffer mit Name und Richtung relativ
+zur Flugzeugnase auf den Lagezettel („links, ca. 2 NM: Autobahn A5“).
+- Kosten: eine Kartenabfrage pro solcher Frage (~1 s).
+- Sim-Szenerie kann von der echten Karte abweichen → Pax formuliert vorsichtig.
+- Vor Umsetzung pruefen, welche vorhandene OSM-/POI-Abfrage wiederverwendet
+  werden kann (keine neue zentrale Datenlogik ohne Freigabe).
+
+## E4 Sprechtaste + Spracherkennung (Weg, Stand 2026-12-03)
+
+- **Ohr = Desktop-App** (Electron): eigene Sprechtaste als zweite Instanz des
+  vorhandenen Windows-Eingabehelfers (`desktop/lib/windows-input.js`, wie
+  Funk-Halten; Taste oder Joystick-Button anlernen), Aufnahme per Mikrofon im
+  Renderer, als WAV 16 kHz mono (max. ~10 s).
+- **Erkennung = Tracker**: neuer lokaler Endpunkt (Desktop-Token) nimmt die
+  Aufnahme an, transkribiert mit dem Voice-Schluessel (Gemini Audio-Eingabe
+  bzw. OpenAI-Transkription), ordnet den Text einer Katalogfrage zu oder
+  stellt ihn als `pax_free_question`.
+- Ohne Desktop-App (nur Tracker-EXE) keine Spracheingabe. EFB-Knopf als
+  Sprechtaste spaeter.
+- Braucht ein Desktop-Release zusaetzlich zum Tracker-Release.
+
+## Befund 2026-12-03: Pax-Aktionen in der Tracker-Freigabeliste fehlten
+
+`tracker-cockpit-control-core.js` (`MISSION_INTENTS`) liess `pax_wellbeing`,
+`pax_cargo`, `pax_weather`, `poi_report_found`, `fire_*` und die neuen
+Pax-Fragen nicht durch (`mission_intent_not_allowed`), fuer EFB und Web im
+Tracker-Modus. Ergaenzt; Test prueft jetzt jeden Katalogeintrag gegen die Liste.
+
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 
 Ziel: Gespraech jenseits der Absichten, Pax antwortet frei in seiner Rolle
