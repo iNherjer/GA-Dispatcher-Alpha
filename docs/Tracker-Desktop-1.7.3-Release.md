@@ -12,3 +12,11 @@
 ## Im Feld prüfen
 
 Windows-Mikrofonliste mit Headset, Test mit stummem Mikrofon, Wechsel des Mikrofons während das Intercom offen ist.
+
+## Artefakt
+
+- NSIS-Installer für Windows x64 aus Commit `4c0d4abde`, 100593851 Bytes,
+  SHA-256 `be34f77ef2a7997ed05dda33e2119a1215046f97a4f4032cc651df7ff67c67c9`.
+- Öffentlicher Download bytegenau geprüft (SHA-512 wie in `latest.yml`). Desktop-Tests 164/164.
+  Oberfläche in der Vorschau (groß/kompakt) geprüft; Windows-Test steht aus.
+- Rückfall: `latest.yml` und `alpha.yml` auf 1.7.2 setzen.

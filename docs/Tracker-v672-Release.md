@@ -12,3 +12,9 @@ Der Tracker liefert EFB-Webassets mit Revision 67201.
 ## Im Simulator prüfen
 
 - „Mikrofon testen“ in der Desktop-App mit Headset-Mikrofon, mit und ohne laufende Mission.
+
+## Artefakt
+
+- [Tracker v672 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v672) aus Commit `4c0d4abde`.
+  Windows-x64-EXE mit 177327342 Bytes, SHA-256 `ccd05f9b87fb86f27580c58b0f960ab60d4ba35a28063f626c0f20a675d86c52`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal. Tests: 1689 bestanden, 2 übersprungen.
