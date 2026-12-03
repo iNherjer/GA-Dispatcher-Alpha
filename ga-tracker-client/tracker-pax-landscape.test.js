@@ -1,0 +1,78 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const core=require('../mission-pax-landscape-core.js');
+const intentCore=require('../mission-pax-intent-core.js');
+
+// Flugzeug bei 49.0 N / 8.4 E, Kurs Nord.
+const pos={lat:49.0,lon:8.4,hdg:0};
+const east=(km)=>8.4+km/(111.32*Math.cos(49*Math.PI/180));
+const north=(km)=>49.0+km/111.32;
+
+test('detects direction and kind, ignores ordinary questions',()=>{
+ assert.deepEqual(core.detect('Was ist das für eine Autobahn links von uns?'),{direction:'left',kinds:['road']});
+ assert.deepEqual(core.detect('Schau mal die Brücke da vorne'),{direction:'ahead',kinds:['bridge']});
+ assert.equal(core.detect('Was ist das unter uns?').direction,'below');
+ assert.ok(core.detect('Was ist das unter uns?').kinds.includes('place'),'generic question looks for common landmarks');
+ assert.equal(core.detect('Wie geht es dir?'),null);
+ assert.equal(core.detect('Warst du schon mal hier?'),null);
+});
+
+test('query is a bounded read-only Overpass query',()=>{
+ const query=core.buildQuery(49,8.4,{direction:'left',kinds:['road']});
+ assert.match(query,/^\[out:json\]/);
+ assert.match(query,/highway~"\^\(motorway\|trunk\|primary\)\$"/);
+ assert.match(query,/around:8000,49\.00000,8\.40000/);
+ assert.equal(core.buildQuery(null,8,{kinds:['road']}),'');
+});
+
+test('evaluate keeps named hits inside the asked sector, nearest point per object',()=>{
+ const json={elements:[
+  {type:'way',tags:{highway:'motorway',ref:'A 5'},geometry:[{lat:north(-3),lon:east(-3)},{lat:north(3),lon:east(-3)}]},
+  {type:'way',tags:{highway:'motorway',ref:'A 8'},geometry:[{lat:north(2),lon:east(4)}]},
+  {type:'way',tags:{highway:'primary'},geometry:[{lat:north(0),lon:east(-1)}]},
+  {type:'node',lat:north(1),lon:east(-1),tags:{place:'village',name:'Hinterdorf'}}]};
+ const left=core.evaluate(json,pos,{direction:'left',kinds:['road']});
+ assert.equal(left.length,1);
+ assert.equal(left[0].name,'Autobahn A 5');
+ assert.equal(left[0].side,'links');
+ assert.ok(left[0].distanceNm>1.5&&left[0].distanceNm<1.7);
+ assert.equal(core.evaluate(json,pos,{direction:'right',kinds:['road']})[0].name,'Autobahn A 8');
+ assert.deepEqual(core.evaluate({elements:[]},pos,{direction:'left',kinds:['road']}),[]);
+});
+
+test('describe: map facts vs. audible guess',()=>{
+ const req={direction:'left',kinds:['road']};
+ const ok=core.describe(req,[{name:'Autobahn A 5',label:'Strasse',distanceNm:1.6,side:'links'}],'ok');
+ assert.equal(ok.ok,true);
+ assert.match(ok.text,/links, ca\. 1,6 NM: Autobahn A 5/);
+ const none=core.describe(req,[],'ok');
+ assert.equal(none.ok,false);
+ assert.match(none.text,/nichts Brauchbares/);
+ assert.match(core.describe(req,[],'failed').text,/Abfrage fehlgeschlagen/);
+});
+
+test('free question prompt: map hit is named, no hit asks for a hesitant guess',()=>{
+ const ctx={hasPassenger:true,baseContext:'Rolle: Monteurin.'};
+ const hit=intentCore.renderFreeQuestion('Was ist das für eine Autobahn links?',ctx,{landscape:{ok:true,text:'UMGEBUNG laut Karte (links gefragt):\n- links, ca. 1,6 NM: Autobahn A 5 (Strasse)'},landscapeFeatures:[{name:'Autobahn A 5'}]},'enroute');
+ assert.match(hit.prompt,/Autobahn A 5/);
+ assert.match(hit.prompt,/kein Lexikon/);
+ assert.doesNotMatch(hit.prompt,/Erfinde keine Fakten ueber Ort/);
+ assert.match(hit.fallbackText,/A 5.*nagel mich nicht fest/);
+ const guess=intentCore.renderFreeQuestion('Was ist das für eine Autobahn links?',ctx,{landscape:{ok:false,text:'UMGEBUNG: Die Karte lieferte fuer links nichts Brauchbares.'}},'enroute');
+ assert.match(guess.prompt,/hoerbar unsicher/);
+ assert.match(guess.fallbackText,/nicht sicher/);
+});
+
+test('lookup falls back across endpoints and reports failure without throwing',async()=>{
+ const calls=[];
+ const result=await core.lookup(pos,{direction:'left',kinds:['road']},{timeoutMs:2000,fetchRemote:async url=>{calls.push(url);
+  if(calls.length===1)return {ok:false,status:429};
+  return {ok:true,json:async()=>({elements:[{type:'way',tags:{highway:'motorway',ref:'A 5'},geometry:[{lat:north(0),lon:east(-3)}]}]})};}});
+ assert.equal(calls.length,2);
+ assert.ok(calls[1].startsWith(core.OVERPASS_ENDPOINTS[1]));
+ assert.equal(result.status,'ok');assert.equal(result.features[0].name,'Autobahn A 5');
+ const failed=await core.lookup(pos,{direction:'left',kinds:['road']},{timeoutMs:600,fetchRemote:async()=>{throw new Error('offline');}});
+ assert.deepEqual(failed,{status:'failed',features:[]});
+ assert.equal((await core.lookup({},{kinds:['road']})).status,'no_position');
+});

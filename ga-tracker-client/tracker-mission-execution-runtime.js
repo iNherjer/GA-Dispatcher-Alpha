@@ -57,6 +57,8 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const taxiAutoStart = startReadiness && options.taxiAutoStart !== false ? createTaxiAutoStart({ now: options.now }) : null;
   const prematureTaxi = startReadiness && options.prematureTaxiWarning !== false ? prematureTaxiCore.createPrematureTaxiWatch() : null;
   const adapter = createTrackerMissionExecutionAdapter({
+    log,
+    ...(typeof options.landscapeLookup === 'function' ? { landscapeLookup: options.landscapeLookup } : {}),
     now: options.now,
     random: options.random,
     syncInitialPayload: options.syncInitialPayload === true,
@@ -545,7 +547,8 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     }
     if (['poi_status', 'poi_orientation'].includes(request.intent)) request = { ...request, livePosition: getSimulatorPosition() };
     const cargoStartedAt = Date.now();
-    const result = adapter.executeIntent(request, internal);
+    // Pax-Landschaftsfragen (E3b) warten auf eine Kartenabfrage; alles andere bleibt synchron.
+    const result = await adapter.executeIntent(request, internal);
     const cargoCommittedAt = Date.now();
     if (!result.ok) return result;
     if (request.intent === 'start_boarding' && boardingMarkersRunId) {

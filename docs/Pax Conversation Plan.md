@@ -294,6 +294,24 @@ zur Flugzeugnase auf den Lagezettel („links, ca. 2 NM: Autobahn A5“).
 - Sim-Szenerie kann von der echten Karte abweichen → Pax formuliert vorsichtig.
 - Vor Umsetzung pruefen, welche vorhandene OSM-/POI-Abfrage wiederverwendet
   werden kann (keine neue zentrale Datenlogik ohne Freigabe).
+- **Entscheidung User 2026-12-03:** Der Pax ist Passagier/Copilot, kein
+  Lexikon. Mit Kartentreffer nennt er ihn (leicht vorsichtig, Sim kann
+  abweichen). Liefert die Karte nichts Brauchbares (Overpass ist oft
+  waehlerisch), vermutet er wie ein normaler Mensch hoerbar unsicher
+  („das koennte …, aber nagel mich nicht fest“). Es kommt immer eine Antwort,
+  die Sicherheit ist an der Formulierung erkennbar.
+- **Umsetzung 2026-12-03 (fuer naechstes Tracker-Release):**
+  `mission-pax-landscape-core.js` erkennt Richtung (vorne/links/rechts/hinten/
+  unter uns) und Art (Strasse, Bruecke, Fluss, See, Ort, Burg, Kirche, Turm,
+  Berg, Flugplatz), fragt Overpass read-only (8 km, unter uns 1,8 km;
+  3 Endpunkte nacheinander, 3 s Grenze) und waehlt pro Objekt den naechsten
+  Punkt im Sektor (Linien verdichtet). Max. 5 Treffer mit Name, Richtung,
+  Entfernung auf dem Lagezettel. Der Adapter wartet nur bei Landschaftsfragen
+  auf die Abfrage, prueft danach, ob der Lauf noch derselbe ist, und loggt
+  `PAX_LANDSCAPE dir= kinds= status= hits= ms=`. Ohne Treffer/bei Fehler:
+  Prompt verlangt hoerbar unsichere Vermutung, Ruecktext „nicht sicher …
+  nagel mich nicht fest“. Keine Koordinaten im Prompt. Tests:
+  `tracker-pax-landscape.test.js`, Runtime-Test mit Kartentreffer.
 
 ## E4 Sprechtaste + Spracherkennung (Weg, Stand 2026-12-03)
 

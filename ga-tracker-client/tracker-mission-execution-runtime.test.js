@@ -1442,7 +1442,8 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   const options = { authorityManager: manager, enabled: true, playBoardingVoice: request => {
     calls.push(request.effect.type);
     return { ok: true, status: 'completed', voiceOutcome: { kind: request.effect.payload.kind || 'boarding', text: 'Komforttest', status: 'ok' } };
-  } };
+  }, landscapeLookup: async (position, request) => ({ status: 'ok', features: request.direction === 'left'
+    ? [{ kind: 'road', label: 'Strasse', name: 'Autobahn A 5', distanceNm: 1.6, side: 'links' }] : [] }) };
   let runtime = createTrackerMissionExecutionRuntime(options);
   const simulator = { getLivePosition: () => ({ lat: 48.1, lon: 8.2 }),
     dispatchCommand: () => ({ ok: true, status: 'completed' }), syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }),
@@ -1492,6 +1493,15 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
     assert.match(free.payload.prompt,/„Warst du schon mal hier\?“/);
     assert.match(free.payload.prompt,/Flugzustand: im Flug/);
   }
+  // E3b: Landschaftsfrage bekommt die Kartentreffer auf den Lagezettel.
+  for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.allowedActions.includes('pax_weather'); i++) await new Promise(resolve => setImmediate(resolve));
+  run=manager.getActiveRun();
+  const landscapeResult=await runtime.executeIntent({missionId:run.missionId,runId:run.runId,expectedRevision:run.revision,commandId:'free-2',intent:'pax_free_question',payload:{text:'Was ist das für eine Autobahn links von uns?'}});
+  assert.equal(landscapeResult.ok,true,JSON.stringify(landscapeResult));
+  await new Promise(resolve=>setImmediate(resolve));
+  const landscapeCue=manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1);
+  assert.match(landscapeCue.payload.fallbackText,/A 5/);
+  if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/links, ca\. 1,6 NM: Autobahn A 5/);
   runtime.detachSimulator();
 });
 

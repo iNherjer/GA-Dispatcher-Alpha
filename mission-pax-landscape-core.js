@@ -1,0 +1,222 @@
+'use strict';
+// Landschaftsfragen an den Pax (docs/Pax Conversation Plan.md, E3b).
+// Erkennt Richtungs- und Landschaftswoerter in einer freien Frage, baut eine
+// Overpass-Abfrage fuer den passenden Sektor und wertet die Treffer relativ zur
+// Flugzeugnase aus. Liefert die Karte nichts, vermutet der Pax hoerbar unsicher
+// (User-Entscheidung 2026-12-03); dieser Kern liefert nur die Fakten dafuer.
+
+const OVERPASS_ENDPOINTS = Object.freeze([
+  'https://overpass-api.de/api/interpreter',
+  'https://lz4.overpass-api.de/api/interpreter',
+  'https://z.overpass-api.de/api/interpreter'
+]);
+const RADIUS_M = 8000;
+const BELOW_RADIUS_M = 1800;
+const MAX_FEATURES = 5;
+const NM_PER_M = 1 / 1852;
+
+// Richtung -> relativer Peilungsbereich in Grad (0 = Flugzeugnase, + = rechts).
+const SECTORS = Object.freeze({
+  ahead: [-35, 35],
+  right: [30, 150],
+  left: [-150, -30],
+  behind: [140, 220],
+  below: null
+});
+const DIRECTION_WORDS = Object.freeze([
+  ['below', /\b(unter uns|unten|darunter|direkt unter|below( us)?|beneath)\b/i],
+  ['left', /\b(links|linker hand|backbord|left)\b/i],
+  ['right', /\b(rechts|rechter hand|steuerbord|right)\b/i],
+  ['behind', /\b(hinter uns|hinten|behind( us)?)\b/i],
+  ['ahead', /\b(vorne|vorn|voraus|vor uns|geradeaus|da vorne|ahead|in front)\b/i]
+]);
+
+// Art -> Erkennungswoerter + Overpass-Filter (nur benannte/nummerierte Objekte).
+const KINDS = Object.freeze({
+  road: { words: /\b(autobahn|bundesstra(ss|ß)e|schnellstra(ss|ß)e|stra(ss|ß)e|motorway|highway|road)\b/i,
+    filters: ['way[highway~"^(motorway|trunk|primary)$"][~"^(ref|name)$"~"."]'], label: 'Strasse' },
+  bridge: { words: /\b(br(ü|ue)cke|viadukt|bridge|viaduct)\b/i,
+    filters: ['way[bridge~"^(yes|viaduct)$"][~"^(ref|name|bridge:name)$"~"."]'], label: 'Bruecke' },
+  river: { words: /\b(fluss|bach|kanal|strom|river|stream|canal)\b/i,
+    filters: ['way[waterway~"^(river|canal)$"][name]', 'relation[waterway=river][name]'], label: 'Gewaesser' },
+  lake: { words: /\b(see|teich|stausee|talsperre|weiher|lake|reservoir|pond)\b/i,
+    filters: ['way[natural=water][name]', 'relation[natural=water][name]'], label: 'See' },
+  place: { words: /\b(stadt|dorf|ort|ortschaft|siedlung|city|town|village)\b/i,
+    filters: ['node[place~"^(city|town|village)$"][name]'], label: 'Ort' },
+  castle: { words: /\b(burg|schloss|ruine|festung|castle|palace|ruin)\b/i,
+    filters: ['nwr[historic~"^(castle|ruins|fort|palace)$"][name]', 'nwr[castle_type][name]'], label: 'Burg/Schloss' },
+  church: { words: /\b(kirche|kloster|dom|kapelle|church|monastery|cathedral|chapel)\b/i,
+    filters: ['nwr[amenity=place_of_worship][name]', 'nwr[building~"^(church|cathedral|chapel)$"][name]'], label: 'Kirche' },
+  tower: { words: /\b(turm|sendemast|mast|windrad|windpark|tower|mast|wind ?turbine)\b/i,
+    filters: ['nwr[man_made~"^(tower|mast|communications_tower)$"][name]', 'nwr[power=generator]["generator:source"=wind][name]'], label: 'Turm/Mast' },
+  mountain: { words: /\b(berg|h(ü|ue)gel|gipfel|kuppe|mountain|hill|peak)\b/i,
+    filters: ['node[natural=peak][name]'], label: 'Berg' },
+  airfield: { words: /\b(flugplatz|flughafen|landeplatz|airfield|airport)\b/i,
+    filters: ['nwr[aeroway=aerodrome][name]'], label: 'Flugplatz' }
+});
+const GENERIC_KINDS = Object.freeze(['place', 'road', 'river', 'castle', 'lake']);
+const GENERIC_WORDS = /\b(was ist (das|da)|was (sieht|sehen) man|was f(ü|ue)r ein|kennst du (das|den|die)|schau mal|sieh mal|guck mal|what is that|look at)\b/i;
+
+function detect(text) {
+  const question = String(text || '');
+  const direction = (DIRECTION_WORDS.find(([, pattern]) => pattern.test(question)) || [null])[0];
+  const kinds = Object.keys(KINDS).filter(kind => KINDS[kind].words.test(question));
+  if (!kinds.length && !(direction && GENERIC_WORDS.test(question))) return null;
+  return { direction, kinds: kinds.length ? kinds : GENERIC_KINDS.slice() };
+}
+
+function finite(value) {
+  return value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+}
+
+function buildQuery(lat, lon, request) {
+  if (finite(lat) == null || finite(lon) == null || !request) return '';
+  const radius = request.direction === 'below' ? BELOW_RADIUS_M : RADIUS_M;
+  const around = `(around:${radius},${Number(lat).toFixed(5)},${Number(lon).toFixed(5)})`;
+  const parts = request.kinds.flatMap(kind => KINDS[kind].filters.map(filter => `${filter}${around};`));
+  return `[out:json][timeout:8];(${parts.join('')});out tags geom(${(lat - 0.1).toFixed(3)},${(lon - 0.15).toFixed(3)},${(lat + 0.1).toFixed(3)},${(lon + 0.15).toFixed(3)}) 60;`;
+}
+
+function toRad(deg) { return deg * Math.PI / 180; }
+function distanceM(lat1, lon1, lat2, lon2) {
+  const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+function bearingDeg(lat1, lon1, lat2, lon2) {
+  const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+  const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function relative(bearing, heading) {
+  return ((bearing - heading + 540) % 360) - 180;
+}
+function inSector(rel, direction) {
+  const sector = SECTORS[direction];
+  if (!sector) return true;
+  const [from, to] = sector;
+  if (to > 180) return rel >= from || rel <= to - 360;
+  return rel >= from && rel <= to;
+}
+function sideWord(rel) {
+  const a = Math.abs(rel);
+  if (a <= 30) return 'vorne';
+  if (a >= 150) return 'hinten';
+  const side = rel > 0 ? 'rechts' : 'links';
+  return a < 60 ? `vorne ${side}` : a > 120 ? `hinten ${side}` : side;
+}
+function kindOf(tags) {
+  if (tags.bridge && tags.bridge !== 'no') return 'bridge';
+  if (tags.highway) return 'road';
+  if (tags.waterway) return 'river';
+  if (tags.natural === 'water') return 'lake';
+  if (tags.place) return 'place';
+  if (tags.historic || tags.castle_type) return 'castle';
+  if (tags.amenity === 'place_of_worship' || /church|cathedral|chapel/.test(tags.building || '')) return 'church';
+  if (tags.man_made || tags.power) return 'tower';
+  if (tags.natural === 'peak') return 'mountain';
+  if (tags.aeroway) return 'airfield';
+  return null;
+}
+function nameOf(tags, kind) {
+  const name = String(tags['bridge:name'] || tags.name || '').trim();
+  const ref = String(tags.ref || '').trim().split(';')[0];
+  if (kind === 'road') {
+    const type = tags.highway === 'motorway' ? 'Autobahn' : tags.highway === 'trunk' ? 'Schnellstrasse' : 'Bundesstrasse';
+    return ref ? `${type} ${ref}${name && !name.includes(ref) ? ` (${name})` : ''}` : (name ? `${type} ${name}` : '');
+  }
+  if (kind === 'bridge') return name ? `Bruecke ${name}` : (ref ? `Bruecke der ${ref}` : '');
+  return name;
+}
+// Linien auf ~250 m verdichten, damit der naechste Punkt auf der Linie zaehlt,
+// nicht nur ein entfernter Knickpunkt.
+function densify(list) {
+  const coords = list.filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon)).map(p => [p.lat, p.lon]);
+  const out = [];
+  for (let i = 0; i < coords.length; i++) {
+    out.push(coords[i]);
+    if (i + 1 >= coords.length) break;
+    const [a, b] = [coords[i], coords[i + 1]];
+    const steps = Math.min(80, Math.floor(distanceM(a[0], a[1], b[0], b[1]) / 250));
+    for (let k = 1; k < steps; k++) out.push([a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps]);
+    if (out.length > 4000) break;
+  }
+  return out;
+}
+function points(element) {
+  if (Number.isFinite(element.lat) && Number.isFinite(element.lon)) return [[element.lat, element.lon]];
+  if (Array.isArray(element.geometry)) return densify(element.geometry);
+  if (Array.isArray(element.members)) return element.members.flatMap(m => Array.isArray(m.geometry) ? densify(m.geometry) : []);
+  if (element.center && Number.isFinite(element.center.lat)) return [[element.center.lat, element.center.lon]];
+  return [];
+}
+
+// Treffer im Sektor, naechster Punkt je Objekt, gleiche Namen zusammengefasst.
+function evaluate(json, position = {}, request = {}) {
+  const lat = finite(position.lat), lon = finite(position.lon), hdg = finite(position.hdg);
+  if (lat == null || lon == null || !request) return [];
+  const best = new Map();
+  for (const element of Array.isArray(json?.elements) ? json.elements : []) {
+    const tags = element && typeof element.tags === 'object' ? element.tags : {};
+    const kind = kindOf(tags);
+    if (!kind || !request.kinds?.includes(kind)) continue;
+    const name = nameOf(tags, kind);
+    if (!name) continue;
+    let pick = null;
+    for (const [plat, plon] of points(element)) {
+      const dist = distanceM(lat, lon, plat, plon);
+      const rel = hdg == null ? 0 : relative(bearingDeg(lat, lon, plat, plon), hdg);
+      if (request.direction === 'below' ? dist > BELOW_RADIUS_M : (request.direction && hdg != null && !inSector(rel, request.direction))) continue;
+      if (dist > RADIUS_M) continue;
+      if (!pick || dist < pick.dist) pick = { dist, rel };
+    }
+    if (!pick) continue;
+    const key = `${kind}:${name}`;
+    if (!best.has(key) || best.get(key).dist > pick.dist) best.set(key, { kind, name, dist: pick.dist, rel: pick.rel });
+  }
+  return [...best.values()].sort((a, b) => a.dist - b.dist).slice(0, MAX_FEATURES).map(entry => ({
+    kind: entry.kind,
+    label: KINDS[entry.kind].label,
+    name: entry.name,
+    distanceNm: Math.round(entry.dist * NM_PER_M * 10) / 10,
+    side: hdg == null ? null : (entry.dist < 900 ? 'fast unter uns' : sideWord(entry.rel))
+  }));
+}
+
+const DIRECTION_TEXT = Object.freeze({ ahead: 'vorne', left: 'links', right: 'rechts', behind: 'hinten', below: 'unter uns' });
+
+// Zeilen fuer den Lagezettel; ok=false heisst: Pax soll hoerbar vermuten.
+function describe(request, features, status = 'ok') {
+  const where = request?.direction ? DIRECTION_TEXT[request.direction] : 'in der Umgebung';
+  if (status === 'ok' && features.length) {
+    return { ok: true, text: `UMGEBUNG laut Karte (${where} gefragt):\n` + features.map(f =>
+      `- ${f.side ? `${f.side}, ` : ''}ca. ${f.distanceNm < 0.5 ? 'unter 0,5' : String(f.distanceNm).replace('.', ',')} NM: ${f.name} (${f.label})`).join('\n') };
+  }
+  return { ok: false, text: `UMGEBUNG: Die Karte lieferte fuer ${where} nichts Brauchbares${status === 'ok' ? '' : ' (Abfrage fehlgeschlagen)'}.` };
+}
+
+// Abfrage mit festen Endpunkten, kurzer Zeitgrenze und Endpunkt-Wechsel.
+async function lookup(position, request, options = {}) {
+  const query = buildQuery(finite(position?.lat), finite(position?.lon), request);
+  if (!query) return { status: 'no_position', features: [] };
+  const fetchRemote = typeof options.fetchRemote === 'function' ? options.fetchRemote : globalThis.fetch;
+  const timeoutMs = Math.max(500, Math.min(6000, Number(options.timeoutMs) || 3000));
+  const deadline = Date.now() + timeoutMs;
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    const remaining = deadline - Date.now();
+    if (remaining < 300) break;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), remaining) : null;
+    try {
+      const response = await fetchRemote(`${endpoint}?data=${encodeURIComponent(query)}`, {
+        method: 'GET', headers: { Accept: 'application/json', 'User-Agent': 'VFR-Multitool-Tracker' }, signal: controller?.signal });
+      if (!response?.ok) continue;
+      const json = await response.json();
+      return { status: 'ok', features: evaluate(json, position, request) };
+    } catch (_) {
+    } finally { if (timer) clearTimeout(timer); }
+  }
+  return { status: 'failed', features: [] };
+}
+
+module.exports = { OVERPASS_ENDPOINTS, KINDS, detect, buildQuery, evaluate, describe, lookup, relative, inSector };

@@ -2,6 +2,7 @@ const bushPickupVoiceCore = require('../mission-bush-pickup-voice-core.js');
 const bushTaskCore = require('../mission-bush-task-core.js');
 const paxQueryCore = require('../mission-pax-query-core.js');
 const paxIntentCore = require('../mission-pax-intent-core.js');
+const paxLandscapeCore = require('../mission-pax-landscape-core.js');
 const { prepareAction: preparePoiAction } = require('./tracker-mission-poi-voice.js');
 'use strict';
 
@@ -123,6 +124,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const random = typeof options.random === 'function' ? options.random : () => Math.random();
   const flightLog = options.flightLog && typeof options.flightLog === 'object' ? options.flightLog : null;
+  // E3b: Kartenabfrage fuer Landschaftsfragen (Tests ersetzen sie).
+  const landscapeLookup = typeof options.landscapeLookup === 'function' ? options.landscapeLookup : paxLandscapeCore.lookup;
+  const log = typeof options.log === 'function' ? options.log : () => {};
   const observations = {
     runKey: null,
     bushTelemetry: null,
@@ -868,7 +872,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         view: snapshot.view
       });
     }
-    if (intent === paxIntentCore.FREE_QUESTION) {
+    if (intent === paxIntentCore.FREE_QUESTION) return (async () => {
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
       const telemetry = observations.latestTelemetry || {};
       const flightState = paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {});
@@ -876,13 +880,25 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const question = paxIntentCore.cleanQuestion(safeObject(request.payload).text);
       if (!question) return errorResult('pax_question_empty');
       const recent = observations.paxQuestions?.runId === snapshot.runId ? observations.paxQuestions.list : [];
+      let landscape = null, landscapeFeatures = [];
+      const landscapeRequest = paxLandscapeCore.detect(question);
+      if (landscapeRequest) {
+        const startedAt = now();
+        let found = { status: 'failed', features: [] };
+        try { found = await landscapeLookup({ lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg }, landscapeRequest) || found; } catch (_) {}
+        landscapeFeatures = Array.isArray(found.features) ? found.features : [];
+        landscape = paxLandscapeCore.describe(landscapeRequest, landscapeFeatures, found.status === 'ok' ? 'ok' : 'failed');
+        log(`PAX_LANDSCAPE dir=${landscapeRequest.direction || '-'} kinds=${landscapeRequest.kinds.join(',')} status=${found.status} hits=${landscapeFeatures.length} ms=${now() - startedAt}`);
+      }
+      const current = authorityManager.getExecutionSnapshot();
+      if (!current || current.runId !== snapshot.runId) return errorResult('mission_run_conflict');
       const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
-        comfortSummary: observations.comfort?.summary || null, recentQuestions: recent }, flightState);
+        comfortSummary: observations.comfort?.summary || null, recentQuestions: recent, landscape, landscapeFeatures }, flightState);
       if (!cue) return errorResult('pax_query_not_available');
-      const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
+      const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
       if (result?.ok) observations.paxQuestions = { runId: snapshot.runId, list: recent.concat(question).slice(-3) };
       return result;
-    }
+    })();
     if (paxIntentCore.isConversationIntent(intent)) {
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
       const telemetry = observations.latestTelemetry || {};
