@@ -4123,7 +4123,7 @@
       widget = document.createElement('div'); widget.id = 'paxVoiceWidget';
       widget.className = 'ga-efb-pax-widget';
       var panel = document.createElement('section'); panel.id = 'paxVoicePanel'; panel.hidden = true;
-      panel.setAttribute('aria-label', _hT('Passagier-Nachricht'));
+      panel.setAttribute('aria-label', _hT('Intercom'));
       var close = document.createElement('button'); close.type = 'button'; close.textContent = _hT('Schließen');
       close.className = 'ga-efb-pax-close'; close.onclick = function () { panel.hidden = true; };
       var name = document.createElement('strong'); name.id = 'paxVoiceName';
@@ -4131,7 +4131,8 @@
       var actions = document.createElement('div'); actions.id = 'paxMissionActionMenu';
       panel.appendChild(close); panel.appendChild(name); panel.appendChild(text); panel.appendChild(actions);
       var button = document.createElement('button'); button.id = 'paxVoiceBtn'; button.type = 'button';
-      button.textContent = 'PAX'; button.title = 'Passagier-Nachrichten und Anweisungen';
+      // Pax-Kommunikation heisst Intercom (User-Entscheidung 2026-12-03); ICS = Intercom System.
+      button.textContent = 'ICS'; button.title = _hT('Intercom'); button.setAttribute('aria-label', _hT('Intercom'));
       button.onclick = function () { panel.hidden = !panel.hidden; button.classList.remove('has-message'); byId('paxUnreadBadge').hidden = true; };
       var badge = document.createElement('span'); badge.id = 'paxUnreadBadge'; badge.textContent = 'NEU'; badge.hidden = true; button.appendChild(badge);
       widget.appendChild(panel); widget.appendChild(button);

@@ -27,19 +27,16 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-03 · Intercom: Pax-Fragen per Sprechtaste (E4) – Tracker + Desktop
-- Desktop-App: Abschnitt „Intercom“ (Intercom-Taste anlernen, Aufnahme nur gedrückt, Mikrofon nur Audio).
-- Tracker: `/api/v1/pax/speech` (Desktop-Token) → Transkription mit Stimmen-Schlüssel → Menü-Frage oder freie Frage; nie Missionsbefehle per Sprache.
-- Dateien: `mission-pax-speech-core.js`, `ga-tracker-client/tracker-pax-speech.js`, `tracker-voice-service.js`, `tracker-efb-http-server.js`, `tracker.js`; Desktop `lib/pax-talk.js`, `ui/pax-talk.js`, `main.js`, `preload.js`, `lib/config-store.js`, `lib/tracker-process.js`, `ui/index.html`, `ui/i18n-en.js`.
-- Braucht Tracker-Release **und** Desktop-Release. Feldtest: Windows-Mikrofon, Joystick-Button, Logs `PAX_SPEECH`/`INTERCOM SPEECH`.
-
-### 2026-12-03 · Pax: Fragen zur Landschaft (E3b) – nächstes Tracker-Release
-- Freie Pax-Frage mit Richtung/Landschaftswort („Autobahn links“, „Brücke da vorne“) holt Kartentreffer per Overpass auf den Lagezettel; ohne Treffer antwortet der Pax hörbar unsicher.
-- Dateien: `mission-pax-landscape-core.js`, `mission-pax-intent-core.js`, `ga-tracker-client/tracker-mission-execution-adapter.js`, `-runtime.js`.
-- Uhrzeit-Richtungen (3 Uhr sucht 2–4 Uhr), eindeutige Einzeltreffer klar benannt, ohne Treffer grober Ortsbezug (0,1°, Kurs).
-- Feldtest: Log `PAX_LANDSCAPE` prüfen (Trefferzahl, ms).
+_Keine offenen Einträge._
 
 ## Ausgeliefert
+
+### 2026-12-03 · Intercom (Pax-Fragen per Sprache) und Fragen zur Landschaft – Tracker v671 Alpha + Desktop 1.7.2
+
+- **Artefakt:** Tracker-EXE mit EFB-Assets 67101 und Web-Cache v2604; Desktop-App 1.7.2 (Alpha-Kanal).
+- **Änderungen:** Intercom-Taste in der Desktop-App, Spracherkennung und Zuordnung im Tracker (E4); Landschaftsfragen mit Kartentreffern (E3b); PAX-Knopf heißt Intercom/ICS.
+- **Im Feld prüfen:** Windows-Mikrofon, Joystick-Button, Logs `PAX_SPEECH`/`INTERCOM SPEECH`/`PAX_LANDSCAPE`.
+- **Details:** [Tracker v671](Tracker-v671-Release.md), [Desktop 1.7.2](Tracker-Desktop-1.7.2-Release.md).
 
 ### 2026-12-03 · Pax-Knöpfe freigegeben, freie Frage an den Pax – Tracker v670 Alpha
 

@@ -2321,7 +2321,9 @@ function _injectPaxUI() {
     // Indicator button
     const btn = document.createElement('button');
     btn.id = 'paxVoiceBtn';
-    btn.title = 'Passagier-Nachricht';
+    // Pax-Kommunikation heisst Intercom (User-Entscheidung 2026-12-03).
+    btn.title = _paxUiPhrase('Intercom');
+    btn.setAttribute('aria-label', _paxUiPhrase('Intercom'));
     const isMobile = window.innerWidth <= 767;
     const btnSize = isMobile ? 52 : 40;
     btn.style.cssText = `
