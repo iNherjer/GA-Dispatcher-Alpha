@@ -29,3 +29,11 @@ Das Pax-Kommunikationssystem heißt in der Oberfläche jetzt **Intercom** (User-
 - Intercom-Taste in der Desktop-App anlernen, Fragen sprechen (Menü-Frage, freie Frage, Landschaftsfrage).
 - Joystick-Button als Intercom-Taste, Windows-Mikrofonfreigabe.
 - Landschaftsfragen über Autobahn/See/Stadt, Trefferzahl im Log.
+
+## Artefakt
+
+- [Tracker v671 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v671)
+  aus Commit `6433118a7`. Windows-x64-EXE mit 177326659 Bytes.
+- SHA-256 `3b39a9b6a644cf2d746239a61ea72ebc46cd7c7648a24e67f55df0eb3b50ada8`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal.
+- Tests: Tracker-Gesamtlauf 1686 bestanden, 2 übersprungen; 1 bekannter SAR-V2-Wackler, einzeln grün.
