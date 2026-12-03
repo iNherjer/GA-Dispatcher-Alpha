@@ -25,3 +25,14 @@ Der Tracker liefert EFB-Webassets mit Revision 66801. Der zugehoerige Web-Cache 
   passende Fragen, „Wie lange noch?“ verschwindet nach dem Aufsetzen.
 - Brandwache: „Brandposition melden“; Training: „Anweisung wiederholen“.
 - Antworten der neuen Fragen mit und ohne Voice-Schluessel (Rueckfalltext).
+
+## Tests
+
+- Tracker-Gesamtlauf: 1653 bestanden, 2 übersprungen, 6 Fehler (SAR-V2-Integration schwankt auch auf `origin/main`; Freiflug-Timeout nur unter Volllast, einzeln grün).
+
+## Artefakt
+
+- [Tracker v668 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v668)
+  aus Commit `5e25a179c`. Windows-x64-EXE mit 177273574 Bytes.
+- SHA-256 `eea9e40347f49d815c5f263f4cc1b2a1287070c897869bdf802f03c23758ee13`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal.
