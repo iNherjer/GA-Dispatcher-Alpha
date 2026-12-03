@@ -124,3 +124,19 @@ test('review fixes: clock number words, English see, uniqueness before truncatio
  assert.equal(one[0].unique,true);
  assert.match(core.describe({direction:'left',kinds:['lake']},one,'ok').text,/eindeutig/);
 });
+
+test('below: over a large lake the lake counts, a town counts up to 5 km from its centre',()=>{
+ const ring=[[-6,-6],[-6,6],[6,6],[6,-6],[-6,-6]].map(([n,e])=>({lat:north(n),lon:east(e)}));
+ const lake={type:'way',tags:{natural:'water',name:'Grosser See'},geometry:ring};
+ const below=core.evaluate({elements:[lake]},pos,{direction:'below',kinds:['lake']});
+ assert.equal(below[0].name,'Grosser See');assert.equal(below[0].side,'fast unter uns');
+ const rel={type:'relation',tags:{natural:'water',name:'Relationssee'},members:[
+  {role:'outer',geometry:ring.slice(0,3)},{role:'outer',geometry:ring.slice(2)},
+  {role:'inner',geometry:[[-3,-3],[-3,3],[3,3],[3,-3],[-3,-3]].map(([n,e])=>({lat:north(n),lon:east(e)}))}]};
+ assert.deepEqual(core.evaluate({elements:[rel]},pos,{direction:'below',kinds:['lake']}),[],'over an island the lake is not below us');
+ const town={type:'node',lat:north(3.5),lon:east(0),tags:{place:'town',name:'Mittelstadt'}};
+ assert.equal(core.evaluate({elements:[town]},pos,{direction:'below',kinds:['place']})[0].name,'Mittelstadt');
+ assert.deepEqual(core.evaluate({elements:[town]},pos,{direction:'below',kinds:['castle','place']}).length,1);
+ assert.match(core.buildQuery(49,8.4,{direction:'below',kinds:['place','road']}),/around:5000/);
+ assert.match(core.buildQuery(49,8.4,{direction:'below',kinds:['road']}),/around:1800/);
+});

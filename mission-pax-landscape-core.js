@@ -12,6 +12,9 @@ const OVERPASS_ENDPOINTS = Object.freeze([
 ]);
 const RADIUS_M = 8000;
 const BELOW_RADIUS_M = 1800;
+// Ortspunkte liegen in der Ortsmitte: unter uns zaehlt eine Stadt bis 5 km.
+const BELOW_PLACE_RADIUS_M = 5000;
+function belowRadius(kind) { return kind === 'place' ? BELOW_PLACE_RADIUS_M : BELOW_RADIUS_M; }
 const MAX_FEATURES = 5;
 // Overpass liefert nicht nach Entfernung sortiert; eine Autobahn allein besteht
 // aus vielen Abschnitten. Grenze grosszuegig, Geometrie bleibt per bbox gekappt.
@@ -95,7 +98,7 @@ function finite(value) {
 
 function buildQuery(lat, lon, request) {
   if (finite(lat) == null || finite(lon) == null || !request) return '';
-  const radius = request.direction === 'below' ? BELOW_RADIUS_M : RADIUS_M;
+  const radius = request.direction === 'below' ? Math.max(...request.kinds.map(belowRadius)) : RADIUS_M;
   const around = `(around:${radius},${Number(lat).toFixed(5)},${Number(lon).toFixed(5)})`;
   const parts = request.kinds.flatMap(kind => KINDS[kind].filters.map(filter => `${filter}${around};`));
   return `[out:json][timeout:8];(${parts.join('')});out tags geom(${(lat - 0.1).toFixed(3)},${(lon - 0.15).toFixed(3)},${(lat + 0.1).toFixed(3)},${(lon + 0.15).toFixed(3)}) ${OUTPUT_LIMIT};`;
@@ -175,6 +178,37 @@ function densify(list) {
   }
   return out;
 }
+// Liegt die Position in einer Wasserflaeche (geschlossener Weg oder
+// Relation)? Even-odd ueber alle Kanten; Relationen koennen aus mehreren
+// Teilstuecken bestehen, die zusammen den Ring bilden.
+function ringEdges(list) {
+  const coords = (Array.isArray(list) ? list : []).filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  const edges = [];
+  for (let i = 0; i + 1 < coords.length; i++) edges.push([coords[i], coords[i + 1]]);
+  return edges;
+}
+function containsPosition(element, lat, lon) {
+  let edges = [];
+  if (Array.isArray(element.geometry)) {
+    const g = element.geometry;
+    if (g.length < 4 || g[0].lat !== g[g.length - 1].lat || g[0].lon !== g[g.length - 1].lon) return false;
+    edges = ringEdges(g);
+  } else if (Array.isArray(element.members)) {
+    edges = element.members.filter(m => m && m.role !== 'inner').flatMap(m => ringEdges(m.geometry));
+    const inner = element.members.filter(m => m && m.role === 'inner').flatMap(m => ringEdges(m.geometry));
+    if (inner.length && countCrossings(inner, lat, lon) % 2 === 1) return false;
+  }
+  return edges.length >= 3 && countCrossings(edges, lat, lon) % 2 === 1;
+}
+function countCrossings(edges, lat, lon) {
+  let crossings = 0;
+  for (const [a, b] of edges) {
+    if ((a.lat > lat) === (b.lat > lat)) continue;
+    const x = a.lon + (lat - a.lat) / (b.lat - a.lat) * (b.lon - a.lon);
+    if (x > lon) crossings++;
+  }
+  return crossings;
+}
 function points(element) {
   if (Number.isFinite(element.lat) && Number.isFinite(element.lon)) return [[element.lat, element.lon]];
   if (Array.isArray(element.geometry)) return densify(element.geometry);
@@ -195,10 +229,14 @@ function evaluate(json, position = {}, request = {}) {
     const name = nameOf(tags, kind);
     if (!name) continue;
     let pick = null;
-    for (const [plat, plon] of points(element)) {
+    // Ueber einer Wasserflaeche: der See ist „unter uns“, egal wie weit das Ufer ist.
+    if (kind === 'lake' && containsPosition(element, lat, lon)) {
+      if (request.direction === 'below' || !request.direction) pick = { dist: 0, rel: 0 };
+    }
+    for (const [plat, plon] of pick ? [] : points(element)) {
       const dist = distanceM(lat, lon, plat, plon);
       const rel = hdg == null ? 0 : relative(bearingDeg(lat, lon, plat, plon), hdg);
-      if (request.direction === 'below' ? dist > BELOW_RADIUS_M : (request.direction && hdg != null && !inSector(rel, request.direction, request.clock))) continue;
+      if (request.direction === 'below' ? dist > belowRadius(kind) : (request.direction && hdg != null && !inSector(rel, request.direction, request.clock))) continue;
       if (dist > RADIUS_M) continue;
       if (!pick || dist < pick.dist) pick = { dist, rel };
     }

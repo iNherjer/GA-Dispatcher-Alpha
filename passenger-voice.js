@@ -3603,7 +3603,10 @@ function _renderTrackerPaxFreeQuestion(menu, available) {
             const text = input.value.trim();
             if (text.length < 2 || window.gaMissionControlIntentPending === true) return;
             input.value = '';
-            window.gaTrackerExecutionSubmitIntent?.('pax_free_question', { text });
+            // Lehnt der Tracker ab (z. B. Lauf gewechselt), bleibt die Frage zum erneuten Senden stehen.
+            Promise.resolve(window.gaTrackerExecutionSubmitIntent?.('pax_free_question', { text }))
+                .then(result => { if (result && result.ok === false && !input.value) input.value = text; })
+                .catch(() => { if (!input.value) input.value = text; });
         });
         menu.appendChild(form);
     }
