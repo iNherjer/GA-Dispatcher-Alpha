@@ -58,7 +58,7 @@ test('free question prompt: map hit is named, no hit asks for a hesitant guess',
  assert.match(hit.prompt,/Autobahn A 5/);
  assert.match(hit.prompt,/kein Lexikon/);
  assert.doesNotMatch(hit.prompt,/Erfinde keine Fakten ueber Ort/);
- assert.match(hit.fallbackText,/A 5.*nagel mich nicht fest/);
+ assert.match(hit.fallbackText,/Ich glaube, das ist Autobahn A 5.*nagel mich nicht fest/);
  const guess=intentCore.renderFreeQuestion('Was ist das für eine Autobahn links?',ctx,{landscape:{ok:false,text:'UMGEBUNG: Die Karte lieferte fuer links nichts Brauchbares.'}},'enroute');
  assert.match(guess.prompt,/hoerbar unsicher/);
  assert.match(guess.fallbackText,/nicht sicher/);
@@ -103,4 +103,24 @@ test('single hit of a kind is marked unambiguous, several stay coarse; no hit gi
  assert.match(none.text,/etwa 49,0° N 8,5° O, Kurs Ost/);
  assert.doesNotMatch(none.text,/49\.01|8\.45/);
  assert.equal(core.roughLocation({}),'');
+});
+
+test('review fixes: clock number words, English see, uniqueness before truncation, generous output limit',()=>{
+ assert.equal(core.detect('Was ist das für ein Dorf auf drei Uhr?').clock,3);
+ assert.equal(core.detect('Schau mal, die Kirche auf zwölf Uhr').clock,12);
+ assert.equal(core.detect('Look at that town at ten o\'clock').clock,10);
+ assert.equal(core.detect('Die A3 Uhrzeit Brücke')?.clock,undefined,'no clock inside other words');
+ assert.deepEqual(core.detect('Can you see the bridge ahead?').kinds,['bridge']);
+ assert.deepEqual(core.detect('Is that a lake on the left?').kinds,['lake']);
+ assert.match(core.buildQuery(49,8.4,{direction:'left',kinds:['road']}),/ 250;$/);
+ // Fuenf nahe Orte verdraengen einen zweiten See: der verbleibende See ist trotzdem nicht eindeutig.
+ const elements=[1,2,3,4,5].map(i=>({type:'node',lat:north(0.2*i),lon:east(-0.5),tags:{place:'village',name:'Dorf'+i}}))
+  .concat([{type:'node',lat:north(0),lon:east(-4),tags:{natural:'water',name:'Nahsee'}},{type:'node',lat:north(0),lon:east(-6),tags:{natural:'water',name:'Fernsee'}}]);
+ const all=core.evaluate({elements},pos,{direction:'left',kinds:['place','lake']});
+ assert.equal(all.length,5);
+ const lakes=core.evaluate({elements},pos,{direction:'left',kinds:['lake']});
+ assert.equal(lakes[0].unique,false);
+ const one=core.evaluate({elements:elements.slice(0,6)},pos,{direction:'left',kinds:['lake']});
+ assert.equal(one[0].unique,true);
+ assert.match(core.describe({direction:'left',kinds:['lake']},one,'ok').text,/eindeutig/);
 });

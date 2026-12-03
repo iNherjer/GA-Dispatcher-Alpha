@@ -13,6 +13,9 @@ const OVERPASS_ENDPOINTS = Object.freeze([
 const RADIUS_M = 8000;
 const BELOW_RADIUS_M = 1800;
 const MAX_FEATURES = 5;
+// Overpass liefert nicht nach Entfernung sortiert; eine Autobahn allein besteht
+// aus vielen Abschnitten. Grenze grosszuegig, Geometrie bleibt per bbox gekappt.
+const OUTPUT_LIMIT = 250;
 const NM_PER_M = 1 / 1852;
 
 // Richtung -> relativer Peilungsbereich in Grad (0 = Flugzeugnase, + = rechts).
@@ -60,19 +63,26 @@ const GENERIC_WORDS = /\b(was ist (das|da)|was (sieht|sehen) man|was f(ü|ue)r e
 // Uhrzeit-Richtung („auf 3 Uhr“, „3 o'clock“). Grob aufgeloest: 3 Uhr sucht
 // 2 bis 4 Uhr ab (±45°), damit der Pax nicht knapp am Ziel vorbeisucht
 // (User-Entscheidung 2026-12-03).
-const CLOCK_PATTERN = /\b(?:auf|um|bei|at|on)?\s*(1[0-2]|[1-9])\s*(?:uhr|o'?\s?clock)\b/i;
+const CLOCK_WORDS = Object.freeze({ ein: 1, eins: 1, zwei: 2, drei: 3, vier: 4, fuenf: 5, 'fünf': 5, sechs: 6, sieben: 7, acht: 8, neun: 9,
+  zehn: 10, elf: 11, 'zwölf': 12, zwoelf: 12, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12 });
+const CLOCK_PATTERN = new RegExp(`(?:^|[^\\p{L}\\d])(1[0-2]|[1-9]|${Object.keys(CLOCK_WORDS).join('|')})\\s*(?:uhr|o'?\\s?clock)(?![\\p{L}])`, 'iu');
 const CLOCK_HALF_WIDTH = 45;
 function clockOf(question) {
   const match = CLOCK_PATTERN.exec(question);
-  return match ? Number(match[1]) : null;
+  if (!match) return null;
+  const raw = match[1].toLowerCase();
+  return CLOCK_WORDS[raw] || Number(raw) || null;
 }
 function clockCenter(hour) { return ((hour % 12) * 30 + 180) % 360 - 180; }
+
+const ENGLISH_SEE = /\b(you|we|i|can|could|to|do|did|will|would|let's|lets)\s+see\b/gi;
 
 function detect(text) {
   const question = String(text || '');
   const clock = clockOf(question);
   const direction = clock ? 'clock' : (DIRECTION_WORDS.find(([, pattern]) => pattern.test(question)) || [null])[0];
-  const kinds = Object.keys(KINDS).filter(kind => KINDS[kind].words.test(question));
+  const kinds = Object.keys(KINDS).filter(kind => KINDS[kind].words.test(kind === 'lake' ? question.replace(ENGLISH_SEE, ' ') : question));
   if (!kinds.length && !(direction && GENERIC_WORDS.test(question))) return null;
   const request = { direction, kinds: kinds.length ? kinds : GENERIC_KINDS.slice() };
   if (clock) request.clock = clock;
@@ -88,7 +98,7 @@ function buildQuery(lat, lon, request) {
   const radius = request.direction === 'below' ? BELOW_RADIUS_M : RADIUS_M;
   const around = `(around:${radius},${Number(lat).toFixed(5)},${Number(lon).toFixed(5)})`;
   const parts = request.kinds.flatMap(kind => KINDS[kind].filters.map(filter => `${filter}${around};`));
-  return `[out:json][timeout:8];(${parts.join('')});out tags geom(${(lat - 0.1).toFixed(3)},${(lon - 0.15).toFixed(3)},${(lat + 0.1).toFixed(3)},${(lon + 0.15).toFixed(3)}) 60;`;
+  return `[out:json][timeout:8];(${parts.join('')});out tags geom(${(lat - 0.1).toFixed(3)},${(lon - 0.15).toFixed(3)},${(lat + 0.1).toFixed(3)},${(lon + 0.15).toFixed(3)}) ${OUTPUT_LIMIT};`;
 }
 
 function toRad(deg) { return deg * Math.PI / 180; }
@@ -196,8 +206,11 @@ function evaluate(json, position = {}, request = {}) {
     const key = `${kind}:${name}`;
     if (!best.has(key) || best.get(key).dist > pick.dist) best.set(key, { kind, name, dist: pick.dist, rel: pick.rel });
   }
-  return [...best.values()].sort((a, b) => a.dist - b.dist).slice(0, MAX_FEATURES).map(entry => ({
+  const all = [...best.values()].sort((a, b) => a.dist - b.dist);
+  const perKind = all.reduce((acc, entry) => ({ ...acc, [entry.kind]: (acc[entry.kind] || 0) + 1 }), {});
+  return all.slice(0, MAX_FEATURES).map(entry => ({
     kind: entry.kind,
+    unique: perKind[entry.kind] === 1,
     label: KINDS[entry.kind].label,
     name: entry.name,
     distanceNm: Math.round(entry.dist * NM_PER_M * 10) / 10,
@@ -228,8 +241,9 @@ function describe(request, features, status = 'ok', position = null) {
     : request?.direction ? DIRECTION_TEXT[request.direction] : 'in der Umgebung';
   if (status === 'ok' && features.length) {
     const perKind = features.reduce((acc, f) => ({ ...acc, [f.kind]: (acc[f.kind] || 0) + 1 }), {});
+    const isUnique = f => (typeof f.unique === 'boolean' ? f.unique : perKind[f.kind] === 1);
     return { ok: true, text: `UMGEBUNG laut Karte (${where} gefragt):\n` + features.map(f =>
-      `- ${f.side ? `${f.side}, ` : ''}ca. ${f.distanceNm < 0.5 ? 'unter 0,5' : String(f.distanceNm).replace('.', ',')} NM: ${f.name} (${f.label}${perKind[f.kind] === 1 ? ', einziger dieser Art dort: eindeutig' : ''})`).join('\n') };
+      `- ${f.side ? `${f.side}, ` : ''}ca. ${f.distanceNm < 0.5 ? 'unter 0,5' : String(f.distanceNm).replace('.', ',')} NM: ${f.name} (${f.label}${isUnique(f) ? ', einziger dieser Art dort: eindeutig' : ''})`).join('\n') };
   }
   const rough = roughLocation(position);
   return { ok: false, text: `UMGEBUNG: Die Karte lieferte fuer ${where} nichts Brauchbares${status === 'ok' ? '' : ' (Abfrage fehlgeschlagen)'}.${rough ? `\n${rough}` : ''}` };
