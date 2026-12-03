@@ -321,19 +321,38 @@ zur Flugzeugnase auf den Lagezettel („links, ca. 2 NM: Autobahn A5“).
   spricht Koordinaten nie aus. Websuche (Gemini-Grounding) erst, wenn das Log
   `PAX_LANDSCAPE` zeigt, dass das nicht reicht.
 
-## E4 Sprechtaste + Spracherkennung (Weg, Stand 2026-12-03)
+## E4 Intercom: Sprechtaste + Spracherkennung (umgesetzt 2026-12-03, Release offen)
 
-- **Ohr = Desktop-App** (Electron): eigene Sprechtaste als zweite Instanz des
-  vorhandenen Windows-Eingabehelfers (`desktop/lib/windows-input.js`, wie
-  Funk-Halten; Taste oder Joystick-Button anlernen), Aufnahme per Mikrofon im
-  Renderer, als WAV 16 kHz mono (max. ~10 s).
-- **Erkennung = Tracker**: neuer lokaler Endpunkt (Desktop-Token) nimmt die
-  Aufnahme an, transkribiert mit dem Voice-Schluessel (Gemini Audio-Eingabe
-  bzw. OpenAI-Transkription), ordnet den Text einer Katalogfrage zu oder
-  stellt ihn als `pax_free_question`.
-- Ohne Desktop-App (nur Tracker-EXE) keine Spracheingabe. EFB-Knopf als
-  Sprechtaste spaeter.
-- Braucht ein Desktop-Release zusaetzlich zum Tracker-Release.
+**Name (User-Entscheidung 2026-12-03):** Das Pax-Kommunikationssystem heisst
+in der Oberflaeche **„Intercom“**, die Sprechtaste „Intercom-Taste“.
+
+- **Ohr = Desktop-App** (Electron), Abschnitt „Intercom“ unter der Funk-Pause:
+  eigene Intercom-Tasten (max. 4, Taste oder Joystick-Button anlernen) ueber
+  einen zweiten Windows-Eingabehelfer (`desktop/lib/windows-input.js`). Eine
+  Taste gehoert entweder zur Funk-Pause oder zum Intercom. Die Taste geht
+  weiter an den Sim (wie bei der Funk-Pause) → am besten eine im Sim freie
+  Taste waehlen.
+- **Aufnahme** nur solange die Taste gedrueckt ist (`ui/pax-talk.js`):
+  Mikrofon mit Echo-/Rauschunterdrueckung, WAV 16 kHz mono, 0,4–15 s. Das
+  Mikrofon bleibt nach der letzten Frage 60 s offen (damit der Anfang der
+  naechsten Frage nicht fehlt) und wird dann geschlossen. Fenster darf nur
+  Audio anfordern (Berechtigung `media` nur fuer Audio).
+- **Erkennung = Tracker**: `POST /api/v1/pax/speech` (nur mit Desktop-Token,
+  max. 640 KB) → `tracker-pax-speech.js` prueft WAV, transkribiert mit dem
+  Stimmen-Schluessel (`tracker-voice-service.js` `transcribe`: Gemini Audio-
+  Eingabe bzw. OpenAI `gpt-4o-mini-transcribe`/`whisper-1`, Sprache der
+  Mission), immer nur eine Aufnahme gleichzeitig.
+- **Zuordnung** `mission-pax-speech-core.js`: Landschaftsfragen immer frei;
+  kurze klare Saetze (≤ 12 Woerter) auf Menue-Fragen (schnelle Antworttabelle),
+  nur wenn die Frage gerade im Menue angeboten wird; sonst freie Frage.
+  **Nie Missionsbefehle per Sprache** (Fund melden, Brandposition …), einzige
+  Ausnahme „Anweisung wiederholen“. Eingereicht wird wie ein Knopfdruck ueber
+  die Cockpit-Steuerung (`submitTrustedIntent`, Client `desktop-pax-speech`).
+- Logs ohne Inhalt: Tracker `PAX_SPEECH status= intent= by= chars= ms=`,
+  Desktop `INTERCOM SPEECH status= intent= bytes=`.
+- Ohne Desktop-App (nur Tracker-EXE) kein Intercom. EFB-Knopf als
+  Intercom-Taste spaeter.
+- Braucht Tracker-Release **und** Desktop-Release.
 
 ## Befund 2026-12-03: Pax-Aktionen in der Tracker-Freigabeliste fehlten
 

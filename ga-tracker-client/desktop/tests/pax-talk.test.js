@@ -1,0 +1,51 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const test = require('node:test');
+const { normalizePaxTalkSettings } = require('../lib/pax-talk');
+const { TrackerProcess } = require('../lib/tracker-process');
+
+const root = path.resolve(__dirname, '..');
+
+test('pax talk settings keep at most four valid inputs and default to off', () => {
+  assert.deepEqual(normalizePaxTalkSettings(), { enabled: false, bindings: [] });
+  const keys = [0x41, 0x42, 0x43, 0x44, 0x45, 0x41].map(vk => ({ type: 'key', vk }));
+  const settings = normalizePaxTalkSettings({ enabled: true, bindings: [{ type: 'key', vk: 1 }, ...keys] });
+  assert.equal(settings.enabled, true);
+  assert.deepEqual(settings.bindings.map(binding => binding.vk), [0x41, 0x42, 0x43, 0x44]);
+});
+
+test('pax talk is wired from window to main process, microphone stays audio-only', () => {
+  const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+  const html = read('ui/index.html'), script = read('ui/pax-talk.js'), preload = read('preload.js'), main = read('main.js');
+  for (const id of Array.from(script.matchAll(/\$\('([^']+)'\)/g), match => match[1])) assert.match(html, new RegExp(`id="${id}"`), id);
+  for (const method of new Set(Array.from(script.matchAll(/api\.([A-Za-z]+)/g), match => match[1]))) assert.match(preload, new RegExp(`\\b${method}\\s*:`), method);
+  assert.match(html, /<script src="\.\/pax-talk\.js"><\/script>/);
+  for (const channel of ['pax-talk:learn', 'pax-talk:remove', 'settings:set-pax-talk', 'pax-talk:submit']) assert.match(main, new RegExp(`ipcMain\\.handle\\('${channel}'`));
+  assert.match(main, /permission === 'media' && audioOnly\(details\)/);
+  assert.match(main, /paxTalkInput\.close\(\)/);
+});
+
+test('tracker process sends the recording with the desktop control token', async t => {
+  const seen = [];
+  const server = http.createServer((request, response) => {
+    const chunks = [];
+    request.on('data', chunk => chunks.push(chunk));
+    request.on('end', () => {
+      seen.push({ path: request.url, token: request.headers['x-ga-tracker-desktop-control'], bytes: Buffer.concat(chunks).length });
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ message: { payload: { ok: true, intent: 'pax_eta', transcript: 'Wie lange noch?' } } }));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const tracker = Object.create(TrackerProcess.prototype);
+  Object.assign(tracker, { child: {}, desktopControlToken: 'secret-token', localControlPort: server.address().port });
+  const result = await tracker.paxSpeech(new Uint8Array(2000));
+  assert.deepEqual(result, { ok: true, intent: 'pax_eta', transcript: 'Wie lange noch?' });
+  assert.deepEqual(seen[0], { path: '/api/v1/pax/speech', token: 'secret-token', bytes: 2000 });
+  assert.equal((await tracker.paxSpeech(new Uint8Array(700 * 1024))).error, 'audio_too_long');
+  tracker.child = null;
+  assert.equal((await tracker.paxSpeech(new Uint8Array(10))).error, 'tracker_not_running');
+});

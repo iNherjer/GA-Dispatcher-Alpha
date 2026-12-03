@@ -1,0 +1,18 @@
+'use strict';
+// Intercom (docs/Pax Conversation Plan.md, E4): eigene Tasten/Joystick-
+// Buttons, unabhaengig von der Funk-Pause. Aufgenommen wird nur, solange eine
+// davon gedrueckt ist; die Erkennung macht der Tracker.
+const { normalizeBindings } = require('./windows-input');
+
+const MAX_PAX_TALK_BINDINGS = 4;
+const MAX_PAX_SPEECH_BYTES = 640 * 1024;
+
+function normalizePaxTalkSettings(value = {}) {
+  const source = value && typeof value === 'object' ? value : {};
+  return {
+    enabled: source.enabled === true,
+    bindings: normalizeBindings(source.bindings).slice(0, MAX_PAX_TALK_BINDINGS)
+  };
+}
+
+module.exports = { normalizePaxTalkSettings, MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES };

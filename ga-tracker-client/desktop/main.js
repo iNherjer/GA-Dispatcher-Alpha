@@ -57,6 +57,26 @@ function radioHoldLog(line) {
   } catch (_) {}
 }
 const windowsInput = new WindowsInput({ log: radioHoldLog });
+// Intercom (Pax-Gespraech E4): zweiter Eingabe-Helfer, eigene Tasten, nur gedrueckt wird aufgenommen.
+const { MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES } = require('./lib/pax-talk');
+const paxTalkInput = new WindowsInput({ log: line => radioHoldLog('INTERCOM ' + line) });
+function sendPaxTalk(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
+paxTalkInput.on('down', () => sendPaxTalk('pax-talk:record', { active: true }));
+paxTalkInput.on('up', () => sendPaxTalk('pax-talk:record', { active: false }));
+function configurePaxTalk(settings) {
+  radioHoldLog(`INTERCOM SETTINGS enabled=${settings.enabled} inputs=${settings.bindings.length ? settings.bindings.map(binding => binding.label).join(' | ') : 'none'}`);
+  paxTalkInput.watch(settings.enabled ? settings.bindings : []);
+}
+// Eine Taste gehoert entweder zur Funk-Pause oder zum Intercom.
+function bindingInUse(binding) {
+  const settings = configStore.publicSettings();
+  const key = bindingKey(binding);
+  if (settings.radioHold.bindings.some(entry => bindingKey(entry) === key)) return 'Funk-Pause';
+  if ((settings.paxTalk?.bindings || []).some(entry => bindingKey(entry) === key)) return 'Intercom';
+  return '';
+}
 const radioHold = new RadioHold();
 const applyMusicHold = createMusicHold(windowsMedia, radioHoldLog);
 windowsInput.on('down', () => radioHold.press());
@@ -322,10 +342,15 @@ function createWindow({ showOnReady = true } = {}) {
       backgroundThrottling: false
     }
   });
-  mainWindow.webContents.session.setPermissionCheckHandler((contents, permission) =>
-    contents === mainWindow.webContents && permission === 'speaker-selection');
-  mainWindow.webContents.session.setPermissionRequestHandler((contents, permission, callback) =>
-    callback(contents === mainWindow.webContents && permission === 'speaker-selection'));
+  // Mikrofon nur fuers Intercom: reines Audio, nur dieses Fenster.
+  const audioOnly = details => {
+    const types = Array.isArray(details?.mediaTypes) ? details.mediaTypes : details?.mediaType ? [details.mediaType] : [];
+    return types.length > 0 && types.every(type => type === 'audio');
+  };
+  mainWindow.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    contents === mainWindow.webContents && (permission === 'speaker-selection' || (permission === 'media' && audioOnly(details))));
+  mainWindow.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(contents === mainWindow.webContents && (permission === 'speaker-selection' || (permission === 'media' && audioOnly(details)))));
   mainWindow.setMenuBarVisibility(false);
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -476,13 +501,45 @@ function registerIpc() {
     const result = await windowsInput.learn();
     if (!result.ok) return result;
     const current = configStore.publicSettings().radioHold;
-    if (current.bindings.some(binding => bindingKey(binding) === bindingKey(result.binding))) {
+    if (bindingInUse(result.binding)) {
       return { ok: false, duplicate: true, error: result.binding.label + ' ist bereits belegt.', settings: current };
     }
     if (current.bindings.length >= MAX_BINDINGS) return { ok: false, error: 'Höchstens ' + MAX_BINDINGS + ' Eingaben.', settings: current };
     const settings = configStore.setRadioHold({ bindings: [...current.bindings, result.binding], enabled: true });
     configureRadioHold(settings); broadcastState();
     return { ok: true, settings, added: result.binding };
+  });
+  ipcMain.handle('pax-talk:learn', async () => {
+    const result = await paxTalkInput.learn();
+    const current = configStore.publicSettings().paxTalk;
+    if (!result.ok) return { ...result, settings: current };
+    const owner = bindingInUse(result.binding);
+    if (owner) return { ok: false, duplicate: true, error: result.binding.label + ' ist bereits belegt (' + owner + ').', settings: current };
+    if (current.bindings.length >= MAX_PAX_TALK_BINDINGS) return { ok: false, error: 'Höchstens ' + MAX_PAX_TALK_BINDINGS + ' Eingaben.', settings: current };
+    const settings = configStore.setPaxTalk({ bindings: [...current.bindings, result.binding], enabled: true });
+    configurePaxTalk(settings); broadcastState();
+    return { ok: true, settings, added: result.binding };
+  });
+  ipcMain.handle('pax-talk:remove', (_event, index) => {
+    const current = configStore.publicSettings().paxTalk;
+    if (!Number.isInteger(index) || index < 0 || index >= current.bindings.length) return { ok: false, settings: current };
+    const settings = configStore.setPaxTalk({ bindings: current.bindings.filter((_binding, position) => position !== index) });
+    configurePaxTalk(settings); broadcastState();
+    return { ok: true, settings };
+  });
+  ipcMain.handle('settings:set-pax-talk', (_event, payload) => {
+    const settings = configStore.setPaxTalk({ enabled: payload?.enabled === true });
+    configurePaxTalk(settings); broadcastState();
+    return { ok: true, settings };
+  });
+  ipcMain.handle('pax-talk:state', () => ({ input: paxTalkInput.publicState() }));
+  // Aufnahme aus dem Fenster: nur rohe Bytes, Groesse begrenzt; der Inhalt wird nie geloggt.
+  ipcMain.handle('pax-talk:submit', async (_event, bytes) => {
+    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_PAX_SPEECH_BYTES) return { ok: false, error: 'audio_invalid' };
+    if (!trackerProcess) return { ok: false, error: 'tracker_not_running' };
+    const result = await trackerProcess.paxSpeech(Buffer.from(bytes));
+    radioHoldLog(`INTERCOM SPEECH status=${result?.ok ? 'ok' : (result?.error || 'failed')} intent=${result?.intent || '-'} bytes=${bytes.length}`);
+    return result;
   });
   ipcMain.handle('radio-hold:remove', (_event, index) => {
     const current = configStore.publicSettings().radioHold;
@@ -754,6 +811,7 @@ async function startApplication() {
     beforeInstall: async () => {
       app.isQuitting = true;
       await windowsInput.close();
+      await paxTalkInput.close();
       await windowsMedia.close();
       await mediaServer.close();
       await vectorTileRenderer?.close();
@@ -786,6 +844,7 @@ async function startApplication() {
   radioHoldLogPath = path.join(configStore.dataDirectory, 'funk-pause-log.txt');
   radioHoldLog(`START desktop=${app.getVersion()} platform=${process.platform} ${require('node:os').release()}`);
   configureRadioHold(configStore.publicSettings().radioHold);
+  configurePaxTalk(configStore.publicSettings().paxTalk);
   runtimeManager = createRuntimeManager(configStore.publicSettings().runtimeChannel);
   if (process.env.VFR_TRACKER_PREVIEW_UPDATE === '1') {
     runtimeManager.setState({
@@ -975,6 +1034,7 @@ if (!singleInstanceLock) {
       // The engine signs off from the crew before the app is gone (at most a few seconds).
       stopTrackerAndWait(),
       windowsInput.close(),
+      paxTalkInput.close(),
       windowsMedia.close(),
       mediaServer.close(),
       vectorTileRenderer ? vectorTileRenderer.close() : Promise.resolve(),

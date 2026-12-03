@@ -37,6 +37,9 @@ const EFB_COCKPIT_SESSION_HEARTBEAT_PATH = '/api/v1/cockpit/sessions/heartbeat';
 const EFB_COCKPIT_SESSION_RELEASE_PATH = '/api/v1/cockpit/sessions/release';
 const EFB_MISSION_INTENT_PATH = '/api/v1/mission/intents';
 const TRACKER_MISSION_HARD_RESET_PATH = '/api/v1/tracker/mission/hard-reset';
+// Intercom der Desktop-App (Pax-Gespraech E4): WAV rein, erkannte Frage raus.
+const TRACKER_PAX_SPEECH_PATH = '/api/v1/pax/speech';
+const MAX_PAX_SPEECH_BYTES = 640 * 1024;
 const TRACKER_MAP_TILE_CACHE_PATH = '/api/v1/tracker/map-tile-cache';
 const TRACKER_MAP_RENDER_STATUS_PATH = '/api/v1/map-render/status';
 const TRACKER_MAP_RENDER_VIEW_PATH = '/api/v1/map-render/view';
@@ -170,6 +173,26 @@ function sanitizeLogField(value, limit = 240) {
   return text.replace(/[\r\n\t]+/g, ' ').replace(/[\x00-\x1f\x7f]/g, '').slice(0, limit);
 }
 
+function readRawBody(request, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const declaredLength = Number(request.headers['content-length']);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      request.resume();
+      reject(Object.assign(new Error('payload_too_large'), { statusCode: 413 }));
+      return;
+    }
+    const chunks = [];
+    let length = 0;
+    request.on('data', (chunk) => { length += chunk.length; if (length <= maxBytes) chunks.push(chunk); });
+    request.on('end', () => {
+      if (length > maxBytes) reject(Object.assign(new Error('payload_too_large'), { statusCode: 413 }));
+      else resolve(Buffer.concat(chunks));
+    });
+    request.on('aborted', () => reject(Object.assign(new Error('request_aborted'), { statusCode: 400 })));
+    request.on('error', reject);
+  });
+}
+
 function readJsonBody(request, maxBytes = MAX_EFB_CLIENT_LOG_BYTES) {
   return new Promise((resolve, reject) => {
     const declaredLength = Number(request.headers['content-length']);
@@ -295,6 +318,7 @@ function createTrackerEfbHttpServer(options = {}) {
   const cockpitControl = options.cockpitControl && typeof options.cockpitControl === 'object' ? options.cockpitControl : null;
   const desktopControlToken = String(options.desktopControlToken || '').trim();
   const hardResetMission = typeof options.hardResetMission === 'function' ? options.hardResetMission : null;
+  const paxSpeech = typeof options.paxSpeech === 'function' ? options.paxSpeech : null;
   const shutdown = typeof options.shutdown === 'function' ? options.shutdown : null;
   const log = typeof options.log === 'function' ? options.log : () => {};
   let server = null;
@@ -575,6 +599,27 @@ function createTrackerEfbHttpServer(options = {}) {
       } catch (error) {
         log(`EFB_TILE_CACHE_CLEAR_ERROR error=${sanitizeLogField(error?.message || error, 120)}`);
         jsonResponse(response, 500, { error: 'map_tile_cache_clear_failed' });
+      }
+      return;
+    }
+    if (request.method === 'POST' && pathname === TRACKER_PAX_SPEECH_PATH) {
+      if (!hasDesktopControlToken(request, desktopControlToken)) {
+        request.resume();
+        jsonResponse(response, 403, { error: 'tracker_desktop_control_rejected' });
+        return;
+      }
+      if (!paxSpeech) {
+        request.resume();
+        jsonResponse(response, 503, { error: 'pax_speech_unavailable' });
+        return;
+      }
+      try {
+        const audio = await readRawBody(request, MAX_PAX_SPEECH_BYTES);
+        const result = await paxSpeech(audio);
+        jsonResponse(response, 200, { hello, message: createMessage('tracker.pax.speech', result) });
+      } catch (error) {
+        log(`PAX_SPEECH_ERROR error=${sanitizeLogField(error?.message || error, 120)}`);
+        jsonResponse(response, error?.statusCode || 500, { error: error?.statusCode === 413 ? 'audio_too_long' : 'pax_speech_failed' });
       }
       return;
     }
@@ -964,6 +1009,7 @@ module.exports = {
   EFB_COCKPIT_SESSION_RELEASE_PATH,
   EFB_MISSION_INTENT_PATH,
   TRACKER_MISSION_HARD_RESET_PATH,
+  TRACKER_PAX_SPEECH_PATH,
   TRACKER_MAP_TILE_CACHE_CLEAR_PATH,
   TRACKER_MAP_TILE_CACHE_PATH,
   EFB_VOICE_JOB_PATH,

@@ -226,6 +226,55 @@ async function generateGeminiText({ apiKey, request, fetchRemote }) {
   return { generatedText: '', textModel: '' };
 }
 
+// Pax-Gespraech E4: Spracherkennung fuers Intercom (docs/Pax Conversation Plan.md).
+// Nur Transkription, keine Deutung; die Zuordnung macht mission-pax-speech-core.js.
+const OPENAI_TRANSCRIBE_MODELS = Object.freeze(['gpt-4o-mini-transcribe', 'whisper-1']);
+const TRANSCRIBE_MAX_BYTES = 640 * 1024;
+function transcribePrompt(language) {
+  return language === 'en'
+    ? 'Transcribe this short recording word for word in English. A pilot is talking to a passenger in a small aircraft. Output only the spoken words, no quotes, no comments. If nothing intelligible is said, output nothing.'
+    : 'Transkribiere diese kurze Aufnahme woertlich auf Deutsch. Ein Pilot spricht im Kleinflugzeug mit seinem Passagier. Gib nur die gesprochenen Worte aus, ohne Anfuehrungszeichen und ohne Kommentar. Ist nichts Verstaendliches zu hoeren, gib nichts aus.';
+}
+function cleanTranscript(value) {
+  return String(value || '').replace(/[\u0000-\u001f]+/g, ' ').replace(/^["'„“”\s]+|["'„“”\s]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+async function transcribeOpenAi({ apiKey, audio, language, fetchRemote }) {
+  for (const model of OPENAI_TRANSCRIBE_MODELS) {
+    try {
+      const form = new FormData();
+      form.append('file', new Blob([audio], { type: 'audio/wav' }), 'pax-question.wav');
+      form.append('model', model);
+      form.append('language', language === 'en' ? 'en' : 'de');
+      form.append('response_format', 'json');
+      const response = await fetchRemote('https://api.openai.com/v1/audio/transcriptions', {
+        method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form });
+      if (!response?.ok) continue;
+      const data = await response.json();
+      return { text: cleanTranscript(data?.text), model };
+    } catch (_) {}
+  }
+  return { text: '', model: '' };
+}
+async function transcribeGemini({ apiKey, audio, language, models, fetchRemote }) {
+  for (const model of models) {
+    try {
+      const response = await fetchRemote(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: transcribePrompt(language) }, { inline_data: { mime_type: 'audio/wav', data: Buffer.from(audio).toString('base64') } }] }],
+          generationConfig: { ...boardingVoiceCore.geminiTextGenerationConfig(model, true), temperature: 0 }
+        })
+      });
+      if (!response?.ok) continue;
+      const data = await response.json();
+      const parts = data?.candidates?.[0]?.content?.parts;
+      return { text: cleanTranscript(Array.isArray(parts) ? parts.map(part => part?.text || '').join(' ') : ''), model };
+    } catch (_) {}
+  }
+  return { text: '', model: '' };
+}
+
 // English mission: a fixed German line (text, or the fallback when no prompt or the prompt failed)
 // is translated right before it is spoken. Without an answer the German line stays.
 async function translateFixedLine({ provider, apiKey, request, fetchRemote, line }) {
@@ -1246,9 +1295,25 @@ function createTrackerVoiceService(options = {}) {
     return { text: String(generated.generatedText || '').trim(), textModel: generated.textModel || '' };
   }
 
+  // Intercom (E4): WAV -> Text mit dem Schluessel des Piloten. Kein Job, kein TTS.
+  async function transcribe(input = {}) {
+    const audio = Buffer.isBuffer(input.audio) ? input.audio : input.audio instanceof Uint8Array ? Buffer.from(input.audio) : null;
+    if (!apiKey) return { ok: false, error: 'voice_key_missing', text: '' };
+    if (!audio || audio.length < 1000) return { ok: false, error: 'audio_empty', text: '' };
+    if (audio.length > TRANSCRIBE_MAX_BYTES) return { ok: false, error: 'audio_too_large', text: '' };
+    const language = input.language === 'en' ? 'en' : 'de';
+    const result = provider === 'openai'
+      ? await transcribeOpenAi({ apiKey, audio, language, fetchRemote })
+      : await transcribeGemini({ apiKey, audio, language, fetchRemote,
+          models: boardingVoiceCore.paxMenuModels(boardingVoiceCore.GEMINI_TEXT_MODELS.slice(), 'text') });
+    if (!result.model) return { ok: false, error: 'transcription_failed', text: '' };
+    return { ok: true, text: result.text, model: result.model, provider };
+  }
+
   return Object.freeze({
     enqueueWarning,
     generateText,
+    transcribe,
     activatePlayback,
     cancel,
     claimPlayback,

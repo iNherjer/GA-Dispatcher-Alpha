@@ -1,0 +1,51 @@
+'use strict';
+// Intercom (docs/Pax Conversation Plan.md, E4): ordnet den erkannten Text
+// einer Frage aus dem Pax-Menue zu oder stellt ihn als freie Frage.
+// Nur Fragen an den Pax: Missionsbefehle (Fund melden, Brandposition …) werden
+// nie per Sprache ausgeloest, ein Verhoerer darf keine Mission veraendern.
+// Einzige Ausnahme ist „Anweisung wiederholen“, die nichts veraendert.
+
+const intentCore = require('./mission-pax-intent-core.js');
+const landscapeCore = require('./mission-pax-landscape-core.js');
+
+// Kurze, klar gemeinte Saetze gehen auf die schnellen Menue-Antworten; laengere
+// oder unklare Saetze werden frei beantwortet.
+const MAX_CATALOG_WORDS = 12;
+const MIN_FREE_CHARS = 4;
+
+// Reihenfolge = Vorrang (spezifisch vor allgemein).
+const RULES = Object.freeze([
+  ['training_repeat_instruction', /\b(wiederhol\w*|nochmal sagen|noch ?mal bitte|sag das noch ?mal|say again|repeat( that| the instruction)?)\b/i],
+  ['pax_eta', /\b(wie lange (noch|dauert)|wann (sind|kommen) wir (da|an)|wie weit (ist es )?noch|how long|how far|when (do|will) we (arrive|get there|land))\b/i],
+  ['pax_flight_review', /\b(wie war (der|dein|unser|dir der) flug|wie fandest du (den flug|es)|how was (the|your|our) flight|did you enjoy the flight)\b/i],
+  ['pax_flight_mood', /\b(gef(ae|ä)llt (dir|es dir|ihnen) (der flug|das fliegen|es hier oben)|wie gef(ae|ä)llt (dir|ihnen) der flug|wie findest du den flug|genie(ss|ß)t du (den flug|es)|are you enjoying|do you like (the )?(flight|flying))\b/i],
+  ['pax_destination_plans', /\b(was (hast|machst) du (am ziel|dort|da|nachher|danach)|was hast du (heute )?vor|was steht (bei dir )?an|deine pl(ae|ä)ne|what are your plans|what will you do (there|later))\b/i],
+  ['pax_wellbeing', /\b(wie geht'?s( dir)?|wie geht es (dir|ihnen)|alles (ok|okay|gut)( bei dir| hinten)|ist alles (ok|okay|gut)|geht'?s dir gut|ist dir (schlecht|(ü|ue)bel)|how are you|are you (ok|okay|alright|all right)|feeling (ok|okay|alright|sick))\b/i],
+  ['pax_cargo', /\b(ladung|fracht|gep(ä|ae)ck|kisten?|pakete?|cargo|luggage|the load)\b/i],
+  ['pax_weather', /\b(wetter|wind\w*|wolken|turbulen\w*|b(ö|oe)(e|en)?|regen|weather|clouds|bump(y|s)?)\b/i]
+]);
+
+function clean(text) {
+  return intentCore.cleanQuestion(String(text || '').replace(/^(hey|hallo|du|sag mal|hi|say|okay|ok)[,!\s]+/i, ''));
+}
+function words(text) { return text.split(/\s+/).filter(Boolean).length; }
+
+// view: { allowedActions: [...], freeQuestion: true|false }
+// Ergebnis: { intent, payload, matchedBy } oder { intent: null, reason }.
+function match(transcript, view = {}) {
+  const text = clean(transcript);
+  if (!text) return { intent: null, reason: 'empty' };
+  const allowed = new Set(Array.isArray(view.allowedActions) ? view.allowedActions : []);
+  const free = view.freeQuestion === true && text.length >= MIN_FREE_CHARS;
+  // Landschaftsfragen brauchen Karte und Lagezettel: immer frei beantworten.
+  if (free && landscapeCore.detect(text)) return { intent: intentCore.FREE_QUESTION, payload: { text }, matchedBy: 'landscape' };
+  if (words(text) <= MAX_CATALOG_WORDS) {
+    for (const [intent, pattern] of RULES) {
+      if (allowed.has(intent) && pattern.test(text)) return { intent, payload: {}, matchedBy: 'catalog' };
+    }
+  }
+  if (free) return { intent: intentCore.FREE_QUESTION, payload: { text }, matchedBy: 'free' };
+  return { intent: null, reason: allowed.size ? 'no_match' : 'no_pax_menu' };
+}
+
+module.exports = { RULES, MAX_CATALOG_WORDS, clean, match };

@@ -6017,6 +6017,24 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       // Local map tile cache in LocalAppData (not the synced Documents folder).
       tileCacheDir: require('./tracker-efb-tile-proxy').defaultTileCacheDirectory(),
       hardResetMission: hardResetTrackerMission,
+      // Pax-Gespraech E4: Intercom der Desktop-App.
+      paxSpeech: (() => {
+        const paxSpeech = require('./tracker-pax-speech').createPaxSpeech({
+          voiceService: trackerVoiceService,
+          getActiveRun: () => missionAuthorityManager.getActiveRun(),
+          getExecutionView: () => {
+            const execution = missionAuthorityManager.getPublicSnapshot()?.execution || {};
+            return { allowedActions: execution.allowedActions, paxFreeQuestion: execution.paxFreeQuestion === true };
+          },
+          getLanguage: createMissionVoiceLanguage(missionAuthorityManager),
+          submitIntent: request => (TRACKER_APT_EXECUTION_ENABLED && typeof trackerCockpitControl?.submitTrustedIntent === 'function'
+            ? trackerCockpitControl.submitTrustedIntent({ ...request, deferEffects: true }, {
+                clientId: 'desktop-pax-speech', role: 'web', appVersion: 'desktop', capabilities: ['mission.intent.v1'] })
+            : Promise.resolve({ ok: false, error: 'mission_execution_authority_not_enabled' })),
+          log: debugLog
+        });
+        return audio => paxSpeech.handle(audio);
+      })(),
       shutdown: () => shutdownTracker('desktop-stop'),
       log: debugLog
     });

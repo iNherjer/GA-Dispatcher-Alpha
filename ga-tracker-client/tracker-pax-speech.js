@@ -1,0 +1,91 @@
+'use strict';
+// Intercom (docs/Pax Conversation Plan.md, E4): Die Desktop-App nimmt auf,
+// der Tracker erkennt den Text mit dem Schluessel des Piloten, ordnet ihn einer
+// Pax-Frage zu und reicht sie wie ein Knopfdruck ueber die Cockpit-Steuerung ein.
+// Die Antwort laeuft danach den gewohnten Weg (Pax-Menue, Antworttabelle, Stimme).
+
+const speechCore = require('../mission-pax-speech-core.js');
+
+const MIN_WAV_BYTES = 44 + 16000 * 2 * 0.3; // 0,3 s bei 16 kHz mono
+const MAX_WAV_BYTES = 44 + 16000 * 2 * 15;  // 15 s
+
+// Nur PCM-WAV, wie es die Desktop-App schreibt; liefert Dauer in ms oder null.
+function wavInfo(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 44) return null;
+  if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') return null;
+  let offset = 12, format = null, dataBytes = 0;
+  while (offset + 8 <= buffer.length) {
+    const id = buffer.toString('ascii', offset, offset + 4), size = buffer.readUInt32LE(offset + 4);
+    if (id === 'fmt ' && offset + 24 <= buffer.length) {
+      format = { audioFormat: buffer.readUInt16LE(offset + 8), channels: buffer.readUInt16LE(offset + 10),
+        sampleRate: buffer.readUInt32LE(offset + 12), bits: buffer.readUInt16LE(offset + 22) };
+    } else if (id === 'data') { dataBytes = Math.min(size, buffer.length - offset - 8); break; }
+    offset += 8 + size + (size % 2);
+  }
+  if (!format || format.audioFormat !== 1 || !format.sampleRate || !format.channels || !format.bits) return null;
+  return { ...format, durationMs: Math.round(dataBytes / (format.sampleRate * format.channels * format.bits / 8) * 1000) };
+}
+
+function createPaxSpeech(options = {}) {
+  const voiceService = options.voiceService || null;
+  const getActiveRun = typeof options.getActiveRun === 'function' ? options.getActiveRun : () => null;
+  const getExecutionView = typeof options.getExecutionView === 'function' ? options.getExecutionView : () => null;
+  const getLanguage = typeof options.getLanguage === 'function' ? options.getLanguage : () => 'de';
+  const submitIntent = typeof options.submitIntent === 'function' ? options.submitIntent : null;
+  const log = typeof options.log === 'function' ? options.log : () => {};
+  const now = typeof options.now === 'function' ? options.now : () => Date.now();
+  let busy = false, counter = 0;
+
+  async function handle(audio) {
+    const startedAt = now();
+    const buffer = Buffer.isBuffer(audio) ? audio : audio instanceof Uint8Array ? Buffer.from(audio) : null;
+    const done = (result) => {
+      log(`PAX_SPEECH status=${result.ok ? 'ok' : result.error} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}`);
+      return result;
+    };
+    if (!submitIntent || typeof voiceService?.transcribe !== 'function') return done({ ok: false, error: 'pax_speech_unavailable' });
+    const info = wavInfo(buffer);
+    if (!info) return done({ ok: false, error: 'audio_invalid' });
+    if (buffer.length < MIN_WAV_BYTES || info.durationMs < 300) return done({ ok: false, error: 'audio_too_short' });
+    if (buffer.length > MAX_WAV_BYTES) return done({ ok: false, error: 'audio_too_long' });
+    const run = getActiveRun();
+    const view = getExecutionView() || {};
+    const allowedActions = Array.isArray(view.allowedActions) ? view.allowedActions : [];
+    if (!run?.missionId || !run?.runId || (!allowedActions.length && view.paxFreeQuestion !== true)) {
+      return done({ ok: false, error: 'pax_not_available' });
+    }
+    if (busy) return done({ ok: false, error: 'pax_speech_busy' });
+    busy = true;
+    try {
+      const language = getLanguage() === 'en' ? 'en' : 'de';
+      const heard = await voiceService.transcribe({ audio: buffer, language });
+      if (!heard?.ok) return done({ ok: false, error: heard?.error || 'transcription_failed' });
+      const transcript = String(heard.text || '').trim();
+      if (!transcript) return done({ ok: false, error: 'nothing_heard', transcript: '' });
+      // Nach der Erkennung frisch lesen: Flugzustand und Menue koennen sich geaendert haben.
+      const fresh = getExecutionView() || view;
+      const current = getActiveRun() || run;
+      const matched = speechCore.match(transcript, { allowedActions: fresh.allowedActions, freeQuestion: fresh.paxFreeQuestion === true });
+      if (!matched.intent) return done({ ok: false, error: matched.reason || 'no_match', transcript });
+      counter += 1;
+      const result = await submitIntent({
+        commandId: `pax-speech-${startedAt}-${counter}`,
+        intent: matched.intent,
+        payload: matched.payload,
+        missionId: current.missionId,
+        runId: current.runId,
+        expectedRevision: Number.isFinite(current.revision) ? current.revision : current.authorityRevision
+      });
+      if (!result?.ok) return done({ ok: false, error: result?.error || 'intent_rejected', transcript, intent: matched.intent, matchedBy: matched.matchedBy });
+      return done({ ok: true, transcript, intent: matched.intent, matchedBy: matched.matchedBy });
+    } catch (error) {
+      return done({ ok: false, error: 'pax_speech_failed', detail: String(error?.message || error).slice(0, 160) });
+    } finally {
+      busy = false;
+    }
+  }
+
+  return Object.freeze({ handle });
+}
+
+module.exports = { createPaxSpeech, wavInfo, MIN_WAV_BYTES, MAX_WAV_BYTES };

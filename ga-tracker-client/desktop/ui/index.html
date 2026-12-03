@@ -371,6 +371,14 @@
               </div>
               <p id="radioHoldStatus" class="form-message" role="status" data-i18n-initial>Funk-Pause ist aus.</p>
             </section>
+            <section class="media-control radio-hold pax-talk" aria-label="Intercom" data-part="radio" data-i18n-aria-label="desk.intercom">
+              <h3 data-part="none" data-i18n="desk.intercom">Intercom</h3>
+              <p class="subtle" data-i18n="desk.intercom-info">Gespräch mit dem Passagier: Intercom-Taste halten, Frage sprechen, loslassen. Der Tracker erkennt die Frage mit deinem Stimmen-Schlüssel, der Pax antwortet. Aufgenommen wird nur, solange die Taste gedrückt ist. Am besten eine Taste wählen, die im Simulator nichts auslöst.</p>
+              <label class="toggle-row"><span><strong data-i18n="desk.intercom-aktiv">Intercom aktiv</strong></span><span class="toggle-control"><input id="paxTalkEnabled" type="checkbox"><span class="toggle-track" aria-hidden="true"></span></span></label>
+              <ul id="paxTalkBindings" class="radio-hold-bindings"></ul>
+              <button id="paxTalkLearn" type="button" class="secondary-button" data-i18n-initial>+ Intercom-Taste hinzufügen</button>
+              <p id="paxTalkStatus" class="form-message" role="status" data-i18n-initial>Intercom ist aus.</p>
+            </section>
           </section>
         </div>
       </details>
@@ -651,6 +659,7 @@
   <script src="./media.js"></script>
   <script src="./audio.js"></script>
   <script src="./radio-hold.js"></script>
+  <script src="./pax-talk.js"></script>
   <script src="./renderer.js"></script>
   <script src="./view.js"></script>
   <script src="./onboarding.js"></script>

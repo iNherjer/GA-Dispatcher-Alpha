@@ -280,6 +280,33 @@ class TrackerProcess extends EventEmitter {
     });
   }
 
+  // Intercom (Pax-Gespraech E4): WAV an den Tracker, Antwort { ok, transcript, intent, error }.
+  paxSpeech(audio) {
+    if (!this.child || !this.desktopControlToken) return Promise.resolve({ ok: false, error: 'tracker_not_running' });
+    const body = Buffer.isBuffer(audio) ? audio : audio instanceof Uint8Array ? Buffer.from(audio) : null;
+    if (!body || !body.length) return Promise.resolve({ ok: false, error: 'audio_empty' });
+    if (body.length > 640 * 1024) return Promise.resolve({ ok: false, error: 'audio_too_long' });
+    return new Promise((resolve) => {
+      const request = http.request({ host: '127.0.0.1', port: this.localControlPort || DEFAULT_EFB_HTTP_PORT,
+        path: '/api/v1/pax/speech', method: 'POST', headers: {
+          'Content-Type': 'audio/wav', 'Content-Length': body.length, 'X-GA-Tracker-Desktop-Control': this.desktopControlToken
+        } }, response => {
+        const chunks = []; let length = 0;
+        response.on('data', chunk => { length += chunk.length; if (length <= 64 * 1024) chunks.push(chunk); });
+        response.on('error', () => resolve({ ok: false, error: 'tracker_unreachable' }));
+        response.on('end', () => {
+          let parsed = null;
+          try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (_) {}
+          if (response.statusCode === 200 && parsed?.message?.payload) { resolve(parsed.message.payload); return; }
+          resolve({ ok: false, error: parsed?.error || (response.statusCode === 404 ? 'tracker_too_old' : 'tracker_http_' + response.statusCode) });
+        });
+      });
+      request.setTimeout(25000, () => request.destroy(new Error('timeout')));
+      request.on('error', error => resolve({ ok: false, error: error?.message === 'timeout' ? 'tracker_timeout' : 'tracker_unreachable' }));
+      request.end(body);
+    });
+  }
+
   hardResetMission() {
     if (!this.child) {
       return Promise.resolve({ ok: false, status: 'blocked', error: 'tracker_not_running', message: 'Der Tracker muss für den Missionsreset laufen.' });

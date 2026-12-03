@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { normalizeRuntimeChannel } = require('./runtime-channel');
 const { normalizeRadioHoldSettings } = require('./radio-hold');
+const { normalizePaxTalkSettings } = require('./pax-talk');
 const { normalizeWindowView } = require('./window-view');
 const {
   PILOT_PIN_REQUIREMENT,
@@ -125,6 +126,7 @@ class TrackerConfigStore {
       hasPin: Boolean(String(desktop.encryptedPin || '').trim()) && this.encryptionAvailable(),
       audioOutputDeviceId: String(desktop.audioOutputDeviceId || ''),
       radioHold: normalizeRadioHoldSettings(desktop.radioHold),
+      paxTalk: normalizePaxTalkSettings(desktop.paxTalk),
       mediaDuck: {
         enabled: desktop.mediaDuck?.enabled !== false,
         factor: [0.1, 0.2, 0.35, 0.5].includes(desktop.mediaDuck?.factor) ? desktop.mediaDuck.factor : 0.2
@@ -249,6 +251,14 @@ class TrackerConfigStore {
   setMediaDuck(value) {
     const factor = [0.1, 0.2, 0.35, 0.5].includes(value?.factor) ? value.factor : 0.2;
     return this.writeDesktop({ ...this.readDesktop(), mediaDuck: { enabled: value?.enabled !== false, factor } });
+  }
+
+  setPaxTalk(value) {
+    const current = normalizePaxTalkSettings(this.readDesktop().paxTalk);
+    const next = normalizePaxTalkSettings({ ...current, ...(value && typeof value === 'object' ? value : {}) });
+    const { paxTalk: _previous, ...desktop } = this.readDesktop();
+    this.writeDesktop({ ...desktop, paxTalk: next });
+    return next;
   }
 
   setRadioHold(value) {
