@@ -27,13 +27,16 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-03 · Intercom: eigener Menüpunkt, Mikrofon-Auswahl und Mikrofon-Test – Desktop 1.7.3 + Tracker v672
-- Desktop: Intercom als eigene Seite links (nach „Stimmen & Warnungen“), kompakt direkt unter den Audio-Einstellungen; Mikrofon wählbar (gespeichert, Rückfall Windows-Standard), Pegelanzeige beim Sprechen, „Mikrofon testen“ (4 s aufnehmen, vorspielen, Erkennung zeigen).
-- Tracker: `POST /api/v1/pax/speech-test` erkennt nur und zeigt, wohin die Frage ginge; stellt nie eine Frage (alter Tracker antwortet 404 → „Update nötig“).
-- Dateien: Desktop `ui/pax-talk.js`, `ui/index.html`, `ui/view.js`, `ui/i18n-en.js`, `lib/pax-talk.js`, `lib/tracker-process.js`, `main.js`, `preload.js`; Tracker `tracker-pax-speech.js`, `tracker-efb-http-server.js`, `tracker.js`.
-
+_Keine offenen Einträge._
 
 ## Ausgeliefert
+
+### 2026-12-03 · Intercom: eigener Menüpunkt, Mikrofon-Auswahl und Mikrofon-Test – Desktop 1.7.3 + Tracker v672 Alpha
+
+- **Artefakt:** Tracker-EXE mit EFB-Assets 67201; Desktop-App 1.7.3 (alle Kanäle).
+- **Änderungen:** Intercom eigene Menüseite / kompakt unter Audio, Mikrofon-Auswahl, Pegel, Mikrofon-Test mit Erkennung ohne Frage an den Pax.
+- **Im Feld prüfen:** Headset-Mikrofon, Test, Log `PAX_SPEECH_TEST`/`INTERCOM TEST`.
+- **Details:** [Tracker v672](Tracker-v672-Release.md), [Desktop 1.7.3](Tracker-Desktop-1.7.3-Release.md).
 
 ### 2026-12-03 · Intercom (Pax-Fragen per Sprache) und Fragen zur Landschaft – Tracker v671 Alpha + Desktop 1.7.2
 
