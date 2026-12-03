@@ -30,6 +30,7 @@ liefert alles Offene mit aus.
 ### 2026-12-03 · Pax: Fragen zur Landschaft (E3b) – nächstes Tracker-Release
 - Freie Pax-Frage mit Richtung/Landschaftswort („Autobahn links“, „Brücke da vorne“) holt Kartentreffer per Overpass auf den Lagezettel; ohne Treffer antwortet der Pax hörbar unsicher.
 - Dateien: `mission-pax-landscape-core.js`, `mission-pax-intent-core.js`, `ga-tracker-client/tracker-mission-execution-adapter.js`, `-runtime.js`.
+- Uhrzeit-Richtungen (3 Uhr sucht 2–4 Uhr), eindeutige Einzeltreffer klar benannt, ohne Treffer grober Ortsbezug (0,1°, Kurs).
 - Feldtest: Log `PAX_LANDSCAPE` prüfen (Trefferzahl, ms).
 
 ## Ausgeliefert

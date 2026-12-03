@@ -76,3 +76,31 @@ test('lookup falls back across endpoints and reports failure without throwing',a
  assert.deepEqual(failed,{status:'failed',features:[]});
  assert.equal((await core.lookup({},{kinds:['road']})).status,'no_position');
 });
+
+test('clock directions search one hour either side, side names the clock position',()=>{
+ const req=core.detect('Was ist das für ein See auf 3 Uhr?');
+ assert.deepEqual(req,{direction:'clock',kinds:['lake'],clock:3});
+ assert.equal(core.detect('Schau mal, die Burg bei 11 Uhr').clock,11);
+ assert.equal(core.detect('Wann landen wir um 3 Uhr?'),null,'time questions without a landmark stay normal');
+ // 3 Uhr = 90° rechts; 2 und 4 Uhr (60°/120°) zaehlen, 1 Uhr (30°) und 5 Uhr (150°) nicht.
+ assert.equal(core.inSector(60,'clock',3),true);assert.equal(core.inSector(120,'clock',3),true);
+ assert.equal(core.inSector(30,'clock',3),false);assert.equal(core.inSector(150,'clock',3),false);
+ assert.equal(core.inSector(-170,'clock',12),false);assert.equal(core.inSector(170,'clock',6),true);
+ const json={elements:[{type:'way',tags:{natural:'water',name:'Baggersee'},geometry:[{lat:north(1.5),lon:east(3)}]},
+  {type:'way',tags:{natural:'water',name:'Vordersee'},geometry:[{lat:north(4),lon:east(0)}]}]};
+ const hits=core.evaluate(json,pos,req);
+ assert.deepEqual(hits.map(h=>h.name),['Baggersee']);
+ assert.equal(hits[0].side,'auf 2 Uhr');
+});
+
+test('single hit of a kind is marked unambiguous, several stay coarse; no hit gives a rough location',()=>{
+ const one=core.describe({direction:'left',kinds:['lake']},[{kind:'lake',name:'Rheinsee',label:'See',distanceNm:2,side:'links'}],'ok');
+ assert.match(one.text,/eindeutig/);
+ const two=core.describe({direction:'left',kinds:['road']},[{kind:'road',name:'A 5',label:'Strasse',distanceNm:2,side:'links'},{kind:'road',name:'B 3',label:'Strasse',distanceNm:3,side:'links'}],'ok');
+ assert.doesNotMatch(two.text,/eindeutig/);
+ const none=core.describe({direction:'clock',clock:3,kinds:['road']},[],'failed',{lat:49.0123,lon:8.4567,hdg:92});
+ assert.match(none.text,/auf 3 Uhr nichts Brauchbares/);
+ assert.match(none.text,/etwa 49,0° N 8,5° O, Kurs Ost/);
+ assert.doesNotMatch(none.text,/49\.01|8\.45/);
+ assert.equal(core.roughLocation({}),'');
+});

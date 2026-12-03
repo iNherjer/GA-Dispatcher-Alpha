@@ -312,6 +312,14 @@ zur Flugzeugnase auf den Lagezettel („links, ca. 2 NM: Autobahn A5“).
   Prompt verlangt hoerbar unsichere Vermutung, Ruecktext „nicht sicher …
   nagel mich nicht fest“. Keine Koordinaten im Prompt. Tests:
   `tracker-pax-landscape.test.js`, Runtime-Test mit Kartentreffer.
+- **Ergaenzung 2026-12-03 (User):** Uhrzeit-Richtungen („auf 3 Uhr“) werden
+  grob aufgeloest: 3 Uhr sucht 2 bis 4 Uhr ab (±45°), Treffer werden als
+  „auf N Uhr“ benannt. Genau ein Treffer einer Art im Sektor ist „eindeutig“
+  und darf klar benannt werden, mehrere → Pax bleibt grob. Ohne Kartentreffer
+  kommt ein grober Ortsbezug auf den Zettel (Lage auf 0,1° gerundet, ~10 km,
+  plus Kurs), damit die Vermutung aus Allgemeinwissen zur Gegend passt; der Pax
+  spricht Koordinaten nie aus. Websuche (Gemini-Grounding) erst, wenn das Log
+  `PAX_LANDSCAPE` zeigt, dass das nicht reicht.
 
 ## E4 Sprechtaste + Spracherkennung (Weg, Stand 2026-12-03)
 

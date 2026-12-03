@@ -57,12 +57,26 @@ const KINDS = Object.freeze({
 const GENERIC_KINDS = Object.freeze(['place', 'road', 'river', 'castle', 'lake']);
 const GENERIC_WORDS = /\b(was ist (das|da)|was (sieht|sehen) man|was f(ü|ue)r ein|kennst du (das|den|die)|schau mal|sieh mal|guck mal|what is that|look at)\b/i;
 
+// Uhrzeit-Richtung („auf 3 Uhr“, „3 o'clock“). Grob aufgeloest: 3 Uhr sucht
+// 2 bis 4 Uhr ab (±45°), damit der Pax nicht knapp am Ziel vorbeisucht
+// (User-Entscheidung 2026-12-03).
+const CLOCK_PATTERN = /\b(?:auf|um|bei|at|on)?\s*(1[0-2]|[1-9])\s*(?:uhr|o'?\s?clock)\b/i;
+const CLOCK_HALF_WIDTH = 45;
+function clockOf(question) {
+  const match = CLOCK_PATTERN.exec(question);
+  return match ? Number(match[1]) : null;
+}
+function clockCenter(hour) { return ((hour % 12) * 30 + 180) % 360 - 180; }
+
 function detect(text) {
   const question = String(text || '');
-  const direction = (DIRECTION_WORDS.find(([, pattern]) => pattern.test(question)) || [null])[0];
+  const clock = clockOf(question);
+  const direction = clock ? 'clock' : (DIRECTION_WORDS.find(([, pattern]) => pattern.test(question)) || [null])[0];
   const kinds = Object.keys(KINDS).filter(kind => KINDS[kind].words.test(question));
   if (!kinds.length && !(direction && GENERIC_WORDS.test(question))) return null;
-  return { direction, kinds: kinds.length ? kinds : GENERIC_KINDS.slice() };
+  const request = { direction, kinds: kinds.length ? kinds : GENERIC_KINDS.slice() };
+  if (clock) request.clock = clock;
+  return request;
 }
 
 function finite(value) {
@@ -91,7 +105,11 @@ function bearingDeg(lat1, lon1, lat2, lon2) {
 function relative(bearing, heading) {
   return ((bearing - heading + 540) % 360) - 180;
 }
-function inSector(rel, direction) {
+function inSector(rel, direction, clock) {
+  if (direction === 'clock') {
+    const diff = Math.abs(((rel - clockCenter(clock) + 540) % 360) - 180);
+    return diff <= CLOCK_HALF_WIDTH;
+  }
   const sector = SECTORS[direction];
   if (!sector) return true;
   const [from, to] = sector;
@@ -104,6 +122,10 @@ function sideWord(rel) {
   if (a >= 150) return 'hinten';
   const side = rel > 0 ? 'rechts' : 'links';
   return a < 60 ? `vorne ${side}` : a > 120 ? `hinten ${side}` : side;
+}
+function clockWord(rel) {
+  const hour = Math.round(((rel + 360) % 360) / 30) % 12;
+  return hour === 0 ? 12 : hour;
 }
 function kindOf(tags) {
   if (tags.bridge && tags.bridge !== 'no') return 'bridge';
@@ -166,7 +188,7 @@ function evaluate(json, position = {}, request = {}) {
     for (const [plat, plon] of points(element)) {
       const dist = distanceM(lat, lon, plat, plon);
       const rel = hdg == null ? 0 : relative(bearingDeg(lat, lon, plat, plon), hdg);
-      if (request.direction === 'below' ? dist > BELOW_RADIUS_M : (request.direction && hdg != null && !inSector(rel, request.direction))) continue;
+      if (request.direction === 'below' ? dist > BELOW_RADIUS_M : (request.direction && hdg != null && !inSector(rel, request.direction, request.clock))) continue;
       if (dist > RADIUS_M) continue;
       if (!pick || dist < pick.dist) pick = { dist, rel };
     }
@@ -179,20 +201,38 @@ function evaluate(json, position = {}, request = {}) {
     label: KINDS[entry.kind].label,
     name: entry.name,
     distanceNm: Math.round(entry.dist * NM_PER_M * 10) / 10,
-    side: hdg == null ? null : (entry.dist < 900 ? 'fast unter uns' : sideWord(entry.rel))
+    side: hdg == null ? null : (entry.dist < 900 ? 'fast unter uns'
+      : request.direction === 'clock' ? `auf ${clockWord(entry.rel)} Uhr` : sideWord(entry.rel))
   }));
 }
 
 const DIRECTION_TEXT = Object.freeze({ ahead: 'vorne', left: 'links', right: 'rechts', behind: 'hinten', below: 'unter uns' });
 
+const COMPASS = Object.freeze(['Nord', 'Nordost', 'Ost', 'Suedost', 'Sued', 'Suedwest', 'West', 'Nordwest']);
+
+// Grober Ortsbezug als Rueckfall ohne Kartentreffer: auf 0,1° gerundete Lage
+// (~10 km) und Kurs, damit der Pax aus Allgemeinwissen vermuten kann.
+function roughLocation(position) {
+  const lat = finite(position?.lat), lon = finite(position?.lon), hdg = finite(position?.hdg);
+  if (lat == null || lon == null) return '';
+  const fmt = (value, pos, neg) => `${Math.abs(value).toFixed(1).replace('.', ',')}° ${value >= 0 ? pos : neg}`;
+  const course = hdg == null ? '' : `, Kurs ${COMPASS[Math.round((((hdg % 360) + 360) % 360) / 45) % 8]}`;
+  return `Grobe Lage: etwa ${fmt(lat, 'N', 'S')} ${fmt(lon, 'O', 'W')}${course} (nur zum Einordnen, nie vorlesen).`;
+}
+
 // Zeilen fuer den Lagezettel; ok=false heisst: Pax soll hoerbar vermuten.
-function describe(request, features, status = 'ok') {
-  const where = request?.direction ? DIRECTION_TEXT[request.direction] : 'in der Umgebung';
+// Gibt es von einer Art genau einen Treffer im Sektor, ist er eindeutig und
+// darf klar benannt werden; sonst bleibt die Antwort grob.
+function describe(request, features, status = 'ok', position = null) {
+  const where = request?.direction === 'clock' ? `auf ${request.clock} Uhr`
+    : request?.direction ? DIRECTION_TEXT[request.direction] : 'in der Umgebung';
   if (status === 'ok' && features.length) {
+    const perKind = features.reduce((acc, f) => ({ ...acc, [f.kind]: (acc[f.kind] || 0) + 1 }), {});
     return { ok: true, text: `UMGEBUNG laut Karte (${where} gefragt):\n` + features.map(f =>
-      `- ${f.side ? `${f.side}, ` : ''}ca. ${f.distanceNm < 0.5 ? 'unter 0,5' : String(f.distanceNm).replace('.', ',')} NM: ${f.name} (${f.label})`).join('\n') };
+      `- ${f.side ? `${f.side}, ` : ''}ca. ${f.distanceNm < 0.5 ? 'unter 0,5' : String(f.distanceNm).replace('.', ',')} NM: ${f.name} (${f.label}${perKind[f.kind] === 1 ? ', einziger dieser Art dort: eindeutig' : ''})`).join('\n') };
   }
-  return { ok: false, text: `UMGEBUNG: Die Karte lieferte fuer ${where} nichts Brauchbares${status === 'ok' ? '' : ' (Abfrage fehlgeschlagen)'}.` };
+  const rough = roughLocation(position);
+  return { ok: false, text: `UMGEBUNG: Die Karte lieferte fuer ${where} nichts Brauchbares${status === 'ok' ? '' : ' (Abfrage fehlgeschlagen)'}.${rough ? `\n${rough}` : ''}` };
 }
 
 // Abfrage mit festen Endpunkten, kurzer Zeitgrenze und Endpunkt-Wechsel.
@@ -219,4 +259,4 @@ async function lookup(position, request, options = {}) {
   return { status: 'failed', features: [] };
 }
 
-module.exports = { OVERPASS_ENDPOINTS, KINDS, detect, buildQuery, evaluate, describe, lookup, relative, inSector };
+module.exports = { OVERPASS_ENDPOINTS, KINDS, CLOCK_HALF_WIDTH, detect, roughLocation, buildQuery, evaluate, describe, lookup, relative, inSector };

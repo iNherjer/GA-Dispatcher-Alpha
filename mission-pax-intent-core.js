@@ -215,8 +215,8 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   const factRule = !landscape
     ? 'Erfinde keine Fakten ueber Ort, Wetter, Zeit oder Mission, die nicht oben stehen; sag sonst ehrlich, dass du es nicht weisst.'
     : landscape.ok
-      ? 'Die Frage gilt der Landschaft: Nenne passend den Kartentreffer, der am besten zur Frage und Richtung passt, natuerlich und leicht vorsichtig (die Sim-Landschaft kann von der Karte abweichen). Du bist Passagier, kein Lexikon: Hintergrundwissen nur, wenn du dir bei so bekannten Dingen sicher bist. Erfinde keine Fakten ueber Wetter, Zeit oder Mission.'
-      : 'Die Frage gilt der Landschaft, aber die Karte hilft nicht: Antworte trotzdem wie ein normaler Mensch mit einer Vermutung aus deinem Allgemeinwissen ueber die Gegend um das Ziel, hoerbar unsicher und zoegerlich (dass du dir nicht sicher bist, muss klar herauszuhoeren sein). Erfinde keine Fakten ueber Wetter, Zeit oder Mission.';
+      ? 'Die Frage gilt der Landschaft: Nenne passend den Kartentreffer, der am besten zur Frage und Richtung passt, natuerlich und leicht vorsichtig (die Sim-Landschaft kann von der Karte abweichen). Ist er als eindeutig markiert, sag ihn klar; kommen mehrere in Frage, bleib grob und leg dich nicht fest. Du bist Passagier, kein Lexikon: Hintergrundwissen nur, wenn du dir bei so bekannten Dingen sicher bist. Erfinde keine Fakten ueber Wetter, Zeit oder Mission.'
+      : 'Die Frage gilt der Landschaft, aber die Karte hilft nicht: Antworte trotzdem wie ein normaler Mensch mit einer groben Vermutung aus deinem Allgemeinwissen ueber die Gegend (grobe Lage und Ziel oben helfen beim Einordnen; Koordinaten nie aussprechen), hoerbar unsicher und zoegerlich (dass du dir nicht sicher bist, muss klar herauszuhoeren sein). Erfinde keine Fakten ueber Wetter, Zeit oder Mission.';
   const prompt = base ? `${base}
 
 LAGE (nur diese Fakten gelten, alles andere ist dir unbekannt):

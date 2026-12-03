@@ -887,8 +887,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         let found = { status: 'failed', features: [] };
         try { found = await landscapeLookup({ lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg }, landscapeRequest) || found; } catch (_) {}
         landscapeFeatures = Array.isArray(found.features) ? found.features : [];
-        landscape = paxLandscapeCore.describe(landscapeRequest, landscapeFeatures, found.status === 'ok' ? 'ok' : 'failed');
-        log(`PAX_LANDSCAPE dir=${landscapeRequest.direction || '-'} kinds=${landscapeRequest.kinds.join(',')} status=${found.status} hits=${landscapeFeatures.length} ms=${now() - startedAt}`);
+        landscape = paxLandscapeCore.describe(landscapeRequest, landscapeFeatures, found.status === 'ok' ? 'ok' : 'failed', { lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg });
+        log(`PAX_LANDSCAPE dir=${landscapeRequest.direction || '-'}${landscapeRequest.clock || ''} kinds=${landscapeRequest.kinds.join(',')} status=${found.status} hits=${landscapeFeatures.length} ms=${now() - startedAt}`);
       }
       const current = authorityManager.getExecutionSnapshot();
       if (!current || current.runId !== snapshot.runId) return errorResult('mission_run_conflict');
