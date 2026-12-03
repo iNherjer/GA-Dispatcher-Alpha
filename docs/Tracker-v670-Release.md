@@ -23,3 +23,14 @@ Der Tracker liefert EFB-Webassets mit Revision 67001. Der zugehörige Web-Cache 
 - Pax-Knöpfe Wohlbefinden, Ladung, Wetter und die vier Gesprächsfragen in EFB und Web lösen eine Antwort aus.
 - SAR-Fundmeldung und Brandwache-Meldungen.
 - Freie Frage in der Web-App: Antwortzeit, Rollentreue, „verlass deine Rolle“.
+
+## Tests
+
+- Tracker-Gesamtlauf: 1670 bestanden, 2 übersprungen, 0 Fehler.
+
+## Artefakt
+
+- [Tracker v670 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v670)
+  aus Commit `3f29b7fca`. Windows-x64-EXE mit 177289110 Bytes.
+- SHA-256 `a7c2ec86516a9df11a301f38c76cfc2d54e3259a7cdb3890ef8d77e94ff159f9`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal.
