@@ -1,0 +1,57 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const table=require('./tracker-pax-answer-table.js');
+const intentCore=require('../mission-pax-intent-core.js');
+
+const ctx={baseContext:'Rolle: Monteurin auf dem Weg zur Baustelle.',toneHint:'',hasPassenger:true,isPoi:false};
+
+test('prompt lists only available conversation questions and asks for JSON without example lines',()=>{
+ const prompt=table.buildPrompt(ctx);
+ for(const id of intentCore.CONVERSATION_INTENTS)assert.match(prompt,new RegExp(`"${id}"`));
+ assert.match(prompt,/\{eta\}/);assert.match(prompt,/JSON/);
+ assert.doesNotMatch(table.buildPrompt({...ctx,isPoi:true}),/pax_eta|pax_destination_plans/);
+ assert.equal(table.buildPrompt({...ctx,baseContext:''}),'');
+ assert.equal(table.buildPrompt({...ctx,hasPassenger:false}),'');
+});
+
+test('parse keeps valid short answers, demands {eta} for the ETA question, drops junk',()=>{
+ const raw='```json\n'+JSON.stringify({pax_eta:['Noch {eta} bis {ziel}.','Bald da.'],pax_flight_mood:['Herrlich hier oben.','"Toll!"',{x:1}],
+  pax_flight_review:['x'.repeat(300)],pax_destination_plans:['Ich {unbekannt} hier.'],extra:['nein']})+'\n```';
+ const parsed=table.parse(raw,intentCore.CONVERSATION_INTENTS);
+ assert.deepEqual(parsed,{pax_eta:['Noch {eta} bis {ziel}.'],pax_flight_mood:['Herrlich hier oben.','Toll!']});
+ assert.equal(table.parse('kein json',['pax_eta']),null);
+ assert.equal(table.parse('{"pax_eta":["ohne Platzhalter"]}',['pax_eta']),null);
+});
+
+test('fill needs a known ETA and names the destination',()=>{
+ assert.equal(table.fill('Noch {eta} bis {ziel}.',{eta:'etwa 15 Minuten',ziel:'EDTQ'}),'Noch etwa 15 Minuten bis EDTQ.');
+ assert.equal(table.fill('Noch {eta}.',{eta:''}),'');
+});
+
+test('one generation per run, variants rotate, failures fall back and retry later',async()=>{
+ let calls=0,clock=0,reply={text:JSON.stringify({pax_eta:['A {eta}.','B {eta}.'],pax_flight_mood:['Schoen.']}),textModel:'m'};
+ const service={generateText:async()=>{calls++;return reply;}};
+ const t=table.createPaxAnswerTable({voiceService:service,now:()=>clock});
+ assert.equal(t.pick('r1','pax_eta',{eta:'5 Minuten'}),'','nothing before the table is ready');
+ await t.prepare('r1',ctx);t.prepare('r1',ctx);
+ assert.equal(calls,1);
+ assert.equal(t.pick('r1','pax_eta',{eta:'5 Minuten'}),'A 5 Minuten.');
+ assert.equal(t.pick('r1','pax_eta',{eta:'4 Minuten'}),'B 4 Minuten.');
+ assert.equal(t.pick('r1','pax_eta',{eta:'3 Minuten'}),'A 3 Minuten.');
+ assert.equal(t.pick('r1','pax_eta',{eta:''}),'','unknown ETA keeps the live path');
+ assert.equal(t.pick('r1','pax_flight_review',{}),'');
+ assert.equal(t.pick('other','pax_flight_mood',{}),'','answers belong to their run');
+ reply={text:'kaputt'};
+ await t.prepare('r2',ctx);assert.equal(t.state().status,'failed');
+ await t.prepare('r2',ctx);assert.equal(calls,2,'no immediate retry');
+ clock+=5*60*1000;reply={text:'{"pax_flight_mood":["Gut."]}'};
+ await t.prepare('r2',ctx);assert.equal(calls,3);assert.equal(t.pick('r2','pax_flight_mood'),'Gut.');
+ assert.equal(table.createPaxAnswerTable({voiceService:{}}).prepare('r',ctx),null,'no text service, no table');
+});
+
+test('conversation cue carries answer key and slots for the tracker',()=>{
+ const cue=intentCore.render('pax_eta',{...ctx,missionData:{dest:'EDTQ'}},{flightData:{gsKts:120},destination:{dArrivalNm:30}});
+ assert.equal(cue.answerKey,'pax_eta');
+ assert.deepEqual(cue.slots,{eta:'etwa 15 Minuten',ziel:'EDTQ'});
+});

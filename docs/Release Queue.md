@@ -27,7 +27,12 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-_Keine offenen Einträge._
+### 2026-12-03 · Pax-Antworttabelle (E2)
+
+- **Dateien:** `ga-tracker-client/tracker-pax-answer-table.js` (neu), `tracker-mission-boarding-voice.js`, `tracker-voice-service.js`, `mission-pax-intent-core.js`.
+- **Änderung:** Der Tracker lässt beim ersten Sprachauftrag eines Laufs einmal kurze Antworten für die Gesprächsfragen (Wie lange noch, Flug gefallen, Pläne am Ziel, Wie war der Flug) schreiben; danach werden sie ohne Text-Abruf vertont.
+- **Doku beim Release:** Release-Doku mit Log-Zeilen `PAX_ANSWER_TABLE`/`PAX_ANSWER_TABLE_USED`.
+- **Im Feld prüfen:** Antwortzeit der Gesprächsfragen, Rollentreue, Englisch.
 
 ## Ausgeliefert
 

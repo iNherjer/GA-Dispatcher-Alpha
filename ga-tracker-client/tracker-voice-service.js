@@ -1235,8 +1235,20 @@ function createTrackerVoiceService(options = {}) {
     };
   }
 
+  // Plain text for preparation work (Pax answer table), no TTS and no job record.
+  async function generateText(input = {}) {
+    if (!apiKey || !canGenerateVoice() || !String(input.prompt || '').trim()) return { text: '', textModel: '' };
+    const request = normalizeVoiceRequest({ effectId: 'pax-answer-table', prompt: String(input.prompt || ''), kind: 'direct', paxMenuRequest: true, language: 'de' });
+    if (!request.prompt) return { text: '', textModel: '' };
+    const generated = provider === 'openai'
+      ? await generateOpenAiText({ apiKey, request, fetchRemote })
+      : await generateGeminiText({ apiKey, request, fetchRemote });
+    return { text: String(generated.generatedText || '').trim(), textModel: generated.textModel || '' };
+  }
+
   return Object.freeze({
     enqueueWarning,
+    generateText,
     activatePlayback,
     cancel,
     claimPlayback,

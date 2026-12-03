@@ -633,3 +633,24 @@ test('premature taxi warning speaks before the start: dispatcher radio voice or 
   assert.equal(requests.length, 2);
   assert.equal(late.voiceStatus, 'premature_taxi_superseded');
 });
+
+test('pax conversation question speaks the prepared answer table line without a live prompt (E2)',async()=>{
+ const active=run();
+ active.resumeBundle.executionEffectPlan.effects['voice.approach']={context:{supported:true,mode:'passenger',taskDomain:'private_return',baseContext:'Rolle: Monteurin.',speaker:{name:'Mara',taskDomain:'private_return'},passenger:{name:'Mara'},audioEnabled:true}};
+ const calls=[],prompts=[];let release=null;
+ const voiceService={publicState:()=>({configured:true}),request:v=>calls.push(v),
+  generateText:({prompt})=>{prompts.push(prompt);return new Promise(resolve=>{release=()=>resolve({text:'{"pax_eta":["Noch {eta} bis {ziel}."],"pax_flight_mood":["Herrlich."]}',textModel:'m'});});},
+  wait:async()=>({status:'ready',audioAvailable:true,text:'x',speaker:{taskDomain:'private_return'}})};
+ const handler=createTrackerMissionBoardingVoice({authorityManager:{getActiveRun:()=>active},voiceService,getAudioPlaybackCandidates:()=>0});
+ const query={kind:'pax_query',prompt:'Live-Prompt',fallbackText:'Rückfall.',answerKey:'pax_eta',slots:{eta:'etwa 15 Minuten',ziel:'EDTQ'}};
+ await handler.dispatch({...request(),effect:{effectId:'q1',type:'voice.flight',payload:query}});
+ assert.equal(prompts.length,1,'first dispatch starts the table');
+ assert.equal(calls[0].prompt,'Live-Prompt','table not ready yet: live path');
+ release();await new Promise(resolve=>setImmediate(resolve));
+ await handler.dispatch({...request(),effect:{effectId:'q2',type:'voice.flight',payload:query}});
+ assert.equal(prompts.length,1,'one generation per run');
+ assert.equal(calls[1].prompt,'');
+ assert.equal(calls[1].fallbackText,'Noch etwa 15 Minuten bis EDTQ.');
+ await handler.dispatch({...request(),effect:{effectId:'q3',type:'voice.flight',payload:{...query,answerKey:'pax_flight_review'}}});
+ assert.equal(calls[2].prompt,'Live-Prompt','no prepared answer: live path');
+});

@@ -1,5 +1,6 @@
 'use strict';
 const routeVoiceCore = require('../mission-route-voice-core.js');
+const { createPaxAnswerTable } = require('./tracker-pax-answer-table.js');
 const { missionVoiceScope, createMissionVoiceScopeGuard } = require('./tracker-mission-voice-scope.js');
 
 const bushNarrativeCore = require('../mission-bush-narrative-core.js');
@@ -57,6 +58,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
     ? options.getAudioPlaybackCandidates
     : () => 0;
   const log = typeof options.log === 'function' ? options.log : () => {};
+  const paxAnswerTable = options.paxAnswerTable !== undefined ? options.paxAnswerTable
+    : (typeof voiceService?.generateText === 'function' ? createPaxAnswerTable({ voiceService, log }) : null);
   const playbackClaimTimeoutMs = Math.max(250, Math.min(30000, Number(options.playbackClaimTimeoutMs) || 15000));
   const playbackTimeoutMs = Math.max(1000, Math.min(180000, Number(options.playbackTimeoutMs) || 90000));
   const generationTimeoutMs = Math.max(1000, Math.min(180000, Number(options.generationTimeoutMs) || 75000));
@@ -86,6 +89,13 @@ function createTrackerMissionBoardingVoice(options = {}) {
     };
     if (request.effect?.type === 'voice.cargo') return cargoAudio(request);
     const plan = object(run.resumeBundle?.executionEffectPlan);
+    // E2: Antworttabelle fuer Pax-Gespraechsfragen einmal pro Lauf vorbereiten.
+    if (paxAnswerTable && ['voice.boarding', 'voice.poi', 'voice.flight'].includes(request.effect?.type)) {
+      const voiceContext = object(run.resumeBundle?.executionPoiRecipe?.voiceContext || object(object(plan.effects)['voice.approach']).context
+        || object(object(plan.effects)['voice.farewell']).context);
+      paxAnswerTable.prepare(run.runId, { baseContext: voiceContext.baseContext, toneHint: voiceContext.toneHint,
+        hasPassenger: voiceContext.mode === 'passenger' || !!voiceContext.passenger?.name, isPoi: run.executionRecipe === 'poi' });
+    }
     let recipe = boardingVoiceCore.normalizeRecipe(object(object(plan.effects)['voice.boarding']).recipe);
     const flightContext = object(object(plan.effects)['voice.approach']).context
       || (request.effect?.payload?.kind === 'pax_query' ? object(object(plan.effects)['voice.farewell']).context : null);
@@ -164,6 +174,13 @@ function createTrackerMissionBoardingVoice(options = {}) {
         if(request.prepareOnly !== true && telemetry?.onGround!==false)return completed(request);
         if(request.prepareOnly !== true && event.kind==='geo'&&(!Number.isFinite(telemetry.lat)||!Number.isFinite(telemetry.lon)||locationCore.haversineNm(telemetry.lat,telemetry.lon,event.geo.lat,event.geo.lon)>event.geo.radiusNm))return completed(request);
         payload={...payload,prompt:'',fallbackText:event.text};
+      }
+      if (payload.kind === 'pax_query' && payload.answerKey && paxAnswerTable) {
+        const answer = paxAnswerTable.pick(run.runId, cleanString(payload.answerKey, 80), object(payload.slots));
+        if (answer) {
+          log(`PAX_ANSWER_TABLE_USED run=${run.runId} intent=${cleanString(payload.answerKey, 80)}`);
+          payload = { ...payload, prompt: '', fallbackText: answer };
+        }
       }
       recipe = { ...recipe, ...flightContext, enabled: true, kind: payload.kind, ...(payload.kind === 'pax_query' ? { paxMenuRequest: true } : {}), prompt: payload.prompt, fallbackText: payload.fallbackText || '', label: payload.label, playCue: false,
         ...(['pax_distress', 'cargo_distress'].includes(payload.kind) && payload.ttsStyle ? { ttsStyle: String(payload.ttsStyle) } : {}) };

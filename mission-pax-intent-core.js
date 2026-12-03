@@ -139,7 +139,10 @@ function render(action, context = {}, facts = {}) {
       fallbackText: 'Danke, das war ein schoener Flug.'
     };
   }
-  return { kind: 'pax_query', action, prompt: result.prompt, label: result.label, fallbackText: result.fallbackText, delayMs: 0 };
+  // answerKey/slots: der Tracker kann eine vorbereitete Antwort einsetzen (E2).
+  const eta = action === 'pax_eta' ? etaFacts(facts) : null;
+  return { kind: 'pax_query', action, prompt: result.prompt, label: result.label, fallbackText: result.fallbackText, delayMs: 0,
+    answerKey: action, slots: { eta: eta?.text || '', ziel: String(dest || '') } };
 }
 
 module.exports = {

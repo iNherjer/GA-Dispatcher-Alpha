@@ -830,3 +830,17 @@ test('environment playback diagnostics identify client, selected device and comp
  assert.equal(diagnostics[0].clientId,'pc-audio');assert.equal(diagnostics[1].deviceId,'pc');
  assert.equal(diagnostics[1].completed,true);assert.ok(!rows.join('\n').includes('secret-env-key'));
 });
+
+test('generateText returns plain text for preparation work and stays off without a key', async () => {
+  const requests = [];
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', audioCueDirectory: false,
+    fetchRemote: async (url, init) => { requests.push({ url, body: JSON.parse(init.body) });
+      return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: ' {"pax_eta":["Noch {eta}."]} ' }] } }] }) }; } });
+  const result = await service.generateText({ prompt: 'Tabelle bitte' });
+  assert.equal(result.text, '{"pax_eta":["Noch {eta}."]}');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].body.contents[0].parts[0].text, 'Tabelle bitte');
+  assert.deepEqual(await service.generateText({ prompt: '' }), { text: '', textModel: '' });
+  const off = createTrackerVoiceService({ provider: 'gemini', apiKey: '', audioCueDirectory: false, fetchRemote: async () => { throw new Error('no'); } });
+  assert.deepEqual(await off.generateText({ prompt: 'x' }), { text: '', textModel: '' });
+});

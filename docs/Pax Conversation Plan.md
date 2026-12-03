@@ -1,6 +1,6 @@
 # Pax-Gespraech: Plan (Sprache + dynamisches Pax-Menue)
 
-Stand: 2026-12-03 · Status: E0 erledigt, E1 gebaut (nicht released), Rest offen · Basis: `6044145c6`
+Stand: 2026-12-03 · Status: E0 erledigt, E1 gepusht (Web v2594, Tracker v668 gebaut, Release offen), E2 gebaut (Release offen) · Basis: `6044145c6`
 
 ## Ziele
 
@@ -218,6 +218,49 @@ erkannte Absicht nicht zum Zustand, antwortet der Pax situationsgerecht
 - Offen: Antworttexte der neuen Fragen sind auf Deutsch vorgegeben
   (Rueckfalltexte); Englisch kommt ueber die Sprach-Direktive nur bei KI-Text.
   Feldtest im Sim.
+
+## E2 Antworttabelle im Tracker (2026-12-03, gebaut, wartet auf Release)
+
+Befund: Der Tracker hat die Rollenbeschreibung schon im Missionspaket
+(`baseContext`/`toneHint` aus `voice.approach`/`voice.farewell` bzw.
+`executionPoiRecipe.voiceContext`, gebaut in `passenger-voice.js` und
+`sync.js`). Heute erzeugt jede Pax-Frage einen eigenen KI-Abruf mit diesem
+Kontext.
+
+Vorschlag: Die Antworttabelle baut der **Tracker** beim Missionsstart in
+einem einzigen Abruf (Voice-Schluessel des Nutzers, schnelles Modell,
+Reasoning minimal) aus `baseContext` + Katalog. Sie enthaelt je Gespraechsfrage
+1-2 kurze Antworten mit Platzhaltern (`{eta}`, `{ziel}`), wird im Lauf
+persistiert und beim Knopfdruck sofort genutzt (dann nur noch TTS).
+Live-abhaengige Fragen (Wetter, Ladung, Befinden) bleiben beim heutigen
+Live-Abruf.
+
+Vorteile gegenueber dem urspruenglichen B3 (Tabelle im Missionsabruf der
+Web-App):
+- Kein Eingriff in die zentrale Missionserzeugung und ihre Prompts, also keine
+  Wirkung auf andere Missionsarten.
+- Funktioniert auch fuer bereits geplante Missionen.
+- Kosten einmalig ~300-600 Ausgabe-Token pro Mission, danach Antworten ohne
+  Wartezeit fuer den Text.
+- Ohne Schluessel/KI aus: Rueckfalltexte aus `mission-pax-intent-core.js`.
+
+Umsetzung:
+- `ga-tracker-client/tracker-pax-answer-table.js`: Prompt (nur Lage je Frage,
+  keine Beispielsaetze), JSON-Pruefung (max. 2 Varianten, <= 260 Zeichen,
+  `pax_eta` muss `{eta}` enthalten), Platzhalter fuellen, Varianten im Wechsel.
+  Ein Abruf pro Lauf; Fehlschlag → erneuter Versuch fruehestens nach 4 min.
+- Ausgeloest beim ersten Sprachauftrag des Laufs (Boarding, POI oder Flug) in
+  `tracker-mission-boarding-voice.js` (Hauptprozess, dort liegt der Schluessel).
+- `mission-pax-intent-core.js` haengt `answerKey` und `slots` (`eta`, `ziel`)
+  an den Pax-Auftrag. Liegt eine Antwort vor, wird sie als fester Text ohne
+  Prompt vertont (wie Bush-Geschichten), sonst bleibt der Live-Abruf.
+- `tracker-voice-service.js`: neues `generateText()` (nur Text, Reasoning
+  niedrig wie beim Pax-Menue, aus wenn Stimme abgeschaltet).
+- Englische Missionen: der feste deutsche Text wird wie bisher vor dem Sprechen
+  uebersetzt (ein kurzer Abruf).
+- Log: `PAX_ANSWER_TABLE run=… status=ready|failed intents=… ms=…`,
+  `PAX_ANSWER_TABLE_USED`.
+- Offen: Vorab-Vertonung (E5), englische Tabelle direkt erzeugen.
 
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 
