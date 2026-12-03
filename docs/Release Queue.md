@@ -27,20 +27,16 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-03 · Pax-Aktionen in der Tracker-Freigabeliste (Fehlerbehebung)
-
-- **Dateien:** `ga-tracker-client/tracker-cockpit-control-core.js`.
-- **Änderung:** `pax_wellbeing`, `pax_cargo`, `pax_weather`, `poi_report_found`, `fire_position`, `fire_no_smoke`, `fire_smoke_visible` und die neuen Pax-Fragen wurden vom Tracker mit `mission_intent_not_allowed` abgelehnt (EFB und Web). Jetzt freigegeben; Adapter prüft weiter den Zustand.
-- **Im Feld prüfen:** Pax-Knöpfe Wohlbefinden/Ladung/Wetter, Fund- und Brandmeldung, neue Fragen im EFB und Web.
-
-### 2026-12-03 · Freie Frage an den Pax mit Lagezettel (E3)
-
-- **Dateien:** `mission-pax-intent-core.js`, `ga-tracker-client/tracker-mission-execution-adapter.js`, `ga-tracker-client/mission-authority-core.js`; Web: `passenger-voice.js`, `i18n/en-phrases.js` (Web v2597).
-- **Änderung:** Intent `pax_free_question` mit Lagezettel aus Tracker-Daten; Snapshot-Feld `paxFreeQuestion`; Eingabefeld im Web-Pax-Panel.
-- **Doku beim Release:** Release-Doku: Web-Eingabefeld braucht den neuen Tracker (alter Tracker meldet `paxFreeQuestion` nicht, Feld bleibt aus).
-- **Im Feld prüfen:** Antwortzeit, Rollentreue, Fakten nur aus der Lage, Reaktion auf „verlass deine Rolle“.
+_Keine offenen Einträge._
 
 ## Ausgeliefert
+
+### 2026-12-03 · Pax-Knöpfe freigegeben, freie Frage an den Pax – Tracker v670 Alpha
+
+- **Artefakt:** Tracker-EXE mit EFB-Assets 67001 und Web-Cache v2599.
+- **Änderungen:** Fehlerbehebung Tracker-Freigabeliste (Pax-Fragen, Fund-/Brandmeldung), freie Frage mit Lagezettel (E3).
+- **Im Feld prüfen:** alle Pax-Knöpfe in EFB und Web, freie Frage in der Web-App.
+- **Details:** [Tracker v670](Tracker-v670-Release.md).
 
 ### 2026-12-03 · Pax-Antworttabelle – Tracker v669 Alpha
 
