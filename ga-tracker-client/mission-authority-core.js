@@ -500,7 +500,8 @@ function publicPaxActions(actions, run, state, runtime) {
   const withConversation = actions.includes('pax_weather')
     ? actions.concat(paxIntentCore.conversationAvailable(context).filter(action => !actions.includes(action)))
     : actions;
-  return { flightState, allowedActions: withConversation.filter(action => paxIntentCore.fitsState(action, flightState)) };
+  return { flightState, allowedActions: withConversation.filter(action => paxIntentCore.fitsState(action, flightState)),
+    freeQuestion: actions.includes('pax_weather') && paxIntentCore.freeQuestionAvailable(context, flightState) };
 }
 
 function publicExecutionSnapshot(run) {
@@ -614,7 +615,7 @@ function publicExecutionSnapshot(run) {
         && (action === 'poi_tell_more'
         ? poiVoiceAvailability.knowledgeAvailable(run.resumeBundle?.executionPoiRecipe?.voiceContext, state.voice?.poiMemory, state.flags.active)
         : !action.startsWith('pax_') || paxQueryCore.available(executionPaxQueryContext(run), runtime?.latestTelemetry || {}).includes(action))), interruption), run, state, runtime);
-      return { allowedActions: pax.allowedActions, paxFlightState: pax.flightState,
+      return { allowedActions: pax.allowedActions, paxFlightState: pax.flightState, paxFreeQuestion: pax.freeQuestion,
         paxMenu: paxIntentCore.menu(pax.allowedActions, pax.flightState, { sarSearch: !!(state.poiTask && poiRuntime.project(state.poiTask)?.sarSearch) }) };
     })(),
     blockingReasons: view.blockingReasons.slice(),

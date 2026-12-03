@@ -27,7 +27,12 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-_Keine offenen Einträge._
+### 2026-12-03 · Freie Frage an den Pax mit Lagezettel (E3)
+
+- **Dateien:** `mission-pax-intent-core.js`, `ga-tracker-client/tracker-mission-execution-adapter.js`, `ga-tracker-client/mission-authority-core.js`; Web: `passenger-voice.js`, `i18n/en-phrases.js` (Web v2597).
+- **Änderung:** Intent `pax_free_question` mit Lagezettel aus Tracker-Daten; Snapshot-Feld `paxFreeQuestion`; Eingabefeld im Web-Pax-Panel.
+- **Doku beim Release:** Release-Doku: Web-Eingabefeld braucht den neuen Tracker (alter Tracker meldet `paxFreeQuestion` nicht, Feld bleibt aus).
+- **Im Feld prüfen:** Antwortzeit, Rollentreue, Fakten nur aus der Lage, Reaktion auf „verlass deine Rolle“.
 
 ## Ausgeliefert
 

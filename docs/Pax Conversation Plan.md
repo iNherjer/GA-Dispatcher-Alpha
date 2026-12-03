@@ -1,6 +1,6 @@
 # Pax-Gespraech: Plan (Sprache + dynamisches Pax-Menue)
 
-Stand: 2026-12-03 · Status: E0 erledigt, E1 gepusht (Web v2594, Tracker v668 gebaut, Release offen), E2 gebaut (Release offen) · Basis: `6044145c6`
+Stand: 2026-12-03 · Status: E0 erledigt, E1 gepusht (Web v2594, Tracker v668 gebaut, Release offen), E1 v668, E2 v669 live (Alpha), E3 gebaut (Release offen) · Basis: `6044145c6`
 
 ## Ziele
 
@@ -261,6 +261,26 @@ Umsetzung:
 - Log: `PAX_ANSWER_TABLE run=… status=ready|failed intents=… ms=…`,
   `PAX_ANSWER_TABLE_USED`.
 - Offen: Vorab-Vertonung (E5), englische Tabelle direkt erzeugen.
+
+## E3 Lagezettel + freie Frage per Text (2026-12-03, gebaut, wartet auf Release)
+
+- `mission-pax-intent-core.js`: `situation()` baut den Lagezettel nur aus
+  belegten Tracker-Werten (Flugzustand, Ziel + Restweg/-zeit, Hoehe/AGL/GS,
+  Sim-Wetter Wind/Boeen/Sicht/Wolke/Niederschlag/Unruhe/Temperatur, Befinden,
+  Ladung, die letzten 3 Fragen des Piloten). Keine Koordinaten.
+  `renderFreeQuestion()` baut den Prompt: Rollenkontext + Lagezettel + Zitat
+  des Piloten + Regeln (in der Rolle bleiben, nur Lagefakten, keine Flug-/
+  Navigationsanweisungen, keine Missionsaenderungen, Beleidigungen knapp in
+  der Rolle abtun). Eingabe gesaeubert, max. 240 Zeichen.
+- Intent `pax_free_question` (Payload `text`), nur mit Passagier in
+  Rollen/unterwegs/Anflug/gelandet; teilt das Tor von `pax_weather`. Antwort
+  laeuft ueber den schnellen Pax-Menue-Weg, nie aus der Antworttabelle.
+- Tracker-Snapshot: `paxFreeQuestion` (true/false).
+- Web-App (Tracker-Modus): Eingabefeld „Frag den Passagier …“ im Pax-Panel.
+- EFB: bewusst noch kein Textfeld (Tippen im Cockpit/VR unpraktisch); dort
+  kommt die freie Frage mit der Sprachtaste (E4).
+- Offen: Ortsnamen im Lagezettel (heute nur Restweg zum Ziel), Antworten des
+  Pax im Verlauf (heute nur die Fragen), Missbrauchsfilter vor dem Abruf (E6).
 
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 

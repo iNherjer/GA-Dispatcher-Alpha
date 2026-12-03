@@ -3576,6 +3576,42 @@ function _renderTrackerPaxConversation(menu, paxMenu) {
     });
 }
 
+// Freie Frage an den Pax (docs/Pax Conversation Plan.md, E3). Der Tracker baut
+// Lagezettel und Prompt; hier wird nur der Text uebergeben.
+function _renderTrackerPaxFreeQuestion(menu, available) {
+    let form = menu.querySelector('[data-pax-free-question]');
+    if (!available) { if (form) form.style.display = 'none'; return; }
+    if (!form) {
+        form = document.createElement('form');
+        form.dataset.paxFreeQuestion = '1';
+        form.style.cssText = 'display:flex; gap:6px; margin-top:2px;';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.maxLength = 240;
+        input.autocomplete = 'off';
+        input.placeholder = _paxUiPhrase('Frag den Passagier …');
+        input.style.cssText = 'flex:1; min-width:0; padding:6px 8px; border-radius:6px; border:1px solid #244562; background:#0d1b2a; color:#e6eef7; font:inherit;';
+        const send = document.createElement('button');
+        send.type = 'submit';
+        send.className = 'pax-fire-btn pax-mission-action-btn';
+        send.style.width = 'auto';
+        send.textContent = _paxUiPhrase('Fragen');
+        form.appendChild(input);
+        form.appendChild(send);
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            const text = input.value.trim();
+            if (text.length < 2 || window.gaMissionControlIntentPending === true) return;
+            input.value = '';
+            window.gaTrackerExecutionSubmitIntent?.('pax_free_question', { text });
+        });
+        menu.appendChild(form);
+    }
+    form.style.display = 'flex';
+    const pending = window.gaMissionControlIntentPending === true;
+    form.querySelectorAll('input,button').forEach(el => { el.disabled = pending; });
+}
+
 function _refreshMissionActionMenu() {
     const menu = document.getElementById('paxMissionActionMenu');
     if (!menu) return;
@@ -3616,8 +3652,10 @@ function _refreshMissionActionMenu() {
         setVisible('paxCargoConditionBtn', allowed.includes('pax_cargo'));
         setVisible('paxWeatherReactionBtn', allowed.includes('pax_weather'));
         _renderTrackerPaxConversation(menu, window.gaTrackerExecutionControl?.paxMenu);
+        _renderTrackerPaxFreeQuestion(menu, window.gaTrackerExecutionControl?.paxFreeQuestion === true);
     } else {
         _renderTrackerPaxConversation(menu, null);
+        _renderTrackerPaxFreeQuestion(menu, false);
         setVisible('paxAptWellbeingBtn', !isPoi && hasPax);
         setVisible('paxCargoConditionBtn', !isPoi && (cargoFocus || !!_activeCargoText()));
         setVisible('paxWeatherReactionBtn', hasPax || cargoFocus);

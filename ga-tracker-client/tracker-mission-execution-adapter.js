@@ -424,7 +424,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
           && !locationCore.resolveAptDestination(validated.snapshot.location,sample).atDestination) return errorResult('bush_target_required');
     }
     // Neue Pax-Gespraechsfragen teilen das Tor der bestehenden Pax-Fragen.
-    const paxConversation = paxIntentCore.isConversationIntent(intent)
+    const paxConversation = (paxIntentCore.isConversationIntent(intent) || intent === paxIntentCore.FREE_QUESTION)
       && validated.snapshot.view.allowedActions.includes('pax_weather');
     if (!(['close_cargo_window', 'open_cargo_window'].includes(intent) && !validated.snapshot.state.flags.closed)
         && !paxConversation
@@ -867,6 +867,21 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         activeRun: authorityManager.getActiveRun(),
         view: snapshot.view
       });
+    }
+    if (intent === paxIntentCore.FREE_QUESTION) {
+      const context = authorityManager.getExecutionPaxQueryContext?.() || {};
+      const telemetry = observations.latestTelemetry || {};
+      const flightState = paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {});
+      if (!paxIntentCore.freeQuestionAvailable(context, flightState)) return errorResult('pax_query_not_available');
+      const question = paxIntentCore.cleanQuestion(safeObject(request.payload).text);
+      if (!question) return errorResult('pax_question_empty');
+      const recent = observations.paxQuestions?.runId === snapshot.runId ? observations.paxQuestions.list : [];
+      const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
+        comfortSummary: observations.comfort?.summary || null, recentQuestions: recent }, flightState);
+      if (!cue) return errorResult('pax_query_not_available');
+      const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
+      if (result?.ok) observations.paxQuestions = { runId: snapshot.runId, list: recent.concat(question).slice(-3) };
+      return result;
     }
     if (paxIntentCore.isConversationIntent(intent)) {
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};

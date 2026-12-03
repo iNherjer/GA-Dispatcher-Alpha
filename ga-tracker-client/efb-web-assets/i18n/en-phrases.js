@@ -66,6 +66,8 @@
     "Sichtung / Wärmehinweis prüfen": "Check sighting / heat signature",
     "Fund melden": "Report find",
     "Sichtmeldung prüfen": "Check sighting report",
+    "Frag den Passagier …": "Ask the passenger …",
+    "Fragen": "Ask",
     // POI status lines in the mission card (mission-poi-lifecycle-core.js). The left part
     // "Nächster Schritt" is joined by displayText ("Label: value").
     "Nächster Schritt": "Next step",

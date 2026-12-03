@@ -1475,6 +1475,23 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   assert.match(query.payload.prompt,/Stimmung sehr zufrieden/);
   tick(266000,{windKts:30});
   assert.ok(manager.getPublicSnapshot().execution.allowedActions.includes('pax_weather'));
+  // Pax-Menue (E1) und freie Frage (E3) im Flug.
+  const execution=manager.getPublicSnapshot().execution;
+  assert.equal(execution.paxFlightState,'enroute');
+  assert.ok(execution.paxMenu.some(entry=>entry.id==='pax_flight_mood'));
+  assert.ok(!execution.paxMenu.some(entry=>entry.id==='pax_flight_review'),'no review question in flight');
+  assert.equal(execution.paxFreeQuestion,true);
+  run=manager.getActiveRun();
+  assert.equal((await runtime.executeIntent({missionId:run.missionId,runId:run.runId,expectedRevision:run.revision,commandId:'free-empty',intent:'pax_free_question',payload:{text:' '}})).error,'pax_question_empty');
+  run=manager.getActiveRun();
+  assert.equal((await runtime.executeIntent({missionId:run.missionId,runId:run.runId,expectedRevision:run.revision,commandId:'free-1',intent:'pax_free_question',payload:{text:'Warst du schon mal hier?'}})).ok,true);
+  await new Promise(resolve=>setImmediate(resolve));
+  const free=manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1);
+  assert.match(free.payload.fallbackText,/Gedanken/);
+  if (free.payload.prompt) {
+    assert.match(free.payload.prompt,/„Warst du schon mal hier\?“/);
+    assert.match(free.payload.prompt,/Flugzustand: im Flug/);
+  }
   runtime.detachSimulator();
 });
 
