@@ -365,6 +365,31 @@ in der Oberflaeche **„Intercom“**, die Sprechtaste „Intercom-Taste“.
 Pax-Fragen nicht durch (`mission_intent_not_allowed`), fuer EFB und Web im
 Tracker-Modus. Ergaenzt; Test prueft jetzt jeden Katalogeintrag gegen die Liste.
 
+## Feldtest 2026-12-04 (Tracker v672, Desktop 1.7.3): Befunde und Korrekturen
+
+Korrekturen gebaut 2026-12-04, Release (Tracker v673 + Desktop 1.7.5) nach User-OK:
+
+- **Intercom-Taste kam nie an:** Nach dem Neu-Anlernen (F1 geloescht, Num-Komma gelernt) ueberschrieb der
+  Eingabe-Helfer (`desktop/lib/windows-input.cs`) die direkt folgende Watch-Anweisung mit `idle`
+  (Ergebnis erst geschrieben, dann `command = "idle"`). Jetzt setzt `Settle()` vor dem Ergebnis und nur,
+  wenn kein neuerer Befehl kam. Betraf auch die Funk-Pause. Tastennamen fuer den Ziffernblock ergaenzt.
+- **Rueckmeldung beim Druecken:** Tastengeraeusch „Leerlauf“ (User-Wahl aus der Hoerprobe
+  `analysis/intercom-ptt-sound-demo.html`): Knacken auf/zu, leises wechselndes Rauschen, Lichtmaschinen-
+  Fiepen und Zuendknistern, Rauschfahne. `desktop/ui/pax-talk-sound.js`, spielt auf dem Stimmen-Ausgang.
+  Druck/Loslassen stehen als `INTERCOM INPUT button down/up` im Funk-Pause-Log.
+- **Mikrofontest ohne Mission:** zeigt jetzt, wohin die Frage im Flug ginge (`preview: true`).
+- **Vorbereitete Antwort wurde ersetzt:** Bei Verein/Charter/Sightseeing/Reporter/Rueckflug haengte
+  `tracker-mission-boarding-voice.js` den Gespraechsverlauf auch an einen leeren Prompt; daraus wurde ein
+  eigener Erzaehlauftrag und die Frage ging verloren. Verlauf nur noch bei vorhandenem Prompt.
+- **Turbulenz/Geschuettel am Boden:** MSFS kennt `AMBIENT TURBULENCE` (und `AMBIENT WIND GUST`, `IS PAUSED`,
+  `SIM IS PAUSED`) im Haupt-Datenpaket nicht (`TRACKER_GPS_DEFINITION_ERROR NAME_UNRECOGNIZED`), die Felder
+  dahinter sind verschoben; im Turbulenzfeld stand die Simulator-Uhr. Turbulenz jetzt ueber eigene Abfrage
+  (id 236, ungueltig -> null); Wetterfrage kennt die Bodenlage. **Offen (Freigabe noetig):** die uebrigen
+  verschobenen Felder des Hauptpakets (Niederschlag, Wolke, Parkbremse, Gewichte, Tanks) – Vorschlag:
+  vom Simulator abgelehnte Variablen aus der Lesereihenfolge nehmen.
+- **Web zeigte alten Text:** Kartentisch kannte `pax_query`, `route_story`, `private_return_departure`
+  nicht als Ansagearten. Hinweis: spielt die Desktop-App, kommt der Text im Web erst nach der Ansage an.
+
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 
 Ziel: Gespraech jenseits der Absichten, Pax antwortet frei in seiner Rolle

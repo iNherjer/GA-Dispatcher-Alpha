@@ -31,7 +31,8 @@ function _missionWeatherReactionLine(flightData = null) {
     const precip = _precipitationObservation(fd);
     if (wind >= 24) parts.push(`Wind ${Math.round(wind)} kt`);
     if (spread >= 16) parts.push(`Boeen plus ${Math.round(spread)} kt`);
-    if (turb >= 55) parts.push(`Turbulenz ${Math.round(turb)} Prozent`);
+    // Turbulenz spuert man nur in der Luft; unplausible Werte (kein Prozentwert) bleiben unbekannt.
+    if (fd.onGround !== true && turb >= 55 && turb <= 100) parts.push(`Turbulenz ${Math.round(turb)} Prozent`);
     if (precip.precipActive === true) parts.push(precip.precipLabel);
     if (fd.inCloud === true) parts.push('in Wolken');
     return parts.join(', ');
@@ -147,16 +148,18 @@ function paxWeatherReactionReport() {
     const ctx = _missionActionContext();
     const wx = _missionWeatherReactionLine(ctx.fd);
     const liveWeather = wx || _weatherContext(ctx.fd);
+    const onGround = ctx.fd?.onGround === true;
     const base = _baseContext();
     const prompt = base ? `${base}
 
 Button-Frage: Der Pilot fragt nach deinem Eindruck vom Wetter.
 Live-Wetter: ${liveWeather || 'keine aktuellen Live-Wetterdaten verfuegbar; Wetterbedingungen unbekannt'}
+Lage: ${onGround ? 'Das Flugzeug steht am Boden. Du erlebst das Wetter von hier unten: Wind, Sicht, Niederschlag, Temperatur. Kein Geschuettel und keine Turbulenz beschreiben, die du am Boden nicht spuerst.' : 'Ihr seid in der Luft.'}
 Datenregel: Nutze nur die uebergebenen Wetterwerte; fehlende Einzelwerte bleiben unbekannt. Erfinde dazu keine Wetterwahrnehmungen. Fehlen aktuelle Live-Wetterdaten insgesamt, benenne die Datenluecke, behaupte kein ruhiges oder gutes Wetter und empfehle keine andere Flughoehe.
 Reagiere aus Passagier-/Rollenperspektive auf das aktuelle Wetter. Ist es ruhig und klar, darfst du es geniessen und loben, etwa Sonne, Sicht oder ruhige Luft, soweit die Werte das hergeben. Bei Regen, Wind, Boeen, Wolken oder Turbulenz keine Schuldzuweisung an den Piloten, nur Lagegefuehl und ggf. pragmatischer Wunsch nach ruhiger Fluglage. Keine Prozentwerte vorlesen. Max 2 Saetze.${_toneHint()}` : null;
     const fallback = wx
         ? `Das Wetter ist spuerbar: ${wx}. Das laste ich dir nicht an, aber ruhig und sauber geflogen bleibt jetzt Gold wert.`
-        : (liveWeather ? 'Ruhige Luft da draussen, so laesst es sich gut fliegen.' : 'Mir fehlen gerade aktuelle Wetterdaten fuer eine belastbare Rueckmeldung.');
+        : (liveWeather ? (onGround ? 'Von hier unten sieht das Wetter ganz ordentlich aus.' : 'Ruhige Luft da draussen, so laesst es sich gut fliegen.') : 'Mir fehlen gerade aktuelle Wetterdaten fuer eine belastbare Rueckmeldung.');
     _missionActionSpeak(prompt, 'Wetter', fallback);
 }
  ({pax_wellbeing:paxAptWellbeingReport,pax_cargo:paxCargoConditionReport,pax_weather:paxWeatherReactionReport})[action]();

@@ -654,3 +654,22 @@ test('pax conversation question speaks the prepared answer table line without a 
  await handler.dispatch({...request(),effect:{effectId:'q3',type:'voice.flight',payload:{...query,answerKey:'pax_flight_review'}}});
  assert.equal(calls[2].prompt,'Live-Prompt','no prepared answer: live path');
 });
+
+test('prepared answer stays verbatim even when earlier speech exists (no history-only prompt)',async()=>{
+ const active=run();
+ active.resumeBundle.executionEffectPlan.effects['voice.approach']={context:{supported:true,mode:'passenger',taskDomain:'private_return',baseContext:'Rolle: Monteurin.',speaker:{name:'Mara',taskDomain:'private_return'},passenger:{name:'Mara'},audioEnabled:true}};
+ const history=[{id:'old',text:'Ich habe schon vom Lee an der Waldkante erzählt.'}];
+ const snapshot=()=>({runId:active.runId,missionId:active.missionId,state:{flags:{active:true},voice:{privateReturnHistory:history,clubHistory:history}}});
+ const calls=[];
+ const voiceService={publicState:()=>({configured:true}),request:v=>calls.push(v),
+  generateText:async()=>({text:'{"pax_destination_plans":["Erst mal einen Kaffee in {ziel}."]}',textModel:'m'}),
+  wait:async()=>({status:'ready',audioAvailable:true,text:'x',speaker:{taskDomain:'private_return'}})};
+ const handler=createTrackerMissionBoardingVoice({authorityManager:{getActiveRun:()=>active,getExecutionSnapshot:snapshot},voiceService,getAudioPlaybackCandidates:()=>0});
+ const query={kind:'pax_query',prompt:'Live-Prompt',fallbackText:'Rückfall.',answerKey:'pax_destination_plans',slots:{ziel:'Winzeln'}};
+ await handler.dispatch({...request(),effect:{effectId:'p1',type:'voice.flight',payload:query}});
+ await new Promise(resolve=>setImmediate(resolve));
+ await handler.dispatch({...request(),effect:{effectId:'p2',type:'voice.flight',payload:query}});
+ const last=calls[calls.length-1];
+ assert.equal(last.prompt,'','prepared answer must not turn into a history prompt');
+ assert.equal(last.fallbackText,'Erst mal einen Kaffee in Winzeln.');
+});

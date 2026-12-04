@@ -29,6 +29,7 @@ namespace GAInput {
   const int JOY_RETURNBUTTONS = 0x80, MAX_JOYSTICKS = 16;
   static readonly object writeLock = new object();
   static volatile string command = "idle";
+  static int commandSerial = 0;
   static volatile bool inputClosed;
 
   sealed class Device { public int Id, Buttons, ButtonCount; public ushort Mid, Pid; public string Name = ""; }
@@ -99,6 +100,10 @@ namespace GAInput {
    return -1;
   }
 
+  // Back to idle only while no newer command has arrived (a watch sent right after a learn result must survive).
+  static readonly object commandLock = new object();
+  static void Settle(string current) { lock (commandLock) { if (command == current) command = "idle"; } }
+
   static void Learn(string current) {
    Log("learn start");
    LogDevices();
@@ -108,7 +113,7 @@ namespace GAInput {
    for (int vk = 0; vk < 256; vk++) keys[vk] = LearnableKey(vk) && KeyDown(vk);
    DateTime deadline = DateTime.UtcNow.AddSeconds(15), rescan = DateTime.UtcNow.AddSeconds(2);
    while (command == current && !inputClosed) {
-    if (DateTime.UtcNow > deadline) { Write("{\"event\":\"learn\",\"ok\":false,\"error\":\"timeout\"}"); command = "idle"; return; }
+    if (DateTime.UtcNow > deadline) { Settle(current); Write("{\"event\":\"learn\",\"ok\":false,\"error\":\"timeout\"}"); return; }
     foreach (var id in new List<int>(baseline.Keys)) {
      int buttons;
      if (!ReadButtons(id, out buttons)) { baseline.Remove(id); continue; }
@@ -117,17 +122,19 @@ namespace GAInput {
      for (int bit = 0; bit < 32; bit++) {
       if ((pressed & (1 << bit)) == 0) continue;
       var d = Probe(id);
+      Settle(current);
       Write("{\"event\":\"learn\",\"ok\":true,\"binding\":{\"type\":\"joystick\",\"device\":" + id + ",\"mid\":" + (d == null ? 0 : d.Mid) +
         ",\"pid\":" + (d == null ? 0 : d.Pid) + ",\"button\":" + bit + ",\"name\":" + Quote(d == null ? "Joystick" : d.Name) + "}}");
-      command = "idle"; return;
+      return;
      }
     }
     for (int vk = 0; vk < 256; vk++) {
      if (!LearnableKey(vk)) continue;
      bool down = KeyDown(vk);
      if (down && !keys[vk]) {
+      Settle(current);
       Write("{\"event\":\"learn\",\"ok\":true,\"binding\":{\"type\":\"key\",\"vk\":" + vk + "}}");
-      command = "idle"; return;
+      return;
      }
      keys[vk] = down;
     }
@@ -166,7 +173,7 @@ namespace GAInput {
      if (w == null) throw new FormatException(spec);
      list.Add(w);
     }
-   } catch (Exception) { Write("{\"event\":\"error\",\"error\":\"binding_invalid\"}"); command = "idle"; return; }
+   } catch (Exception) { Settle(current); Write("{\"event\":\"error\",\"error\":\"binding_invalid\"}"); return; }
    bool missing = false;
    foreach (var w in list) {
     if (w.Joystick) {
@@ -214,7 +221,7 @@ namespace GAInput {
      string line;
      while ((line = Console.In.ReadLine()) != null) {
       line = line.Trim();
-      if (line == "learn" || line == "idle" || line.StartsWith("watch ")) command = line + " #" + Environment.TickCount;
+      if (line == "learn" || line == "idle" || line.StartsWith("watch ")) { lock (commandLock) { command = line + " #" + (++commandSerial); } }
       else if (line.StartsWith("meter ")) AudioMeter.Command(line);
      }
     } catch (Exception) { }
@@ -233,7 +240,7 @@ namespace GAInput {
      Write("{\"event\":\"error\",\"error\":" + Quote(error.GetType().Name + ": " + error.Message) + "}");
      Thread.Sleep(500);
     }
-    if (verb != "idle" && command == current) command = "idle";
+    if (verb != "idle") Settle(current);
    }
   }
  }

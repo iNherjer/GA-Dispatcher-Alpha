@@ -428,6 +428,7 @@
       "Aufnahme wird abgespielt …": "Playing the recording …",
       "Verstanden: ": "Understood: ",
       "keine passende Frage gerade": "no matching question right now",
+      "(im Flug; gerade läuft keine Mission)": "(in flight; no mission running right now)",
       "Freie Frage": "Free question",
       "Frage": "Question",
       "Wohlbefinden": "Wellbeing",

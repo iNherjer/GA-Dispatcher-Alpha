@@ -11,6 +11,8 @@
   const $ = id => document.getElementById(id);
   if (!api || !api.setPaxTalk || !$('paxTalkEnabled')) return;
 
+  const talkSound = window.GAPaxTalkSound ? window.GAPaxTalkSound.createPaxTalkSound({
+    getOutputDeviceId: () => (window.GADesktopAudioOutputId ? window.GADesktopAudioOutputId() : '') }) : null;
   const TARGET_RATE = 16000, MAX_SECONDS = 15, MIN_MS = 400, MIC_IDLE_MS = 60000, TEST_MS = 4000;
   let settings = null, learning = false, message = '', busy = false, testing = false, testMessage = '';
   let stream = null, context = null, source = null, processor = null, idleTimer = null, openedFor = null;
@@ -173,12 +175,15 @@
   async function start() {
     if (!settings || !settings.enabled || recording || busy || testing) return;
     message = ''; chunks = []; frames = 0; startedAt = Date.now(); recording = true; startMeter(); render();
+    // Hoerbare Rueckmeldung: die Taste kam an, das Mikro ist offen.
+    try { talkSound && talkSound.open(); } catch (_) {}
     try { await openMic(); }
-    catch (_) { recording = false; stopMeter(); message = errorText('mic_denied'); closeMic(); render(); }
+    catch (_) { recording = false; stopMeter(); try { talkSound && talkSound.close(); } catch (__) {} message = errorText('mic_denied'); closeMic(); render(); }
   }
   async function stop() {
     if (!recording) return;
     recording = false; stopMeter();
+    try { talkSound && talkSound.close(); } catch (_) {}
     const heldMs = Date.now() - startedAt, rate = context ? context.sampleRate : 48000;
     clearTimeout(idleTimer); idleTimer = setTimeout(closeMic, MIC_IDLE_MS);
     if (heldMs < MIN_MS || frames < rate * MIN_MS / 1000) { message = errorText('audio_too_short'); chunks = []; frames = 0; render(); return; }
@@ -223,7 +228,8 @@
       const result = await api.testPaxSpeech(encodeWav(input, rate));
       if (result && result.ok) {
         const target = result.intent ? _dT(TEST_TARGETS[result.intent] || 'Frage') : _dT('keine passende Frage gerade');
-        testMessage = _dT('Verstanden: ') + '„' + result.transcript + '“ → ' + target;
+        testMessage = _dT('Verstanden: ') + '„' + result.transcript + '“ → ' + target
+          + (result.preview ? ' ' + _dT('(im Flug; gerade läuft keine Mission)') : '');
       } else testMessage = (result && result.transcript ? _dT('Verstanden: ') + '„' + result.transcript + '“ – ' : '') + errorText(result && result.error);
     } catch (_) { testMessage = errorText(''); }
     render();

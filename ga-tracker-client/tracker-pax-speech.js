@@ -67,8 +67,12 @@ function createPaxSpeech(options = {}) {
       // Nach der Erkennung frisch lesen: Flugzustand und Menue koennen sich geaendert haben.
       const fresh = getExecutionView() || view;
       const current = getActiveRun() || run;
-      const matched = speechCore.match(transcript, { allowedActions: fresh.allowedActions, freeQuestion: fresh.paxFreeQuestion === true });
-      if (test) return done({ ok: true, test: true, transcript, intent: matched.intent || null, matchedBy: matched.matchedBy, reason: matched.reason, durationMs: info.durationMs });
+      // Mikrofontest ohne laufende Mission: zeigen, wohin die Frage im Flug ginge (alle Menuefragen + freie Frage).
+      const preview = test && !(current?.missionId && current?.runId);
+      const matched = speechCore.match(transcript, preview
+        ? { allowedActions: speechCore.RULES.map(([intent]) => intent), freeQuestion: true }
+        : { allowedActions: fresh.allowedActions, freeQuestion: fresh.paxFreeQuestion === true });
+      if (test) return done({ ok: true, test: true, preview, transcript, intent: matched.intent || null, matchedBy: matched.matchedBy, reason: matched.reason, durationMs: info.durationMs });
       if (!matched.intent) return done({ ok: false, error: matched.reason || 'no_match', transcript });
       counter += 1;
       const result = await submitIntent({

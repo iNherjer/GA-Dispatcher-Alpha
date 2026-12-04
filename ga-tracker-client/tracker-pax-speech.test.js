@@ -134,11 +134,13 @@ test('microphone test only recognises and previews the mapping, never submits, w
  const speech=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Wie lange noch?'})},
   getActiveRun:()=>null,getExecutionView:()=>({allowedActions:[],paxFreeQuestion:false}),submitIntent:async r=>{submitted.push(r);return {ok:true};}});
  const result=await speech.handle(wav(1000),{test:true});
- assert.equal(result.ok,true);assert.equal(result.test,true);assert.equal(result.transcript,'Wie lange noch?');assert.equal(result.intent,null);
+ assert.equal(result.ok,true);assert.equal(result.test,true);assert.equal(result.transcript,'Wie lange noch?');
+ assert.equal(result.intent,'pax_eta','without a mission the test previews where the question would go in flight');assert.equal(result.preview,true);
  assert.equal(submitted.length,0);
  const inFlight=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Wie lange noch?'})},
   getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:['pax_eta']}),submitIntent:async r=>{submitted.push(r);return {ok:true};}});
- assert.equal((await inFlight.handle(wav(1000),{test:true})).intent,'pax_eta');
+ const flightResult=await inFlight.handle(wav(1000),{test:true});
+ assert.equal(flightResult.intent,'pax_eta');assert.equal(flightResult.preview,false);
  assert.equal(submitted.length,0,'the test never asks the passenger');
 });
 

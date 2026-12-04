@@ -9,7 +9,8 @@ const KEY_NAMES = {
   0x1B: 'Esc', 0x20: 'Leertaste', 0x21: 'Bild auf', 0x22: 'Bild ab', 0x23: 'Ende', 0x24: 'Pos1', 0x25: 'Pfeil links',
   0x26: 'Pfeil hoch', 0x27: 'Pfeil rechts', 0x28: 'Pfeil runter', 0x2D: 'Einfg', 0x2E: 'Entf', 0x5B: 'Windows links',
   0x5C: 'Windows rechts', 0x91: 'Rollen', 0xA0: 'Umschalt links', 0xA1: 'Umschalt rechts', 0xA2: 'Strg links',
-  0xA3: 'Strg rechts', 0xA4: 'Alt links', 0xA5: 'Alt rechts (AltGr)', 0xB3: 'Medien Play/Pause'
+  0xA3: 'Strg rechts', 0xA4: 'Alt links', 0xA5: 'Alt rechts (AltGr)', 0xB3: 'Medien Play/Pause',
+  0x6A: 'Num *', 0x6B: 'Num +', 0x6C: 'Num Trennzeichen', 0x6D: 'Num -', 0x6E: 'Num Komma', 0x6F: 'Num /', 0x90: 'Num-Lock'
 };
 function keyName(vk) {
   if (KEY_NAMES[vk]) return KEY_NAMES[vk];
@@ -17,7 +18,7 @@ function keyName(vk) {
   if (vk >= 0x41 && vk <= 0x5A) return String.fromCharCode(vk);
   if (vk >= 0x60 && vk <= 0x69) return 'Num ' + (vk - 0x60);
   if (vk >= 0x70 && vk <= 0x87) return 'F' + (vk - 0x6F);
-  return 'Taste 0x' + vk.toString(16).toUpperCase().padStart(2, '0');
+  return '0x' + vk.toString(16).toUpperCase().padStart(2, '0');
 }
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 function normalizeBinding(value) {

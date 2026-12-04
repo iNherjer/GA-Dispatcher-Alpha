@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Intercom-Taste – Hörprobe</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 15px/1.45 -apple-system, "Segoe UI", sans-serif; background: #15181c; color: #e6e8ea; margin: 0; padding: 28px; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lead { color: #9aa3ab; margin: 0 0 22px; }
+  #ptt { width: 100%; padding: 26px 0; font-size: 18px; font-weight: 600; border-radius: 14px; border: 2px solid #3a4148;
+         background: #22272d; color: #e6e8ea; cursor: pointer; user-select: none; touch-action: none; }
+  #ptt.on { background: #1f3b2a; border-color: #46c07a; color: #b9f3cf; }
+  .hint { color: #8a939b; font-size: 13px; margin: 8px 0 22px; text-align: center; }
+  fieldset { border: 1px solid #30363c; border-radius: 12px; padding: 14px 16px 6px; margin: 0 0 16px; }
+  legend { color: #9aa3ab; padding: 0 6px; }
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .presets button { background: #262c33; color: #e6e8ea; border: 1px solid #3a4148; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  .presets button.active { border-color: #46c07a; color: #b9f3cf; }
+  label { display: grid; grid-template-columns: 170px 1fr 52px; align-items: center; gap: 10px; margin-bottom: 10px; }
+  label span.v { text-align: right; color: #9aa3ab; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; }
+  .row label { display: flex; grid-template-columns: none; gap: 6px; margin: 0; }
+  #voice { margin-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Intercom-Taste – Hörprobe</h1>
+  <p class="lead">Knacken beim Öffnen, dezentes Rauschen mit Motor-Fiepen solange gedrückt, Rauschfahne beim Loslassen. Nur Hörprobe, nichts davon ist eingebaut.</p>
+
+  <button id="ptt">Intercom-Taste halten</button>
+  <div class="hint">Maus gedrückt halten oder Leertaste halten. Kopfhörer empfohlen.</div>
+
+  <fieldset>
+    <legend>Voreinstellung</legend>
+    <div class="presets" id="presets"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Feinabstimmung</legend>
+    <label>Gesamtlautstärke <input type="range" id="master" min="0" max="100"><span class="v" id="masterV"></span></label>
+    <label>Rauschen <input type="range" id="noise" min="0" max="100"><span class="v" id="noiseV"></span></label>
+    <label>Rauschen wechselt <input type="range" id="wobble" min="0" max="100"><span class="v" id="wobbleV"></span></label>
+    <label>Fiepen (Lichtmaschine) <input type="range" id="whine" min="0" max="100"><span class="v" id="whineV"></span></label>
+    <label>Fiepen Tonhöhe <input type="range" id="whineHz" min="900" max="3200" step="10"><span class="v" id="whineHzV"></span></label>
+    <label>Zündknistern <input type="range" id="ign" min="0" max="100"><span class="v" id="ignV"></span></label>
+    <label>Drehzahl <input type="range" id="rpm" min="900" max="2700" step="50"><span class="v" id="rpmV"></span></label>
+    <label>Knacken auf/zu <input type="range" id="click" min="0" max="100"><span class="v" id="clickV"></span></label>
+    <label>Rauschfahne beim Loslassen <input type="range" id="tail" min="0" max="100"><span class="v" id="tailV"></span></label>
+  </fieldset>
+</main>
+
+<script>
+'use strict';
+const PRESETS = {
+  'Dezent':        { master: 55, noise: 22, wobble: 45, whine: 14, whineHz: 1850, ign: 10, rpm: 2300, click: 55, tail: 40 },
+  'Deutlicher':    { master: 60, noise: 34, wobble: 55, whine: 24, whineHz: 1900, ign: 18, rpm: 2400, click: 70, tail: 55 },
+  'Nur Rauschen':  { master: 55, noise: 26, wobble: 45, whine: 0,  whineHz: 1850, ign: 0,  rpm: 2300, click: 55, tail: 40 },
+  'Leerlauf':      { master: 55, noise: 22, wobble: 40, whine: 12, whineHz: 1050, ign: 16, rpm: 1000, click: 55, tail: 40 }
+};
+const KEYS = Object.keys(PRESETS['Dezent']);
+const el = id => document.getElementById(id);
+const val = id => Number(el(id).value);
+
+let ctx = null, master = null, noiseBuf = null, bed = null, pressed = false;
+
+function ensureCtx() {
+  if (ctx) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  master = ctx.createGain(); master.connect(ctx.destination);
+  // Rosa Rauschen (Paul Kellet) – weicher als weißes, kein Zischen
+  const len = ctx.sampleRate * 4; noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = noiseBuf.getChannelData(0); let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    b0=0.99886*b0+w*0.0555179; b1=0.99332*b1+w*0.0750759; b2=0.96900*b2+w*0.1538520;
+    b3=0.86650*b3+w*0.3104856; b4=0.55000*b4+w*0.5329522; b5=-0.7616*b5-w*0.0168980;
+    d[i]=(b0+b1+b2+b3+b4+b5+b6+w*0.5362)*0.11; b6=w*0.115926;
+  }
+}
+function applyMaster() { if (master) master.gain.setTargetAtTime(Math.pow(val('master') / 100, 2) * 1.6, ctx.currentTime, 0.03); }
+
+// Funkband 350–3200 Hz, damit es nach Headset klingt und nicht nach Raumbrummen
+function radioBand(input, lo = 350, hi = 3200) {
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = lo; hp.Q.value = 0.7;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = hi; lp.Q.value = 0.7;
+  input.connect(hp); hp.connect(lp); return lp;
+}
+function noiseSource() {
+  const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+  s.loopStart = 0; s.loopEnd = noiseBuf.duration; return s;
+}
+
+// Knacken: kurzer Spannungssprung + gefilterter Krach, beim Schließen etwas dunkler
+function crack(open) {
+  const level = val('click') / 100; if (!level) return;
+  const t = ctx.currentTime;
+  const s = noiseSource(); const g = ctx.createGain();
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = open ? 2200 : 1500; bp.Q.value = 0.9;
+  s.connect(bp); bp.connect(g); g.connect(master);
+  const peak = 1.1 * level;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(peak, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(peak * 0.25, t + 0.012);
+  g.gain.linearRampToValueAtTime(peak * 0.5, t + 0.02);      // zweites, kleineres Knacken (Kontaktprellen)
+  g.gain.exponentialRampToValueAtTime(0.0008, t + (open ? 0.07 : 0.05));
+  s.start(t, Math.random() * 3); s.stop(t + 0.1);
+  // tiefer „Plopp“ vom Spannungssprung
+  const o = ctx.createOscillator(); const og = ctx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(open ? 190 : 140, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.03);
+  og.gain.setValueAtTime(0.35 * level, t); og.gain.exponentialRampToValueAtTime(0.0005, t + 0.035);
+  o.connect(og); og.connect(master); o.start(t); o.stop(t + 0.05);
+}
+
+// Zündimpulse: 4-Zylinder-Viertakter, zwei Magnete → 4 Funken pro Umdrehung, leicht unregelmäßig
+function ignitionBuffer(rpm) {
+  const rate = rpm / 60 * 4; const secs = 2; const n = ctx.sampleRate * secs;
+  const buf = ctx.createBuffer(1, n, ctx.sampleRate); const d = buf.getChannelData(0);
+  const period = ctx.sampleRate / rate; let pos = 0, k = 0;
+  while (pos < n) {
+    const amp = (k % 2 ? 0.55 : 1) * (0.75 + Math.random() * 0.5);   // die zwei Magnete klingen etwas verschieden
+    const len = Math.floor(ctx.sampleRate * 0.0009);
+    for (let i = 0; i < len && pos + i < n; i++) d[Math.floor(pos) + i] += amp * (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+    pos += period * (1 + (Math.random() - 0.5) * 0.03); k++;
+  }
+  return buf;
+}
+
+function startBed() {
+  const t = ctx.currentTime;
+  const out = ctx.createGain(); out.gain.setValueAtTime(0, t); out.connect(master);
+  // kurzer Rauschstoß direkt nach dem Öffnen, dann auf Grundpegel
+  out.gain.linearRampToValueAtTime(1.6, t + 0.015);
+  out.gain.setTargetAtTime(1, t + 0.02, 0.06);
+
+  // Rauschen mit langsam, unregelmäßig wechselndem Pegel (kein gleichmäßiges Pumpen)
+  const ns = noiseSource(); const ng = ctx.createGain(); const nWob = ctx.createGain();
+  radioBand(ns).connect(nWob); nWob.connect(ng); ng.connect(out);
+  ns.start(t, Math.random() * 3);
+
+  // Lichtmaschinen-Fiepen: Grundton + leiser Oberton, Tonhöhe driftet mit der Drehzahl
+  const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
+  o1.type = 'sine'; o2.type = 'sine';
+  const wg = ctx.createGain(); const o2g = ctx.createGain(); o2g.gain.value = 0.18;
+  const wWob = ctx.createGain();
+  o1.connect(wWob); o2.connect(o2g); o2g.connect(wWob); wWob.connect(wg); wg.connect(out);
+  o1.start(t); o2.start(t);
+
+  // Zündknistern
+  const ig = ctx.createBufferSource(); ig.buffer = ignitionBuffer(val('rpm')); ig.loop = true;
+  const igg = ctx.createGain();
+  radioBand(ig, 900, 4000).connect(igg); igg.connect(out); ig.start(t);
+
+  bed = { out, ns, ng, nWob, o1, o2, wg, wWob, ig, igg, timer: null, rpm: val('rpm') };
+  applyBed();
+  wander();
+}
+
+function applyBed() {
+  if (!bed) return; const t = ctx.currentTime;
+  bed.ng.gain.setTargetAtTime(Math.pow(val('noise') / 100, 1.6) * 0.9, t, 0.05);
+  bed.wg.gain.setTargetAtTime(Math.pow(val('whine') / 100, 1.8) * 0.12, t, 0.05);
+  bed.igg.gain.setTargetAtTime(Math.pow(val('ign') / 100, 1.6) * 0.6, t, 0.05);
+  if (bed.rpm !== val('rpm')) {           // Drehzahl geändert: Zündimpulse neu
+    bed.rpm = val('rpm');
+    try { bed.ig.stop(); } catch (_) {}
+    const ig = ctx.createBufferSource(); ig.buffer = ignitionBuffer(bed.rpm); ig.loop = true;
+    radioBand(ig, 900, 4000).connect(bed.igg); ig.start(); bed.ig = ig;
+  }
+}
+
+// Unregelmäßiges Wandern statt gleichmäßigem LFO: genau das verhindert den Spülmaschinen-Eindruck
+function wander() {
+  if (!bed) return;
+  const t = ctx.currentTime; const w = val('wobble') / 100;
+  const nTarget = 1 - w * 0.7 * Math.random();
+  bed.nWob.gain.setTargetAtTime(nTarget, t, 0.08 + Math.random() * 0.25);
+  const rpmScale = val('rpm') / 2300;
+  const f = val('whineHz') * (1 + (Math.random() - 0.5) * 0.012);   // ±0,6 % Drehzahlschwankung
+  bed.o1.frequency.setTargetAtTime(f, t, 0.15);
+  bed.o2.frequency.setTargetAtTime(f * 2.01, t, 0.15);
+  bed.wWob.gain.setTargetAtTime(0.75 + Math.random() * 0.25, t, 0.2);
+  bed.timer = setTimeout(wander, 140 + Math.random() * 320);
+  void rpmScale;
+}
+
+function stopBed() {
+  if (!bed) return; const b = bed; bed = null; clearTimeout(b.timer);
+  const t = ctx.currentTime; const tail = val('tail') / 100;
+  // Rauschfahne: Rauschen schwillt kurz an und fällt ab, Fiepen bricht sofort weg
+  b.wg.gain.cancelScheduledValues(t); b.wg.gain.setTargetAtTime(0, t, 0.008);
+  b.igg.gain.cancelScheduledValues(t); b.igg.gain.setTargetAtTime(0, t, 0.008);
+  b.out.gain.cancelScheduledValues(t); b.out.gain.setValueAtTime(b.out.gain.value, t);
+  const end = t + 0.03 + tail * 0.22;
+  if (tail > 0) {
+    b.ng.gain.setTargetAtTime(Math.max(b.ng.gain.value, 0.12) * (0.6 + tail), t, 0.01);
+    b.out.gain.linearRampToValueAtTime(1.3, t + 0.02);
+    b.out.gain.exponentialRampToValueAtTime(0.0005, end);
+  } else {
+    b.out.gain.setTargetAtTime(0, t, 0.01);
+  }
+  const stopAt = end + 0.05;
+  [b.ns, b.o1, b.o2, b.ig].forEach(n => { try { n.stop(stopAt); } catch (_) {} });
+}
+
+function press() {
+  if (pressed) return; pressed = true; ensureCtx(); ctx.resume(); applyMaster();
+  el('ptt').classList.add('on'); el('ptt').textContent = 'Mikro offen …';
+  crack(true); startBed();
+}
+function release() {
+  if (!pressed) return; pressed = false;
+  el('ptt').classList.remove('on'); el('ptt').textContent = 'Intercom-Taste halten';
+  stopBed(); crack(false);
+}
+
+const ptt = el('ptt');
+ptt.addEventListener('pointerdown', e => { ptt.setPointerCapture(e.pointerId); press(); });
+ptt.addEventListener('pointerup', release);
+ptt.addEventListener('pointercancel', release);
+window.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) press(); } });
+window.addEventListener('keyup', e => { if (e.code === 'Space') { e.preventDefault(); release(); } });
+window.addEventListener('blur', release);
+
+function showValues() {
+  KEYS.forEach(k => { el(k + 'V').textContent = k === 'whineHz' ? val(k) + ' Hz' : k === 'rpm' ? val(k) : val(k) + ' %'; });
+}
+function setPreset(name) {
+  const p = PRESETS[name]; KEYS.forEach(k => { el(k).value = p[k]; });
+  document.querySelectorAll('#presets button').forEach(b => b.classList.toggle('active', b.textContent === name));
+  showValues(); if (ctx) { applyMaster(); applyBed(); }
+}
+Object.keys(PRESETS).forEach(name => {
+  const b = document.createElement('button'); b.textContent = name; b.onclick = () => setPreset(name);
+  el('presets').appendChild(b);
+});
+KEYS.forEach(k => el(k).addEventListener('input', () => {
+  document.querySelectorAll('#presets button').forEach(b => b.classList.remove('active'));
+  showValues(); if (ctx) { applyMaster(); applyBed(); }
+}));
+setPreset('Dezent');
+</script>
+</body>
+</html>

@@ -476,6 +476,8 @@
     'Ladung kaputt': 'Cargo broken',
     'Ladungsschaden': 'Cargo damage',
     'Verladung offen': 'Loading not complete',
+    'Antwort': 'Answer',
+    'Unterwegs': 'En route',
     'Lagebild komplett': 'Situation picture complete',
     'Mission': 'Mission',
     'Missionsstatus': 'Mission status',

@@ -7485,6 +7485,13 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       const weatherExtraTelemetry = createWeatherExtraTelemetry({ handle, firstId: 230,
         float64Type: SimConnectDataType.FLOAT64, period: SimConnectPeriod.SECOND, log: debugLog });
       teardown.push(() => weatherExtraTelemetry.dispose());
+      // Turbulence gets its own request (id 236): MSFS rejects AMBIENT TURBULENCE in the main packet,
+      // whose later fields then shift, so the main-packet slot held the simulator clock instead.
+      // A rejected own request only yields null (unknown), never a made-up value.
+      const turbulenceTelemetry = createWeatherExtraTelemetry({ handle, firstId: 236,
+        float64Type: SimConnectDataType.FLOAT64, period: SimConnectPeriod.SECOND, log: debugLog,
+        vars: [{ key: 'turbulencePct', name: 'AMBIENT TURBULENCE', units: 'percent' }] });
+      teardown.push(() => turbulenceTelemetry.dispose());
       teardown.push(() => slewTelemetry.dispose(), () => clockTelemetry.dispose(),
         () => cameraTelemetry.dispose(), () => aircraftIdentity.dispose());
       const gpsDefinitionSends = new Map();
@@ -7632,7 +7639,8 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
               const windGustKts = raw.windGustKts;
               const precipitation = precipitationCore.observe(raw);
               const inCloud = raw.inCloud;
-              const turbulencePct = raw.turbulencePct;
+              const turbulenceSample = turbulenceTelemetry.snapshot(now).turbulencePct;
+              const turbulencePct = Number.isFinite(turbulenceSample) && turbulenceSample >= 0 && turbulenceSample <= 100 ? turbulenceSample : null;
               const slew = slewTelemetry.diagnose(raw.slewActive, now);
               const simPausedA = raw.simPausedA;
               const simPausedB = raw.simPausedB;
@@ -7667,7 +7675,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 weatherDiagnostics.observe({ lat, lon, altFt: alt, aglFt: agl, onGround: onGround === 1 || onGround === true ? true : (onGround === 0 || onGround === false ? false : null),
                   visMeters: raw.visMeters, inCloud: Number.isFinite(raw.inCloud) ? raw.inCloud > 0.5 : null,
                   precipState: precipitation.precipState, precipLabel: precipitation.precipLabel, precipRateRaw: precipitation.precipRateRaw,
-                  tempC: raw.tempC, windKts: raw.windKts, windDeg: raw.windDeg, windGustKts: raw.windGustKts, turbulencePct: raw.turbulencePct,
+                  tempC: raw.tempC, windKts: raw.windKts, windDeg: raw.windDeg, windGustKts: raw.windGustKts, turbulencePct,
                   weatherPreset: trackerCockpitControl?.weatherPreset?.() || null, hasMission: !!missionAuthorityManager?.getActiveRun?.(),
                   inMenu: runtimeState.simRunning !== 1 || inMenuOrMap === true,
                   extra: weatherExtraTelemetry.snapshot(now) });

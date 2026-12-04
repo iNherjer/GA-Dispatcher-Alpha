@@ -27,7 +27,21 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-_Keine offenen Einträge._
+### 2026-12-04 · Intercom-Feldtest: Taste, Tastengeräusch, Pax-Antworten, Turbulenz
+- **Artefakt:** Desktop-App (1.7.5) **und** Tracker-EXE (v673, Alpha) – enthält `tracker.js`, daher zusammen ausrollen.
+- **Dateien:** `desktop/lib/windows-input.cs`, `desktop/lib/windows-input.js`, `desktop/ui/pax-talk-sound.js` (neu),
+  `desktop/ui/pax-talk.js`, `desktop/ui/audio.js`, `desktop/ui/index.html`, `desktop/ui/i18n-en.js`,
+  `tracker.js`, `tracker-pax-speech.js`, `tracker-mission-boarding-voice.js`, `mission-pax-query-core.js`.
+- **Was:** Eingabe-Helfer überschreibt nach dem Anlernen die neue Taste nicht mehr (auch Funk-Pause);
+  Tastengeräusch „Leerlauf“ beim Intercom; Mikrofontest zeigt ohne Mission die Zielfrage; vorbereitete
+  Pax-Antworten werden nicht mehr durch den Gesprächsverlauf ersetzt; Turbulenz über eigene Abfrage,
+  Wetterfrage kennt die Bodenlage. Web (schon live mit v2608): Kartentisch zeigt Pax-Antworten.
+- **Warum:** Feldtest 04.12.2026, siehe `docs/Pax Conversation Plan.md` „Feldtest 2026-12-04“.
+- **Tests:** `desktop/tests/pax-talk-sound.test.js`, `tracker-mission-boarding-voice.test.js`,
+  `tracker-mission-pax-query.test.js`, `tracker-pax-speech.test.js`; C#-Helfer nur per Sichtprüfung (kein Compiler auf dem Mac).
+- **Doku beim Release:** Release-Dokus v673 / Desktop 1.7.5.
+- **Pruefen im Feld:** Num-Komma neu anlernen → `INTERCOM INPUT watch key vk=110` und `button down` im Log;
+  Geräusch hörbar; Wetterfrage am Boden; „Was hast du am Ziel vor?“ in Vereinsmission.
 
 ## Ausgeliefert
 

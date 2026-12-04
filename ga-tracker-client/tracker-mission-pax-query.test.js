@@ -15,6 +15,12 @@ test('manual query availability: weather always, cargo with cargo, wellbeing wit
  const calm=core.render('pax_weather',pax,{flightData:{windKts:3}});
  assert.match(calm.prompt,/loben/);
  assert.match(core.render('pax_weather',pax,{flightData:{windKts:24}}).prompt,/Wind 24 kt/);
+ // Am Boden: Lage benannt, keine Turbulenz; unplausible Werte (Simulator-Uhr statt Prozent) nie weitergeben.
+ const ground=core.render('pax_weather',pax,{flightData:{windKts:4,onGround:true,turbulencePct:80}});
+ assert.match(ground.prompt,/steht am Boden/);
+ assert.doesNotMatch(ground.prompt,/Turbulenz \d/);
+ assert.doesNotMatch(core.render('pax_weather',pax,{flightData:{windKts:4,turbulencePct:63931969938}}).prompt,/Turbulenz \d/);
+ assert.match(core.render('pax_weather',pax,{flightData:{windKts:4,turbulencePct:70}}).prompt,/Turbulenz 70 Prozent/);
  const missing=core.render('pax_cargo',cargo,{missingRequired:['Kühlbox']});
  assert.match(missing.prompt,/Fehlende Pflichtladung: Kühlbox/);
  assert.match(missing.fallbackText,/umkehren/);

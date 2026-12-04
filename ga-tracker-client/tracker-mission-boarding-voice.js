@@ -212,11 +212,13 @@ function createTrackerMissionBoardingVoice(options = {}) {
       log(`MISSION_BOARDING_VOICE_FALLBACK effect=${effectId} reason=recipe_missing`);
       return completed(request, { voiceStatus: 'recipe_missing' });
     }
-    if (recipe.taskDomain === 'club_utility' || recipe.speaker?.taskDomain === 'club_utility' || ['charter-idea.v1','sightseeing-idea.v1','apt-news-idea.v1'].includes(recipe.speaker?.narrativeSchema)) {
+    // Ohne Auftrag an die KI (fester Text, z. B. aus der Pax-Antworttabelle) gibt es nichts anzuknuepfen:
+    // der Verlauf allein wuerde sonst zu einem eigenen Erzaehlauftrag und ersetzt die vorbereitete Antwort.
+    if (recipe.prompt && (recipe.taskDomain === 'club_utility' || recipe.speaker?.taskDomain === 'club_utility' || ['charter-idea.v1','sightseeing-idea.v1','apt-news-idea.v1'].includes(recipe.speaker?.narrativeSchema))) {
       recipe = { ...recipe, prompt: routeVoiceCore.conversationPrompt(recipe.prompt,
         authorityManager.getExecutionSnapshot?.()?.state?.voice?.clubHistory) };
     }
-    if (recipe.taskDomain === 'private_return' || recipe.speaker?.taskDomain === 'private_return') {
+    if (recipe.prompt && (recipe.taskDomain === 'private_return' || recipe.speaker?.taskDomain === 'private_return')) {
       recipe = { ...recipe, prompt: routeVoiceCore.conversationPrompt(recipe.prompt,
         authorityManager.getExecutionSnapshot?.()?.state?.voice?.privateReturnHistory) };
     }

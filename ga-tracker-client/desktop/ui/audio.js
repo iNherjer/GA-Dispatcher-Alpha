@@ -5,6 +5,8 @@
   const api = window.trackerDesktop;
   const $ = id => document.getElementById(id);
   let audio = null, outputId = '', stopped = false, saving = Promise.resolve(), playbackText = '', lastError = '';
+  // Intercom-Tastengeraeusch spielt auf demselben Ausgang wie die Stimmen.
+  window.GADesktopAudioOutputId = () => outputId;
   const clientId = 'desktop-audio-' + crypto.randomUUID();
   const player = window.GATrackerAudioPlayer.createPlayer({ deviceId: 'pc', clientId,
     AudioContext: window.AudioContext, getOutputDeviceId: () => outputId,
