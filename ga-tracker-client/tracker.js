@@ -7565,6 +7565,8 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       addOptionalVar('PAYLOAD STATION COUNT', 'number', 'payloadStationCount');
       // Last on purpose: if a simulator rejects it, no earlier field moves.
       addOptionalVar('AIRCRAFT WIND Y', 'knots', 'windYKts');
+      // Piste oder Rollweg fuer den Pax-Lagezettel (User 04.12.2026); ebenfalls am Ende.
+      addOptionalVar('ON ANY RUNWAY', 'Bool', 'onAnyRunway');
 
       handle.requestDataOnSimObject(
         REQ_ID,
@@ -7778,6 +7780,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     lat,
                     lon,
                     onGround: Boolean(onGround),
+                    onRunway: Number.isFinite(raw.onAnyRunway) ? raw.onAnyRunway > 0.5 : null,
                     gsKts: Number.isFinite(groundSpeedKts) ? groundSpeedKts : null,
                     altFt: Number.isFinite(alt) ? Math.round(alt) : null,
                     aglFt: Number.isFinite(agl) ? Math.round(agl) : null,
@@ -7844,6 +7847,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   gs: Number.isFinite(groundSpeedKts) ? Math.round(groundSpeedKts * 10) / 10 : null,
                   engRpm: Math.round(engRpm || 0),
                   onGround: !!onGround,
+                  onRunway: Number.isFinite(raw.onAnyRunway) ? raw.onAnyRunway > 0.5 : null,
                   touchdownFps: Number.isFinite(touchdownFps) ? Math.round(touchdownFps * 100) / 100 : null,
                   touchdownFpm: Number.isFinite(touchdownFps) ? Math.round(touchdownFps * 60) : null,
                   windKts:  Number.isFinite(windKts)  ? Math.round(windKts  * 10) / 10 : null,
@@ -7924,7 +7928,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 ws.send(JSON.stringify(gpsMsg));
                 if (now - lastFlightLog >= 1000) {
                   lastFlightLog = now;
-                  trackerStatus(`GPS Lat ${lat.toFixed(4)} | Lon ${lon.toFixed(4)} | Alt ${Math.round(alt)}ft | Hdg ${Math.round(hdg)}° | AGL ${Math.round(agl || 0)}ft | GS ${flight.gsKts ?? '?'}kts | IAS ${flight.iasKts ?? '?'}kts | Pitch ${flight.pitchDeg ?? '?'}° | OnG ${flight.onGround ? 'Y' : 'N'} | Park ${flight.parkingBrake == null ? '?' : (flight.parkingBrake ? 'Y' : 'N')} | Pause ${flight.simPaused ? 'Y' : 'N'}(${flight.pauseFlags ?? 0}) | Sim ${flight.simRunning ? 'RUN' : 'STOP'} | Menu ${flight.inMenuOrMap ? 'Y' : 'N'} | G ${flight.gForce.toFixed(2)} | Bank ${flight.bankDeg.toFixed(1)}° | Wind ${flight.windKts ?? '?'}kts/${flight.windDeg ?? '?'}° | Gust ${flight.windGustKts ?? '?'}kts | Temp ${flight.tempC ?? '?'}°C | Vis ${flight.visKm ?? '?'}km | Pcp ${flight.precipLabel ?? '?'} | Cloud ${flight.inCloud == null ? '?' : (flight.inCloud ? 'Y' : 'N')} | Turb ${flight.turbulencePct ?? '?'}%`);
+                  trackerStatus(`GPS Lat ${lat.toFixed(4)} | Lon ${lon.toFixed(4)} | Alt ${Math.round(alt)}ft | Hdg ${Math.round(hdg)}° | AGL ${Math.round(agl || 0)}ft | GS ${flight.gsKts ?? '?'}kts | IAS ${flight.iasKts ?? '?'}kts | Pitch ${flight.pitchDeg ?? '?'}° | OnG ${flight.onGround ? 'Y' : 'N'} | Rwy ${flight.onRunway == null ? '?' : (flight.onRunway ? 'Y' : 'N')} | Park ${flight.parkingBrake == null ? '?' : (flight.parkingBrake ? 'Y' : 'N')} | Pause ${flight.simPaused ? 'Y' : 'N'}(${flight.pauseFlags ?? 0}) | Sim ${flight.simRunning ? 'RUN' : 'STOP'} | Menu ${flight.inMenuOrMap ? 'Y' : 'N'} | G ${flight.gForce.toFixed(2)} | Bank ${flight.bankDeg.toFixed(1)}° | Wind ${flight.windKts ?? '?'}kts/${flight.windDeg ?? '?'}° | Gust ${flight.windGustKts ?? '?'}kts | Temp ${flight.tempC ?? '?'}°C | Vis ${flight.visKm ?? '?'}km | Pcp ${flight.precipLabel ?? '?'} | Cloud ${flight.inCloud == null ? '?' : (flight.inCloud ? 'Y' : 'N')} | Turb ${flight.turbulencePct ?? '?'}%`);
                 }
               } else if (lat === 0) {
                 if (consoleMode === 'full') process.stdout.write(".");

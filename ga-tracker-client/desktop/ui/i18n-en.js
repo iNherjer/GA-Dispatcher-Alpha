@@ -402,6 +402,7 @@
       "Bitte zuerst eine Intercom-Taste hinzufügen.": "Please add an intercom key first.",
       "Höre zu …": "Listening …",
       "Erkenne …": "Recognising …",
+      "Erkenne … (nächste Frage wartet)": "Recognising … (next question waiting)",
       "Gehört: ": "Heard: ",
       "Nichts verstanden. Bitte nochmal deutlicher.": "Didn't catch that. Please say it again more clearly.",
       "Das passt gerade zu keiner Frage an den Pax.": "That doesn't match any passenger question right now.",

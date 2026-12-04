@@ -1396,6 +1396,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       hdg: finite(sample.hdg),
       gsKts: finite(sample.gsKts),
       onGround,
+      onRunway: typeof sample.onRunway === 'boolean' ? sample.onRunway : null,
       bankDeg: finite(stressSample.bankDeg),
       gForce: finite(stressSample.gForce),
       vsFpm: stressGrace ? 0 : finite(sample.vsFpm != null ? sample.vsFpm : sample.vs),

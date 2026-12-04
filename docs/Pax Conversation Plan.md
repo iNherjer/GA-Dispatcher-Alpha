@@ -394,6 +394,20 @@ Korrekturen gebaut 2026-12-04, ausgeliefert als Tracker v673 Alpha + Desktop 1.7
   Boeen = hoechster Wind der letzten 15 s, gemeldet ab 5 kt ueber dem Mittel. Eigene Abfrage 236 und die vier
   Namen sind gestrichen. Feldtest offen: schwankt `AMBIENT WIND VELOCITY` in MSFS bei Boeen ueberhaupt?
   Passt die Turbulenzstufe zum Gefuehl auf der Motion-Plattform?
+
+### Feldtest 2026-12-04 (zweiter Flug, Dieter Werkstattleiter) – ab Tracker v675 / Desktop 1.7.6
+
+- **Fachwissen je Rolle:** Freie Fragen bekommen die Grundregel, dass sich das Fachwissen nach der Rolle
+  richtet; wer laut Rolle nicht selbst fliegt, kennt Pisten, Rollwege, Funk, Navigation und Technik nur als
+  Laie und sagt ehrlich, wenn er etwas nicht weiss. Vorbereitete Antworten unveraendert. Feldtest offen:
+  privater Rundflug mit Laien-Pax.
+- **Piste oder Rollweg:** Der Lagezettel kannte nur „Rollen zum Start“. Neu `ON ANY RUNWAY` (letztes Feld
+  im Hauptpaket, `onRunway`) -> Zeile „Position: auf einer Piste“ / „nicht auf einer Piste (Rollweg oder
+  Vorfeld)“ in `taxi_out` und `landed`; ohne Wert keine Zeile. Statuszeile `Rwy Y/N/?`. Feldtest offen:
+  liefert MSFS 2024 den Wert (kein `TRACKER_GPS_DEFINITION_ERROR` dafuer)?
+- **Intercom mehrfach druecken:** Ein Druck waehrend „Erkenne …“ wurde still verworfen. Jetzt nimmt die Taste
+  immer auf (mit Geraeusch); Fragen laufen nacheinander (`desktop/ui/pax-talk-queue.js`), hoechstens eine
+  wartet, eine neuere ersetzt sie.
 - **Web zeigte alten Text:** Kartentisch kannte `pax_query`, `route_story`, `private_return_departure`
   nicht als Ansagearten. Hinweis: spielt die Desktop-App, kommt der Text im Web erst nach der Ansage an.
 
