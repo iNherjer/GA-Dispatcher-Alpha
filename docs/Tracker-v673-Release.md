@@ -25,3 +25,9 @@ Der Tracker liefert EFB-Webassets mit Revision 67301. Gehört zur Desktop-App 1.
 - Log: `TRACKER_GPS_DEFINITION_ERROR` mit `dropped=true`; `SIM_WEATHER turb=` jetzt `?` oder 0–100;
   Statuszeile `Park`, `Pcp`, `Cloud` plausibel.
 - Wetterfrage am Boden, „Was hast du am Ziel vor?“ in einer Vereinsmission.
+
+## Artefakt
+
+- [Tracker v673 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v673) aus Commit `cbc502b80`.
+  Windows-x64-EXE mit 177329751 Bytes, SHA-256 `40b4bb347cd6c5c87d6d9915a499801ab7e338ff5db532c1423654b37aded8ab`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal. Tests: 1690 bestanden, 2 übersprungen.
