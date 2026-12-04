@@ -276,7 +276,7 @@ Umsetzung:
   Rollen/unterwegs/Anflug/gelandet; teilt das Tor von `pax_weather`. Antwort
   laeuft ueber den schnellen Pax-Menue-Weg, nie aus der Antworttabelle.
 - Tracker-Snapshot: `paxFreeQuestion` (true/false).
-- Web-App (Tracker-Modus): Eingabefeld „Frag den Passagier …“ im Pax-Panel.
+- Web-App (Tracker-Modus): Eingabefeld „Rede mit dem Passagier …“ im Pax-Panel.
 - EFB: bewusst noch kein Textfeld (Tippen im Cockpit/VR unpraktisch); dort
   kommt die freie Frage mit der Sprachtaste (E4).
 - Offen: Ortsnamen im Lagezettel (heute nur Restweg zum Ziel), Antworten des

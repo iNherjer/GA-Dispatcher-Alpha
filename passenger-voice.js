@@ -3591,7 +3591,7 @@ function _renderTrackerPaxFreeQuestion(menu, available) {
         input.type = 'text';
         input.maxLength = 240;
         input.autocomplete = 'off';
-        input.placeholder = _paxUiPhrase('Frag den Passagier …');
+        input.placeholder = _paxUiPhrase('Rede mit dem Passagier …');
         input.style.cssText = 'flex:1; min-width:0; padding:6px 8px; border-radius:6px; border:1px solid #244562; background:#0d1b2a; color:#e6eef7; font:inherit;';
         const send = document.createElement('button');
         send.type = 'submit';

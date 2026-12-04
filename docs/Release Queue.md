@@ -27,6 +27,13 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-04 · EFB: Textfeld heißt „Rede mit dem Passagier …“
+- **Artefakt:** Tracker-EXE (nächste Version nach v676; EFB-Host und EFB-Phrasen kommen mit dem Tracker).
+- **Dateien:** `tracker-efb-kartentisch-host.js`, `efb-web-assets/i18n/en-phrases.js`.
+- **Was:** User-Wunsch: „Rede mit dem Passagier …“ statt „Frag den Passagier …“ (Englisch „Talk to the passenger …“).
+  Web ist schon live (v2615).
+- **Doku beim Release:** in die Tracker-Release-Doku übernehmen.
+
 ### 2026-12-04 · Desktop: Meldung „Der Passagier schweigt gerade …“
 - **Artefakt:** Desktop-App (nächste Version nach 1.7.6).
 - **Dateien:** `desktop/ui/pax-talk.js` (Fehlertext `pax_silent`), `desktop/ui/i18n-en.js` (Englisch).

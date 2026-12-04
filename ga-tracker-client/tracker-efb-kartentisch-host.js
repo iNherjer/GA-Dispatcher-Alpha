@@ -4204,7 +4204,7 @@
       var input = document.createElement('input'); input.id = 'paxFreeQuestionInput'; input.type = 'text';
       input.maxLength = 240; input.setAttribute('autocomplete', 'off'); input.setAttribute('spellcheck', 'false');
       input.setAttribute('enterkeyhint', 'send');
-      input.placeholder = _hT('Frag den Passagier \u2026');
+      input.placeholder = _hT('Rede mit dem Passagier \u2026');
       var send = document.createElement('button'); send.type = 'submit'; send.id = 'paxFreeQuestionSend';
       send.textContent = _hT('Fragen');
       // Tippen darf keine Karten- oder Simulator-Kuerzel ausloesen.

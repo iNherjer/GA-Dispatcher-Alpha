@@ -22,9 +22,9 @@ Tipp: Dieselbe Frage in M1 und M2 stellen, dann ist der Unterschied direkt vergl
 - [ ] **A3 Dreimal schnell:** drei kurze Fragen direkt nacheinander → die erste und die letzte werden beantwortet, die mittlere entfällt.
 - [ ] **A4 Mikrofontest ohne Mission:** zeigt, wohin die Frage im Flug ginge („im Flug; gerade läuft keine Mission“).
 - [ ] **A5 Angezeigter Text:** Web/Kartentisch zeigt den Text der aktuellen Antwort, nicht den der vorigen (spielt die Desktop-App, erscheint er nach der Ansage).
-- [ ] **A6 Freitext im Web:** im Pax-Bereich „Frag den Passagier …“ eine der Fragen unten tippen → gleiche Art Antwort wie per Sprache.
+- [ ] **A6 Freitext im Web:** im Pax-Bereich „Rede mit dem Passagier …“ eine der Fragen unten tippen → gleiche Art Antwort wie per Sprache.
 
-- [ ] **A7 Freitext im EFB:** im Intercom-Fenster (ICS) „Frag den Passagier …“ antippen und tippen → nimmt das EFB die Tastatur an, ohne dass der Simulator auf die Tasten reagiert? Antwort kommt wie bei A6.
+- [ ] **A7 Freitext im EFB:** im Intercom-Fenster (ICS) „Rede mit dem Passagier …“ antippen und tippen → nimmt das EFB die Tastatur an, ohne dass der Simulator auf die Tasten reagiert? Antwort kommt wie bei A6.
 
 ## B · Am Boden (M1 oder M2)
 
