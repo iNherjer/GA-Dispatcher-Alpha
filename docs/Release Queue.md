@@ -31,6 +31,12 @@ _Keine offenen Einträge._
 
 ## Ausgeliefert
 
+### 2026-12-04 · Pax kennt Rolle und Piste, Intercom-Warteschlange – Tracker v675 Alpha, Desktop 1.7.6
+- **Artefakt:** Tracker-EXE (v675, Alpha) und Desktop-App (1.7.6) zusammen.
+- **Dateien:** `mission-pax-intent-core.js`, `tracker.js`, `tracker-mission-execution-adapter.js`,
+  `desktop/ui/pax-talk.js`, `desktop/ui/pax-talk-queue.js` (neu), `desktop/ui/index.html`, `desktop/ui/i18n-en.js`.
+- **Doku:** `docs/Tracker-v675-Release.md`, `docs/Tracker-Desktop-1.7.6-Release.md`, `docs/Pax Conversation Plan.md`.
+
 ### 2026-12-04 · Böen und Turbulenz aus den Flugwerten – Tracker v674 Alpha
 - **Artefakt:** Tracker-EXE (v674, Alpha), direkt nach `docs/github-push-workflow.md` 2b (enthält `tracker.js`).
 - **Dateien:** `tracker.js`, `tracker-turbulence-gust-core.js` (neu).
