@@ -27,9 +27,21 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-_Keine offenen Einträge._
+### 2026-12-04 · Desktop: Meldung „Der Passagier schweigt gerade …“
+- **Artefakt:** Desktop-App (nächste Version nach 1.7.6).
+- **Dateien:** `desktop/ui/pax-talk.js` (Fehlertext `pax_silent`), `desktop/ui/i18n-en.js` (Englisch).
+- **Was:** Fragt man per Intercom-Taste, während der Pax schweigt (ab Tracker v676), zeigt die Desktop-App
+  den Hinweis statt „Frage konnte nicht gestellt werden.“. Funktional ohne Update unkritisch.
+- **Commit:** `f08894209`.
+- **Doku beim Release:** Zeile in die Desktop-Release-Doku übernehmen.
 
 ## Ausgeliefert
+
+### 2026-12-04 · Intercom E6 – Tracker v676 Alpha
+- **Artefakt:** Tracker-EXE (v676, Alpha).
+- **Dateien:** `mission-execution-core.js`, `mission-pax-intent-core.js`, `tracker-pax-guard-core.js` (neu),
+  `tracker-mission-execution-adapter.js`, `tracker-efb-kartentisch-host.js/.css`, `mission-control-ui-core.js`, `i18n/en-phrases.js`.
+- **Doku:** `docs/Tracker-v676-Release.md`, `docs/Pax Conversation Plan.md`, `docs/EFB-Development-Plan.md`.
 
 ### 2026-12-04 · Pax kennt Rolle und Piste, Intercom-Warteschlange – Tracker v675 Alpha, Desktop 1.7.6
 - **Artefakt:** Tracker-EXE (v675, Alpha) und Desktop-App (1.7.6) zusammen.
