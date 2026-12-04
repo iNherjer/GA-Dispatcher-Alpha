@@ -18,6 +18,7 @@ const { open, SimConnectDataType, SimConnectPeriod, InitPosition, RawBuffer, Way
 const { createCameraTelemetry } = require('./tracker-camera-telemetry');
 const { createClockTelemetry } = require('./tracker-clock-telemetry.js');
 const { createWeatherExtraTelemetry } = require('./tracker-weather-extra-telemetry.js');
+const { createTurbulenceGustTracker } = require('./tracker-turbulence-gust-core.js');
 const { createSlewTelemetry } = require('./tracker-slew-telemetry.js');
 const { createStartReadinessSource } = require('./tracker-start-readiness-source.js');
 const { createReadinessGapMonitor, createLoopDelayProbe } = require('./tracker-start-readiness-gap-monitor.js');
@@ -7485,13 +7486,10 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       const weatherExtraTelemetry = createWeatherExtraTelemetry({ handle, firstId: 230,
         float64Type: SimConnectDataType.FLOAT64, period: SimConnectPeriod.SECOND, log: debugLog });
       teardown.push(() => weatherExtraTelemetry.dispose());
-      // Turbulence gets its own request (id 236): MSFS rejects AMBIENT TURBULENCE in the main packet,
-      // whose later fields then shift, so the main-packet slot held the simulator clock instead.
-      // A rejected own request only yields null (unknown), never a made-up value.
-      const turbulenceTelemetry = createWeatherExtraTelemetry({ handle, firstId: 236,
-        float64Type: SimConnectDataType.FLOAT64, period: SimConnectPeriod.SECOND, log: debugLog,
-        vars: [{ key: 'turbulencePct', name: 'AMBIENT TURBULENCE', units: 'percent' }] });
-      teardown.push(() => turbulenceTelemetry.dispose());
+      // MSFS has neither AMBIENT TURBULENCE nor AMBIENT WIND GUST (User 04.12.2026): turbulence
+      // is derived from fast G and vertical-wind swings, gusts from the wind of the last 15 s,
+      // so the pax measures what the pilot feels (also on a motion platform).
+      const turbulenceGust = createTurbulenceGustTracker();
       teardown.push(() => slewTelemetry.dispose(), () => clockTelemetry.dispose(),
         () => cameraTelemetry.dispose(), () => aircraftIdentity.dispose());
       const gpsDefinitionSends = new Map();
@@ -7549,19 +7547,15 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       addOptionalVar('PRESSURE ALTITUDE', 'feet', 'pressureAltitudeFt');
       addOptionalVar('PLANE PITCH DEGREES', 'degrees', 'pitchDeg');
       addOptionalVar('GROUND VELOCITY', 'knots', 'groundSpeedKts');
-      addOptionalVar('AMBIENT WIND GUST', 'knots', 'windGustKts');
       addOptionalVar('AMBIENT PRECIP STATE', 'Enum', 'precipState');
       addOptionalVar('AMBIENT PRECIP RATE', 'millimeters of water', 'precipRateRaw');
       addOptionalVar('AMBIENT IN CLOUD', 'Bool', 'inCloud');
-      addOptionalVar('AMBIENT TURBULENCE', 'percent', 'turbulencePct');
       // Retain the old packet layout only for comparison diagnostics.
       // Mission authority uses the independent INT32 request below.
       addOptionalVar('IS SLEW ACTIVE', 'Bool', 'slewActive');
       addOptionalVar('ABSOLUTE TIME', 'seconds', 'simAbsoluteTimeSeconds');
       addOptionalVar('LOCAL TIME', 'seconds', 'simLocalTimeSeconds');
       addOptionalVar('SIMULATION RATE', 'number', 'simulationRate');
-      addOptionalVar('IS PAUSED', 'Bool', 'simPausedA');
-      addOptionalVar('SIM IS PAUSED', 'Bool', 'simPausedB');
       addOptionalVar('BRAKE PARKING POSITION', 'Bool', 'parkingBrake');
       addOptionalVar('TOTAL WEIGHT', 'pounds', 'totalWeightLbs');
       addOptionalVar('EMPTY WEIGHT', 'pounds', 'emptyWeightLbs');
@@ -7569,6 +7563,8 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       addOptionalVar('FUEL WEIGHT PER GALLON', 'pounds', 'fuelWeightPerGallonLbs');
       PA24_FUEL_TANK_LVARS.forEach((tank) => addOptionalVar(tank.name, 'number', tank.key));
       addOptionalVar('PAYLOAD STATION COUNT', 'number', 'payloadStationCount');
+      // Last on purpose: if a simulator rejects it, no earlier field moves.
+      addOptionalVar('AIRCRAFT WIND Y', 'knots', 'windYKts');
 
       handle.requestDataOnSimObject(
         REQ_ID,
@@ -7643,14 +7639,13 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
               const iasKts = raw.iasKts;
               const pitchDeg = raw.pitchDeg;
               const groundSpeedKts = raw.groundSpeedKts;
-              const windGustKts = raw.windGustKts;
               const precipitation = precipitationCore.observe(raw);
               const inCloud = raw.inCloud;
-              const turbulenceSample = turbulenceTelemetry.snapshot(now).turbulencePct;
-              const turbulencePct = Number.isFinite(turbulenceSample) && turbulenceSample >= 0 && turbulenceSample <= 100 ? turbulenceSample : null;
               const slew = slewTelemetry.diagnose(raw.slewActive, now);
-              const simPausedA = raw.simPausedA;
-              const simPausedB = raw.simPausedB;
+              // IS PAUSED / SIM IS PAUSED do not exist in MSFS; pause comes from the Pause events.
+              // undefined (not null): resolveSimPausedState would read null as "not paused".
+              const simPausedA = undefined;
+              const simPausedB = undefined;
               const parkingBrake = raw.parkingBrake;
               const totalWeightLbs = raw.totalWeightLbs;
               const emptyWeightLbs = raw.emptyWeightLbs;
@@ -7672,6 +7667,10 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 pauseFlagsUpdatedAt: runtimeState.pauseFlagsUpdatedAt
               });
               const inMenuOrMap = isInMenuOrMap();
+              const derivedMotion = turbulenceGust.observe({ t: now, gForce, windYKts: raw.windYKts, windKts,
+                onGround: onGround === 1 || onGround === true, bankDeg: bank, paused: simPaused === true });
+              const turbulencePct = derivedMotion.turbulencePct;
+              const windGustKts = derivedMotion.windGustKts;
               environmentDiagnostics.observe({observedAt:now,weatherPreset:trackerCockpitControl?.weatherPreset?.()||null,
                 simAbsoluteTimeSeconds:raw.simAbsoluteTimeSeconds,simLocalTimeSeconds:raw.simLocalTimeSeconds,
                 simulationRate:raw.simulationRate,simPaused,inMenuOrMap:runtimeState.simRunning === 0,
@@ -7682,7 +7681,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 weatherDiagnostics.observe({ lat, lon, altFt: alt, aglFt: agl, onGround: onGround === 1 || onGround === true ? true : (onGround === 0 || onGround === false ? false : null),
                   visMeters: raw.visMeters, inCloud: Number.isFinite(raw.inCloud) ? raw.inCloud > 0.5 : null,
                   precipState: precipitation.precipState, precipLabel: precipitation.precipLabel, precipRateRaw: precipitation.precipRateRaw,
-                  tempC: raw.tempC, windKts: raw.windKts, windDeg: raw.windDeg, windGustKts: raw.windGustKts, turbulencePct,
+                  tempC: raw.tempC, windKts: raw.windKts, windDeg: raw.windDeg, windGustKts, turbulencePct,
                   weatherPreset: trackerCockpitControl?.weatherPreset?.() || null, hasMission: !!missionAuthorityManager?.getActiveRun?.(),
                   inMenu: runtimeState.simRunning !== 1 || inMenuOrMap === true,
                   extra: weatherExtraTelemetry.snapshot(now) });

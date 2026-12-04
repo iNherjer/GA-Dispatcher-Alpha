@@ -386,7 +386,14 @@ Korrekturen gebaut 2026-12-04, ausgeliefert als Tracker v673 Alpha + Desktop 1.7
   dahinter sind verschoben; im Turbulenzfeld stand die Simulator-Uhr. Turbulenz jetzt ueber eigene Abfrage
   (id 236, ungueltig -> null); Wetterfrage kennt die Bodenlage. Mit User-Freigabe (04.12.2026) werden vom
   Simulator abgelehnte Variablen aus der Lesereihenfolge genommen; damit stimmen Niederschlag, Wolke,
-  Parkbremse, Gewichte und Tanks wieder (Tracker v673). Ersatz fuer Boeen/Turbulenz/Pause: Recherche laeuft.
+  Parkbremse, Gewichte und Tanks wieder (Tracker v673). Pause kommt aus den Ereignissen `Pause`/`Pause_EX1`.
+- **Boeen und Turbulenz abgeleitet (User 04.12.2026, ab Tracker v674):** `tracker-turbulence-gust-core.js`.
+  Turbulenz = schnelle G-Schwankung (Hochpass ~1 s) bzw. Schwankung von `AIRCRAFT WIND Y` (letztes Feld im
+  Hauptpaket) ueber 5 s, nur bei mindestens 4 Richtungswechseln (Manoever zaehlen nicht, steile Kurve >=45 Grad
+  nur Vertikalwind), am Boden 0. Stufen wie die Bewegungsanalyse: G-Ausschlag 0,16 = 60 %, 0,28 = 80 %.
+  Boeen = hoechster Wind der letzten 15 s, gemeldet ab 5 kt ueber dem Mittel. Eigene Abfrage 236 und die vier
+  Namen sind gestrichen. Feldtest offen: schwankt `AMBIENT WIND VELOCITY` in MSFS bei Boeen ueberhaupt?
+  Passt die Turbulenzstufe zum Gefuehl auf der Motion-Plattform?
 - **Web zeigte alten Text:** Kartentisch kannte `pax_query`, `route_story`, `private_return_departure`
   nicht als Ansagearten. Hinweis: spielt die Desktop-App, kommt der Text im Web erst nach der Ansage an.
 
