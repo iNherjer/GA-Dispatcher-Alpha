@@ -367,7 +367,7 @@ Tracker-Modus. Ergaenzt; Test prueft jetzt jeden Katalogeintrag gegen die Liste.
 
 ## Feldtest 2026-12-04 (Tracker v672, Desktop 1.7.3): Befunde und Korrekturen
 
-Korrekturen gebaut 2026-12-04, Release (Tracker v673 + Desktop 1.7.5) nach User-OK:
+Korrekturen gebaut 2026-12-04, ausgeliefert als Tracker v673 Alpha + Desktop 1.7.5:
 
 - **Intercom-Taste kam nie an:** Nach dem Neu-Anlernen (F1 geloescht, Num-Komma gelernt) ueberschrieb der
   Eingabe-Helfer (`desktop/lib/windows-input.cs`) die direkt folgende Watch-Anweisung mit `idle`
@@ -384,9 +384,9 @@ Korrekturen gebaut 2026-12-04, Release (Tracker v673 + Desktop 1.7.5) nach User-
 - **Turbulenz/Geschuettel am Boden:** MSFS kennt `AMBIENT TURBULENCE` (und `AMBIENT WIND GUST`, `IS PAUSED`,
   `SIM IS PAUSED`) im Haupt-Datenpaket nicht (`TRACKER_GPS_DEFINITION_ERROR NAME_UNRECOGNIZED`), die Felder
   dahinter sind verschoben; im Turbulenzfeld stand die Simulator-Uhr. Turbulenz jetzt ueber eigene Abfrage
-  (id 236, ungueltig -> null); Wetterfrage kennt die Bodenlage. **Offen (Freigabe noetig):** die uebrigen
-  verschobenen Felder des Hauptpakets (Niederschlag, Wolke, Parkbremse, Gewichte, Tanks) – Vorschlag:
-  vom Simulator abgelehnte Variablen aus der Lesereihenfolge nehmen.
+  (id 236, ungueltig -> null); Wetterfrage kennt die Bodenlage. Mit User-Freigabe (04.12.2026) werden vom
+  Simulator abgelehnte Variablen aus der Lesereihenfolge genommen; damit stimmen Niederschlag, Wolke,
+  Parkbremse, Gewichte und Tanks wieder (Tracker v673). Ersatz fuer Boeen/Turbulenz/Pause: Recherche laeuft.
 - **Web zeigte alten Text:** Kartentisch kannte `pax_query`, `route_story`, `private_return_departure`
   nicht als Ansagearten. Hinweis: spielt die Desktop-App, kommt der Text im Web erst nach der Ansage an.
 

@@ -176,8 +176,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v672';
-const TRACKER_VERSION_CODE = 672;
+const TRACKER_VERSION = 'v673';
+const TRACKER_VERSION_CODE = 673;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -7497,9 +7497,16 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       const gpsDefinitionSends = new Map();
       const onGpsDefinitionException = recv => {
         const field = gpsDefinitionSends.get(recv?.sendId);
-        if (field) debugLog(`TRACKER_GPS_DEFINITION_ERROR data=${JSON.stringify({
+        if (!field) return;
+        // A variable the simulator rejects is not part of the data packet. Drop it from the
+        // read order, otherwise every later field reads its neighbour's value (04.12.2026:
+        // turbulence read the simulator clock, parking brake read fuel weight per gallon).
+        const position = simVarOrder.findIndex(entry => entry.key === field.key);
+        const dropped = position >= 0 && simVarOrder[position].required !== true;
+        if (dropped) simVarOrder.splice(position, 1);
+        debugLog(`TRACKER_GPS_DEFINITION_ERROR data=${JSON.stringify({
           ...field, sendId: recv.sendId, error: recv.exceptionName || recv.exception,
-          index: recv.index ?? null })}`);
+          index: recv.index ?? null, dropped })}`);
       };
       handle.on('exception', onGpsDefinitionException);
       const simVarOrder = [];

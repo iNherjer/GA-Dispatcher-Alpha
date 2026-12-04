@@ -27,7 +27,11 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-04 · Intercom-Feldtest: Taste, Tastengeräusch, Pax-Antworten, Turbulenz
+_Keine offenen Einträge._
+
+## Ausgeliefert
+
+### 2026-12-04 · Intercom-Feldtest + Simulator-Datenpaket – Tracker v673 Alpha, Desktop 1.7.5
 - **Artefakt:** Desktop-App (1.7.5) **und** Tracker-EXE (v673, Alpha) – enthält `tracker.js`, daher zusammen ausrollen.
 - **Dateien:** `desktop/lib/windows-input.cs`, `desktop/lib/windows-input.js`, `desktop/ui/pax-talk-sound.js` (neu),
   `desktop/ui/pax-talk.js`, `desktop/ui/audio.js`, `desktop/ui/index.html`, `desktop/ui/i18n-en.js`,
@@ -42,8 +46,7 @@ liefert alles Offene mit aus.
 - **Doku beim Release:** Release-Dokus v673 / Desktop 1.7.5.
 - **Pruefen im Feld:** Num-Komma neu anlernen → `INTERCOM INPUT watch key vk=110` und `button down` im Log;
   Geräusch hörbar; Wetterfrage am Boden; „Was hast du am Ziel vor?“ in Vereinsmission.
-
-## Ausgeliefert
+- **Ausgeliefert:** zusätzlich abgelehnte SimVars aus der Lesereihenfolge (User-Freigabe 04.12.2026). Details: [Tracker v673](Tracker-v673-Release.md), [Desktop 1.7.5](Tracker-Desktop-1.7.5-Release.md).
 
 ### 2026-12-04 · Schalter mit „?“ schalten wieder – Desktop 1.7.4
 
