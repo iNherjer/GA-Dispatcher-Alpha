@@ -1,8 +1,8 @@
-version: 1.7.5
+version: 1.7.6
 files:
-  - url: https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/tracker-desktop-v1.7.5/VFR-Multitool-Tracker-Setup-1.7.5.exe
-    sha512: o/QMUU+3O2fI1n38x6w3owhsoVRfACGCy+H4GaGXenMLLkTTtJftzbZ7xwX5T9R2Ash9kRJ4K6p6TkeOxHpqUg==
-    size: 100596193
-path: https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/tracker-desktop-v1.7.5/VFR-Multitool-Tracker-Setup-1.7.5.exe
-sha512: o/QMUU+3O2fI1n38x6w3owhsoVRfACGCy+H4GaGXenMLLkTTtJftzbZ7xwX5T9R2Ash9kRJ4K6p6TkeOxHpqUg==
-releaseDate: '2026-12-04T09:32:32.111Z'
+  - url: https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/tracker-desktop-v1.7.6/VFR-Multitool-Tracker-Setup-1.7.6.exe
+    sha512: iHMvqAfdGEX6NNd1h7mkWhVcSbVpJtXdhbvHu/rbIn5snQSyZcItTxtNw+vuCVuLyoqDpowFN7Iu1C7+vnFWLQ==
+    size: 100596632
+path: https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/tracker-desktop-v1.7.6/VFR-Multitool-Tracker-Setup-1.7.6.exe
+sha512: iHMvqAfdGEX6NNd1h7mkWhVcSbVpJtXdhbvHu/rbIn5snQSyZcItTxtNw+vuCVuLyoqDpowFN7Iu1C7+vnFWLQ==
+releaseDate: '2026-12-04T10:20:24.060Z'

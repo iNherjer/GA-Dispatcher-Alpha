@@ -1,5 +1,5 @@
 // VFR Multitool – Service Worker
-const CACHE = 'ga-dispatcher-v2611';
+const CACHE = 'ga-dispatcher-v2612';
 
 const STATIC = [
     './',
