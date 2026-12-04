@@ -375,6 +375,7 @@
     "Verlorenen Bordbestand kannst du vor Missionsbeginn am Boden und im Stillstand durch Ersatz einladen. Während einer laufenden Mission oder Kontrolle ist das gesperrt.": "You can replace lost onboard equipment before the mission starts, on the ground and stationary. This is locked during a running mission or check.",
     "Verladen ist nur am Boden und im Stillstand möglich.": "Loading is only possible on the ground and stationary.",
     "Der Passagier kann dazu gerade nichts sagen.": "The passenger has nothing to say about that right now.",
+    "Der Passagier schweigt gerade und will eine Weile nicht reden.": "The passenger has gone quiet and does not want to talk for a while.",
     "Diese Aktion ist im aktuellen Missionsschritt nicht verfügbar.": "This action is not available in the current mission step.",
     "Die Tracker-Aktion konnte nicht ausgeführt werden. Bitte den aktuellen Missionsstand erneut prüfen.": "The tracker action could not be carried out. Please check the current mission state again.",
     "BORDBUCH": "LOGBOOK",

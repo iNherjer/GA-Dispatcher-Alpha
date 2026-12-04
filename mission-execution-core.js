@@ -392,6 +392,14 @@
         return normalized;
     }
 
+    function normalizePaxConversation(rows) {
+        return (Array.isArray(rows) ? rows : []).filter(function (row) { return row && typeof row === 'object' && row.answer; })
+            .slice(-4).map(function (row) {
+                return { effectId: text(row.effectId, 220), question: text(row.question, 240), answer: text(row.answer, 600),
+                    at: Math.max(0, integer(row.at, 0)) };
+            });
+    }
+
     function normalizeVoiceOutcome(raw) {
         var source = object(raw);
         var speaker = object(source.speaker);
@@ -661,6 +669,7 @@
                 text: text(row.text, 4000), at: Math.max(0, integer(row.at, 0)) }));
         if (routeVoiceCore && Array.isArray(object(source.voice).privateReturnHistory)) state.voice.privateReturnHistory = routeVoiceCore.speechHistory(source.voice.privateReturnHistory).slice(-4).map(function(row) { return { ...row, text: row.text.slice(0,600) }; });
         if (routeVoiceCore && Array.isArray(object(source.voice).clubHistory)) state.voice.clubHistory = routeVoiceCore.speechHistory(source.voice.clubHistory);
+        if (Array.isArray(object(source.voice).paxConversation)) state.voice.paxConversation = normalizePaxConversation(source.voice.paxConversation);
         if (state.bushTask?.kind === 'pickup_return' && object(source.voice).bushMemory) state.voice.bushMemory = bushPickupVoiceCore?.normalizeMemory?.(source.voice.bushMemory) || clone(source.voice.bushMemory, {});
         if (object(source.voice).flight) state.voice.flight = normalizeVoiceOutcome(source.voice.flight);
         if (state.recipe === 'poi' && object(source.voice).poiMemory && poiVoiceCore) {
@@ -1744,6 +1753,16 @@
                 }
             }
             var spokenOutcome = object(object(event.payload).result);
+            // Intercom-Gespraech (E6): Frage des Piloten und tatsaechliche Pax-Antwort, damit
+            // der Pax an seine eigenen Antworten anknuepft. Nur Pax-Fragen, nur der Text.
+            if (acknowledgedEffect && acknowledgedEffect.type === 'voice.flight' && object(acknowledgedEffect.payload).kind === 'pax_query'
+                && acknowledgedStatus === 'completed' && spokenOutcome.text) {
+                state.voice.paxConversation = normalizePaxConversation((state.voice.paxConversation || []).filter(function (row) {
+                    return row.effectId !== acknowledgedEffectId;
+                }).concat({ effectId: acknowledgedEffectId,
+                    question: object(acknowledgedEffect.payload).question || object(acknowledgedEffect.payload).label,
+                    answer: spokenOutcome.text, at: event.occurredAt }));
+            }
             if(acknowledgedEffect?.type==='voice.flight' && acknowledgedEffect.payload?.kind==='bush_story' && spokenOutcome.text && spokenOutcome.playback==='completed'){
                 var chapters=Array.isArray(state.voice.bushChapters)?state.voice.bushChapters:[];
                 state.voice.bushChapters=chapters.concat({id:acknowledgedEffect.payload.narrativeEventId,kind:acknowledgedEffect.payload.narrativeKind,

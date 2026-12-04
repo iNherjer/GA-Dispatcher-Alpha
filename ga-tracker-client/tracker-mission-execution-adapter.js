@@ -3,6 +3,7 @@ const bushTaskCore = require('../mission-bush-task-core.js');
 const paxQueryCore = require('../mission-pax-query-core.js');
 const paxIntentCore = require('../mission-pax-intent-core.js');
 const paxLandscapeCore = require('../mission-pax-landscape-core.js');
+const { createPaxGuard } = require('./tracker-pax-guard-core.js');
 const { prepareAction: preparePoiAction } = require('./tracker-mission-poi-voice.js');
 'use strict';
 
@@ -126,6 +127,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
   const flightLog = options.flightLog && typeof options.flightLog === 'object' ? options.flightLog : null;
   // E3b: Kartenabfrage fuer Landschaftsfragen (Tests ersetzen sie).
   const landscapeLookup = typeof options.landscapeLookup === 'function' ? options.landscapeLookup : paxLandscapeCore.lookup;
+  // E6: lokaler Vorfilter + Schweigen nach wiederholten Beleidigungen (nur Speicher, kein Wortlaut im Log).
+  const paxGuard = createPaxGuard({ now: () => now() });
   const log = typeof options.log === 'function' ? options.log : () => {};
   const observations = {
     runKey: null,
@@ -879,9 +882,17 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if (!paxIntentCore.freeQuestionAvailable(context, flightState)) return errorResult('pax_query_not_available');
       const question = paxIntentCore.cleanQuestion(safeObject(request.payload).text);
       if (!question) return errorResult('pax_question_empty');
+      if (paxGuard.silent(snapshot.runId)) { log('PAX_GUARD status=silent'); return errorResult('pax_silent'); }
+      const guard = paxGuard.check(snapshot.runId, question);
+      if (guard.verdict !== 'ok') log(`PAX_GUARD verdict=${guard.verdict} strikes=${guard.strikes} silentFrom=${guard.silentFrom}`);
+      if (guard.verdict === 'hard') {
+        const deflection = paxIntentCore.renderGuardedDeflection(context, flightState);
+        if (!deflection) return errorResult('pax_query_not_available');
+        return submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', deflection, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
+      }
       const recent = observations.paxQuestions?.runId === snapshot.runId ? observations.paxQuestions.list : [];
       let landscape = null, landscapeFeatures = [];
-      const landscapeRequest = paxLandscapeCore.detect(question);
+      const landscapeRequest = guard.verdict === 'ok' ? paxLandscapeCore.detect(question) : null;
       if (landscapeRequest) {
         const startedAt = now();
         let found = { status: 'failed', features: [] };
@@ -893,12 +904,15 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const current = authorityManager.getExecutionSnapshot();
       if (!current || current.runId !== snapshot.runId) return errorResult('mission_run_conflict');
       const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
-        comfortSummary: observations.comfort?.summary || null, recentQuestions: recent, landscape, landscapeFeatures }, flightState);
+        comfortSummary: observations.comfort?.summary || null, recentQuestions: recent, landscape, landscapeFeatures,
+        conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict }, flightState);
       if (!cue) return errorResult('pax_query_not_available');
       const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
-      if (result?.ok) observations.paxQuestions = { runId: snapshot.runId, list: recent.concat(question).slice(-3) };
+      if (result?.ok && guard.verdict === 'ok') observations.paxQuestions = { runId: snapshot.runId, list: recent.concat(question).slice(-3) };
       return result;
     })();
+    if ((paxIntentCore.isConversationIntent(intent) || ['pax_wellbeing', 'pax_cargo', 'pax_weather'].includes(intent))
+        && paxGuard.silent(snapshot.runId)) { log('PAX_GUARD status=silent'); return errorResult('pax_silent'); }
     if (paxIntentCore.isConversationIntent(intent)) {
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
       const telemetry = observations.latestTelemetry || {};

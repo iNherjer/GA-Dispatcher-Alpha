@@ -4192,6 +4192,43 @@
     Object.keys(paxMenuButtons).forEach(function(id) { if (!shown[id]) paxMenuButtons[id].style.display = 'none'; });
   }
 
+  // Freie Frage an den Pax per Text, wie im Web (User 04.12.2026: einheitlich).
+  // Der Tracker baut Lagezettel und Prompt; hier wird nur der Text gesendet.
+  function renderPaxFreeQuestion(available) {
+    var panel = byId('paxVoicePanel');
+    if (!panel) return;
+    var form = byId('paxFreeQuestionForm');
+    if (!available) { if (form) form.style.display = 'none'; return; }
+    if (!form) {
+      form = document.createElement('form'); form.id = 'paxFreeQuestionForm';
+      var input = document.createElement('input'); input.id = 'paxFreeQuestionInput'; input.type = 'text';
+      input.maxLength = 240; input.setAttribute('autocomplete', 'off'); input.setAttribute('spellcheck', 'false');
+      input.setAttribute('enterkeyhint', 'send');
+      input.placeholder = _hT('Frag den Passagier \u2026');
+      var send = document.createElement('button'); send.type = 'submit'; send.id = 'paxFreeQuestionSend';
+      send.textContent = _hT('Fragen');
+      // Tippen darf keine Karten- oder Simulator-Kuerzel ausloesen.
+      ['keydown', 'keyup', 'keypress', 'mousedown', 'touchstart'].forEach(function(type) {
+        input.addEventListener(type, function(event) { event.stopPropagation(); });
+      });
+      form.onsubmit = function(event) {
+        event.preventDefault(); event.stopPropagation();
+        var text = String(input.value || '').replace(/^\s+|\s+$/g, '');
+        if (text.length < 2 || missionIntentPending) return;
+        input.value = '';
+        // Lehnt der Tracker ab, bleibt die Frage zum erneuten Senden stehen.
+        Promise.resolve(requestMissionIntent('pax_free_question', { text: text })).then(function(ok) {
+          if (ok === false && !input.value) input.value = text;
+        }, function() { if (!input.value) input.value = text; });
+      };
+      form.appendChild(input); form.appendChild(send);
+      panel.appendChild(form);
+    }
+    form.style.display = 'flex';
+    var sendButton = byId('paxFreeQuestionSend');
+    if (sendButton) sendButton.disabled = missionIntentPending;
+  }
+
   function renderMissionToolbar(payload) {
     renderPaxWidget(payload);
     var model = missionToolbarProjection(payload);
@@ -4203,6 +4240,7 @@
     // bisherige feste Knopfsatz.
     var paxMenu = poiControl && Object.prototype.toString.call(poiControl.paxMenu) === '[object Array]' ? poiControl.paxMenu : null;
     renderPaxMenu(paxMenu, primaryButton);
+    renderPaxFreeQuestion(!!(poiControl && poiControl.paxFreeQuestion === true));
     if (!paxMenu) ['poi_status', 'poi_orientation', 'pax_wellbeing', 'pax_cargo', 'pax_weather', 'poi_tell_more', 'fire_no_smoke', 'fire_smoke_visible', 'training_ready', 'training_abort', 'training_extra', 'poi_report_found'].forEach(function(intent, index) {
       var id = 'gaEfbPoiAction' + index;
       var button = byId(id);

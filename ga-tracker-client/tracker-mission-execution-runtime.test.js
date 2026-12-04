@@ -1441,7 +1441,8 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   const calls = [];
   const options = { authorityManager: manager, enabled: true, playBoardingVoice: request => {
     calls.push(request.effect.type);
-    return { ok: true, status: 'completed', voiceOutcome: { kind: request.effect.payload.kind || 'boarding', text: 'Komforttest', status: 'ok' } };
+    return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: request.effect.payload.kind || 'boarding',
+      text: request.effect.payload.action === 'pax_free_question' ? 'Ja, als Kind war ich oft am Platz.' : 'Komforttest', status: 'ok', playback: 'completed' } };
   }, landscapeLookup: async (position, request) => ({ status: 'ok', features: request.direction === 'left'
     ? [{ kind: 'road', label: 'Strasse', name: 'Autobahn A 5', distanceNm: 1.6, side: 'links' }] : [] }) };
   let runtime = createTrackerMissionExecutionRuntime(options);
@@ -1493,6 +1494,12 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
     assert.match(free.payload.prompt,/„Warst du schon mal hier\?“/);
     assert.match(free.payload.prompt,/Flugzustand: im Flug/);
   }
+  // E6: Frage und tatsaechliche Antwort landen im Gespraechsverlauf und gehen in die naechste freie Frage.
+  assert.equal(free.payload.question,'Warst du schon mal hier?');
+  for (let i = 0; i < 20 && !manager.getExecutionSnapshot().state.voice.paxConversation; i++) await new Promise(resolve => setImmediate(resolve));
+  const talk=manager.getExecutionSnapshot().state.voice.paxConversation;
+  assert.equal(talk.at(-1).question,'Warst du schon mal hier?');
+  assert.equal(talk.at(-1).answer,'Ja, als Kind war ich oft am Platz.');
   // E3b: Landschaftsfrage bekommt die Kartentreffer auf den Lagezettel.
   for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.allowedActions.includes('pax_weather'); i++) await new Promise(resolve => setImmediate(resolve));
   run=manager.getActiveRun();
@@ -1502,6 +1509,19 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   const landscapeCue=manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1);
   assert.match(landscapeCue.payload.fallbackText,/A 5/);
   if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/links, ca\. 1,6 NM: Autobahn A 5/);
+  if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/Bisheriges Gespraech[\s\S]*Pilot: „Warst du schon mal hier\?“ \/ Du: „/);
+  // E6: Beleidigung geht ohne Wortlaut raus, beim zweiten Mal schweigt der Pax (auch Menuefragen).
+  const ask=async (id,text)=>{ for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.allowedActions.includes('pax_weather'); i++) await new Promise(resolve => setImmediate(resolve));
+    run=manager.getActiveRun(); return runtime.executeIntent({missionId:run.missionId,runId:run.runId,expectedRevision:run.revision,commandId:id,intent:'pax_free_question',payload:{text}}); };
+  assert.equal((await ask('rude-1','Du Idiot')).ok,true);
+  await new Promise(resolve=>setImmediate(resolve));
+  const rude=manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1);
+  assert.equal(rude.payload.question,'[unfreundliche Bemerkung]');
+  assert.doesNotMatch(JSON.stringify(rude.payload),/Idiot/);
+  assert.equal((await ask('rude-2','Halt die Fresse')).ok,true);
+  assert.equal((await ask('after-rude','Wie hoch sind wir?')).error,'pax_silent');
+  run=manager.getActiveRun();
+  assert.equal((await runtime.executeIntent({missionId:run.missionId,runId:run.runId,expectedRevision:run.revision,commandId:'after-rude-menu',intent:'pax_wellbeing'})).error,'pax_silent');
   runtime.detachSimulator();
 });
 

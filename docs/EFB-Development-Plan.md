@@ -9384,3 +9384,11 @@ Overlay. Die Automatik lässt sich abschalten und ihre Startzoomstufe
 ändern. Automatisch eingefügte Kacheln ändern die manuelle Aero-Auswahl
 nicht. Luftraumwarnungen verwenden weiterhin ihre bisherigen Daten und
 Farben. Die Prüfung im Simulator steht aus.
+
+04.12.2026: Das Intercom-Fenster im EFB bekommt wie die Webapp das Textfeld
+„Frag den Passagier …“ (User-Entscheidung: einheitlich, trotz Tippen im
+Cockpit). Es erscheint nur, wenn der Tracker `paxFreeQuestion` meldet, und
+sendet `pax_free_question` über die bestehende Intent-Warteschlange.
+Tastatur- und Zeigerereignisse im Feld werden nicht an Karte oder Simulator
+weitergereicht. Ob MSFS 2024 Tastatureingaben im EFB-iframe an das Feld
+gibt, ist im Simulator noch zu prüfen (gleiche Lage wie die Kartensuche).

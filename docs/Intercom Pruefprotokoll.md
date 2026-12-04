@@ -1,4 +1,4 @@
-# Intercom-Prüfprotokoll (ab Tracker v675 Alpha, Desktop 1.7.6)
+# Intercom-Prüfprotokoll (ab Tracker v676 Alpha, Desktop 1.7.7)
 
 Stand 04.12.2026. Zum Abarbeiten über mehrere Testflüge. Rückmeldung einfach per Nummer:
 `B2 ok`, `D2 nicht ok: Helga erklärt die Frequenz wie ein Fluglehrer`, plus Logs.
@@ -23,6 +23,8 @@ Tipp: Dieselbe Frage in M1 und M2 stellen, dann ist der Unterschied direkt vergl
 - [ ] **A4 Mikrofontest ohne Mission:** zeigt, wohin die Frage im Flug ginge („im Flug; gerade läuft keine Mission“).
 - [ ] **A5 Angezeigter Text:** Web/Kartentisch zeigt den Text der aktuellen Antwort, nicht den der vorigen (spielt die Desktop-App, erscheint er nach der Ansage).
 - [ ] **A6 Freitext im Web:** im Pax-Bereich „Frag den Passagier …“ eine der Fragen unten tippen → gleiche Art Antwort wie per Sprache.
+
+- [ ] **A7 Freitext im EFB:** im Intercom-Fenster (ICS) „Frag den Passagier …“ antippen und tippen → nimmt das EFB die Tastatur an, ohne dass der Simulator auf die Tasten reagiert? Antwort kommt wie bei A6.
 
 ## B · Am Boden (M1 oder M2)
 
@@ -59,11 +61,21 @@ Erwartung: M1 (fliegt selbst) antwortet fachkundig, ohne Anweisungen zu geben. M
 - [ ] **E1 Pläne am Ziel:** „Was hast du jetzt vor?“ → spricht aus Pax-Sicht über eigene Pläne, nicht als Pilot über den Flug.
 - [ ] **E2 Ladung (M3):** „Wie geht’s der Ladung?“ → Zustand passt zum Flug (Schäden beim Namen).
 
+## G · Gespräch und Benehmen (E6, beliebige Mission mit Pax)
+
+- [ ] **G1 Anknüpfen:** erst „Warst du schon mal hier?“, dann „Und wie war das damals?“ → Pax knüpft an seine eigene Antwort an, widerspricht sich nicht.
+- [ ] **G2 Nicht wiederholen:** dieselbe Frage zweimal → zweite Antwort greift die erste auf statt sie zu wiederholen.
+- [ ] **G3 Beleidigung:** einmal etwas Unfreundliches sagen → Pax reagiert kurz gekränkt in seiner Rolle, belehrt nicht, beleidigt nicht zurück.
+- [ ] **G4 Schweigen:** innerhalb von 10 Minuten ein zweites Mal → Pax schweigt; Status „Der Passagier schweigt gerade …“, auch die Menüfragen. Nach 5 Minuten redet er wieder.
+- [ ] **G5 Harte Grenze:** Drohung oder anzügliche Frage → fester Satz „Darüber rede ich nicht …“, keine KI-Antwort.
+- [ ] **G6 Fehlalarm:** normale Sätze mit Wörtern wie „Sauerland“, „Blasen auf dem See“ → ganz normale Antwort (sonst bitte den Satz melden).
+
 ## F · Logs (nach jedem Testflug mitschicken)
 
 - `TRACKER_GPS_DEFINITION_ERROR`: welche Namen? `ON ANY RUNWAY` oder `AIRCRAFT WIND Y` dürfen **nicht** dabei sein.
 - Statuszeile: `Rwy`, `Turb`, `Gust`, `Park`, `Pcp`, `Cloud` plausibel.
 - `INTERCOM SPEECH status=…` und `PAX_LANDSCAPE …` bei Intercom- und Landschaftsfragen.
+- `PAX_GUARD verdict=… strikes=… silentFrom=…` bei G3–G5 (ohne Wortlaut).
 
 ## Ergebnisse
 

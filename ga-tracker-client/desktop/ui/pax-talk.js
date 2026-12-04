@@ -40,6 +40,7 @@
     audio_too_short: 'Zu kurz – Intercom-Taste beim Sprechen gedrückt halten.',
     audio_too_long: 'Zu lang – bitte höchstens 15 Sekunden.',
     pax_speech_busy: 'Die letzte Frage wird noch erkannt.',
+    pax_silent: 'Der Passagier schweigt gerade und will eine Weile nicht reden.',
     tracker_not_running: 'Tracker ist nicht gestartet.',
     tracker_too_old: 'Der Tracker kennt das Intercom noch nicht (Update nötig).',
     mission_intent_not_allowed: 'Diese Frage ist gerade nicht möglich.',

@@ -704,6 +704,9 @@
     if (error === 'manifest_ground_handling_required') {
       return { tone: 'warn', text: 'Verladen ist nur am Boden und im Stillstand möglich.' };
     }
+    if (error === 'pax_silent') {
+      return { tone: 'warn', text: 'Der Passagier schweigt gerade und will eine Weile nicht reden.' };
+    }
     if (error === 'pax_query_not_available') {
       return { tone: 'warn', text: 'Der Passagier kann dazu gerade nichts sagen.' };
     }

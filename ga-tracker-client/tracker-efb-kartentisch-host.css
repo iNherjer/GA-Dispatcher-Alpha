@@ -1333,6 +1333,10 @@ body.ga-efb-tracker-host #paxVoiceText { white-space:pre-wrap; overflow-wrap:any
 body.ga-efb-tracker-host #paxMissionActionMenu { display:grid; gap:6px; margin-top:10px; }
 body.ga-efb-tracker-host #paxMissionActionMenu button { padding:8px; background:#235ea7; color:#fff; border:1px solid #456; border-radius:5px; }
 body.ga-efb-tracker-host #paxMissionActionMenu button:disabled { opacity:.45; }
+body.ga-efb-tracker-host #paxFreeQuestionForm { display:flex; gap:6px; margin-top:8px; }
+body.ga-efb-tracker-host #paxFreeQuestionInput { flex:1 1 auto; min-width:0; padding:7px 8px; border-radius:5px; border:1px solid #456; background:#0d1b2a; color:#e6eef7; font:inherit; }
+body.ga-efb-tracker-host #paxFreeQuestionSend { flex:0 0 auto; padding:7px 10px; background:#235ea7; color:#fff; border:1px solid #456; border-radius:5px; }
+body.ga-efb-tracker-host #paxFreeQuestionSend:disabled { opacity:.45; }
 body.ga-efb-tracker-host #paxVoiceBtn { width:52px; height:52px; border-radius:50%; background:#1a3a5c; color:#fff; border:2px solid #31516d; font-weight:bold; cursor:pointer; }
 body.ga-efb-tracker-host #paxVoiceBtn.has-message { border-color:#4da6ff; box-shadow:0 0 8px #4da6ff; }
 body.ga-efb-tracker-host .ga-efb-pax-close { float:right; background:transparent; color:#d0e8ff; border:0; padding:4px; }
