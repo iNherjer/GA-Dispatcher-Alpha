@@ -31,6 +31,12 @@ _Keine offenen Einträge._
 
 ## Ausgeliefert
 
+### 2026-12-04 · Böen und Turbulenz aus den Flugwerten – Tracker v674 Alpha
+- **Artefakt:** Tracker-EXE (v674, Alpha), direkt nach `docs/github-push-workflow.md` 2b (enthält `tracker.js`).
+- **Dateien:** `tracker.js`, `tracker-turbulence-gust-core.js` (neu).
+- **Was:** Turbulenz aus G-Kraft/Vertikalwind, Böen aus dem Windverlauf; nicht existierende SimVars und Abfrage 236 gestrichen.
+- **Doku:** `docs/Tracker-v674-Release.md`, `docs/Pax Conversation Plan.md`.
+
 ### 2026-12-04 · Intercom-Feldtest + Simulator-Datenpaket – Tracker v673 Alpha, Desktop 1.7.5
 - **Artefakt:** Desktop-App (1.7.5) **und** Tracker-EXE (v673, Alpha) – enthält `tracker.js`, daher zusammen ausrollen.
 - **Dateien:** `desktop/lib/windows-input.cs`, `desktop/lib/windows-input.js`, `desktop/ui/pax-talk-sound.js` (neu),
