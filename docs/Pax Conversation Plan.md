@@ -119,7 +119,7 @@ Kompakter Text fuer freie Antworten:
 | E2 | B3 Antworttabelle im Missionsabruf + Uebergabe an Tracker | Antworten in Figurenstimme | Web + Tracker, Freigabe noetig |
 | E3 | B4 Lagezettel + freie Antwort per Knopf „Frag was anderes“ (Text-Eingabe in Web) | Kontexttreue pruefbar ohne STT | Tracker |
 | E4 | B5 PTT + Cloud-STT, Sim-Tastenbelegung, EFB-Knopf | Sprachgespraech | Tracker + EFB |
-| E5 | Clip-Vorsynthese, whisper.cpp optional, Englisch | schneller/gratis | Tracker |
+| E5 | Clip-Vorsynthese, whisper.cpp optional, Englisch – **optionaler Backlog** (User 2026-12-04: Antworten kommen schon zuegig) | schneller/gratis | Tracker |
 | E6 | Freies Sprechen mit dem Charakter inkl. Umgang mit Missbrauch (siehe unten) | echtes Gespraech | Tracker |
 
 Jede Etappe einzeln testbar; Builds/Releases nur nach User-OK.
