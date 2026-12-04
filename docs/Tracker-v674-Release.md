@@ -18,3 +18,9 @@ Der Tracker liefert EFB-Webassets mit Revision 67401. Keine neue Desktop-App (1.
 - Statuszeile `Gust` und `Turb`: am Boden `Turb 0%`, ruhige Luft niedrig, Thermik/Lee spürbar.
 - Schwankt `Wind` bei Böenwetter? Sonst meldet der Tracker nie eine Böe.
 - Turbulenzstufe gegen das Gefühl auf der Motion-Plattform.
+
+## Artefakt
+
+- [Tracker v674 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v674) aus Commit `9860df344`.
+  Windows-x64-EXE mit 177335479 Bytes, SHA-256 `7945eb93ac01d096aa897fea991bc6c6a0ff01164d452399d1d9f4e68fb3fc9e`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal. Tests: 1696 bestanden, 2 übersprungen.
