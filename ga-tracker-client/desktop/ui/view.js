@@ -285,6 +285,9 @@
       dot.addEventListener('mouseleave', hideTip);
       dot.addEventListener('blur', hideTip);
       const label = control.closest('label') || (control.id && document.querySelector(`label[for="${control.id}"]`));
+      // A <button> is labelable: without "for" the label would belong to the "?" (first labelable child),
+      // so clicks and hover on the row would go to the tip instead of the switch.
+      if (label && !label.htmlFor && control.id) label.htmlFor = control.id;
       const strong = label?.querySelector('strong');
       if (strong) strong.after(dot);
       else if (label?.querySelector(':scope > span:not(.toggle-control)')) label.querySelector(':scope > span:not(.toggle-control)').after(dot);

@@ -37,6 +37,15 @@ test('every page and tip of the large view points at existing controls', () => {
   for (const [, parts] of html.matchAll(/data-part="([^"]+)"/g)) for (const part of parts.split(' ')) assert.ok(part === 'none' || pages.has(part), part);
 });
 
+test('a "?" inside a label never takes over the switch of that row', () => {
+  // A <button> is labelable: a label without "for" would forward clicks and hover to the "?".
+  const view = read('ui/view.js');
+  const build = view.slice(view.indexOf('function buildTips()'), view.indexOf('function showTip('));
+  const bind = build.indexOf('label.htmlFor = control.id');
+  assert.ok(bind > 0, 'buildTips binds the label to its control');
+  assert.ok(bind < build.indexOf('strong.after(dot)'), 'binding happens before the "?" is inserted');
+});
+
 test('help links are a fixed list and follow channel and language', () => {
   assert.equal(helpLink('webapp', { channel: 'alpha' }), 'https://inherjer.github.io/GA-Dispatcher-Alpha/');
   assert.equal(helpLink('guide', { language: 'en' }), 'https://inherjer.github.io/VFR-Multitool/setup.html');

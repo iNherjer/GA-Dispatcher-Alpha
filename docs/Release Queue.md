@@ -31,6 +31,13 @@ _Keine offenen Einträge._
 
 ## Ausgeliefert
 
+### 2026-12-04 · Schalter mit „?“ schalten wieder – Desktop 1.7.4
+
+- **Artefakt:** Desktop-App 1.7.4 (alle Kanäle).
+- **Änderungen:** Klick auf Schalterzeilen mit „?“ (z. B. Startverhalten) öffnete nur die Hilfe; Label jetzt fest an den Schalter gebunden.
+- **Im Feld prüfen:** Startverhalten-Schalter groß/kompakt.
+- **Details:** [Desktop 1.7.4](Tracker-Desktop-1.7.4-Release.md).
+
 ### 2026-12-03 · Intercom: eigener Menüpunkt, Mikrofon-Auswahl und Mikrofon-Test – Desktop 1.7.3 + Tracker v672 Alpha
 
 - **Artefakt:** Tracker-EXE mit EFB-Assets 67201; Desktop-App 1.7.3 (alle Kanäle).
