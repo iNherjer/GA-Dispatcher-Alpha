@@ -876,7 +876,7 @@
     "map.voice.help": "Help for the audio menu",
     "map.voice.verticalNeedsTracker": "Requires a tracker with vertical airspace warnings.",
     "map.voice.trafficNeedsTracker": "Requires tracker v617 or newer.",
-    "map.voice.fastModeTitle": "In auto TTS mode, starts the Gemini 2.5 fallback in parallel if 3.1 is not done after a short time.",
+    "map.voice.fastModeTitle": "In auto TTS mode, starts the fallback model (Gemini 3.1) in parallel if 3.8 is not done after a short time.",
     "map.missionReset": "Reset mission",
     "map.help": "Help for the map table",
     "map.search.aria": "Search on the map",

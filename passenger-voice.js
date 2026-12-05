@@ -1115,7 +1115,7 @@ window.paxVoiceSetTtsHedge = function(enabled, delayMs = null) {
         localStorage.setItem('awm_pax_tts_model', _paxTtsModelPref);
         const modelEl = document.getElementById('awmPaxTtsModelSelect');
         if (modelEl) modelEl.value = _paxTtsModelPref;
-        _paxLog('Fast Mode nutzt TTS Auto: 3.1 zuerst, 2.5 als Hedge-Fallback', 'state');
+        _paxLog('Fast Mode nutzt TTS Auto: 3.8 zuerst, 3.1 als Hedge-Fallback', 'state');
     }
     localStorage.setItem('awm_pax_tts_hedge_enabled', enabled ? '1' : '0');
     if (delayMs != null) {
@@ -5912,7 +5912,7 @@ async function _requestTTSAudio(text, speaker = null, options = {}) {
         ? ['gemini-3.1-flash-tts-preview']
         : (_paxTtsModelPref === '2.5'
             ? ['gemini-2.5-flash-preview-tts']
-            : ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']);
+            : ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']);
     if (options.paxMenuRequest === true) ttsModels = window.GAMissionBoardingVoiceCore.paxMenuModels(ttsModels, 'tts');
     _paxLog(`TTS-Modelle: ${ttsModels.join(' -> ')} | Modus: ${_paxTtsModelPref}`, 'state');
 
@@ -7227,7 +7227,7 @@ window.paxVoiceBuildBoardingEffectRecipe = function() {
             ? ['gemini-3.1-flash-tts-preview']
             : (_paxTtsModelPref === '2.5'
                 ? ['gemini-2.5-flash-preview-tts']
-                : ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
+                : ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
         ttsHedgeEnabled: _paxTtsHedgeEnabled(),
         ttsHedgeDelayMs: _paxTtsHedgeDelayMs()
     });
@@ -10458,7 +10458,7 @@ function _farewellAuthorityContext() {
             ? ['gemini-3.1-flash-tts-preview']
             : (_paxTtsModelPref === '2.5'
                 ? ['gemini-2.5-flash-preview-tts']
-                : ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
+                : ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
         ttsHedgeEnabled: _paxTtsHedgeEnabled(),
         ttsHedgeDelayMs: _paxTtsHedgeDelayMs(),
         scope: 'apt_standard',
@@ -10608,7 +10608,7 @@ window.paxVoiceBuildPoiAuthorityContext = function(missionId) {
         textModels: { gemini: modelIds('gemini'), openai: modelIds('openai') },
         ttsModels: _paxTtsModelPref === '3.1' ? ['gemini-3.1-flash-tts-preview']
             : (_paxTtsModelPref === '2.5' ? ['gemini-2.5-flash-preview-tts']
-                : ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
+                : ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
         ttsHedgeEnabled: _paxTtsHedgeEnabled(), ttsHedgeDelayMs: _paxTtsHedgeDelayMs()
     };
     return core.validateContext(context, missionId) ? null : JSON.parse(JSON.stringify(context));
@@ -10659,7 +10659,7 @@ window.paxVoiceBuildTrainingAuthorityContext = function(missionId) {
         textModels: { gemini: modelIds('gemini'), openai: modelIds('openai') },
         ttsModels: _paxTtsModelPref === '3.1' ? ['gemini-3.1-flash-tts-preview']
             : (_paxTtsModelPref === '2.5' ? ['gemini-2.5-flash-preview-tts']
-                : ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
+                : ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
         ttsHedgeEnabled: _paxTtsHedgeEnabled(), ttsHedgeDelayMs: _paxTtsHedgeDelayMs()
     };
     return JSON.parse(JSON.stringify(context));
@@ -10753,7 +10753,7 @@ window.paxVoiceBuildFarewellEffectRecipe = function(record = null) {
             ? ['gemini-3.1-flash-tts-preview']
             : (_paxTtsModelPref === '2.5'
                 ? ['gemini-2.5-flash-preview-tts']
-                : ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
+                : ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
         ttsHedgeEnabled: _paxTtsHedgeEnabled(),
         ttsHedgeDelayMs: _paxTtsHedgeDelayMs()
     });

@@ -14,7 +14,10 @@
         'gemini-3.5-flash-lite'
     ]);
     var OPENAI_TEXT_MODELS = Object.freeze(['gpt-5.4', 'gpt-5.4-mini']);
+    // 3.8 Flash TTS zuerst (User 2026-12-05): klingt im Intercom sehr gut und kostet weniger
+    // als 3.1 Preview (0,225 statt 0,5 ct pro 10 s; ab 2027 0,45 ct). 3.1/2.5 bleiben Rueckfall.
     var GEMINI_TTS_MODELS = Object.freeze([
+        'gemini-3.8-flash-tts',
         'gemini-3.1-flash-tts-preview',
         'gemini-2.5-flash-preview-tts'
     ]);
