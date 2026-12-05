@@ -61,6 +61,7 @@
         "Wie gefällt dir der Flug?": "How are you enjoying the flight?",
         "Was hast du am Ziel vor?": "What are your plans at the destination?",
         "Wie war der Flug?": "How was the flight?",
+        "Luftraum beobachten": "Watch for traffic",
         "Brandposition melden": "Report fire position",
         "Zusatzübung": "Extra exercise",
         "Kein Rauch sichtbar": "No smoke visible",

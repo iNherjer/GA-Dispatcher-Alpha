@@ -1525,6 +1525,58 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   runtime.detachSimulator();
 });
 
+test('pax lookout: watch request, then the pax reports traffic in his field of view once, in role', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [];
+  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
+    playBoardingVoice: request => ({ ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1',
+      kind: request.effect.payload.kind || 'boarding', text: request.effect.payload.action === 'pax_traffic_sighting' ? 'Da drüben rechts fliegt einer!' : 'Mach ich.',
+      status: 'ok', playback: 'completed' } }) });
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `lookout-${++seq}`, intent });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  // Kontakt 1 NM auf 2 Uhr, 500 ft hoeher; Kontakt 1 NM auf 8 Uhr (hinten links, unsichtbar).
+  const right = { id: 'D-EABC', lat: 48.2 + Math.cos(Math.PI / 3) / 60, lon: 8.3 + Math.sin(Math.PI / 3) / (60 * Math.cos(48.2 * Math.PI / 180)), alt: 3500, gnd: false };
+  const behindLeft = { id: 'D-EXYZ', lat: 48.2 - Math.cos(Math.PI / 3) / 60, lon: 8.3 - Math.sin(Math.PI / 3) / (60 * Math.cos(48.2 * Math.PI / 180)), alt: 3000, gnd: false };
+  const tick = async (offset, contacts) => {
+    runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, hdg: 0, onGround: false, altFt: 3000, gsKts: 90, aglFt: 2000,
+      gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 0, paxTraffic: contacts ? { contacts, alerting: [] } : null });
+    for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  await tick(100000, null); await tick(101000, null);
+  const execution = manager.getPublicSnapshot().execution;
+  assert.ok(execution.paxMenu.some(entry => entry.id === 'pax_watch_airspace'), 'menu offers the lookout');
+  let run = manager.getActiveRun();
+  assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: 'watch', intent: 'pax_watch_airspace' })).ok, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(logs.some(line => /PAX_TRAFFIC watch=on/.test(line)));
+  for (let s = 0; s < 5; s++) await tick(102000 + s * 1000, [behindLeft]);
+  assert.equal(manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_traffic_sighting').length, 0, 'behind left: unseen');
+  for (let s = 0; s < 5; s++) await tick(107000 + s * 1000, [behindLeft, right]);
+  const sightings = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_traffic_sighting');
+  assert.equal(sightings.length, 1, 'reported once');
+  assert.match(sightings[0].payload.fallbackText, /auf 2 Uhr ist ein Flugzeug, etwas hoeher/);
+  assert.equal(sightings[0].payload.question, '[Pax meldet Verkehr]');
+  if (sightings[0].payload.prompt) assert.match(sightings[0].payload.prompt, /Der Pilot hatte dich gebeten, Ausschau zu halten/);
+  assert.ok(logs.some(line => /PAX_TRAFFIC sighting clock=2 .*watching=true ok=true/.test(line)), logs.filter(l => /PAX_TRAFFIC/.test(l)).join('\n'));
+  for (let i = 0; i < 20 && !(manager.getExecutionSnapshot().state.voice.paxConversation || []).some(row => row.question === '[Pax meldet Verkehr]'); i++) await tick(113000 + i * 1000, []);
+  assert.equal(manager.getExecutionSnapshot().state.voice.paxConversation.at(-1).answer, 'Da drüben rechts fliegt einer!');
+  runtime.detachSimulator();
+});
+
 test('accepted reset survives revision advance during simulator cleanup', async t => {
   const manager = committedManager(t);
   const run = manager.getActiveRun();

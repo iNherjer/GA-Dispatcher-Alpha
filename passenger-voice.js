@@ -3555,7 +3555,7 @@ function _cargoMissionSpeaker(kind = 'boarding') {
 
 // Pax-Gespraechsfragen aus dem Tracker-Katalog (docs/Pax Conversation Plan.md, E1).
 // Die festen Knoepfe oben bleiben; hier kommen nur die neuen Fragen dazu.
-const _PAX_CONVERSATION_INTENTS = ['pax_eta', 'pax_flight_mood', 'pax_destination_plans', 'pax_flight_review'];
+const _PAX_CONVERSATION_INTENTS = ['pax_eta', 'pax_flight_mood', 'pax_destination_plans', 'pax_flight_review', 'pax_watch_airspace'];
 function _renderTrackerPaxConversation(menu, paxMenu) {
     const entries = Array.isArray(paxMenu) ? paxMenu.filter(entry => _PAX_CONVERSATION_INTENTS.includes(entry?.id)) : [];
     const shown = new Set(entries.map(entry => entry.id));

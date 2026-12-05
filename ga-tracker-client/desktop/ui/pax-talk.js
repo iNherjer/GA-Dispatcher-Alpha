@@ -51,7 +51,7 @@
   const TEST_TARGETS = {
     pax_eta: 'Wie lange noch?', pax_wellbeing: 'Wohlbefinden', pax_cargo: 'Ladung', pax_weather: 'Wetter',
     pax_flight_mood: 'Wie gefällt dir der Flug?', pax_destination_plans: 'Was hast du am Ziel vor?',
-    pax_flight_review: 'Wie war der Flug?', training_repeat_instruction: 'Anweisung wiederholen', pax_free_question: 'Freie Frage'
+    pax_flight_review: 'Wie war der Flug?', pax_watch_airspace: 'Luftraum beobachten', training_repeat_instruction: 'Anweisung wiederholen', pax_free_question: 'Freie Frage'
   };
 
   function renderMeter() {

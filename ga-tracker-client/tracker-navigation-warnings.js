@@ -192,7 +192,7 @@ function createNavigationWarnings({ data, voice, getSettings, getRoute = () => n
       emit(event);
     }
   }
-  return { observe, reset, geometry(id, offset = 0) {
+  return { observe, reset, trafficAlerting: () => trafficAlerting.slice(), geometry(id, offset = 0) {
     const value = geometries.get(id);
     if (!value || !events.some(e => e.id === id && e.expiresAt > now())) throw new Error('warning_geometry_unavailable');
     if (!Number.isSafeInteger(offset) || offset < 0 || offset >= value.length) throw new Error('warning_geometry_range_invalid');
@@ -208,4 +208,4 @@ function createNavigationWarnings({ data, voice, getSettings, getRoute = () => n
       cache: { bytes: data.cache.snapshot().bytes, files: data.cache.snapshot().files, maxBytes: data.cache.snapshot().maxBytes } };
   } };
 }
-module.exports = { createNavigationWarnings };
+module.exports = { createNavigationWarnings, extrapolateTraffic, TRAFFIC_MAX_AGE_MS };

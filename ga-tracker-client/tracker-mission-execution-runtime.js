@@ -1262,6 +1262,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
         return task;
       }
       const result = adapter.observeTelemetry(sample);
+      if (adapter.takePaxTrafficSighting?.()) effectRunner.drain().catch(error => log(`MISSION_PAX_TRAFFIC_ERROR error=${error?.message || error}`));
       const bushEffects = authorityManager.getExecutionSnapshot?.();
       if (result?.acceptedEvent?.type === 'GROUND_STILL'
           && bushEffects?.state.effects.some(effect => effect.type === 'scene.compliance_visit' && effect.status === 'requested')) {

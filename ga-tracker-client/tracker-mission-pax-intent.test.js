@@ -27,7 +27,7 @@ test('questions fit the flight state, commands never get filtered',()=>{
 test('conversation questions need a passenger; POI skips destination questions',()=>{
  assert.deepEqual(core.conversationAvailable({hasPassenger:false}),[]);
  assert.deepEqual(core.conversationAvailable({hasPassenger:true}),core.CONVERSATION_INTENTS.slice());
- assert.deepEqual(core.conversationAvailable({hasPassenger:true,isPoi:true}),['pax_flight_mood','pax_flight_review']);
+ assert.deepEqual(core.conversationAvailable({hasPassenger:true,isPoi:true}),['pax_flight_mood','pax_flight_review','pax_watch_airspace']);
 });
 
 test('ETA answer uses remaining distance and ground speed, never invents a time',()=>{
@@ -92,4 +92,22 @@ test('every pax menu action and the free question pass the cockpit intent allowl
  const control=cockpit.createTrackerCockpitControl({getMissionRun:()=>({missionId:'m',runId:'r',executionAuthority:'tracker'}),executeIntent:async r=>({ok:true,intent:r.intent})});
  const result=await control.submitTrustedIntent({commandId:'c1',intent:'pax_weather',missionId:'m',runId:'r',expectedRevision:0},{clientId:'web-1',role:'web'});
  assert.equal(result.ok,true,JSON.stringify(result));
+});
+
+test('pax lookout: watch request is acknowledged, sightings name the clock in role, no numbers',()=>{
+ const ctx={hasPassenger:true,baseContext:'Rolle: Tante Helga, fliegt nicht selbst.',missionData:{dest:'EDTQ'}};
+ const watch=core.render('pax_watch_airspace',ctx,{});
+ assert.equal(watch.kind,'pax_query');assert.equal(watch.label,'Luftraum beobachten');
+ assert.match(watch.prompt,/Ausschau/);assert.match(watch.prompt,/Behaupte nicht, schon etwas zu sehen/);
+ assert.deepEqual(core.menu(['pax_watch_airspace'],'landed'),[]);
+ assert.equal(core.menu(['pax_watch_airspace'],'enroute')[0].label,'Luftraum beobachten');
+ const cue=core.renderTrafficSighting({clock:2,distNm:1.4,relation:'higher',watching:true},ctx,{flightData:{altFt:3000}},'enroute');
+ assert.equal(cue.kind,'pax_query');assert.equal(cue.action,core.TRAFFIC_SIGHTING);assert.equal(cue.question,'[Pax meldet Verkehr]');
+ assert.match(cue.prompt,/auf 2 Uhr, hoeher als ihr, in mittlerer Entfernung/);
+ assert.match(cue.prompt,/gebeten, Ausschau zu halten/);
+ assert.match(cue.prompt,/Keine Entfernung in Meilen/);
+ assert.doesNotMatch(cue.prompt,/1\.4/);
+ assert.equal(cue.fallbackText,'Da, auf 2 Uhr ist ein Flugzeug, etwas hoeher.');
+ assert.equal(core.renderTrafficSighting({clock:2},ctx,{},'landed'),null,'only in flight');
+ assert.equal(core.renderTrafficSighting({clock:2},{...ctx,hasPassenger:false},{},'enroute'),null,'needs a passenger');
 });

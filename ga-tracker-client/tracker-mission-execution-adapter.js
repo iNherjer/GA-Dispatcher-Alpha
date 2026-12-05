@@ -4,6 +4,7 @@ const paxQueryCore = require('../mission-pax-query-core.js');
 const paxIntentCore = require('../mission-pax-intent-core.js');
 const paxLandscapeCore = require('../mission-pax-landscape-core.js');
 const { createPaxGuard } = require('./tracker-pax-guard-core.js');
+const { createPaxTrafficSpotter } = require('./tracker-pax-traffic-spotter-core.js');
 const { prepareAction: preparePoiAction } = require('./tracker-mission-poi-voice.js');
 'use strict';
 
@@ -129,6 +130,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
   const landscapeLookup = typeof options.landscapeLookup === 'function' ? options.landscapeLookup : paxLandscapeCore.lookup;
   // E6: lokaler Vorfilter + Schweigen nach wiederholten Beleidigungen (nur Speicher, kein Wortlaut im Log).
   const paxGuard = createPaxGuard({ now: () => now() });
+  // Pax-Ausguck: der Pax meldet von sich aus Verkehr in seinem Sichtfeld (User 05.12.2026).
+  const trafficSpotter = createPaxTrafficSpotter({ random: () => random() });
   const log = typeof options.log === 'function' ? options.log : () => {};
   const observations = {
     runKey: null,
@@ -921,7 +924,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const cue = paxIntentCore.render(intent, context, { flightData: telemetry, destination: observations.latestDestination || {},
         comfortSummary: observations.comfort?.summary || null });
       if (!cue) return errorResult('pax_query_not_available');
-      return submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
+      const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
+      if (result?.ok && intent === 'pax_watch_airspace') { trafficSpotter.watch(snapshot.runId, now()); log('PAX_TRAFFIC watch=on minutes=10'); }
+      return result;
     }
     if (['pax_wellbeing', 'pax_cargo', 'pax_weather'].includes(intent)) {
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
@@ -1228,6 +1233,43 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     return observations.smoothedVsFpm;
   };
 
+  // Pax-Ausguck: Verkehr kommt mit der Telemetrie (sample.paxTraffic, vom Tracker vorgefiltert
+  // und auf jetzt hochgerechnet). Gemeldet wird nur im Flug, mit Pax, wenn er gerade reden darf
+  // und keine andere Flugansage wartet.
+  let paxTrafficSpeechPending = false;
+  const observePaxTraffic = (snapshot, sample, observedAt) => {
+    try {
+      const traffic = sample.paxTraffic;
+      if (!traffic || typeof traffic !== 'object' || !snapshot) return;
+      const telemetry = observations.latestTelemetry || {};
+      const flightState = paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {});
+      if (observations.paxTrafficContext?.runId !== snapshot.runId) {
+        const context = authorityManager.getExecutionPaxQueryContext?.() || {};
+        observations.paxTrafficContext = { runId: snapshot.runId, hasPassenger: context.hasPassenger === true };
+      }
+      const ready = observations.paxTrafficContext.hasPassenger
+        && (flightState === 'enroute' || flightState === 'approach')
+        && telemetry.simPaused !== true && telemetry.inMenuOrMap !== true
+        && snapshot.view.allowedActions.includes('pax_weather')
+        && !snapshot.state.effects.some(effect => effect.type === 'voice.flight' && effect.status === 'requested')
+        && !paxGuard.silent(snapshot.runId);
+      const sighting = trafficSpotter.observe({ runId: snapshot.runId, t: observedAt, ready,
+        own: { lat: telemetry.lat, lon: telemetry.lon, altFt: telemetry.altFt, hdg: telemetry.hdg, onGround: telemetry.onGround,
+          inCloud: telemetry.inCloud, visKm: telemetry.visKm },
+        contacts: Array.isArray(traffic.contacts) ? traffic.contacts : [], alerting: Array.isArray(traffic.alerting) ? traffic.alerting : [] });
+      if (!sighting) return;
+      const context = authorityManager.getExecutionPaxQueryContext?.() || {};
+      const cue = paxIntentCore.renderTrafficSighting(sighting, context, { flightData: telemetry, destination: observations.latestDestination || {},
+        comfortSummary: observations.comfort?.summary || null, conversation: snapshot.state?.voice?.paxConversation || [] }, flightState);
+      if (!cue) return;
+      const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:pax-traffic:${sighting.id}:${Math.round(observedAt)}`, 'telemetry:pax_traffic_sighting');
+      if (result?.ok) paxTrafficSpeechPending = true;
+      log(`PAX_TRAFFIC sighting clock=${sighting.clock} rel=${sighting.relDeg} nm=${sighting.distNm} alt=${sighting.relation} watching=${sighting.watching} ok=${result?.ok === true}`);
+    } catch (error) {
+      log(`PAX_TRAFFIC error=${cleanString(error?.message, 120)}`);
+    }
+  };
+
   let landingApproachCandidate = false;
   const observeTelemetry = (sample = {}) => {
     landingApproachCandidate = false;
@@ -1443,6 +1485,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         phase: snapshot.state.phase
       });
     } catch (_) {}
+    observePaxTraffic(snapshot, sample, observedAt);
     if (recorded.status === 'reposition_reset') {
       const repositionRecord = buildSegmentRecord(recorderBefore, observedAt, observations.latestDestination);
       if (repositionRecord) finalizeSegment(snapshot, repositionRecord, 'ground-reposition');
@@ -1659,6 +1702,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       };
     },
     hasNewLandingApproachCandidate: () => landingApproachCandidate,
+    // Pax-Ausguck: true einmal nach einer neuen Verkehrsmeldung (die Laufzeit spielt sie dann ab).
+    takePaxTrafficSighting: () => { const pending = paxTrafficSpeechPending; paxTrafficSpeechPending = false; return pending; },
     hasRecordedAirbornePhase: () => observations.flightRecorder.hadAirbornePhase === true,
     setFlightVoiceState(value, force = false) {
       observations.flightVoiceState = value;

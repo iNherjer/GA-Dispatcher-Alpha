@@ -45,6 +45,7 @@ const MISSION_INTENTS = new Set([
   'pax_flight_mood',
   'pax_destination_plans',
   'pax_flight_review',
+  'pax_watch_airspace',
   'pax_free_question',
   'poi_report_found',
   'fire_position',

@@ -30,6 +30,10 @@ test('speech maps short clear questions to the menu, the rest to the free questi
  assert.equal(id('Was hast du am Ziel vor?'),'pax_destination_plans');
  assert.equal(id('Kannst du das nochmal wiederholen?'),'training_repeat_instruction');
  assert.equal(id('Warst du schon mal in Freiburg?'),'pax_free_question');
+ // Pax-Ausguck (05.12.2026)
+ for(const text of ['Halt mal die Augen offen','Halte bitte Ausschau nach Verkehr','Schau mal nach anderen Flugzeugen',
+   'Beobachte mal den Luftraum','Sag Bescheid, wenn du ein Flugzeug siehst','Keep an eye out for traffic','Watch for traffic'])
+  assert.equal(speechCore.match(text,{allowedActions:[...menu,'pax_watch_airspace'],freeQuestion:true}).intent,'pax_watch_airspace',text);
  assert.deepEqual(speechCore.match('Was ist das für eine Autobahn links?',view).payload,{text:'Was ist das für eine Autobahn links?'});
  assert.equal(speechCore.match('Was ist das für eine Autobahn links, wie lange noch?',view).matchedBy,'landscape');
  assert.equal(id('Ich finde das Wetter heute wirklich ganz besonders schön und frage mich ob du das auch so siehst'),'pax_free_question','long sentences are answered freely');

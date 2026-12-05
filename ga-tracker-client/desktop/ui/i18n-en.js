@@ -440,6 +440,7 @@
       "Wie gefällt dir der Flug?": "How do you like the flight?",
       "Was hast du am Ziel vor?": "What are your plans at the destination?",
       "Wie war der Flug?": "How was the flight?",
+      "Luftraum beobachten": "Watch for traffic",
       "Anweisung wiederholen": "Repeat instruction",
       "Frage konnte nicht gestellt werden.": "The question could not be asked.",
       "Mediensteuerung benötigt die aktualisierte Windows-Tracker-App.": "Media control needs the updated Windows tracker app.",

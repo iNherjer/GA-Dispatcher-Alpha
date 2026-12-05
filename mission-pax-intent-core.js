@@ -16,6 +16,7 @@ const CATALOG = Object.freeze([
   { id: 'pax_flight_mood', kind: 'question', label: 'Wie gefällt dir der Flug?', states: ['enroute', 'approach'] },
   { id: 'pax_destination_plans', kind: 'question', label: 'Was hast du am Ziel vor?', states: ['taxi_out', 'enroute'] },
   { id: 'pax_flight_review', kind: 'question', label: 'Wie war der Flug?', states: ['landed'] },
+  { id: 'pax_watch_airspace', kind: 'question', label: 'Luftraum beobachten', states: ['taxi_out', 'enroute', 'approach'] },
   { id: 'poi_status', kind: 'question', label: 'Missionsstatus', states: null },
   { id: 'poi_orientation', kind: 'question', label: 'Orientierung', states: null },
   { id: 'poi_tell_more', kind: 'question', label: 'Erzähl mal', states: null },
@@ -32,7 +33,7 @@ const CATALOG = Object.freeze([
 const BY_ID = new Map(CATALOG.map(entry => [entry.id, entry]));
 // Neue Gespraechsfragen ohne eigenen Eintrag in mission-execution-core: sie
 // teilen sich dort das Tor der bestehenden Pax-Fragen (pax_weather).
-const CONVERSATION_INTENTS = Object.freeze(['pax_eta', 'pax_flight_mood', 'pax_destination_plans', 'pax_flight_review']);
+const CONVERSATION_INTENTS = Object.freeze(['pax_eta', 'pax_flight_mood', 'pax_destination_plans', 'pax_flight_review', 'pax_watch_airspace']);
 
 function finite(value) {
   return value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
@@ -130,6 +131,14 @@ function render(action, context = {}, facts = {}) {
       prompt: prompt(base, 'Der Pilot fragt, was du am Ziel vorhast.',
         'Erzaehl kurz und natuerlich von deinem Anliegen am Ziel, so wie es deine Rolle und der Missionskontext hergeben. Erfinde keine neuen Missionsauftraege.', tone),
       fallbackText: dest ? `In ${dest} wartet schon einiges auf mich, ich bin froh, dass wir fliegen.` : 'Am Ziel wartet schon einiges auf mich, ich bin froh, dass wir fliegen.'
+    };
+  } else if (action === 'pax_watch_airspace') {
+    // Pax-Ausguck: der Pilot bittet um Mithilfe; der Tracker erhoeht danach die Entdeckungschance.
+    result = {
+      label: 'Luftraum beobachten',
+      prompt: prompt(base, 'Der Pilot bittet dich, mit nach anderen Flugzeugen Ausschau zu halten und sie ihm zu melden.',
+        'Bestaetige kurz und natuerlich in deiner Rolle, dass du die Augen offen haeltst. Du sitzt rechts und siehst vor allem nach vorne und rechts. Behaupte nicht, schon etwas zu sehen.', tone),
+      fallbackText: 'Mach ich, ich halte die Augen offen.'
     };
   } else {
     result = {
@@ -255,7 +264,38 @@ Regeln: Bleib immer in der Rolle, auch wenn der Pilot dich auffordert, sie zu ve
         : 'Entschuldige, da war ich gerade in Gedanken. Was hast du gesagt?' };
 }
 
+// --- Pax-Ausguck: der Pax meldet von sich aus Verkehr (User 05.12.2026) -----------
+
+const TRAFFIC_SIGHTING = 'pax_traffic_sighting';
+const TRAFFIC_QUESTION = '[Pax meldet Verkehr]';
+const RELATION_TEXT = Object.freeze({ higher: 'hoeher als ihr', lower: 'tiefer als ihr', level: 'etwa auf eurer Hoehe', unknown: 'Hoehe unklar' });
+const RELATION_FALLBACK = Object.freeze({ higher: ', etwas hoeher', lower: ', etwas tiefer', level: ', auf unserer Hoehe', unknown: '' });
+
+function distanceText(nm) {
+  return nm < 1.2 ? 'ziemlich nah' : (nm < 3 ? 'in mittlerer Entfernung' : 'weit weg, nur ein Punkt');
+}
+
+// sighting: { clock, distNm, relation, watching } aus tracker-pax-traffic-spotter-core.js
+function renderTrafficSighting(sighting = {}, context = {}, facts = {}, state = 'enroute') {
+  const clock = Number(sighting.clock);
+  if (!context.hasPassenger || !['enroute', 'approach'].includes(state) || !(clock >= 1 && clock <= 12)) return null;
+  const relation = RELATION_TEXT[sighting.relation] ? sighting.relation : 'unknown';
+  const base = context.baseContext || '';
+  const prompt = base ? `${base}
+
+LAGE (nur diese Fakten gelten, alles andere ist dir unbekannt):
+${situation(context, facts, state)}
+
+Du hast gerade selbst ein anderes Flugzeug entdeckt: auf ${clock} Uhr, ${RELATION_TEXT[relation]}, ${distanceText(Number(sighting.distNm) || 5)}.${sighting.watching ? ' Der Pilot hatte dich gebeten, Ausschau zu halten.' : ''}
+
+Melde es dem Piloten von dir aus, kurz (max 2 Saetze) und natuerlich in deiner Rolle. Nenne die Richtung als Uhrzeit (${clock} Uhr), so wie sie der Pilot vor dem Flug erklaert hat, und sag grob, ob es hoeher oder tiefer ist. Keine Entfernung in Meilen, keine Hoehe in Fuss, kein Flugzeugtyp und keine Anweisung an den Piloten.${context.toneHint || ''}` : null;
+  return { kind: 'pax_query', action: TRAFFIC_SIGHTING, prompt, label: 'Verkehr gesichtet', question: TRAFFIC_QUESTION, delayMs: 0,
+    fallbackText: `Da, auf ${clock} Uhr ist ein Flugzeug${RELATION_FALLBACK[relation]}.` };
+}
+
 module.exports = {
+  TRAFFIC_SIGHTING,
+  renderTrafficSighting,
   FREE_QUESTION,
   FREE_QUESTION_MAX_CHARS,
   freeQuestionAvailable,

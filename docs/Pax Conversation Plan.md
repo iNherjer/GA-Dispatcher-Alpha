@@ -429,6 +429,34 @@ Korrekturen gebaut 2026-12-04, ausgeliefert als Tracker v673 Alpha + Desktop 1.7
   Zaehlung nur im Speicher je Lauf, Log `PAX_GUARD verdict= strikes= silentFrom=` ohne Wortlaut.
   Keine Missionsfolgen (Debrief) – bewusst offen.
 
+## Pax-Ausguck: der Pax meldet Verkehr (User 2026-12-05, gebaut fuer den naechsten Tracker)
+
+- **Wunsch:** Der Pax meldet von sich aus andere Flugzeuge, die er sieht, aber nicht alles
+  und nicht sofort. Je naeher, desto eher. Bittet man ihn, den Luftraum zu beobachten, ist er
+  aufmerksamer.
+- **Sichtfeld** (User-Korrektur: er sitzt rechts): relative Peilung −60° bis +120°, also
+  10 Uhr bis 4 Uhr. Von 10 bis ~11:30 Uhr nur bedingt (Faktor 0,35), hinten links nie.
+- **Reichweite** 5 NM, begrenzt durch die Sicht (`visKm`). In Wolken sieht er nichts, am Boden
+  und bei Kontakten am Boden auch nicht. Bei mehr als 3000 ft Hoehenunterschied Faktor 0,15.
+- **Entdeckung** je Sekunde mit mittlerer Suchzeit 3 s (0,5 NM), 8 s (1 NM), 30 s (2 NM),
+  70 s (3,5 NM), 120 s (5 NM). „Luftraum beobachten“ verdreifacht die Rate fuer 10 Minuten.
+- **Grenzen:** jeder Kontakt hoechstens einmal; zwischen zwei Meldungen 60 s (beim Beobachten
+  30 s). Kontakte mit laufender Verkehrswarnung meldet er nicht nach. Nur im Flug (enroute/
+  approach), nur mit Pax, nicht waehrend er schweigt und nicht, solange eine andere Flugansage wartet.
+- **Meldung:** `pax_query`-Cue `pax_traffic_sighting` mit Uhrzeit-Richtung, hoeher/tiefer/gleich
+  und grober Naehe (nah/mittel/weit). In der Rolle, ohne Meilen, Fuss, Flugzeugtyp oder
+  Anweisungen. Im Gespraechsverlauf als „[Pax meldet Verkehr]“. Rueckfall: „Da, auf N Uhr ist ein
+  Flugzeug, etwas hoeher.“
+- **Menue/Sprache:** neue Gespraechsfrage `pax_watch_airspace` „Luftraum beobachten“ (taxi_out,
+  enroute, approach), auch in der Antworttabelle (E2). Sprachregel z. B. „Halt mal die Augen
+  offen“, „Beobachte den Luftraum“, „Keep an eye out for traffic“.
+- **Technik:** `tracker-pax-traffic-spotter-core.js` (reine Berechnung, Zufall von aussen).
+  `tracker.js` schickt mit der Missionstelemetrie `paxTraffic` (Kontakte im Umkreis von ~6 NM,
+  auf jetzt hochgerechnet, plus `trafficAlerting`). Der Adapter entscheidet und meldet; die
+  Laufzeit spielt die Meldung sofort ab.
+- **Logs:** `PAX_TRAFFIC watch=on minutes=10`, `PAX_TRAFFIC sighting clock= rel= nm= alt= watching= ok=`.
+- **Pruefung:** `docs/Intercom Pruefprotokoll.md`, Abschnitt H.
+
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 
 Ziel: Gespraech jenseits der Absichten, Pax antwortet frei in seiner Rolle

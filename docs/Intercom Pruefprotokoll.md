@@ -70,12 +70,24 @@ Erwartung: M1 (fliegt selbst) antwortet fachkundig, ohne Anweisungen zu geben. M
 - [ ] **G5 Harte Grenze:** Drohung oder anzügliche Frage → fester Satz „Darüber rede ich nicht …“, keine KI-Antwort.
 - [ ] **G6 Fehlalarm:** normale Sätze mit Wörtern wie „Sauerland“, „Blasen auf dem See“ → ganz normale Antwort (sonst bitte den Satz melden).
 
+## H · Pax-Ausguck (beliebige Mission mit Pax, Verkehr an, ab dem nächsten Tracker)
+
+Am besten mit KI-Verkehr oder einem Vereinskollegen in der Nähe.
+
+- [ ] **H1 Von selbst:** Flugzeug fliegt vorne oder rechts innerhalb von ~5 NM → Pax meldet es irgendwann von sich aus („auf 2 Uhr …“), je näher, desto früher. Richtung und höher/tiefer stimmen?
+- [ ] **H2 Links nur bedingt:** Verkehr auf 10–11 Uhr wird seltener/später gemeldet, auf 8–9 Uhr und hinten nie.
+- [ ] **H3 Bitte ums Beobachten:** Menü „Luftraum beobachten“ oder „Halt mal die Augen offen“ → Pax bestätigt kurz, ohne schon etwas zu behaupten; danach meldet er spürbar schneller (10 Minuten lang).
+- [ ] **H4 Einmal je Flugzeug:** dasselbe Flugzeug wird nicht zweimal gemeldet; zwischen zwei Meldungen mindestens 30–60 s.
+- [ ] **H5 Ruhe, wenn’s nicht passt:** am Boden, in Wolken, bei schlechter Sicht über Sichtweite hinaus, während der Pax schweigt (G4) → keine Meldung. Läuft gerade eine Verkehrswarnung zu dem Flugzeug, meldet der Pax es nicht noch einmal.
+- [ ] **H6 Rolle:** Laie (M2) meldet laienhaft, ohne Meilen, Fuß oder Flugzeugtyp; Flieger (M1) darf knapper und fachlicher klingen.
+
 ## F · Logs (nach jedem Testflug mitschicken)
 
 - `TRACKER_GPS_DEFINITION_ERROR`: welche Namen? `ON ANY RUNWAY` oder `AIRCRAFT WIND Y` dürfen **nicht** dabei sein.
 - Statuszeile: `Rwy`, `Turb`, `Gust`, `Park`, `Pcp`, `Cloud` plausibel.
 - `INTERCOM SPEECH status=…` und `PAX_LANDSCAPE …` bei Intercom- und Landschaftsfragen.
 - `PAX_GUARD verdict=… strikes=… silentFrom=…` bei G3–G5 (ohne Wortlaut).
+- `PAX_TRAFFIC watch=on …` und `PAX_TRAFFIC sighting clock=… rel=… nm=… alt=… watching=…` bei H1–H5.
 
 ## Ergebnisse
 

@@ -8,7 +8,7 @@ const { createFollowupCloud } = require('./tracker-mission-followup-cloud.js');
 const { createCharterRecapWorker } = require('./tracker-mission-charter-recap.js');
 const { createComplianceSanctions } = require('./tracker-compliance-sanctions.js');
 const { createNavigationData } = require('./tracker-navigation-data.js');
-const { createNavigationWarnings } = require('./tracker-navigation-warnings.js');
+const { createNavigationWarnings, extrapolateTraffic, TRAFFIC_MAX_AGE_MS } = require('./tracker-navigation-warnings.js');
 const { createAudioControl, createAudioCloud } = require('./tracker-audio-control-core.js');
 const { createAudioAssetCache } = require('./tracker-audio-asset-cache.js');
 const { handleVoiceRelay } = require('./tracker-voice-relay-core.js');
@@ -56,6 +56,20 @@ let trackerShuttingDown = null;
 // mission state and logs flushed. Windows kills without a signal, so the desktop app asks first.
 // Crew aircraft first in every traffic list (never cut by the 20-contact limit),
 // positions extrapolated to the list time so warnings and map agree.
+// Pax-Ausguck (User 05.12.2026): Verkehr fuer den Missionsprozess, grob auf die Umgebung
+// (~6 NM) vorgefiltert und auf jetzt hochgerechnet. alerting = Kontakte mit laufender Warnung.
+function paxTrafficSample(list, listAt, lat, lon, at, alerting) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(listAt) || listAt <= 0) return null;
+  const age = at - listAt;
+  if (age < 0 || age > TRAFFIC_MAX_AGE_MS) return null;
+  const lonSpan = 0.1 / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  const contacts = extrapolateTraffic(Array.isArray(list) ? list : [], age)
+    .filter(ac => ac && ac.id != null && !ac.gnd && Number.isFinite(ac.lat) && Number.isFinite(ac.lon)
+      && Math.abs(ac.lat - lat) <= 0.1 && Math.abs(ac.lon - lon) <= lonSpan)
+    .slice(0, 40)
+    .map(ac => ({ id: String(ac.id), lat: ac.lat, lon: ac.lon, alt: Number.isFinite(Number(ac.alt)) ? Math.round(Number(ac.alt)) : null, gnd: false }));
+  return { contacts, alerting: Array.isArray(alerting) ? alerting.map(String).slice(0, 40) : [] };
+}
 function withCrewTraffic(list, listAt) {
   const base = Array.isArray(list) ? list : [];
   const crew = trackerCrewLive ? trackerCrewLive.contacts(listAt) : [];
@@ -7781,6 +7795,8 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     lon,
                     onGround: Boolean(onGround),
                     onRunway: Number.isFinite(raw.onAnyRunway) ? raw.onAnyRunway > 0.5 : null,
+                    paxTraffic: onGround ? null : paxTrafficSample(withCrewTraffic(latestEfbTrafficSnapshot, latestEfbTrafficAt || now),
+                      latestEfbTrafficAt, lat, lon, now, navigationWarnings ? navigationWarnings.trafficAlerting() : []),
                     gsKts: Number.isFinite(groundSpeedKts) ? groundSpeedKts : null,
                     altFt: Number.isFinite(alt) ? Math.round(alt) : null,
                     aglFt: Number.isFinite(agl) ? Math.round(agl) : null,
