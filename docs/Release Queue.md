@@ -35,16 +35,11 @@ liefert alles Offene mit aus.
 - **Commit:** `f08894209`.
 - **Doku beim Release:** Zeile in die Desktop-Release-Doku übernehmen.
 
-### 2026-12-05 · Stimme: Gemini 3.8 Flash TTS zuerst
-- **Artefakt:** Tracker-EXE (nächster Build), nur Rückfall und Tooltip.
-- **Dateien:** `mission-boarding-voice-core.js` (`GEMINI_TTS_MODELS` mit 3.8 Flash TTS vorn),
-  `efb-web-assets` (Fast-Mode-Tooltip, Englisch).
-- **Was:** Im Modus „Auto“ sprechen auch Einsteigen, Geschichten, Wetter und Anflug mit 3.8 Flash TTS
-  (wie das Intercom), 3.1 Preview und 2.5 bleiben Rückfall. Wirkt über das Web (v2620) schon für neu
-  erzeugte Missionen; der Tracker nutzt die neue Reihenfolge selbst nur, wenn ein Auftrag keine Modelle mitbringt.
-- **Doku beim Release:** Zeile in die Tracker-Release-Doku übernehmen.
-
 ## Ausgeliefert
+
+### 2026-12-05 · Stimme: Gemini 3.8 Flash TTS zuerst – Tracker v679 Alpha
+- Ausgeliefert mit Tracker v679 Alpha (EFB-Assets 67901), Doku `docs/Tracker-v679-Release.md`:
+  Tracker-Rückfall `GEMINI_TTS_MODELS` mit 3.8 Flash TTS vorn, EFB-Tooltip Fast Mode (Web seit v2620).
 
 ### 2026-12-05 · Pax-Ausguck – Tracker v678 Alpha
 - Ausgeliefert mit Tracker v678 Alpha (EFB-Assets 67801), Doku `docs/Tracker-v678-Release.md`:
