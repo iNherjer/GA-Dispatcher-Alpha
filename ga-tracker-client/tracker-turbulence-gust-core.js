@@ -6,7 +6,8 @@
 //   damit gewollte Manoever nicht zaehlen) und Schwankung des Vertikalwinds am Flugzeug
 //   (AIRCRAFT WIND Y), jeweils nur bei mehreren Richtungswechseln. Die Stufen folgen der Bewegungsanalyse in tracker-flight-voice-core.js
 //   (G-Ausschlag 0,16 = spuerbar/60 %, 0,28 = stark/80 %).
-// - Boeen: hoechster Wind der letzten 15 s gegen den Mittelwert, gemeldet ab 5 kt (wie METAR).
+// - Boeen: Windspitze der letzten 15 s, mindestens 5 kt ueber dem Grundwind (untere Haelfte),
+//   nur wenn der Grundwind am Anfang und Ende des Fensters gleich ist (kein Sprung).
 // Am Boden gibt es keine Turbulenz (Rollen auf Gras ist keine Luftunruhe).
 
 const TURB_WINDOW_MS = 5000;
@@ -16,6 +17,7 @@ const HIGH_PASS_TAU_MS = 1000;
 const GUST_WINDOW_MS = 15000;
 const GUST_MIN_SPAN_MS = 5000;
 const GUST_MIN_SPREAD_KTS = 5;
+const GUST_MAX_BASE_SHIFT_KTS = 3;  // mehr Unterschied = Grundwind hat sich geaendert
 
 const finite = value => (value === null || value === undefined || value === '' ? null : (Number.isFinite(Number(value)) ? Number(value) : null));
 
@@ -98,9 +100,20 @@ function createTurbulenceGustTracker(options = {}) {
   function gust(t) {
     if (wind.length < 3 || t - wind[0].t < GUST_MIN_SPAN_MS) return null;
     const values = wind.map(entry => entry.v);
-    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
     const max = Math.max(...values);
-    return max - mean >= GUST_MIN_SPREAD_KTS ? Math.round(max * 10) / 10 : null;
+    // Eine Boee ist eine Spitze ueber dem Grundwind. Ein Sprung des Grundwinds (Laden,
+    // Wetterwechsel, Hoehenschicht) ist keine Boee (Feldtest 05.12.2026: 10 -> 3 kt meldete
+    // „Boeen 10“): unterscheidet sich der Grundwind im ersten und letzten Drittel, keine Meldung.
+    const span = wind[wind.length - 1].t - wind[0].t;
+    const base = rows => {
+      const sorted = rows.map(entry => entry.v).sort((a, b) => a - b);
+      const lower = sorted.slice(0, Math.max(1, Math.ceil(sorted.length / 2)));
+      return lower.reduce((sum, value) => sum + value, 0) / lower.length;
+    };
+    const head = wind.filter(entry => entry.t - wind[0].t <= span / 3);
+    const tail = wind.filter(entry => wind[wind.length - 1].t - entry.t <= span / 3);
+    if (Math.abs(base(head) - base(tail)) > GUST_MAX_BASE_SHIFT_KTS) return null;
+    return max - base(wind) >= GUST_MIN_SPREAD_KTS ? Math.round(max * 10) / 10 : null;
   }
 
   function current(t = lastT) {

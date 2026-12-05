@@ -391,7 +391,8 @@ Korrekturen gebaut 2026-12-04, ausgeliefert als Tracker v673 Alpha + Desktop 1.7
   Turbulenz = schnelle G-Schwankung (Hochpass ~1 s) bzw. Schwankung von `AIRCRAFT WIND Y` (letztes Feld im
   Hauptpaket) ueber 5 s, nur bei mindestens 4 Richtungswechseln (Manoever zaehlen nicht, steile Kurve >=45 Grad
   nur Vertikalwind), am Boden 0. Stufen wie die Bewegungsanalyse: G-Ausschlag 0,16 = 60 %, 0,28 = 80 %.
-  Boeen = hoechster Wind der letzten 15 s, gemeldet ab 5 kt ueber dem Mittel. Eigene Abfrage 236 und die vier
+  Boeen = Windspitze der letzten 15 s, ab 5 kt ueber dem Grundwind; seit 05.12.2026 nicht bei einem
+  Sprung des Grundwinds (Feldtest v676: Wetterwechsel meldete Boeen). Eigene Abfrage 236 und die vier
   Namen sind gestrichen. Feldtest offen: schwankt `AMBIENT WIND VELOCITY` in MSFS bei Boeen ueberhaupt?
   Passt die Turbulenzstufe zum Gefuehl auf der Motion-Plattform?
 

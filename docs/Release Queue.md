@@ -27,6 +27,13 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-05 · Böen: Sprung im Grundwind ist keine Böe
+- **Artefakt:** Tracker-EXE (nächste Version nach v676).
+- **Dateien:** `tracker-turbulence-gust-core.js` (+ Test).
+- **Was:** Feldtest v676: zweimal „Böen“ direkt nach einem Windwechsel (10 → 3 kt nach dem Laden, 8 → 3 kt
+  in der Höhe). Jetzt nur Spitzen über gleichbleibendem Grundwind (erstes und letztes Fensterdrittel ±3 kt).
+- **Doku beim Release:** in die Tracker-Release-Doku übernehmen.
+
 ### 2026-12-04 · EFB: Textfeld heißt „Rede mit dem Passagier …“
 - **Artefakt:** Tracker-EXE (nächste Version nach v676; EFB-Host und EFB-Phrasen kommen mit dem Tracker).
 - **Dateien:** `tracker-efb-kartentisch-host.js`, `efb-web-assets/i18n/en-phrases.js`.

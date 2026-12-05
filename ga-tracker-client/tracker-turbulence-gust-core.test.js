@@ -52,3 +52,12 @@ test('pause and time jumps start the window fresh', () => {
   const jumped = tracker.observe({ t: 60000, gForce: 1, windKts: 10 });
   assert.equal(jumped.turbulencePct, null);
 });
+
+test('a step in the base wind is not a gust (field test 05.12.2026: 10 -> 3 kt after loading)', () => {
+  const down = feed(createTurbulenceGustTracker(), 12, s => ({ windKts: s < 6 ? 10 : 3, onGround: true }));
+  assert.equal(down.windGustKts, null, 'step down');
+  const up = feed(createTurbulenceGustTracker(), 12, s => ({ windKts: s < 6 ? 3 : 9, onGround: false }));
+  assert.equal(up.windGustKts, null, 'step up');
+  const gust = feed(createTurbulenceGustTracker(), 12, s => ({ windKts: s > 5 && s < 7 ? 16 : 8, onGround: false }));
+  assert.equal(gust.windGustKts, 16, 'short peak over a steady base');
+});
