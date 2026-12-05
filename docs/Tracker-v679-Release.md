@@ -17,4 +17,6 @@ Desktop-Meldung zum Schweigen wartet weiter in der Release-Warteschlange).
 
 ## Artefakt
 
-- Wird nach dem Build ergänzt.
+- [Tracker v679 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v679) aus Commit `d5fd03585`.
+  Windows-x64-EXE mit 177305592 Bytes, SHA-256 `64d7e2a8602f8883bbe4f76717cd10f2b8eef965c03161ee02dd41832a6a3173`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal. Tests: 1709 bestanden, 2 übersprungen.
