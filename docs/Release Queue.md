@@ -27,29 +27,6 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-05 · EFB: Infofenster kompakter und per Klick minimierbar
-- **Artefakt:** Tracker-EXE (nächste Version nach v676; EFB-Host und EFB-Styles kommen mit dem Tracker).
-- **Dateien:** `tracker-efb-kartentisch-host.js`, `tracker-efb-kartentisch-host.css`, `efb-web-assets/styles.css`.
-- **Was:** GS/VS/ALT, AKTUELL und NEXT LEG mit kleinerer Schrift und engeren Zeilen (Flugplatz-Block im
-  NEXT LEG 12 statt 18 px). Klick ins Fenster (nicht auf Knopf/Frequenz, nicht beim Ziehen) minimiert:
-  NEXT LEG nur Wegpunktname, AKTUELL nur Position, Telemetrie nur GS + Höhe; erneuter Klick vergrößert.
-  Zustand bleibt gespeichert. Web ist schon live (v2616).
-- **Doku beim Release:** in die Tracker-Release-Doku übernehmen.
-
-### 2026-12-05 · Böen: Sprung im Grundwind ist keine Böe
-- **Artefakt:** Tracker-EXE (nächste Version nach v676).
-- **Dateien:** `tracker-turbulence-gust-core.js` (+ Test).
-- **Was:** Feldtest v676: zweimal „Böen“ direkt nach einem Windwechsel (10 → 3 kt nach dem Laden, 8 → 3 kt
-  in der Höhe). Jetzt nur Spitzen über gleichbleibendem Grundwind (erstes und letztes Fensterdrittel ±3 kt).
-- **Doku beim Release:** in die Tracker-Release-Doku übernehmen.
-
-### 2026-12-04 · EFB: Textfeld heißt „Rede mit dem Passagier …“
-- **Artefakt:** Tracker-EXE (nächste Version nach v676; EFB-Host und EFB-Phrasen kommen mit dem Tracker).
-- **Dateien:** `tracker-efb-kartentisch-host.js`, `efb-web-assets/i18n/en-phrases.js`.
-- **Was:** User-Wunsch: „Rede mit dem Passagier …“ statt „Frag den Passagier …“ (Englisch „Talk to the passenger …“).
-  Web ist schon live (v2615).
-- **Doku beim Release:** in die Tracker-Release-Doku übernehmen.
-
 ### 2026-12-04 · Desktop: Meldung „Der Passagier schweigt gerade …“
 - **Artefakt:** Desktop-App (nächste Version nach 1.7.6).
 - **Dateien:** `desktop/ui/pax-talk.js` (Fehlertext `pax_silent`), `desktop/ui/i18n-en.js` (Englisch).
@@ -59,6 +36,11 @@ liefert alles Offene mit aus.
 - **Doku beim Release:** Zeile in die Desktop-Release-Doku übernehmen.
 
 ## Ausgeliefert
+
+### 2026-12-05 · Infofenster kompakt, Böen-Korrektur, Intercom-Textfeld – Tracker v677 Alpha
+- Ausgeliefert mit Tracker v677 Alpha (EFB-Assets 67701), Doku `docs/Tracker-v677-Release.md`:
+  EFB-Infofenster kompakt und per Klick minimierbar; Sprung im Grundwind keine Böe;
+  EFB-Textfeld „Rede mit dem Passagier …“.
 
 ### 2026-12-04 · Intercom E6 – Tracker v676 Alpha
 - **Artefakt:** Tracker-EXE (v676, Alpha).
