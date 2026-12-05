@@ -13,7 +13,7 @@ const speaker={name:'Mara',role:'Vereinskollegin',gender:'female',taskDomain:'cl
 function appHarness(){const calls=[];const sandbox={window:{GAMissionBoardingVoiceCore:core,activePassenger:speaker},_lastSpokenSpeaker:null,_getAiProvider:()=> 'gemini',_getApiKey:()=> 'test-key',_getTrackerVoiceClient:()=>null,_paxCanGenerateVoice:()=>true,_paxAiTextModels:()=>core.GEMINI_TEXT_MODELS.map(m=>[m,m,'flash']),_paxLog:()=>{},_normSpeakerGender:()=> 'female',_ttsVoiceCandidatesForSpeaker:()=>['Kore'],_paxTtsModelPref:'auto',_paxTtsHedgeEnabled:()=>false,
 fetch:async(url,options)=>{const payload=JSON.parse(options.body);calls.push({url,payload});return {ok:true,status:200,json:async()=>({candidates:[{content:{parts:payload.generationConfig.responseModalities?[{inlineData:{mimeType:'audio/wav',data:Buffer.from('RIFF-test').toString('base64')}}]:[{text:'Die Daten fehlen.'}]}}]})};}};vm.createContext(sandbox);vm.runInContext(fn('_generateSpokenText')+'\n'+fn('_requestTTSAudioForModel')+'\n'+fn('_requestTTSAudio'),sandbox);return {calls,sandbox};}
 
-test('App menu uses 3.8 low and modern TTS metadata; automatic speech stays on old defaults',async()=>{
+test('App menu uses 3.8 low and modern TTS metadata; automatic speech keeps its text model and speaks with 3.8 TTS (05.12.2026)',async()=>{
  const h=appHarness();
  await h.sandbox._generateSpokenText('test-key','Wetterfrage',{paxMenuRequest:true});
  await h.sandbox._requestTTSAudio('Die Daten fehlen.',speaker,{paxMenuRequest:true});
@@ -26,8 +26,9 @@ test('App menu uses 3.8 low and modern TTS metadata; automatic speech stays on o
  await h.sandbox._requestTTSAudio('Automatischer Kommentar.',speaker);
  assert.ok(h.calls[2].url.includes('gemini-3-flash-preview:'));
  assert.equal(h.calls[2].payload.generationConfig.thinkingConfig,undefined);
- assert.ok(h.calls[3].url.includes('gemini-3.1-flash-tts-preview:'));
- assert.equal(h.calls[3].payload.contents[0].parts[0].text,core.ttsInput('Automatischer Kommentar.',speaker));
+ assert.ok(h.calls[3].url.includes('gemini-3.8-flash-tts:'));
+ assert.equal(h.calls[3].payload.contents[0].parts[0].text,'Automatischer Kommentar.');
+ assert.equal(h.calls[3].payload.contents[0].parts[0].speech_metadata.style,core.conversationalTtsStyle(speaker));
 });
 
 test('only manual action recipes opt into menu policy, not automatic POI cues',()=>{
@@ -50,7 +51,7 @@ test('Tracker generates menu text with low and keeps returned WAV bytes unchange
  assert.equal(calls[1].payload.contents[0].parts[0].speech_metadata.style,core.conversationalTtsStyle(speaker));
  assert.deepEqual(service.getAudio('test:menu').body,wav);
  const old=serviceApi.normalizeVoiceRequest({effectId:'test:auto',prompt:'Automatisch'});
- assert.equal(old.paxMenuRequest,false);assert.equal(old.textModels.gemini[0],'gemini-3-flash-preview');assert.equal(old.ttsModels[0],'gemini-3.1-flash-tts-preview');
+ assert.equal(old.paxMenuRequest,false);assert.equal(old.textModels.gemini[0],'gemini-3-flash-preview');assert.equal(old.ttsModels[0],'gemini-3.8-flash-tts');assert.equal(old.ttsModels[1],'gemini-3.1-flash-tts-preview');
  assert.equal(serviceApi.normalizeVoiceRequest({effectId:'test:menu2',text:'Test',paxMenuRequest:true}).ttsHedgeEnabled,false);
 });
 
