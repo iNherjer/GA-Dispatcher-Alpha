@@ -37,6 +37,10 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-05 · Pax-Ausguck – Tracker v678 Alpha
+- Ausgeliefert mit Tracker v678 Alpha (EFB-Assets 67801), Doku `docs/Tracker-v678-Release.md`:
+  Pax meldet Verkehr im Sichtfeld, „Luftraum beobachten“ als Pax-Frage (Web v2618).
+
 ### 2026-12-05 · Infofenster kompakt, Böen-Korrektur, Intercom-Textfeld – Tracker v677 Alpha
 - Ausgeliefert mit Tracker v677 Alpha (EFB-Assets 67701), Doku `docs/Tracker-v677-Release.md`:
   EFB-Infofenster kompakt und per Klick minimierbar; Sprung im Grundwind keine Böe;
