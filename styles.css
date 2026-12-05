@@ -21690,6 +21690,79 @@ body.theme-win95 .mission-accept-btn:focus-visible { outline: 1px dotted #000; o
     }
 }
 
+/* Web counterpart of the EFB host rules: compact live info boxes (GS/VS/ALT,
+   AKTUELL, NEXT LEG) with smaller type and tighter rows. A click into a box (not on a button
+   or a frequency) toggles .ga-info-min, which keeps only the essential line. */
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox,
+body:not(.ga-efb-tracker-host) #mapArea #liveCurrentBox,
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox {
+  padding: 4px 7px !important;
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+  border-radius: 7px;
+  border-width: 1px;
+}
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox { min-width: 0 !important; }
+body:not(.ga-efb-tracker-host) #mapArea #liveCurrentBox { width: 128px !important; min-width: 0 !important; }
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox { width: 118px !important; min-width: 0 !important; }
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox > div { gap: 6px !important; margin-bottom: 0 !important; }
+body:not(.ga-efb-tracker-host) #mapArea #liveCurrentBox > div,
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox > div { gap: 6px !important; margin-bottom: 1px !important; }
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox .tele-val,
+body:not(.ga-efb-tracker-host) #mapArea #liveCurrentBox .tele-val,
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox .tele-val {
+  font-size: 12px !important;
+  letter-spacing: 0.2px !important;
+}
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox .tele-unit,
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox .tele-unit {
+  font-size: 9px !important;
+  margin-left: 2px !important;
+}
+body:not(.ga-efb-tracker-host) #mapArea .ga-ib-head,
+body:not(.ga-efb-tracker-host) #mapArea .ga-ib-label { font-size: 9px !important; }
+body:not(.ga-efb-tracker-host) #mapArea #nextWpName > div { font-size: 10px !important; }
+body:not(.ga-efb-tracker-host) #mapArea #currentFreqSource { font-size: 9px !important; min-height: 0 !important; }
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox .next-leg-nav-btn {
+  width: 15px; height: 15px; line-height: 13px; font-size: 9px;
+}
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox.has-airport-details { width: 184px !important; }
+body:not(.ga-efb-tracker-host) #mapArea #nextWpAirportDetails .route-tool-nearest-details {
+  font-size: 12px !important;
+  line-height: 1.25 !important;
+  margin: 2px 0 3px !important;
+  gap: 2px 8px !important;
+}
+body:not(.ga-efb-tracker-host) #mapArea #nextWpAirportDetails .route-tool-nearest-runways { flex-basis: 70px; gap: 2px; }
+body:not(.ga-efb-tracker-host) #mapArea #nextWpAirportDetails .route-tool-nearest-frequencies { flex-basis: 90px; }
+body:not(.ga-efb-tracker-host) #mapArea #nextWpAirportDetails .route-tool-nearest-frequency { min-height: 18px !important; }
+
+/* Minimized: only the essential line stays visible. */
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox.ga-info-min,
+body:not(.ga-efb-tracker-host) #mapArea #liveCurrentBox.ga-info-min,
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox.ga-info-min {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 170px;
+  padding: 3px 7px !important;
+}
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox.ga-info-min > div {
+  display: inline-block !important;
+  margin: 0 6px 0 0 !important;
+  white-space: nowrap;
+}
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox.ga-info-min > div.ga-ib-vs,
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox.ga-info-min .ga-ib-label { display: none !important; }
+body:not(.ga-efb-tracker-host) #mapArea #liveCurrentBox.ga-info-min > *,
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox.ga-info-min > * { display: none !important; }
+body:not(.ga-efb-tracker-host) #mapArea #liveCurrentBox.ga-info-min > #currentPosRef,
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox.ga-info-min > #nextWpName {
+  display: block !important;
+  margin: 0 !important;
+}
+body:not(.ga-efb-tracker-host) #mapArea #liveNextWpBox.ga-info-min #nextWpName > div { display: none !important; }
+body:not(.ga-efb-tracker-host) #mapArea #liveTelemetryBox.ga-info-min.ga-telemetry-stale::after { display: none; }
+
 /* Shared NAVCOM selector: fixed row geometry across device/slot steps. */
 .ga-radio-value { cursor: text; }
 body[data-navcom-mode="direct"] .ga-radio-value,

@@ -887,7 +887,7 @@
   function readInfoBoxState() {
     var result = {};
     ['liveTelemetryBox', 'liveCurrentBox', 'liveNextWpBox'].forEach(function (id) {
-      result[id] = { hidden: false, top: '', left: '' };
+      result[id] = { hidden: false, top: '', left: '', min: false };
     });
     try {
       var source = JSON.parse(localStorage.getItem(INFO_BOX_STORAGE_KEY) || '{}');
@@ -897,6 +897,7 @@
         result[id].hidden = item.hidden === true;
         result[id].top = typeof item.top === 'string' ? item.top : '';
         result[id].left = typeof item.left === 'string' ? item.left : '';
+        result[id].min = item.min === true;
       });
     } catch (_) {}
     return result;
@@ -938,10 +939,60 @@
     }
   }
 
+  function infoBoxToggleTarget(target) {
+    for (var el = target; el && el.nodeType === 1; el = el.parentElement) {
+      var tag = String(el.tagName || '').toUpperCase();
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT') return false;
+      if (el.classList && el.classList.contains('ga-radio-value')) return false;
+      if (el.getAttribute && el.getAttribute('data-radio-value') != null) return false;
+      if (el.classList && el.classList.contains('telemetry-box')) break;
+    }
+    return true;
+  }
+
+  function toggleInfoBoxMinimized(node) {
+    var minimized = !node.classList.contains('ga-info-min');
+    node.classList.toggle('ga-info-min', minimized);
+    if (infoBoxState[node.id]) {
+      infoBoxState[node.id].min = minimized;
+      saveInfoBoxState();
+    }
+    if (window.GAEfbFloatingLayout && typeof window.GAEfbFloatingLayout.refresh === 'function') window.GAEfbFloatingLayout.refresh();
+  }
+
+  function tagInfoBoxParts(node) {
+    function addClass(el, name) { if (el && el.classList) el.classList.add(name); }
+    if (node.id === 'liveTelemetryBox') {
+      Array.prototype.forEach.call(node.children, function (row) {
+        if (row.querySelector('#teleVS')) addClass(row, 'ga-ib-vs');
+        addClass(row.firstElementChild, 'ga-ib-label');
+      });
+      return;
+    }
+    if (node.id === 'liveCurrentBox') {
+      addClass(node.firstElementChild, 'ga-ib-head');
+      var freq = byId('currentFreqValue');
+      if (freq && freq.parentElement) addClass(freq.parentElement.firstElementChild, 'ga-ib-label');
+      return;
+    }
+    if (node.id === 'liveNextWpBox') {
+      var head = node.firstElementChild;
+      addClass(head && head.firstElementChild, 'ga-ib-head');
+      ['nextWpCourse', 'nextWpDist'].forEach(function (id) {
+        var value = byId(id);
+        var row = value;
+        while (row && row.parentElement && row.parentElement !== node) row = row.parentElement;
+        if (row) addClass(row.firstElementChild, 'ga-ib-label');
+      });
+    }
+  }
+
   function bindInfoBoxDrag(node) {
     if (!node || node.getAttribute('data-ga-drag-bound') === '1') return;
     node.setAttribute('data-ga-drag-bound', '1');
     var saved = infoBoxState[node.id];
+    tagInfoBoxParts(node);
+    if (saved && saved.min) node.classList.add('ga-info-min');
     if (saved && saved.top && saved.left) {
       node.style.top = saved.top;
       node.style.left = saved.left;
@@ -950,6 +1001,8 @@
       node.classList.add('tele-dragged');
     }
     var dragging = false;
+    var moved = false;
+    var toggleCandidate = false;
     var startX = 0;
     var startY = 0;
     var startTop = 0;
@@ -966,6 +1019,8 @@
       if (event.preventDefault) event.preventDefault();
       if (event.stopPropagation) event.stopPropagation();
       dragging = true;
+      moved = false;
+      toggleCandidate = infoBoxToggleTarget(event.target);
       startX = point.x;
       startY = point.y;
       startTop = node.offsetTop;
@@ -979,6 +1034,8 @@
       if (!point) return;
       if (event.preventDefault) event.preventDefault();
       if (event.stopPropagation) event.stopPropagation();
+      if (!moved && Math.abs(point.x - startX) < 4 && Math.abs(point.y - startY) < 4) return;
+      moved = true;
       var parent = node.parentElement;
       var maxLeft = Math.max(5, parent.clientWidth - node.offsetWidth - 5);
       var maxTop = Math.max(5, parent.clientHeight - node.offsetHeight - 5);
@@ -994,6 +1051,12 @@
       if (!dragging) return;
       dragging = false;
       node.classList.remove('tele-dragging');
+      if (!moved) {
+        // A plain click (no drag, not on a button or frequency) toggles the compact view.
+        if (toggleCandidate) toggleInfoBoxMinimized(node);
+        try { if (event && event.pointerId != null && node.releasePointerCapture) node.releasePointerCapture(event.pointerId); } catch (_) {}
+        return;
+      }
       if (infoBoxState[node.id]) {
         infoBoxState[node.id].top = node.style.top;
         infoBoxState[node.id].left = node.style.left;

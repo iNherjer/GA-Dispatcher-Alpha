@@ -21643,6 +21643,28 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
+// Marks headers, labels and the VS row so the compact/minimized CSS can target them
+// without changing the shared markup in index.html.
+function tagTelemetryBoxParts(el) {
+    const label = row => row && row.firstElementChild && row.firstElementChild.classList.add('ga-ib-label');
+    if (el.id === 'liveTelemetryBox') {
+        Array.from(el.children).forEach(row => {
+            if (row.querySelector('#teleVS')) row.classList.add('ga-ib-vs');
+            label(row);
+        });
+    } else if (el.id === 'liveCurrentBox') {
+        el.firstElementChild?.classList.add('ga-ib-head');
+        label(document.getElementById('currentFreqValue')?.parentElement);
+    } else if (el.id === 'liveNextWpBox') {
+        el.firstElementChild?.firstElementChild?.classList.add('ga-ib-head');
+        ['nextWpCourse', 'nextWpDist'].forEach(id => {
+            let row = document.getElementById(id);
+            while (row && row.parentElement && row.parentElement !== el) row = row.parentElement;
+            label(row);
+        });
+    }
+}
+
 function initTelemetryBoxDrag(el, storageKey) {
     if (!el) return;
 
@@ -21686,14 +21708,19 @@ function initTelemetryBoxDrag(el, storageKey) {
     }
 
     restorePosition();
+    tagTelemetryBoxParts(el);
+    const minKey = storageKey + '_min';
+    if (localStorage.getItem(minKey) === '1') el.classList.add('ga-info-min');
 
-    let dragging = false, startX, startY, startTop, startLeft;
+    let dragging = false, moved = false, toggleCandidate = false, startX, startY, startTop, startLeft;
 
     el.addEventListener('pointerdown', e => {
         if (e.target.closest('button')) return;
         e.stopPropagation();
         el.setPointerCapture(e.pointerId);
         dragging = true;
+        moved = false;
+        toggleCandidate = !e.target.closest('a, input, select, .ga-radio-value, [data-radio-value]');
         el.classList.add('tele-dragging');
         startX = e.clientX;
         startY = e.clientY;
@@ -21704,6 +21731,8 @@ function initTelemetryBoxDrag(el, storageKey) {
     el.addEventListener('pointermove', e => {
         if (!dragging) return;
         e.stopPropagation();
+        if (!moved && Math.abs(e.clientX - startX) < 4 && Math.abs(e.clientY - startY) < 4) return;
+        moved = true;
         const parent = el.parentElement;
         const maxLeft = parent.offsetWidth - el.offsetWidth - 5;
         const maxTop = parent.offsetHeight - el.offsetHeight - 5;
@@ -21718,6 +21747,14 @@ function initTelemetryBoxDrag(el, storageKey) {
         dragging = false;
         el.classList.remove('tele-dragging');
         el.releasePointerCapture(e.pointerId);
+        if (!moved) {
+            // A plain click (no drag, not on a button or frequency) toggles the compact view.
+            if (toggleCandidate) {
+                const minimized = el.classList.toggle('ga-info-min');
+                try { localStorage.setItem(minKey, minimized ? '1' : '0'); } catch (_) {}
+            }
+            return;
+        }
         savePosition();
     });
 

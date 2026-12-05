@@ -27,6 +27,15 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-05 · EFB: Infofenster kompakter und per Klick minimierbar
+- **Artefakt:** Tracker-EXE (nächste Version nach v676; EFB-Host und EFB-Styles kommen mit dem Tracker).
+- **Dateien:** `tracker-efb-kartentisch-host.js`, `tracker-efb-kartentisch-host.css`, `efb-web-assets/styles.css`.
+- **Was:** GS/VS/ALT, AKTUELL und NEXT LEG mit kleinerer Schrift und engeren Zeilen (Flugplatz-Block im
+  NEXT LEG 12 statt 18 px). Klick ins Fenster (nicht auf Knopf/Frequenz, nicht beim Ziehen) minimiert:
+  NEXT LEG nur Wegpunktname, AKTUELL nur Position, Telemetrie nur GS + Höhe; erneuter Klick vergrößert.
+  Zustand bleibt gespeichert. Web ist schon live (v2616).
+- **Doku beim Release:** in die Tracker-Release-Doku übernehmen.
+
 ### 2026-12-05 · Böen: Sprung im Grundwind ist keine Böe
 - **Artefakt:** Tracker-EXE (nächste Version nach v676).
 - **Dateien:** `tracker-turbulence-gust-core.js` (+ Test).

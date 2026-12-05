@@ -1905,3 +1905,76 @@ body.ga-efb-tracker-host .map-search-code { margin-right: 8px; }
 body.ga-efb-tracker-host .map-search-code:empty { display: none; }
 body.ga-efb-tracker-host .map-search-meta { display: block; }
 body.ga-efb-tracker-host .map-search-highlight-ring { top:0; right:0; bottom:0; left:0; box-shadow:none; }
+
+/* Compact live info boxes (GS/VS/ALT, AKTUELL, NEXT LEG): smaller type and
+   tighter rows without dropping content. A click into a box (not on a button
+   or a frequency) toggles .ga-info-min, which keeps only the essential line. */
+body.ga-efb-tracker-host #liveTelemetryBox,
+body.ga-efb-tracker-host #liveCurrentBox,
+body.ga-efb-tracker-host #liveNextWpBox {
+  padding: 4px 7px !important;
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+  border-radius: 7px;
+  border-width: 1px;
+}
+body.ga-efb-tracker-host #liveTelemetryBox { min-width: 0 !important; }
+body.ga-efb-tracker-host #liveCurrentBox { width: 128px !important; min-width: 0 !important; }
+body.ga-efb-tracker-host #liveNextWpBox { width: 118px !important; min-width: 0 !important; }
+body.ga-efb-tracker-host #liveTelemetryBox > div { gap: 6px !important; margin-bottom: 0 !important; }
+body.ga-efb-tracker-host #liveCurrentBox > div,
+body.ga-efb-tracker-host #liveNextWpBox > div { gap: 6px !important; margin-bottom: 1px !important; }
+body.ga-efb-tracker-host #liveTelemetryBox .tele-val,
+body.ga-efb-tracker-host #liveCurrentBox .tele-val,
+body.ga-efb-tracker-host #liveNextWpBox .tele-val {
+  font-size: 12px !important;
+  letter-spacing: 0.2px !important;
+}
+body.ga-efb-tracker-host #liveTelemetryBox .tele-unit,
+body.ga-efb-tracker-host #liveNextWpBox .tele-unit {
+  font-size: 9px !important;
+  margin-left: 2px !important;
+}
+body.ga-efb-tracker-host .ga-ib-head,
+body.ga-efb-tracker-host .ga-ib-label { font-size: 9px !important; }
+body.ga-efb-tracker-host #nextWpName > div { font-size: 10px !important; }
+body.ga-efb-tracker-host #currentFreqSource { font-size: 9px !important; min-height: 0 !important; }
+body.ga-efb-tracker-host #liveNextWpBox .next-leg-nav-btn {
+  width: 15px; height: 15px; line-height: 13px; font-size: 9px;
+}
+body.ga-efb-tracker-host #liveNextWpBox.has-airport-details { width: 184px !important; }
+body.ga-efb-tracker-host #nextWpAirportDetails .route-tool-nearest-details {
+  font-size: 12px !important;
+  line-height: 1.25 !important;
+  margin: 2px 0 3px !important;
+  gap: 2px 8px !important;
+}
+body.ga-efb-tracker-host #nextWpAirportDetails .route-tool-nearest-runways { flex-basis: 70px; gap: 2px; }
+body.ga-efb-tracker-host #nextWpAirportDetails .route-tool-nearest-frequencies { flex-basis: 90px; }
+body.ga-efb-tracker-host #nextWpAirportDetails .route-tool-nearest-frequency { min-height: 18px !important; }
+
+/* Minimized: only the essential line stays visible. */
+body.ga-efb-tracker-host #liveTelemetryBox.ga-info-min,
+body.ga-efb-tracker-host #liveCurrentBox.ga-info-min,
+body.ga-efb-tracker-host #liveNextWpBox.ga-info-min {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 170px;
+  padding: 3px 7px !important;
+}
+body.ga-efb-tracker-host #liveTelemetryBox.ga-info-min > div {
+  display: inline-block !important;
+  margin: 0 6px 0 0 !important;
+  white-space: nowrap;
+}
+body.ga-efb-tracker-host #liveTelemetryBox.ga-info-min > div.ga-ib-vs,
+body.ga-efb-tracker-host #liveTelemetryBox.ga-info-min .ga-ib-label { display: none !important; }
+body.ga-efb-tracker-host #liveCurrentBox.ga-info-min > *,
+body.ga-efb-tracker-host #liveNextWpBox.ga-info-min > * { display: none !important; }
+body.ga-efb-tracker-host #liveCurrentBox.ga-info-min > #currentPosRef,
+body.ga-efb-tracker-host #liveNextWpBox.ga-info-min > #nextWpName {
+  display: block !important;
+  margin: 0 !important;
+}
+body.ga-efb-tracker-host #liveNextWpBox.ga-info-min #nextWpName > div { display: none !important; }
+body.ga-efb-tracker-host #liveTelemetryBox.ga-info-min.ga-telemetry-stale::after { display: none; }
