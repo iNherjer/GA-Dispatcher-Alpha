@@ -16,3 +16,7 @@ Desktop-Meldung zum Schweigen wartet weiter in der Release-Warteschlange).
 - „Luftraum beobachten“ antwortet ohne Richtungsangabe, die spätere Sichtung nennt die Uhrzeit.
 
 ## Artefakt
+
+- [Tracker v680 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v680) aus Commit `1e131aa59`.
+  Windows-x64-EXE mit 177306539 Bytes, SHA-256 `61cda36dc4eff48ea79d036371e3b65c7ab66796f1beb846fedaa4ca3ee5631c`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal. Tests: 1931 bestanden, 2 übersprungen.
