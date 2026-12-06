@@ -20,3 +20,7 @@ Desktop-Meldung zum Schweigen wartet weiter in der Release-Warteschlange).
 - Prüfprotokoll Abschnitt I (`docs/Intercom Pruefprotokoll.md`).
 
 ## Artefakt
+
+- [Tracker v681 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v681) aus Commit `bd0b3d354`.
+  Windows-x64-EXE mit 177320494 Bytes, SHA-256 `39410275227b5df415abc32171f8215f5ba6e06e2bf8f530da838d8c384f3817`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal. Tests: 1714 + 225 bestanden, 2 übersprungen.
