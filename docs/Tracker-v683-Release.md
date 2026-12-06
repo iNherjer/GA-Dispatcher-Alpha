@@ -24,4 +24,7 @@ Der Tracker liefert EFB-Webassets mit Revision 68301. Dazu Desktop 1.7.7 (Tarifw
 
 ## Artefakt
 
-- Wird nach Build und Download-Prüfung ergänzt.
+- [Tracker v683 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v683) aus Commit `5481f9e59`.
+  Windows-x64-EXE mit 177329786 Bytes, SHA-256 `79a012ba7de88e61e0b6d22c134af5d5690a5ca6ca1a8444f3774cc041eef599`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal. Tests: 1721 + 225 bestanden, 2 übersprungen.
+  Live gegen Gemini geprüft: bezahlt 3.8 Flash 1,4 s, kostenlos Flash-Lite 0,4 s (Antwort), Erkennung 1,8 s / 0,9 s.

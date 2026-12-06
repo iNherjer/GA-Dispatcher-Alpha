@@ -15,4 +15,7 @@ Gehört zu Tracker v683.
 
 ## Artefakt
 
-- Wird nach Build und Download-Prüfung ergänzt.
+- NSIS-Installer für Windows x64 aus Commit `5481f9e59`, 100378349 Bytes,
+  SHA-256 `f29cbbf953ed561c361d16808dc65929e0cadf43ebec38de3aac9b4110a4809a`.
+- Öffentlicher Download bytegenau geprüft; über `latest.yml` für alle (wie 1.7.6). Desktop-Tests 169 bestanden.
+  Oberfläche per Electron-Vorschau geprüft (Auswahl, Umstellen, Meldung; kein Windows-Test). Rückfall: `latest.yml`/`alpha.yml` auf 1.7.6.
