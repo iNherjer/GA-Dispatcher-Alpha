@@ -16,27 +16,35 @@ function wav(ms,rate=16000){
 }
 const menu=['pax_eta','pax_wellbeing','pax_cargo','pax_weather','pax_flight_mood','pax_destination_plans','training_repeat_instruction','fire_position','poi_report_found'];
 
-test('speech maps short clear questions to the menu, the rest to the free question',()=>{
- const view={allowedActions:menu,freeQuestion:true};
+test('with the free question everything goes to the passenger freely, only repeat stays fixed (Variante B, 06.12.2026)',()=>{
+ const view={allowedActions:[...menu,'pax_watch_airspace'],freeQuestion:true};
+ const match=text=>speechCore.match(text,view);
+ for(const text of ['Wie lange noch?','Alles gut bei dir?','Ist die Ladung noch okay?','Was sagst du zum Wetter?','Halt bitte das Gepäck im Blick',
+   'Beobachte mal den Luftraum','Meinst du, wir kommen unter den Wolken durch?','Warst du schon mal in Freiburg?']) {
+  assert.equal(match(text).intent,'pax_free_question',text);
+  assert.deepEqual(match(text).payload,{text},text);
+ }
+ assert.equal(match('Kannst du das nochmal wiederholen?').intent,'training_repeat_instruction');
+ assert.equal(match('Was ist das für eine Autobahn links, wie lange noch?').matchedBy,'landscape');
+ assert.equal(match('Wie geht es dir?').matchedBy,'free');
+});
+
+test('without the free question short clear questions still reach the menu',()=>{
+ const view={allowedActions:[...menu,'pax_watch_airspace'],freeQuestion:false};
  const id=text=>speechCore.match(text,view).intent;
  assert.equal(id('Wie lange noch?'),'pax_eta');
  assert.equal(id('Hey, wann sind wir da?'),'pax_eta');
  assert.equal(id('How long until we get there?'),'pax_eta');
  assert.equal(id('Wie geht es dir?'),'pax_wellbeing');
- assert.equal(id('Alles gut bei dir?'),'pax_wellbeing');
  assert.equal(id('Ist die Ladung noch okay?'),'pax_cargo');
  assert.equal(id('Was sagst du zum Wetter?'),'pax_weather');
  assert.equal(id('Gefällt dir der Flug?'),'pax_flight_mood');
  assert.equal(id('Was hast du am Ziel vor?'),'pax_destination_plans');
  assert.equal(id('Kannst du das nochmal wiederholen?'),'training_repeat_instruction');
- assert.equal(id('Warst du schon mal in Freiburg?'),'pax_free_question');
- // Pax-Ausguck (05.12.2026)
  for(const text of ['Halt mal die Augen offen','Halte bitte Ausschau nach Verkehr','Schau mal nach anderen Flugzeugen',
    'Beobachte mal den Luftraum','Sag Bescheid, wenn du ein Flugzeug siehst','Keep an eye out for traffic','Watch for traffic'])
-  assert.equal(speechCore.match(text,{allowedActions:[...menu,'pax_watch_airspace'],freeQuestion:true}).intent,'pax_watch_airspace',text);
- assert.deepEqual(speechCore.match('Was ist das für eine Autobahn links?',view).payload,{text:'Was ist das für eine Autobahn links?'});
- assert.equal(speechCore.match('Was ist das für eine Autobahn links, wie lange noch?',view).matchedBy,'landscape');
- assert.equal(id('Ich finde das Wetter heute wirklich ganz besonders schön und frage mich ob du das auch so siehst'),'pax_free_question','long sentences are answered freely');
+  assert.equal(id(text),'pax_watch_airspace',text);
+ assert.equal(id('Warst du schon mal in Freiburg?'),null);
 });
 
 test('speech never triggers mission commands and respects the offered menu',()=>{
@@ -62,21 +70,24 @@ test('pax speech transcribes, maps and submits like a button press',async()=>{
   getActiveRun:()=>({missionId:'m1',runId:'r1',revision:7}),getExecutionView:()=>view,getLanguage:()=>'en',
   submitIntent:async request=>{submitted.push(request);return {ok:true};},log:line=>logs.push(line)});
  const ok=await speech.handle(wav(1200));
- assert.deepEqual({ok:ok.ok,intent:ok.intent,transcript:ok.transcript},{ok:true,intent:'pax_eta',transcript:'Wie lange noch?'});
+ assert.deepEqual({ok:ok.ok,intent:ok.intent,transcript:ok.transcript},{ok:true,intent:'pax_free_question',transcript:'Wie lange noch?'});
  assert.equal(submitted[0].missionId,'m1');assert.equal(submitted[0].runId,'r1');assert.equal(submitted[0].expectedRevision,7);
  assert.match(submitted[0].commandId,/^pax-speech-/);
- assert.match(logs[0],/PAX_SPEECH status=ok intent=pax_eta by=catalog/);
+ assert.match(logs[0],/PAX_SPEECH status=ok intent=pax_free_question by=free/);
+ view={allowedActions:['pax_eta','pax_wellbeing'],paxFreeQuestion:false};
+ assert.equal((await speech.handle(wav(1200))).intent,'pax_eta','without the free question the menu still answers');
+ view={allowedActions:['pax_eta','pax_wellbeing'],paxFreeQuestion:true};
  assert.doesNotMatch(logs.join('\n'),/Wie lange/,'the log never contains what the pilot said');
  heardText='Warst du schon mal hier?';
  assert.equal((await speech.handle(wav(1200))).intent,'pax_free_question');
- assert.deepEqual(submitted[1].payload,{text:'Warst du schon mal hier?'});
+ assert.deepEqual(submitted[2].payload,{text:'Warst du schon mal hier?'});
  heardText='';
  assert.equal((await speech.handle(wav(1200))).error,'nothing_heard');
  assert.equal((await speech.handle(wav(100))).error,'audio_too_short');
  assert.equal((await speech.handle(Buffer.from('x'.repeat(5000)))).error,'audio_invalid');
  view={allowedActions:[],paxFreeQuestion:false};
  assert.equal((await speech.handle(wav(1200))).error,'pax_not_available');
- assert.equal(submitted.length,2);
+ assert.equal(submitted.length,3);
 });
 
 test('pax speech handles one recording at a time and reports rejected intents',async()=>{
@@ -139,7 +150,7 @@ test('microphone test only recognises and previews the mapping, never submits, w
   getActiveRun:()=>null,getExecutionView:()=>({allowedActions:[],paxFreeQuestion:false}),submitIntent:async r=>{submitted.push(r);return {ok:true};}});
  const result=await speech.handle(wav(1000),{test:true});
  assert.equal(result.ok,true);assert.equal(result.test,true);assert.equal(result.transcript,'Wie lange noch?');
- assert.equal(result.intent,'pax_eta','without a mission the test previews where the question would go in flight');assert.equal(result.preview,true);
+ assert.equal(result.intent,'pax_free_question','without a mission the test previews where the question would go in flight');assert.equal(result.preview,true);
  assert.equal(submitted.length,0);
  const inFlight=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Wie lange noch?'})},
   getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:['pax_eta']}),submitIntent:async r=>{submitted.push(r);return {ok:true};}});

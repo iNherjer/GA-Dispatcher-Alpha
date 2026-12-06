@@ -165,4 +165,4 @@ Reagiere aus Passagier-/Rollenperspektive auf das aktuelle Wetter. Ist es ruhig 
  ({pax_wellbeing:paxAptWellbeingReport,pax_cargo:paxCargoConditionReport,pax_weather:paxWeatherReactionReport})[action]();
  return result;
 }
-module.exports={available,render};
+module.exports={available,render,weatherReactionLine:_missionWeatherReactionLine,cargoConditionLines:_cargoConditionLines};

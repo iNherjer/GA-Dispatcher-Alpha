@@ -37,6 +37,10 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-06 · Intercom Variante B – Tracker v681 Alpha
+- Ausgeliefert mit Tracker v681 Alpha (EFB-Assets 68101), Doku `docs/Tracker-v681-Release.md`:
+  gesprochene Sätze frei mit Datenpaketen, Aktion aus der Antwort, Blick des Pax (Web v2623).
+
 ### 2026-12-06 · Pax-Ausguck ohne Sichtfeld-Ansage – Tracker v680 Alpha
 - Ausgeliefert mit Tracker v680 Alpha (EFB-Assets 68001), Doku `docs/Tracker-v680-Release.md`:
   Bestätigung zu „Luftraum beobachten“ nennt keinen Blickbereich mehr, Sichtfeld nur intern (Web v2622).

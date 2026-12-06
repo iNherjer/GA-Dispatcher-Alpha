@@ -457,6 +457,38 @@ Korrekturen gebaut 2026-12-04, ausgeliefert als Tracker v673 Alpha + Desktop 1.7
 - **Logs:** `PAX_TRAFFIC watch=on minutes=10`, `PAX_TRAFFIC sighting clock= rel= nm= alt= watching= ok=`.
 - **Pruefung:** `docs/Intercom Pruefprotokoll.md`, Abschnitt H.
 
+## Intercom Variante B: die KI ordnet selbst zu (User 2026-12-06)
+
+**Befund Feldtest 05.12.:** Gesprochene Saetze mit Stichwoertern („Wolken“, „alles gut“) gingen auf feste
+Menuefragen. Die feste Frage kennt den Wortlaut nicht, der Pax antwortete am Thema vorbei.
+Wetter, Befinden und Ladung brauchen ohnehin einen KI-Abruf; nur vier Menuefragen haben vorbereitete Antworten.
+
+**Umsetzung:**
+- `mission-pax-speech-core.js`: Ist die freie Frage moeglich, geht jeder Satz frei an den Pax. Fest bleibt nur
+  „Anweisung wiederholen“ (wortgetreu, ohne KI). Ohne freie Frage gelten die alten Regeln als Rueckfall.
+  Die Menueknoepfe bleiben feste Fragen mit vorbereiteten Saetzen.
+- `mission-pax-data-pools-core.js` (neu): Datenzeilen wie bei den festen Fragen – Befinden seit Start
+  (Ereignisse, max G, Querlage, Sinken), Ladung je Gegenstand inkl. fehlender Pflichtladung, spuerbares Wetter,
+  dazu der Blick des Pax auf den Verkehr. Leere Pakete fallen weg.
+  Nutzt die Helfer aus `mission-pax-query-core.js` (Export von Hand ergaenzt: der Generator
+  `tools/generate-mission-pax-query-core.mjs` liegt hinter der Datei zurueck und wuerde Korrekturen zurueckdrehen).
+- Freie Frage (`renderFreeQuestion`): Block „ZUSATZDATEN … nutze daraus nur, was zur Aeusserung passt“, dazu
+  erlaubte Aktionen als Schlusszeile `[AKTION: watch_airspace]` (`PAX_ACTIONS`). Nie Missionsbefehle.
+  Der Voice-Dienst trennt die Zeile vor dem Sprechen ab (`splitPaxActions`, immer, auch ohne erlaubte Aktion);
+  die Aktion geht ueber `voiceOutcome.paxActions` in `state.voice.paxConversation[].actions`, der Adapter
+  schaltet den Ausguck einmal je Antwort scharf (`PAX_TRAFFIC watch=on minutes=10 by=free`).
+- Ausguck-Blick (`glance` im Spotter): bei jeder freien Frage schaut der Pax hinaus; je Kontakt im Sichtfeld wird
+  wie beim Beobachten 6 s gewuerfelt, er kann also etwas uebersehen. Schon gemeldete oder gewarnte Kontakte kennt
+  er sicher. Der Blick aendert nichts am spaeteren Melden. Das Sichtfeld steht nie im Prompt. Log `PAX_TRAFFIC glance=…`.
+- Wiederholungen: Schlussanweisung „oft reicht ein Satz, hoechstens 2; geh zuerst auf das ein, was der Pilot sagt;
+  dein Anliegen darf ab und zu anklingen“. Probelauf mit Verlauf: Anlass klingt weiter in 7 von 10 Antworten an
+  (vorher 8), Floskeln wie „freu mich riesig“ seltener, Antworten kuerzer. Die Dopplungen im Rollenkontext selbst
+  (z. B. persoenlicher Faden viermal) stammen aus dem Missionsbau und sind nicht angefasst.
+
+**Probelaeufe (gemini-3.8-flash, echter Kontext vom 05.12.):** 3 von 3 Bitten um Ausschau erkannt, auch
+„Kannst du den Verkehr im Blick behalten?“; „Halt bitte das Gepaeck im Blick“ loest nichts aus. Zusatzdaten nur
+bei passender Frage, keine Zahlen. Etwa 250 Token mehr je Frage.
+
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 
 Ziel: Gespraech jenseits der Absichten, Pax antwortet frei in seiner Rolle

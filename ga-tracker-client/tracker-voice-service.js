@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const boardingVoiceCore = require('../mission-boarding-voice-core.js');
+const paxIntentCore = require('../mission-pax-intent-core.js');
 const warningCore = require('../navigation-warning-core.js');
 const { normalizeMissionVoiceScope } = require('./tracker-mission-voice-scope.js');
 const outputLanguage = require('../mission-output-language.js');
@@ -64,6 +65,8 @@ function normalizeVoiceRequest(value = {}) {
     ? value.textModels
     : {};
   const paxMenuRequest = value.paxMenuRequest === true;
+  const paxActions = (Array.isArray(value.paxActions) ? value.paxActions : [])
+    .map(id => String(id || '').trim()).filter(id => paxIntentCore.PAX_ACTIONS[id]).slice(0, 4);
   const requestedKind = String(value.kind || '').trim().toLowerCase();
   const kind = ['poi', 'boarding', 'farewell', 'approach', 'cargo', 'comfort', 'wrong_start', 'off_destination', 'landing_roll', 'cargo_event', 'route_story', 'bush_story', 'weather_preset', 'time_shift', 'pax_distress', 'cargo_distress', 'premature_taxi'].includes(requestedKind) ? requestedKind : 'direct';
   const taskDomain = String(value.taskDomain || normalizedSpeaker.taskDomain || '').trim().toLowerCase().slice(0, 120);
@@ -109,6 +112,7 @@ function normalizeVoiceRequest(value = {}) {
     fallbackText,
     kind,
     paxMenuRequest,
+    paxActions,
     deferPlayback: value.deferPlayback === true,
     synthesizeAudio: kind !== 'cargo' && value.synthesizeAudio !== false,
     taskDomain,
@@ -303,6 +307,14 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote }) {
         : await generateGeminiText({ apiKey, request, fetchRemote });
     } catch (_) {}
   }
+  // Intercom Variante B: Aktionszeile [AKTION: …] abtrennen, bevor gesprochen wird. Immer entfernen,
+  // auch ohne erlaubte Aktion, damit nie eine Steuerzeile vorgelesen wird.
+  let paxActions = [];
+  if (generated.generatedText && /\[\s*(?:AKTION|ACTION)\s*:/i.test(generated.generatedText)) {
+    const split = paxIntentCore.splitPaxActions(generated.generatedText, request.paxActions);
+    generated = { ...generated, generatedText: split.text };
+    paxActions = split.actions;
+  }
   const text = request.kind === 'boarding'
     ? boardingVoiceCore.finalizeBoardingText({
       generatedText: generated.generatedText,
@@ -316,7 +328,7 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote }) {
     const translated = await translateFixedLine({ provider, apiKey, request, fetchRemote, line: text });
     if (translated) return translated;
   }
-  return { text, textModel: generated.textModel };
+  return { text, textModel: generated.textModel, ...(paxActions.length ? { paxActions } : {}) };
 }
 
 async function synthesizeOpenAi({ apiKey, request, fetchRemote }) {
@@ -550,6 +562,7 @@ function createTrackerVoiceService(options = {}) {
       textModel: record.textModel || '',
       voiceName: record.voiceName || '',
       text: record.text || '',
+      ...(Array.isArray(record.paxActions) && record.paxActions.length ? { paxActions: [...record.paxActions] } : {}),
       speaker: { ...record.speaker },
       cue: {
         id: record.cue?.id || 'none',
@@ -799,6 +812,7 @@ function createTrackerVoiceService(options = {}) {
       request = { ...request, text: resolvedText.text };
       record.text = resolvedText.text;
       record.textModel = resolvedText.textModel;
+      if (Array.isArray(resolvedText.paxActions) && resolvedText.paxActions.length) record.paxActions = resolvedText.paxActions;
       // Spoken text in the log (shortened), so passenger remarks can be checked against
       // SIM_WEATHER lines of the same minute (diagnostics, 26.11.2026).
       if (record.text) log(`VOICE_TEXT effectId=${record.effectId} kind=${request.kind || '-'} chars=${String(record.text).length} text="${String(record.text).replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, 300)}"`);
@@ -918,6 +932,7 @@ function createTrackerVoiceService(options = {}) {
         fallbackText: request.fallbackText,
         kind: request.kind,
         ...(request.paxMenuRequest ? { paxMenuRequest: true } : {}),
+        ...(request.paxActions.length ? { paxActions: request.paxActions } : {}),
         synthesizeAudio: request.synthesizeAudio,
         taskDomain: request.taskDomain,
         staticClipKey: request.staticClipKey,

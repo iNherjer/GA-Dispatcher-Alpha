@@ -1577,6 +1577,62 @@ test('pax lookout: watch request, then the pax reports traffic in his field of v
   runtime.detachSimulator();
 });
 
+test('intercom Variante B: free question gets data pools and the pax glance, the AI-chosen watch action switches the lookout on', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [], requests = [];
+  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
+    playBoardingVoice: request => { requests.push(request.effect.payload);
+      const free = request.effect.payload.action === 'pax_free_question';
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: request.effect.payload.kind || 'boarding',
+        text: free ? 'Klar, ich schau mit.' : 'Ok.', status: 'ok', playback: 'completed',
+        ...(free && (request.effect.payload.paxActions || []).includes('watch_airspace') ? { paxActions: ['watch_airspace'] } : {}) } }; } });
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `varb-${++seq}`, intent });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  const right = { id: 'D-EABC', lat: 48.2 + Math.cos(Math.PI / 3) / 60, lon: 8.3 + Math.sin(Math.PI / 3) / (60 * Math.cos(48.2 * Math.PI / 180)), alt: 3500, gnd: false };
+  const tick = async (offset, contacts) => {
+    runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, hdg: 0, onGround: false, altFt: 3000, gsKts: 90, aglFt: 2000,
+      gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 0, paxTraffic: { contacts, alerting: [] } });
+    for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  // Pax ist gerade beschaeftigt (eigene Meldung gesperrt), damit nur der Blick auf Frage zaehlt.
+  await tick(100000, []); await tick(101000, [right]);
+  for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.allowedActions.includes('pax_weather'); i++) await new Promise(resolve => setImmediate(resolve));
+  const run = manager.getActiveRun();
+  const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: 'free-watch',
+    intent: 'pax_free_question', payload: { text: 'Behalt mal den Verkehr im Auge' } });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  await new Promise(resolve => setImmediate(resolve));
+  const cue = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
+  assert.deepEqual(cue.payload.paxActions, ['watch_airspace']);
+  assert.ok(cue.payload.prompt, 'prompt built');
+  {
+    assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden seit Start/);
+    assert.match(cue.payload.prompt, /Verkehr: Du hast gerade hinausgeschaut und siehst ein Flugzeug auf 2 Uhr, hoeher als ihr, ziemlich nah/);
+    assert.match(cue.payload.prompt, /\[AKTION: watch_airspace\]/);
+    assert.doesNotMatch(cue.payload.prompt, /vorne und rechts/, 'the field of view stays internal');
+  }
+  assert.ok(logs.some(line => /PAX_TRAFFIC glance=looked seen=2h\/higher/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
+  for (let i = 0; i < 20 && !logs.some(line => /PAX_TRAFFIC watch=on minutes=10 by=free/.test(line)); i++) await tick(102000 + i * 1000, []);
+  assert.ok(logs.some(line => /PAX_TRAFFIC watch=on minutes=10 by=free/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
+  assert.deepEqual(manager.getExecutionSnapshot().state.voice.paxConversation.at(-1).actions, ['watch_airspace']);
+  assert.equal(logs.filter(line => /watch=on minutes=10 by=free/.test(line)).length, 1, 'applied once');
+  runtime.detachSimulator();
+});
+
 test('accepted reset survives revision advance during simulator cleanup', async t => {
   const manager = committedManager(t);
   const run = manager.getActiveRun();

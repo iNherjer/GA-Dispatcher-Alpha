@@ -1,6 +1,7 @@
 const bushPickupVoiceCore = require('../mission-bush-pickup-voice-core.js');
 const bushTaskCore = require('../mission-bush-task-core.js');
 const paxQueryCore = require('../mission-pax-query-core.js');
+const paxDataPoolsCore = require('../mission-pax-data-pools-core.js');
 const paxIntentCore = require('../mission-pax-intent-core.js');
 const paxLandscapeCore = require('../mission-pax-landscape-core.js');
 const { createPaxGuard } = require('./tracker-pax-guard-core.js');
@@ -906,9 +907,23 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       }
       const current = authorityManager.getExecutionSnapshot();
       if (!current || current.runId !== snapshot.runId) return errorResult('mission_run_conflict');
+      // Intercom Variante B: alle Datenpakete und der Blick des Pax; die KI waehlt, was passt.
+      const manifestItems = current.state?.manifest?.items || [];
+      const traffic = observations.paxTrafficLatest?.runId === snapshot.runId && now() - observations.paxTrafficLatest.at <= 10000
+        ? observations.paxTrafficLatest : null;
+      const glance = traffic ? trafficSpotter.glance({ runId: snapshot.runId, contacts: traffic.contacts,
+        own: { lat: telemetry.lat, lon: telemetry.lon, altFt: telemetry.altFt, hdg: telemetry.hdg, onGround: telemetry.onGround,
+          inCloud: telemetry.inCloud, visKm: telemetry.visKm } }) : null;
+      let pools = [];
+      try {
+        pools = paxDataPoolsCore.build({ context, flightData: telemetry, comfortState: observations.comfort?.state, manifestItems, glance,
+          missingRequired: manifestItems.filter(item => item.required && !['loaded', 'unloaded', 'dropped'].includes(item.status)).map(item => item.storyName || item.label || item.id) });
+      } catch (error) { log(`PAX_POOLS error=${cleanString(error?.message, 120)}`); }
+      const paxActions = paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : [];
       const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
         comfortSummary: observations.comfort?.summary || null, recentQuestions: recent, landscape, landscapeFeatures,
-        conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict }, flightState);
+        conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions }, flightState);
+      if (glance) log(`PAX_TRAFFIC glance=${glance.status} seen=${glance.seen.map(item => `${item.clock}h/${item.relation}/${item.distNm}`).join(',') || '-'}`);
       if (!cue) return errorResult('pax_query_not_available');
       const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
       if (result?.ok && guard.verdict === 'ok') observations.paxQuestions = { runId: snapshot.runId, list: recent.concat(question).slice(-3) };
@@ -1241,6 +1256,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     try {
       const traffic = sample.paxTraffic;
       if (!traffic || typeof traffic !== 'object' || !snapshot) return;
+      observations.paxTrafficLatest = { runId: snapshot.runId, at: observedAt, contacts: Array.isArray(traffic.contacts) ? traffic.contacts : [] };
       const telemetry = observations.latestTelemetry || {};
       const flightState = paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {});
       if (observations.paxTrafficContext?.runId !== snapshot.runId) {
@@ -1267,6 +1283,27 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       log(`PAX_TRAFFIC sighting clock=${sighting.clock} rel=${sighting.relDeg} nm=${sighting.distNm} alt=${sighting.relation} watching=${sighting.watching} ok=${result?.ok === true}`);
     } catch (error) {
       log(`PAX_TRAFFIC error=${cleanString(error?.message, 120)}`);
+    }
+  };
+
+  // Intercom Variante B: Aktionen aus freien Antworten (state.voice.paxConversation[].actions) einmal anwenden.
+  const applyPaxConversationActions = (snapshot) => {
+    try {
+      if (!snapshot?.runId) return;
+      const rows = Array.isArray(snapshot.state?.voice?.paxConversation) ? snapshot.state.voice.paxConversation : [];
+      if (observations.paxActionsHandled?.runId !== snapshot.runId) {
+        // Beim ersten Blick auf einen Lauf (auch nach Neustart) gelten alte Antworten als erledigt.
+        observations.paxActionsHandled = { runId: snapshot.runId, ids: new Set(rows.map(row => row.effectId)) };
+        return;
+      }
+      for (const row of rows) {
+        if (!row?.effectId || observations.paxActionsHandled.ids.has(row.effectId)) continue;
+        observations.paxActionsHandled.ids.add(row.effectId);
+        const actions = Array.isArray(row.actions) ? row.actions : [];
+        if (actions.includes('watch_airspace')) { trafficSpotter.watch(snapshot.runId, now()); log('PAX_TRAFFIC watch=on minutes=10 by=free'); }
+      }
+    } catch (error) {
+      log(`PAX_ACTIONS error=${cleanString(error?.message, 120)}`);
     }
   };
 
@@ -1485,6 +1522,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         phase: snapshot.state.phase
       });
     } catch (_) {}
+    applyPaxConversationActions(snapshot);
     observePaxTraffic(snapshot, sample, observedAt);
     if (recorded.status === 'reposition_reset') {
       const repositionRecord = buildSegmentRecord(recorderBefore, observedAt, observations.latestDestination);

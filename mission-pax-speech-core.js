@@ -8,8 +8,11 @@
 const intentCore = require('./mission-pax-intent-core.js');
 const landscapeCore = require('./mission-pax-landscape-core.js');
 
-// Kurze, klar gemeinte Saetze gehen auf die schnellen Menue-Antworten; laengere
-// oder unklare Saetze werden frei beantwortet.
+// Intercom Variante B (User 06.12.2026): Ist die freie Frage moeglich, geht jeder Satz frei
+// an den Pax, mit allen Daten der Menuefragen; die KI entscheidet selbst, was passt, und waehlt
+// Aktionen wie „Luftraum beobachten“ (mission-pax-intent-core PAX_ACTIONS). Stichwoerter lenken
+// nicht mehr auf feste Fragen um. Fest bleibt nur „Anweisung wiederholen“ (wortgetreu, ohne KI).
+// Ohne freie Frage gelten die Regeln unten als Rueckfall fuer kurze, klare Saetze.
 const MAX_CATALOG_WORDS = 12;
 const MIN_FREE_CHARS = 4;
 
@@ -38,14 +41,17 @@ function match(transcript, view = {}) {
   if (!text) return { intent: null, reason: 'empty' };
   const allowed = new Set(Array.isArray(view.allowedActions) ? view.allowedActions : []);
   const free = view.freeQuestion === true && text.length >= MIN_FREE_CHARS;
-  // Landschaftsfragen brauchen Karte und Lagezettel: immer frei beantworten.
-  if (free && landscapeCore.detect(text)) return { intent: intentCore.FREE_QUESTION, payload: { text }, matchedBy: 'landscape' };
+  const [repeatIntent, repeatPattern] = RULES[0];
+  if (words(text) <= MAX_CATALOG_WORDS && allowed.has(repeatIntent) && repeatPattern.test(text)) {
+    return { intent: repeatIntent, payload: {}, matchedBy: 'catalog' };
+  }
+  // Landschaftsfragen brauchen Karte und Lagezettel; die Kennung dient nur dem Log.
+  if (free) return { intent: intentCore.FREE_QUESTION, payload: { text }, matchedBy: landscapeCore.detect(text) ? 'landscape' : 'free' };
   if (words(text) <= MAX_CATALOG_WORDS) {
     for (const [intent, pattern] of RULES) {
       if (allowed.has(intent) && pattern.test(text)) return { intent, payload: {}, matchedBy: 'catalog' };
     }
   }
-  if (free) return { intent: intentCore.FREE_QUESTION, payload: { text }, matchedBy: 'free' };
   return { intent: null, reason: allowed.size ? 'no_match' : 'no_pax_menu' };
 }
 

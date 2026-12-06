@@ -1,0 +1,66 @@
+'use strict';
+// Intercom Variante B (User 06.12.2026): Die freie Frage bekommt dieselben Daten wie die
+// festen Menuefragen (Befinden, Ladung, Wetter) und den Blick des Pax auf den Verkehr.
+// Die KI entscheidet selbst, was davon zur Aeusserung des Piloten passt; Stichwoerter
+// lenken nichts mehr um. Hier entstehen nur die Datenzeilen, keine Anweisungen.
+
+const comfortCore = require('./mission-comfort-core.js');
+const queryCore = require('./mission-pax-query-core.js');
+
+const text = (value, max = 400) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
+const decimal = value => (Number.isFinite(Number(value)) ? String(Math.round(Number(value) * 100) / 100).replace('.', ',') : '?');
+
+function wellbeingPool(comfortState, context = {}) {
+  const summary = comfortCore.evaluate(comfortState || null, null, context).summary || {};
+  return `Befinden seit Start: Stimmung ${summary.mood || 'unbekannt'}; Pilot-Events ${summary.pilotEvents ?? 0}, davon schwer ${summary.pilotSevere ?? 0}; `
+    + `Wetter-Events ${summary.weatherEvents ?? 0}, davon schwer ${summary.weatherSevere ?? 0}; max G ${decimal(summary.maxG)}, `
+    + `max Querlage ${Math.round(Number(summary.maxBankDeg) || 0)} Grad, max Sinken ${Math.round(Number(summary.maxDescentFpm) || 0)} ft/min. Turbulenzen, Boeen und Regen nicht dem Piloten anlasten; harte G-Last, steile Kurven oder starker Sinkflug darfst du humorvoll bewerten.`;
+}
+
+function cargoPool(context = {}, manifestItems = [], missingRequired = [], comfortState = null) {
+  if (context.isPoi === true) return '';
+  const cargo = text(context.cargoText, 200);
+  const missing = (Array.isArray(missingRequired) ? missingRequired : []).map(name => text(name, 80)).filter(Boolean).slice(0, 3);
+  const lines = queryCore.cargoConditionLines(manifestItems);
+  if (!cargo && !lines.length && !missing.length) return '';
+  const summary = comfortCore.evaluate(comfortState || null, null, context).summary || {};
+  const condition = lines.length ? lines.map(item => `${item.name}${item.required ? ' (Pflicht)' : ''}: ${item.condition}`).join('; ') : 'keine Einzelangaben';
+  return `Ladung: ${cargo || 'siehe Zustand'}. Zustand je Gegenstand: ${condition}.`
+    + `${missing.length ? ` Nicht an Bord, obwohl Pflicht: ${missing.join(', ')}.` : ''} Cargo-Risiko bisher ${summary.cargoRiskEvents ?? 0}.`;
+}
+
+// Wind, Sicht und Temperatur stehen schon in der LAGE der freien Frage; hier nur, was spuerbar ist.
+function weatherPool(weatherLine = '') {
+  return weatherLine ? `Wetter spuerbar: ${weatherLine}. Keine Schuld beim Piloten fuer Wetter.` : '';
+}
+
+const RELATION = Object.freeze({ higher: 'hoeher als ihr', lower: 'tiefer als ihr', level: 'etwa auf eurer Hoehe', unknown: 'Hoehe unklar' });
+function distanceWords(nm) {
+  return nm < 1.2 ? 'ziemlich nah' : (nm < 3 ? 'in mittlerer Entfernung' : 'weit weg, nur ein Punkt');
+}
+
+// glance: Ergebnis von tracker-pax-traffic-spotter-core glance().
+function trafficPool(glance) {
+  if (!glance || glance.status === 'ground' || glance.status === 'unknown') return '';
+  if (glance.status === 'cloud') return 'Verkehr: Ihr seid in Wolken, draussen siehst du gerade nichts.';
+  const seen = Array.isArray(glance.seen) ? glance.seen : [];
+  if (!seen.length) return 'Verkehr: Du hast gerade hinausgeschaut und siehst kein anderes Flugzeug.';
+  return `Verkehr: Du hast gerade hinausgeschaut und siehst ${seen.map(item =>
+    `ein Flugzeug auf ${item.clock} Uhr, ${RELATION[item.relation] || RELATION.unknown}, ${distanceWords(Number(item.distNm) || 5)}`).join('; ')}.`;
+}
+
+// Alle Datenzeilen fuer die freie Frage; leere Pakete fallen weg.
+function build(input = {}) {
+  const context = input.context || {};
+  const flightData = input.flightData || {};
+  const weatherLine = text(queryCore.weatherReactionLine(flightData), 200);
+  const pools = [
+    context.hasPassenger === true && context.isPoi !== true ? wellbeingPool(input.comfortState, context) : '',
+    cargoPool(context, input.manifestItems, input.missingRequired, input.comfortState),
+    weatherPool(weatherLine),
+    trafficPool(input.glance)
+  ].filter(Boolean);
+  return pools;
+}
+
+module.exports = { build, wellbeingPool, cargoPool, weatherPool, trafficPool };

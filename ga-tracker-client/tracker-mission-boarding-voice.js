@@ -46,7 +46,8 @@ function voiceOutcome(recipe, values = {}) {
     model: cleanString(values.model, 100),
     voiceName: cleanString(values.voiceName, 80),
     playback: cleanString(values.playback, 80) || null,
-    error: cleanString(values.error, 180) || null
+    error: cleanString(values.error, 180) || null,
+    ...(Array.isArray(values.paxActions) && values.paxActions.length ? { paxActions: values.paxActions.map(id => cleanString(id, 40)).filter(Boolean).slice(0, 4) } : {})
   };
 }
 
@@ -182,7 +183,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
           payload = { ...payload, prompt: '', fallbackText: answer };
         }
       }
-      recipe = { ...recipe, ...flightContext, enabled: true, kind: payload.kind, ...(payload.kind === 'pax_query' ? { paxMenuRequest: true } : {}), prompt: payload.prompt, fallbackText: payload.fallbackText || '', label: payload.label, playCue: false,
+      recipe = { ...recipe, ...flightContext, enabled: true, kind: payload.kind, ...(payload.kind === 'pax_query' ? { paxMenuRequest: true } : {}),
+        ...(payload.kind === 'pax_query' && Array.isArray(payload.paxActions) && payload.paxActions.length ? { paxActions: payload.paxActions } : {}), prompt: payload.prompt, fallbackText: payload.fallbackText || '', label: payload.label, playCue: false,
         ...(['pax_distress', 'cargo_distress'].includes(payload.kind) && payload.ttsStyle ? { ttsStyle: String(payload.ttsStyle) } : {}) };
     }
     if (request.effect?.type === 'voice.approach') {
@@ -285,6 +287,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
         effectId,
         kind: recipe.kind || 'boarding',
         ...(recipe.paxMenuRequest === true ? { paxMenuRequest: true } : {}),
+        ...(Array.isArray(recipe.paxActions) && recipe.paxActions.length ? { paxActions: recipe.paxActions } : {}),
         prompt: recipe.prompt,
         fallbackText: recipe.fallbackText,
         taskDomain: recipe.taskDomain,
@@ -416,6 +419,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
       voiceOutcome: voiceOutcome(recipe, {
         status: ['timeout', 'no_audio_claim', 'released', 'failed', 'cancelled', 'expired'].includes(playback.status) ? 'warning' : 'ok',
         text: job.text,
+        paxActions: job.paxActions,
         speaker: job.speaker,
         provider: job.provider,
         textModel: job.textModel,

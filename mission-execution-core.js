@@ -395,8 +395,13 @@
     function normalizePaxConversation(rows) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) { return row && typeof row === 'object' && row.answer; })
             .slice(-4).map(function (row) {
-                return { effectId: text(row.effectId, 220), question: text(row.question, 240), answer: text(row.answer, 600),
+                var actions = (Array.isArray(row.actions) ? row.actions : []).map(function (id) { return text(id, 40); })
+                    .filter(function (id) { return /^[a-z_]+$/.test(id); }).slice(0, 4);
+                var normalized = { effectId: text(row.effectId, 220), question: text(row.question, 240), answer: text(row.answer, 600),
                     at: Math.max(0, integer(row.at, 0)) };
+                // Intercom Variante B: Aktionen, die die KI aus der freien Frage gewaehlt hat (z. B. watch_airspace).
+                if (actions.length) normalized.actions = actions;
+                return normalized;
             });
     }
 
@@ -1761,7 +1766,7 @@
                     return row.effectId !== acknowledgedEffectId;
                 }).concat({ effectId: acknowledgedEffectId,
                     question: object(acknowledgedEffect.payload).question || object(acknowledgedEffect.payload).label,
-                    answer: spokenOutcome.text, at: event.occurredAt }));
+                    answer: spokenOutcome.text, actions: spokenOutcome.paxActions, at: event.occurredAt }));
             }
             if(acknowledgedEffect?.type==='voice.flight' && acknowledgedEffect.payload?.kind==='bush_story' && spokenOutcome.text && spokenOutcome.playback==='completed'){
                 var chapters=Array.isArray(state.voice.bushChapters)?state.voice.bushChapters:[];

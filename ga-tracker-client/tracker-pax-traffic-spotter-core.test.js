@@ -89,3 +89,38 @@ test('not ready (pax busy or silent) means no roll and no report; a new run star
   assert.equal(spotter.watching('r2', 5000), true);
   assert.equal(spotter.watching('r2', 4000 + 11 * 60 * 1000), false);
 });
+
+test('glance on request: near traffic usually seen, far traffic often missed, reported traffic always known', () => {
+  let seed = 11;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const rate = (contact) => {
+    let hits = 0;
+    for (let i = 0; i < 400; i++) {
+      const spotter = createPaxTrafficSpotter({ random });
+      if (spotter.glance({ runId: 'r', own: OWN, contacts: [contact] }).seen.length) hits++;
+    }
+    return hits / 400;
+  };
+  const near = rate(at(0.8, 20, { id: 'n' })), far = rate(at(4.5, 20, { id: 'f' })), leftNear = rate(at(0.8, -40, { id: 'l' }));
+  assert.ok(near > 0.75, `near ${near}`);
+  assert.ok(far > 0.05 && far < 0.4, `far ${far}`);
+  assert.ok(leftNear < near, `left ${leftNear} < ${near}`);
+
+  const spotter = createPaxTrafficSpotter({ random: () => 0.999999 });
+  const a = at(1, 60, { id: 'a', alt: 3800 });
+  assert.deepEqual(spotter.glance({ runId: 'r', own: OWN, contacts: [a] }).seen, [], 'unlucky: missed');
+  const g = createPaxTrafficSpotter({ random: () => 0.999999 });
+  g.observe({ runId: 'r', t: 0, own: OWN, contacts: [a], alerting: ['a'], ready: true });
+  assert.deepEqual(g.glance({ runId: 'r', own: OWN, contacts: [a] }).seen, [{ clock: 2, relation: 'higher', distNm: 1 }], 'warned traffic is known');
+  assert.equal(g.glance({ runId: 'r', own: { ...OWN, inCloud: true }, contacts: [a] }).status, 'cloud');
+  assert.equal(g.glance({ runId: 'r', own: { ...OWN, onGround: true }, contacts: [a] }).status, 'ground');
+  assert.deepEqual(g.glance({ runId: 'r', own: OWN, contacts: [at(1, -120, { id: 'b' })] }).seen, [], 'behind left: never');
+});
+
+test('a glance changes nothing for later reports', () => {
+  const spotter = createPaxTrafficSpotter({ random: () => 0 });
+  const a = at(1, 30, { id: 'a' });
+  assert.equal(spotter.glance({ runId: 'r', own: OWN, contacts: [a] }).seen.length, 1);
+  spotter.observe({ runId: 'r', t: 0, own: OWN, contacts: [a], ready: true });
+  assert.equal(spotter.observe({ runId: 'r', t: 1000, own: OWN, contacts: [a], ready: true }).id, 'a');
+});

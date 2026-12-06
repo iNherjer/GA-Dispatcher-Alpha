@@ -81,6 +81,16 @@ Am besten mit KI-Verkehr oder einem Vereinskollegen in der Nähe.
 - [ ] **H5 Ruhe, wenn’s nicht passt:** am Boden, in Wolken, bei schlechter Sicht über Sichtweite hinaus, während der Pax schweigt (G4) → keine Meldung. Läuft gerade eine Verkehrswarnung zu dem Flugzeug, meldet der Pax es nicht noch einmal.
 - [ ] **H6 Rolle:** Laie (M2) meldet laienhaft, ohne Meilen, Fuß oder Flugzeugtyp; Flieger (M1) darf knapper und fachlicher klingen.
 
+## I · Freie Zuordnung (Variante B, ab dem nächsten Tracker)
+
+- [ ] **I1 Wortlaut zählt:** „Meinst du, wir kommen unter den Wolken durch?“ oder „Alles gut bei dir, auch mit dem Rucksack?“ → Antwort geht auf genau diese Frage ein, nicht auf eine allgemeine Wetter- oder Befindensfrage.
+- [ ] **I2 Daten nur bei Bedarf:** Plauderfragen (Ziel, Hobby, Uhrzeit) → keine G-Last, kein Ladungszustand, kein Wetterbericht in der Antwort.
+- [ ] **I3 Daten bei Bedarf:** „Wie fandest du die Kurve eben?“ nach einer steilen Kurve, „Ist der Rucksack noch ok?“ → passt zu dem, was im Flug passiert ist.
+- [ ] **I4 Ausguck in eigenen Worten:** „Behalt mal den Verkehr im Auge“, „Sag Bescheid, wenn du einen Flieger siehst“ → Log `PAX_TRAFFIC watch=on minutes=10 by=free`. „Halt bitte das Gepäck im Blick“ → kein `watch=on`.
+- [ ] **I5 Ehrlicher Blick:** „Siehst du andere Flugzeuge?“ mit Verkehr vorne/rechts → meist richtig mit Uhrzeit; manchmal übersieht er eins (gewollt). In Wolken: sieht nichts. Nie eine „[AKTION …]“-Zeile hörbar.
+- [ ] **I6 Ton:** Anlass und Vorfreude klingen noch an, aber nicht in jeder Antwort mit derselben Floskel.
+- [ ] **I7 Menüknöpfe:** Knöpfe (Wie lange noch?, Wetter …) antworten wie bisher.
+
 ## F · Logs (nach jedem Testflug mitschicken)
 
 - `TRACKER_GPS_DEFINITION_ERROR`: welche Namen? `ON ANY RUNWAY` oder `AIRCRAFT WIND Y` dürfen **nicht** dabei sein.
@@ -88,6 +98,7 @@ Am besten mit KI-Verkehr oder einem Vereinskollegen in der Nähe.
 - `INTERCOM SPEECH status=…` und `PAX_LANDSCAPE …` bei Intercom- und Landschaftsfragen.
 - `PAX_GUARD verdict=… strikes=… silentFrom=…` bei G3–G5 (ohne Wortlaut).
 - `PAX_TRAFFIC watch=on …` und `PAX_TRAFFIC sighting clock=… rel=… nm=… alt=… watching=…` bei H1–H5.
+- `PAX_SPEECH … by=free` bei jedem gesprochenen Satz, `PAX_TRAFFIC glance=looked seen=…` und `watch=on … by=free` bei I4–I5.
 
 ## Ergebnisse
 

@@ -844,3 +844,30 @@ test('generateText returns plain text for preparation work and stays off without
   const off = createTrackerVoiceService({ provider: 'gemini', apiKey: '', audioCueDirectory: false, fetchRemote: async () => { throw new Error('no'); } });
   assert.deepEqual(await off.generateText({ prompt: 'x' }), { text: '', textModel: '' });
 });
+
+test('intercom Variante B: the action line is never spoken and only permitted actions come back', async () => {
+  const spoken = [];
+  const service = createTrackerVoiceService({
+    provider: 'gemini',
+    apiKey: 'k',
+    fetchRemote: async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (/tts/.test(url)) {
+        spoken.push(body.contents[0].parts.map(part => part.text).join(' '));
+        return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { data: Buffer.from([1, 2]).toString('base64'), mimeType: 'audio/L16;rate=24000' } }] } }] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Klar, ich schau mit.\n[AKTION: watch_airspace]' }] } }] }) };
+    }
+  });
+  service.request({ effectId: 'run-9:free', kind: 'direct', paxMenuRequest: true, paxActions: ['watch_airspace', 'poi_report_found'],
+    prompt: 'Frage', speaker: { gender: 'female' } });
+  const ready = await service.wait('run-9:free');
+  assert.equal(ready.text, 'Klar, ich schau mit.');
+  assert.deepEqual(ready.paxActions, ['watch_airspace']);
+  assert.ok(spoken.length && spoken.every(text => !/AKTION/.test(text)), spoken.join('|'));
+
+  service.request({ effectId: 'run-9:other', kind: 'direct', paxMenuRequest: true, prompt: 'Frage 2', speaker: { gender: 'female' } });
+  const other = await service.wait('run-9:other');
+  assert.equal(other.text, 'Klar, ich schau mit.', 'a stray line is removed even without permitted actions');
+  assert.equal(other.paxActions, undefined);
+});

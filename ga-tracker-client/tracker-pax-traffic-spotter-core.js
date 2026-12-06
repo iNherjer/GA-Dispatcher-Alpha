@@ -9,6 +9,11 @@
 // - Bittet der Pilot ihn, den Luftraum zu beobachten, ist die Rate 10 Minuten lang dreifach.
 // - Jeder Kontakt hoechstens einmal; zwischen zwei Meldungen mindestens 60 s (beim
 //   Beobachten 30 s). Kontakte, vor denen gerade gewarnt wird, meldet er nicht nach.
+// - Fragt der Pilot im Gespraech nach Verkehr, schaut der Pax gezielt hin (glance): Fuer jeden
+//   Kontakt im Sichtfeld wird mit derselben Rate wie beim Beobachten fuer einige Sekunden
+//   gewuerfelt. Er kann also etwas uebersehen, wie ein echter Mensch. Schon gemeldete Kontakte
+//   im Sichtfeld kennt er sicher. Der Blick laeuft bei jeder freien Frage mit (die KI nutzt ihn nur,
+//   wenn die Frage passt) und veraendert deshalb nichts am spaeteren Melden.
 // Reine Berechnung; Zufall und Zeit kommen von aussen (Tests).
 
 const RANGE_NM = 5;
@@ -23,6 +28,7 @@ const WATCH_FACTOR = 3;
 const COOLDOWN_MS = 60 * 1000;
 const WATCH_COOLDOWN_MS = 30 * 1000;
 const MAX_STEP_MS = 3000;
+const GLANCE_SECONDS = 6;
 // Mittlere Suchzeit in Sekunden ueber der Entfernung in NM (stueckweise linear).
 const SEARCH_SECONDS = [[0.5, 3], [1, 8], [2, 30], [3.5, 70], [5, 120]];
 
@@ -62,6 +68,33 @@ function directionFactor(rel) {
   return rel < LEFT_LIMITED_DEG ? LEFT_FACTOR : 1;
 }
 
+function relationOf(altDiff) {
+  return altDiff === null ? 'unknown' : (altDiff > 300 ? 'higher' : (altDiff < -300 ? 'lower' : 'level'));
+}
+
+// Sichtbare Kontakte mit Rate (1/s) je Kontakt; leer bei Boden, Wolke oder fehlender Position.
+function visibleContacts(own = {}, contacts = []) {
+  const lat = finite(own.lat), lon = finite(own.lon), hdg = finite(own.hdg), alt = finite(own.altFt);
+  if (own.onGround === true || own.inCloud === true || lat === null || lon === null || hdg === null) return [];
+  const vis = finite(own.visKm);
+  const range = Math.min(RANGE_NM, vis === null ? RANGE_NM : vis / 1.852);
+  const out = [];
+  for (const contact of Array.isArray(contacts) ? contacts : []) {
+    if (!contact || contact.id == null || contact.gnd === true) continue;
+    const cLat = finite(contact.lat), cLon = finite(contact.lon);
+    if (cLat === null || cLon === null) continue;
+    const { nm, rel } = geometry({ lat, lon, hdg }, { lat: cLat, lon: cLon });
+    if (!(nm <= range)) continue;
+    const direction = directionFactor(rel);
+    if (!direction) continue;
+    const cAlt = finite(contact.alt);
+    const altDiff = cAlt === null || alt === null ? null : cAlt - alt;
+    const altFactor = altDiff !== null && Math.abs(altDiff) > HIGH_ALT_DIFF_FT ? HIGH_ALT_FACTOR : 1;
+    out.push({ id: String(contact.id), nm, rel, altDiff, rate: (1 / searchSeconds(nm)) * direction * altFactor });
+  }
+  return out;
+}
+
 function createPaxTrafficSpotter(options = {}) {
   const random = typeof options.random === 'function' ? options.random : Math.random;
   let runId = '', seen = new Set(), lastReportAt = -Infinity, watchUntil = -Infinity, lastT = null;
@@ -83,35 +116,20 @@ function createPaxTrafficSpotter(options = {}) {
     const dtMs = lastT === null || t <= lastT ? 0 : Math.min(MAX_STEP_MS, t - lastT);
     lastT = t;
     const own = input.own || {};
-    const lat = finite(own.lat), lon = finite(own.lon), hdg = finite(own.hdg), alt = finite(own.altFt);
     const contacts = Array.isArray(input.contacts) ? input.contacts : [];
     // Kontakte mit laufender Verkehrswarnung gelten als bekannt: der Pax wiederholt sie nicht.
     for (const id of Array.isArray(input.alerting) ? input.alerting : []) seen.add(String(id));
-    if (input.ready !== true || dtMs <= 0 || own.onGround === true || own.inCloud === true
-        || lat === null || lon === null || hdg === null) return null;
+    if (input.ready !== true || dtMs <= 0) return null;
     const isWatching = t < watchUntil;
     if (t - lastReportAt < (isWatching ? WATCH_COOLDOWN_MS : COOLDOWN_MS)) return null;
-    const vis = finite(own.visKm);
-    const range = Math.min(RANGE_NM, vis === null ? RANGE_NM : vis / 1.852);
     let best = null;
-    for (const contact of contacts) {
-      if (!contact || contact.id == null || contact.gnd === true || seen.has(String(contact.id))) continue;
-      const cLat = finite(contact.lat), cLon = finite(contact.lon);
-      if (cLat === null || cLon === null) continue;
-      const { nm, rel } = geometry({ lat, lon, hdg }, { lat: cLat, lon: cLon });
-      if (!(nm <= range)) continue;
-      const direction = directionFactor(rel);
-      if (!direction) continue;
-      const cAlt = finite(contact.alt);
-      const altDiff = cAlt === null || alt === null ? null : cAlt - alt;
-      const altFactor = altDiff !== null && Math.abs(altDiff) > HIGH_ALT_DIFF_FT ? HIGH_ALT_FACTOR : 1;
-      const rate = (1 / searchSeconds(nm)) * direction * altFactor * (isWatching ? WATCH_FACTOR : 1);
+    for (const c of visibleContacts(own, contacts)) {
+      if (seen.has(c.id)) continue;
+      const rate = c.rate * (isWatching ? WATCH_FACTOR : 1);
       const chance = 1 - Math.exp(-rate * dtMs / 1000);
-      if (random() < chance && (!best || nm < best.distNm)) {
-        best = { id: String(contact.id), clock: clockOf(rel), relDeg: Math.round(rel), distNm: Math.round(nm * 10) / 10,
-          altDiffFt: altDiff === null ? null : Math.round(altDiff),
-          relation: altDiff === null ? 'unknown' : (altDiff > 300 ? 'higher' : (altDiff < -300 ? 'lower' : 'level')),
-          watching: isWatching };
+      if (random() < chance && (!best || c.nm < best.distNm)) {
+        best = { id: c.id, clock: clockOf(c.rel), relDeg: Math.round(c.rel), distNm: Math.round(c.nm * 10) / 10,
+          altDiffFt: c.altDiff === null ? null : Math.round(c.altDiff), relation: relationOf(c.altDiff), watching: isWatching };
       }
     }
     if (!best) return null;
@@ -120,8 +138,26 @@ function createPaxTrafficSpotter(options = {}) {
     return best;
   }
 
-  return { observe, watch, watching };
+  // Gezielter Blick auf Frage des Piloten: { status, seen: [{ clock, relation, distNm }] }.
+  // status: 'looked' | 'ground' | 'cloud' | 'unknown' (keine Position).
+  function glance(input = {}) {
+    forRun(input.runId);
+    const own = input.own || {};
+    if (own.onGround === true) return { status: 'ground', seen: [] };
+    if (own.inCloud === true) return { status: 'cloud', seen: [] };
+    if (finite(own.lat) === null || finite(own.lon) === null || finite(own.hdg) === null) return { status: 'unknown', seen: [] };
+    const seenNow = [];
+    for (const c of visibleContacts(own, input.contacts)) {
+      const known = seen.has(c.id);
+      if (!known && !(random() < 1 - Math.exp(-c.rate * WATCH_FACTOR * GLANCE_SECONDS))) continue;
+      seenNow.push({ clock: clockOf(c.rel), relation: relationOf(c.altDiff), distNm: Math.round(c.nm * 10) / 10 });
+    }
+    seenNow.sort((a, b) => a.distNm - b.distNm);
+    return { status: 'looked', seen: seenNow.slice(0, 3) };
+  }
+
+  return { observe, watch, watching, glance };
 }
 
 module.exports = { createPaxTrafficSpotter, searchSeconds, clockOf, directionFactor, geometry,
-  RANGE_NM, WATCH_MS, COOLDOWN_MS, WATCH_COOLDOWN_MS, FOV_LEFT_DEG, FOV_RIGHT_DEG };
+  RANGE_NM, GLANCE_SECONDS, WATCH_MS, COOLDOWN_MS, WATCH_COOLDOWN_MS, FOV_LEFT_DEG, FOV_RIGHT_DEG };
