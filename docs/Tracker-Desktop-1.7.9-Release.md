@@ -14,3 +14,10 @@ Nur die Windows-App, Tracker unverändert (funktioniert mit v683 und neuer).
 
 - Nach dem Update: Intercom-Menü zeigt „Kostenlos“, Tracker-Log beim Start `VOICE_GEMINI_PLAN plan=free source=start`.
 - Auf „Bezahlt“ umstellen, App neu starten: Wahl bleibt.
+
+## Artefakt
+
+- NSIS-Installer für Windows x64 aus Commit `27ea1a8e0`, 100378540 Bytes,
+  SHA-256 `d8821235d0d16326f77e85c3ef49c0419fea7f122d1cce1fd44144fb1b36c8ed`.
+- Öffentlicher Download bytegenau geprüft; über `latest.yml` und `alpha.yml` für alle (Web v2626).
+  Desktop-Tests 170 bestanden, kein Windows-Test. Rückfall: `latest.yml`/`alpha.yml` auf 1.7.8.
