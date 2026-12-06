@@ -489,6 +489,24 @@ Wetter, Befinden und Ladung brauchen ohnehin einen KI-Abruf; nur vier Menuefrage
 „Kannst du den Verkehr im Blick behalten?“; „Halt bitte das Gepaeck im Blick“ loest nichts aus. Zusatzdaten nur
 bei passender Frage, keine Zahlen. Etwa 250 Token mehr je Frage.
 
+## Schnelle Erkennung (Testerbefund 2026-12-06, Tracker v682)
+
+**Befund:** Ein Tester mit Gratis-Gemini-Schluessel sah immer nur „wird erkannt“. Die Erkennung lief ueber
+3.8 Flash zuerst und brauchte bei ihm 88–135 s; der Desktop gibt nach 25 s auf (`tracker_timeout`), weitere
+Tastendruecke wurden waehrenddessen mit `pax_speech_busy` abgewiesen, und ein spaetes Ergebnis wurde
+trotzdem eingereicht (Antwort ~2 min nach der Frage). Mit bezahltem Schluessel dauert dieselbe Erkennung 1–4 s.
+
+**Loesung (nur Tracker):**
+- Eigene Modellreihe fuer die Erkennung (`GEMINI_TRANSCRIBE_MODELS` in `tracker-voice-service.js`):
+  3 Flash Preview ohne Nachdenken (`thinkingLevel: minimal`), dann 3.5 Flash-Lite, 3.8 Flash nur als Rueckfall.
+  Die Antwort des Pax laeuft weiter ueber 3.8 Flash.
+- Je Versuch hoechstens 7 s, alle zusammen hoechstens 20 s (`TRANSCRIBE_ATTEMPT_MS`, `TRANSCRIBE_BUDGET_MS`).
+- Ergebnis nach mehr als 23 s wird nicht eingereicht (`LATE_AFTER_MS` in `tracker-pax-speech.js`,
+  Log `PAX_SPEECH status=transcription_failed late=1`).
+- Diagnose je Versuch: `PAX_STT model=… status=200|429|…|timeout ms=…`, nie der Wortlaut.
+
+Boarding-Texte, Pax-Antworten und Stimme liefen beim Tester normal (User 06.12.); betroffen war nur die Erkennung.
+
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 
 Ziel: Gespraech jenseits der Absichten, Pax antwortet frei in seiner Rolle

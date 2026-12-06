@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const speechCore=require('../mission-pax-speech-core.js');
-const {createPaxSpeech,wavInfo}=require('./tracker-pax-speech.js');
+const {createPaxSpeech,wavInfo,LATE_AFTER_MS}=require('./tracker-pax-speech.js');
 const {createTrackerEfbHttpServer,createTrackerEfbHttpHello,TRACKER_PAX_SPEECH_PATH,TRACKER_PAX_SPEECH_TEST_PATH}=require('./tracker-efb-http-server.js');
 const {createTrackerVoiceService}=require('./tracker-voice-service.js');
 
@@ -121,6 +121,42 @@ test('voice service transcribes with Gemini inline audio and OpenAI transcriptio
  const off=createTrackerVoiceService({provider:'gemini',apiKey:'',audioCueDirectory:false,fetchRemote:async()=>{throw new Error('no');}});
  assert.equal((await off.transcribe({audio:wav(1000)})).error,'voice_key_missing');
  assert.equal((await gemini.transcribe({audio:Buffer.alloc(10)})).error,'audio_empty');
+});
+
+test('transcription tries fast models first, gives up per attempt and logs only model, status and time (Testerbefund 06.12.2026)',async()=>{
+ const calls=[],logs=[];
+ const service=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,log:line=>logs.push(line),
+  transcribeAttemptMs:60,transcribeBudgetMs:1000,
+  fetchRemote:async(url,init)=>{const model=url.match(/models\/([^:]+):/)[1];calls.push({model,body:JSON.parse(init.body)});
+   if(model==='gemini-3-flash-preview')return new Promise(()=>{}); // haengt wie beim Gratis-Schluessel
+   if(model==='gemini-3.5-flash-lite')return {ok:false,status:429};
+   return {ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text:'gedacht',thought:true},{text:'Ist dir warm genug?'}]}}]})};}});
+ const result=await service.transcribe({audio:wav(1000),language:'de'});
+ assert.deepEqual({ok:result.ok,text:result.text,model:result.model},{ok:true,text:'Ist dir warm genug?',model:'gemini-3.8-flash'});
+ assert.deepEqual(calls.map(call=>call.model),['gemini-3-flash-preview','gemini-3.5-flash-lite','gemini-3.8-flash']);
+ assert.deepEqual(calls[0].body.generationConfig.thinkingConfig,{thinkingLevel:'minimal'});
+ assert.equal(calls[1].body.generationConfig.thinkingConfig,undefined);
+ assert.equal(calls[0].body.generationConfig.temperature,0);
+ assert.match(logs[0],/^PAX_STT model=gemini-3-flash-preview status=timeout ms=\d+$/);
+ assert.match(logs[1],/^PAX_STT model=gemini-3.5-flash-lite status=429 ms=\d+$/);
+ assert.match(logs[2],/^PAX_STT model=gemini-3.8-flash status=200 ms=\d+$/);
+ assert.doesNotMatch(logs.join('\n'),/warm/,'the log never contains what the pilot said');
+ const stuck=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,transcribeAttemptMs:50,transcribeBudgetMs:120,
+  fetchRemote:()=>new Promise(()=>{})});
+ const started=Date.now();
+ assert.equal((await stuck.transcribe({audio:wav(1000)})).error,'transcription_failed');
+ assert.ok(Date.now()-started<1000,'the whole budget bounds the wait');
+});
+
+test('a transcription that arrives after the desktop gave up is not submitted',async()=>{
+ let clock=0;const submitted=[],logs=[];
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>{clock+=LATE_AFTER_MS+1;return {ok:true,text:'Wie geht es dir?'};}},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:['pax_wellbeing'],paxFreeQuestion:true}),
+  submitIntent:async request=>{submitted.push(request);return {ok:true};},log:line=>logs.push(line),now:()=>clock});
+ const result=await speech.handle(wav(800));
+ assert.deepEqual({ok:result.ok,error:result.error},{ok:false,error:'transcription_failed'});
+ assert.equal(submitted.length,0);
+ assert.match(logs[0],/status=transcription_failed late=1/);
 });
 
 function post(address,path,body,headers={}){

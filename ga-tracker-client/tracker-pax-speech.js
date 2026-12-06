@@ -8,6 +8,8 @@ const speechCore = require('../mission-pax-speech-core.js');
 
 const MIN_WAV_BYTES = 44 + 16000 * 2 * 0.3; // 0,3 s bei 16 kHz mono
 const MAX_WAV_BYTES = 44 + 16000 * 2 * 15;  // 15 s
+// Knapp unter dem 25-s-Limit des Desktops (desktop/lib/tracker-process.js).
+const LATE_AFTER_MS = 23000;
 
 // Nur PCM-WAV, wie es die Desktop-App schreibt; liefert Dauer in ms oder null.
 function wavInfo(buffer) {
@@ -42,7 +44,7 @@ function createPaxSpeech(options = {}) {
     const startedAt = now();
     const buffer = Buffer.isBuffer(audio) ? audio : audio instanceof Uint8Array ? Buffer.from(audio) : null;
     const done = (result) => {
-      log(`PAX_SPEECH${test ? '_TEST' : ''} status=${result.ok ? 'ok' : result.error} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}`);
+      log(`PAX_SPEECH${test ? '_TEST' : ''} status=${result.ok ? 'ok' : result.error}${result.late ? ' late=1' : ''} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}`);
       return result;
     };
     if (!submitIntent || typeof voiceService?.transcribe !== 'function') return done({ ok: false, error: 'pax_speech_unavailable' });
@@ -61,6 +63,9 @@ function createPaxSpeech(options = {}) {
     try {
       const language = getLanguage() === 'en' ? 'en' : 'de';
       const heard = await voiceService.transcribe({ audio: buffer, language });
+      // Der Desktop wartet 25 s; ein spaeteres Ergebnis kaeme ohne Bezug zur Frage an (Testerbefund
+      // 06.12.2026: Antwort zwei Minuten spaeter). Dann nichts einreichen.
+      if (!test && now() - startedAt > LATE_AFTER_MS) return done({ ok: false, error: 'transcription_failed', late: true });
       if (!heard?.ok) return done({ ok: false, error: heard?.error || 'transcription_failed' });
       const transcript = String(heard.text || '').trim();
       if (!transcript) return done({ ok: false, error: 'nothing_heard', transcript: '' });
@@ -95,4 +100,4 @@ function createPaxSpeech(options = {}) {
   return Object.freeze({ handle });
 }
 
-module.exports = { createPaxSpeech, wavInfo, MIN_WAV_BYTES, MAX_WAV_BYTES };
+module.exports = { createPaxSpeech, wavInfo, MIN_WAV_BYTES, MAX_WAV_BYTES, LATE_AFTER_MS };

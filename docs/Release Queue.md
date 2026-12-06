@@ -37,6 +37,10 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-06 · Intercom: schnelle Erkennung – Tracker v682 Alpha
+- Ausgeliefert mit Tracker v682 Alpha (EFB-Assets 68201), Doku `docs/Tracker-v682-Release.md`:
+  eigene schnelle Modellreihe fuer die Spracherkennung, Zeitlimit, kein spaetes Einreichen, `PAX_STT`-Diagnose.
+
 ### 2026-12-06 · Intercom Variante B – Tracker v681 Alpha
 - Ausgeliefert mit Tracker v681 Alpha (EFB-Assets 68101), Doku `docs/Tracker-v681-Release.md`:
   gesprochene Sätze frei mit Datenpaketen, Aktion aus der Antwort, Blick des Pax (Web v2623).

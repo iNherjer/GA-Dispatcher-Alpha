@@ -91,6 +91,12 @@ Am besten mit KI-Verkehr oder einem Vereinskollegen in der Nähe.
 - [ ] **I6 Ton:** Anlass und Vorfreude klingen noch an, aber nicht in jeder Antwort mit derselben Floskel.
 - [ ] **I7 Menüknöpfe:** Knöpfe (Wie lange noch?, Wetter …) antworten wie bisher.
 
+## J · Schnelle Erkennung (ab Tracker v682, besonders mit Gratis-Gemini-Schlüssel)
+
+- [ ] **J1 Tempo:** Intercom-Frage → „wird erkannt“ verschwindet nach wenigen Sekunden; Log `PAX_STT model=gemini-3-flash-preview status=200 ms=…` unter ~5000.
+- [ ] **J2 Kein Hängen:** Hängt Google, zeigt der Desktop nach spätestens ~20 s „Spracherkennung fehlgeschlagen …“ statt endlos „wird erkannt“; Log `PAX_STT … status=timeout` oder `status=429`.
+- [ ] **J3 Keine späte Antwort:** Nie eine Pax-Antwort, die Minuten nach der Frage kommt (Log `PAX_SPEECH status=transcription_failed late=1` wäre ein solcher verworfener Fall).
+
 ## F · Logs (nach jedem Testflug mitschicken)
 
 - `TRACKER_GPS_DEFINITION_ERROR`: welche Namen? `ON ANY RUNWAY` oder `AIRCRAFT WIND Y` dürfen **nicht** dabei sein.
@@ -99,6 +105,7 @@ Am besten mit KI-Verkehr oder einem Vereinskollegen in der Nähe.
 - `PAX_GUARD verdict=… strikes=… silentFrom=…` bei G3–G5 (ohne Wortlaut).
 - `PAX_TRAFFIC watch=on …` und `PAX_TRAFFIC sighting clock=… rel=… nm=… alt=… watching=…` bei H1–H5.
 - `PAX_SPEECH … by=free` bei jedem gesprochenen Satz, `PAX_TRAFFIC glance=looked seen=…` und `watch=on … by=free` bei I4–I5.
+- `PAX_STT model=… status=… ms=…` je Erkennungsversuch (nur Modell, HTTP-Status, Dauer; nie der Wortlaut) bei J1–J3.
 
 ## Ergebnisse
 

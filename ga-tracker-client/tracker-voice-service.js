@@ -233,7 +233,18 @@ async function generateGeminiText({ apiKey, request, fetchRemote }) {
 // Pax-Gespraech E4: Spracherkennung fuers Intercom (docs/Pax Conversation Plan.md).
 // Nur Transkription, keine Deutung; die Zuordnung macht mission-pax-speech-core.js.
 const OPENAI_TRANSCRIBE_MODELS = Object.freeze(['gpt-4o-mini-transcribe', 'whisper-1']);
+// Eigene Reihenfolge fuer die Erkennung (Testerbefund 06.12.2026: mit Gratis-Schluessel brauchte
+// 3.8 Flash 90-135 s, der Desktop gibt nach 25 s auf). Woertliches Abschreiben braucht kein
+// Nachdenken: 3 Flash Preview ohne Denken, dann Flash-Lite, 3.8 Flash nur noch als Rueckfall.
+const GEMINI_TRANSCRIBE_MODELS = Object.freeze([
+  Object.freeze({ model: 'gemini-3-flash-preview', thinkingLevel: 'minimal' }),
+  Object.freeze({ model: 'gemini-3.5-flash-lite', thinkingLevel: '' }),
+  Object.freeze({ model: 'gemini-3.8-flash', thinkingLevel: 'low' })
+]);
 const TRANSCRIBE_MAX_BYTES = 640 * 1024;
+// Je Versuch hoechstens 7 s, alle zusammen hoechstens 20 s: bleibt unter dem 25-s-Limit des Desktops.
+const TRANSCRIBE_ATTEMPT_MS = 7000;
+const TRANSCRIBE_BUDGET_MS = 20000;
 function transcribePrompt(language) {
   return language === 'en'
     ? 'Transcribe this short recording word for word in English. A pilot is talking to a passenger in a small aircraft. Output only the spoken words, no quotes, no comments. If nothing intelligible is said, output nothing.'
@@ -242,39 +253,79 @@ function transcribePrompt(language) {
 function cleanTranscript(value) {
   return String(value || '').replace(/[\u0000-\u001f]+/g, ' ').replace(/^["'„“”\s]+|["'„“”\s]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
 }
-async function transcribeOpenAi({ apiKey, audio, language, fetchRemote }) {
+// Ein Versuch mit hartem Zeitlimit: bricht die Anfrage ab und wartet auch dann nicht laenger,
+// wenn fetch das Abbruchsignal nicht beachtet. Ergebnis: Antwort oder { timedOut: true }.
+async function timedAttempt(timeoutMs, run) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = null;
+  const timeout = new Promise(resolve => { timer = setTimeout(() => { try { controller?.abort(); } catch (_) {} resolve({ timedOut: true }); }, timeoutMs); });
+  try {
+    return await Promise.race([run(controller?.signal), timeout]);
+  } finally { clearTimeout(timer); }
+}
+// Diagnose je Versuch ohne Inhalt (nie die Worte des Piloten): Modell, HTTP-Status, Dauer.
+function attemptBudget(startedAt, now, limits = {}) {
+  return Math.min(limits.attemptMs || TRANSCRIBE_ATTEMPT_MS, (limits.budgetMs || TRANSCRIBE_BUDGET_MS) - (now() - startedAt));
+}
+async function transcribeOpenAi({ apiKey, audio, language, fetchRemote, log = () => {}, now = Date.now, limits }) {
+  const startedAt = now();
   for (const model of OPENAI_TRANSCRIBE_MODELS) {
+    const budget = attemptBudget(startedAt, now, limits);
+    if (budget < Math.min(500, limits?.attemptMs || 500)) { log(`PAX_STT model=${model} status=skipped_budget`); break; }
+    const attemptAt = now();
+    let status = 'error';
     try {
-      const form = new FormData();
-      form.append('file', new Blob([audio], { type: 'audio/wav' }), 'pax-question.wav');
-      form.append('model', model);
-      form.append('language', language === 'en' ? 'en' : 'de');
-      form.append('response_format', 'json');
-      const response = await fetchRemote('https://api.openai.com/v1/audio/transcriptions', {
-        method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form });
-      if (!response?.ok) continue;
-      const data = await response.json();
-      return { text: cleanTranscript(data?.text), model };
-    } catch (_) {}
+      const result = await timedAttempt(budget, async signal => {
+        const form = new FormData();
+        form.append('file', new Blob([audio], { type: 'audio/wav' }), 'pax-question.wav');
+        form.append('model', model);
+        form.append('language', language === 'en' ? 'en' : 'de');
+        form.append('response_format', 'json');
+        const response = await fetchRemote('https://api.openai.com/v1/audio/transcriptions', {
+          method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal });
+        status = String(response?.status || (response?.ok ? 200 : 'error'));
+        if (!response?.ok) return null;
+        const data = await response.json();
+        return { text: cleanTranscript(data?.text), model };
+      });
+      if (result?.timedOut) status = 'timeout';
+      log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`);
+      if (result && !result.timedOut) return result;
+    } catch (_) { log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`); }
   }
   return { text: '', model: '' };
 }
-async function transcribeGemini({ apiKey, audio, language, models, fetchRemote }) {
-  for (const model of models) {
+async function transcribeGemini({ apiKey, audio, language, models = GEMINI_TRANSCRIBE_MODELS, fetchRemote, log = () => {}, now = Date.now, limits }) {
+  const startedAt = now();
+  for (const entry of models) {
+    const model = entry.model;
+    const budget = attemptBudget(startedAt, now, limits);
+    if (budget < Math.min(500, limits?.attemptMs || 500)) { log(`PAX_STT model=${model} status=skipped_budget`); break; }
+    const attemptAt = now();
+    let status = 'error';
     try {
-      const response = await fetchRemote(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: transcribePrompt(language) }, { inline_data: { mime_type: 'audio/wav', data: Buffer.from(audio).toString('base64') } }] }],
-          generationConfig: { ...boardingVoiceCore.geminiTextGenerationConfig(model, true), temperature: 0 }
-        })
+      const generationConfig = { response_mime_type: 'text/plain', temperature: 0 };
+      if (entry.thinkingLevel) generationConfig.thinkingConfig = { thinkingLevel: entry.thinkingLevel };
+      const result = await timedAttempt(budget, async signal => {
+        const response = await fetchRemote(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: transcribePrompt(language) }, { inline_data: { mime_type: 'audio/wav', data: Buffer.from(audio).toString('base64') } }] }],
+            generationConfig
+          }),
+          signal
+        });
+        status = String(response?.status || (response?.ok ? 200 : 'error'));
+        if (!response?.ok) return null;
+        const data = await response.json();
+        const parts = data?.candidates?.[0]?.content?.parts;
+        return { text: cleanTranscript(Array.isArray(parts) ? parts.filter(part => !part?.thought).map(part => part?.text || '').join(' ') : ''), model };
       });
-      if (!response?.ok) continue;
-      const data = await response.json();
-      const parts = data?.candidates?.[0]?.content?.parts;
-      return { text: cleanTranscript(Array.isArray(parts) ? parts.map(part => part?.text || '').join(' ') : ''), model };
-    } catch (_) {}
+      if (result?.timedOut) status = 'timeout';
+      log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`);
+      if (result && !result.timedOut) return result;
+    } catch (_) { log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`); }
   }
   return { text: '', model: '' };
 }
@@ -455,6 +506,8 @@ function createTrackerVoiceService(options = {}) {
   const fetchRemote = typeof options.fetchRemote === 'function' ? options.fetchRemote : globalThis.fetch;
   const log = typeof options.log === 'function' ? options.log : () => {};
   const now = typeof options.now === 'function' ? options.now : Date.now;
+  // Nur fuer Tests kuerzer; im Betrieb gelten TRANSCRIBE_ATTEMPT_MS / TRANSCRIBE_BUDGET_MS.
+  const transcribeLimits = { attemptMs: Number(options.transcribeAttemptMs) || 0, budgetMs: Number(options.transcribeBudgetMs) || 0 };
   const maxEntries = Math.max(4, Math.min(256, Number(options.maxEntries) || DEFAULT_MAX_ENTRIES));
   const maxAudioBytes = Math.max(1024 * 1024, Number(options.maxAudioBytes) || DEFAULT_MAX_AUDIO_BYTES);
   const maxPendingJobs = Math.max(1, Math.min(64, Number(options.maxPendingJobs) || DEFAULT_MAX_PENDING_JOBS));
@@ -1318,9 +1371,8 @@ function createTrackerVoiceService(options = {}) {
     if (audio.length > TRANSCRIBE_MAX_BYTES) return { ok: false, error: 'audio_too_large', text: '' };
     const language = input.language === 'en' ? 'en' : 'de';
     const result = provider === 'openai'
-      ? await transcribeOpenAi({ apiKey, audio, language, fetchRemote })
-      : await transcribeGemini({ apiKey, audio, language, fetchRemote,
-          models: boardingVoiceCore.paxMenuModels(boardingVoiceCore.GEMINI_TEXT_MODELS.slice(), 'text') });
+      ? await transcribeOpenAi({ apiKey, audio, language, fetchRemote, log, now, limits: transcribeLimits })
+      : await transcribeGemini({ apiKey, audio, language, fetchRemote, log, now, limits: transcribeLimits });
     if (!result.model) return { ok: false, error: 'transcription_failed', text: '' };
     return { ok: true, text: result.text, model: result.model, provider };
   }
@@ -1355,6 +1407,9 @@ module.exports = {
   DEFAULT_MAX_PROVIDER_CONCURRENCY,
   DEFAULT_PLAYBACK_LEASE_MS,
   DEFAULT_PLAYBACK_JOB_TTL_MS,
+  GEMINI_TRANSCRIBE_MODELS,
+  TRANSCRIBE_ATTEMPT_MS,
+  TRANSCRIBE_BUDGET_MS,
   createTrackerVoiceService,
   normalizeVoiceProvider,
   normalizeVoiceRequest,
