@@ -27,14 +27,12 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-06 · Desktop: Gemini-Tarif ins Intercom-Menü
-- **Artefakt:** Desktop-App (nächste Version nach 1.7.7).
-- **Dateien:** `desktop/ui/index.html` (Auswahl aus „KI-Schlüssel“ ins Intercom-Menü), `desktop/ui/view.css`.
-- **Was:** Die Tarifwahl steht beim Intercom (unter Mikrofon), nicht mehr beim Schlüssel (User 06.12.2026).
-  Funktion unverändert.
-- **Doku beim Release:** Zeile in die Desktop-Release-Doku; `docs/Intercom Pruefprotokoll.md` K1 sagt schon „Intercom“.
+(keine)
 
 ## Ausgeliefert
+
+### 2026-12-06 · Desktop: Gemini-Tarif ins Intercom-Menü – Desktop 1.7.8
+- Ausgeliefert mit Desktop 1.7.8 (Commit `f97b57e25`), Doku `docs/Tracker-Desktop-1.7.8-Release.md`.
 
 ### 2026-12-06 · Gemini-Tarif und Modell-Rückfall – Tracker v683 Alpha + Desktop 1.7.7
 - Ausgeliefert mit Tracker v683 Alpha (EFB-Assets 68301), Doku `docs/Tracker-v683-Release.md`, und Desktop 1.7.7,
