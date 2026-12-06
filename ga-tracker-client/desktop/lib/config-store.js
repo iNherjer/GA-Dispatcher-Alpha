@@ -33,10 +33,19 @@ function normalizeBoolean(value, fallback) {
 }
 
 // Gemini-Tarif fuer die Modellwahl im Tracker (tracker-gemini-model-router.js).
+// Standard ist seit 1.7.9 der kostenlose Tarif (User 06.12.2026: Tester mit 'paid' hatten massive
+// Verzoegerungen). Ein in 1.7.7/1.7.8 gespeicherter Wert traegt keinen Wahl-Vermerk und gilt
+// deshalb einmalig als 'free'; erst eine Wahl ab 1.7.9 (geminiPlanChoice) bleibt bestehen.
 const GEMINI_PLANS = new Set(['paid', 'paid_lite', 'free']);
+const DEFAULT_GEMINI_PLAN = 'free';
+const GEMINI_PLAN_CHOICE = 2;
 function normalizeGeminiPlan(value) {
   const normalized = String(value || '').trim().toLowerCase();
-  return GEMINI_PLANS.has(normalized) ? normalized : 'paid';
+  return GEMINI_PLANS.has(normalized) ? normalized : DEFAULT_GEMINI_PLAN;
+}
+function storedGeminiPlan(voice) {
+  const settings = safeObject(voice);
+  return settings.geminiPlanChoice === GEMINI_PLAN_CHOICE ? normalizeGeminiPlan(settings.geminiPlan) : DEFAULT_GEMINI_PLAN;
 }
 
 function normalizeVoiceProvider(value) {
@@ -139,7 +148,7 @@ class TrackerConfigStore {
         factor: [0.1, 0.2, 0.35, 0.5].includes(desktop.mediaDuck?.factor) ? desktop.mediaDuck.factor : 0.2
       },
       voiceProvider: normalizeVoiceProvider(desktop.voice?.provider),
-      geminiPlan: normalizeGeminiPlan(desktop.voice?.geminiPlan),
+      geminiPlan: storedGeminiPlan(desktop.voice),
       hasVoiceApiKey: Boolean(String(desktop.voice?.encryptedApiKey || '').trim()) && this.encryptionAvailable(),
       runtimeChannel: normalizeRuntimeChannel(preferences.runtimeChannel),
       desktopUpdatePolicy: normalizeUpdatePolicy(preferences.desktopUpdatePolicy),
@@ -187,7 +196,7 @@ class TrackerConfigStore {
       return {
         provider: normalizeVoiceProvider(voice.provider),
         apiKey,
-        geminiPlan: normalizeGeminiPlan(voice.geminiPlan)
+        geminiPlan: storedGeminiPlan(voice)
       };
     } catch (_) {
       return null;
@@ -281,7 +290,7 @@ class TrackerConfigStore {
   setGeminiPlan(plan) {
     const normalized = normalizeGeminiPlan(plan);
     const desktop = this.readDesktop();
-    this.writeDesktop({ ...desktop, schemaVersion: 2, voice: { ...safeObject(desktop.voice), geminiPlan: normalized } });
+    this.writeDesktop({ ...desktop, schemaVersion: 2, voice: { ...safeObject(desktop.voice), geminiPlan: normalized, geminiPlanChoice: GEMINI_PLAN_CHOICE } });
     return normalized;
   }
 

@@ -972,7 +972,7 @@ function render(state) {
   if (document.activeElement !== elements.voiceProviderSelect) elements.voiceProviderSelect.value = settings.voiceProvider === 'openai' ? 'openai' : 'gemini';
   elements.voiceApiKeyInput.placeholder = _dT(settings.hasVoiceApiKey ? 'geschützt gespeichert' : 'API-Key eingeben');
   if (elements.geminiPlanSettings) elements.geminiPlanSettings.hidden = settings.voiceProvider === 'openai';
-  if (elements.geminiPlanSelect && document.activeElement !== elements.geminiPlanSelect) elements.geminiPlanSelect.value = ['paid', 'paid_lite', 'free'].includes(settings.geminiPlan) ? settings.geminiPlan : 'paid';
+  if (elements.geminiPlanSelect && document.activeElement !== elements.geminiPlanSelect) elements.geminiPlanSelect.value = ['paid', 'paid_lite', 'free'].includes(settings.geminiPlan) ? settings.geminiPlan : 'free';
   elements.clearVoiceCredentialsButton.disabled = !settings.hasVoiceApiKey;
   if (document.activeElement !== elements.runtimeChannelSelect && !channelChangePending) elements.runtimeChannelSelect.value = runtimeChannel;
   if (!channelChangePending) {

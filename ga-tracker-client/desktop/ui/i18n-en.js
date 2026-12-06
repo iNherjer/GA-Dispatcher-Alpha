@@ -57,7 +57,7 @@
       "desk.gemini-tarif": "Gemini plan",
       "desk.gemini-plan-paid": "Paid · intercom with 3.8 Flash",
       "desk.gemini-plan-paid-lite": "Paid · intercom with Flash-Lite (cheaper)",
-      "desk.gemini-plan-free": "Free · Flash-Lite first",
+      "desk.gemini-plan-free": "Free · Flash-Lite first (default)",
       "desk.gemini-plan-hint": "Free plan: few requests per day on the Flash models. If a model fails, the tracker uses the next one for the rest of the flight.",
       "desk.stimmen-effekte-und-warnungen": "Voices, effects and warnings",
       "desk.stimmen-und-ansagen": "Voices and announcements",
