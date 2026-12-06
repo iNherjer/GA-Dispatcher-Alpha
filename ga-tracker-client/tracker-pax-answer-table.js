@@ -18,7 +18,7 @@ const INTENT_BRIEF = Object.freeze({
   pax_flight_mood: 'Der Pilot fragt im Flug, wie dir der Flug gefaellt. Antworte aus deiner Rolle und deinen Interessen, ohne konkrete Wetter-, Orts- oder Zahlenangaben.',
   pax_destination_plans: 'Der Pilot fragt, was du am Ziel vorhast. Antworte mit deinem Anliegen aus dem Kontext, ohne neue Auftraege zu erfinden.',
   pax_flight_review: 'Der Pilot fragt nach der Landung, wie der Flug fuer dich war. Kurzes, freundliches Fazit aus deiner Rolle, ohne Flugbewertung in Zahlen und ohne Details, die du nicht kennst.',
-  pax_watch_airspace: 'Der Pilot bittet dich, mit nach anderen Flugzeugen Ausschau zu halten und sie ihm zu melden. Bestaetige kurz, dass du die Augen offen haeltst; du sitzt rechts und siehst vor allem nach vorne und rechts. Behaupte nicht, schon etwas zu sehen.'
+  pax_watch_airspace: 'Der Pilot bittet dich, mit nach anderen Flugzeugen Ausschau zu halten und sie ihm zu melden. Bestaetige kurz, dass du die Augen offen haeltst. Behaupte nicht, schon etwas zu sehen.'
 });
 
 function cleanString(value, max = 4000) {

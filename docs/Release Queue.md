@@ -37,6 +37,10 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-06 · Pax-Ausguck ohne Sichtfeld-Ansage – Tracker v680 Alpha
+- Ausgeliefert mit Tracker v680 Alpha (EFB-Assets 68001), Doku `docs/Tracker-v680-Release.md`:
+  Bestätigung zu „Luftraum beobachten“ nennt keinen Blickbereich mehr, Sichtfeld nur intern (Web v2622).
+
 ### 2026-12-05 · Stimme: Gemini 3.8 Flash TTS zuerst – Tracker v679 Alpha
 - Ausgeliefert mit Tracker v679 Alpha (EFB-Assets 67901), Doku `docs/Tracker-v679-Release.md`:
   Tracker-Rückfall `GEMINI_TTS_MODELS` mit 3.8 Flash TTS vorn, EFB-Tooltip Fast Mode (Web seit v2620).

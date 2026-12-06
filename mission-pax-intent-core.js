@@ -137,7 +137,7 @@ function render(action, context = {}, facts = {}) {
     result = {
       label: 'Luftraum beobachten',
       prompt: prompt(base, 'Der Pilot bittet dich, mit nach anderen Flugzeugen Ausschau zu halten und sie ihm zu melden.',
-        'Bestaetige kurz und natuerlich in deiner Rolle, dass du die Augen offen haeltst. Du sitzt rechts und siehst vor allem nach vorne und rechts. Behaupte nicht, schon etwas zu sehen.', tone),
+        'Bestaetige kurz und natuerlich in deiner Rolle, dass du die Augen offen haeltst. Behaupte nicht, schon etwas zu sehen.', tone),
       fallbackText: 'Mach ich, ich halte die Augen offen.'
     };
   } else {
