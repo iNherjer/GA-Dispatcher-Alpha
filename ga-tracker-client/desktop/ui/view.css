@@ -183,7 +183,7 @@ body[data-view="full"] .channel-row select { flex: none; width: 170px; }
 body[data-view="full"] .module-content > .subtle:first-child { margin-top: 0; }
 body[data-view="full"] .media-control .media-duck-toggle { align-items: center; }
 body[data-view="full"] .media-control .media-duck-toggle span { margin: 0; }
-/* Gemini-Tarif: Auswahl und Hinweis untereinander, volle Breite. */
-.voice-credentials-form.gemini-plan-settings, body[data-view="full"] .voice-credentials-form.gemini-plan-settings { grid-template-columns: minmax(0, 1fr); }
+/* Gemini-Tarif im Intercom-Menue: Auswahl ueber volle Breite. */
+.gemini-plan-settings { display: grid; gap: 6px; }
 .gemini-plan-settings select { width: 100%; }
-.gemini-plan-settings .form-message { margin: 0; }
+.gemini-plan-settings p { margin: 0; }

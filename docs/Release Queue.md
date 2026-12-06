@@ -27,7 +27,12 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-(keine)
+### 2026-12-06 · Desktop: Gemini-Tarif ins Intercom-Menü
+- **Artefakt:** Desktop-App (nächste Version nach 1.7.7).
+- **Dateien:** `desktop/ui/index.html` (Auswahl aus „KI-Schlüssel“ ins Intercom-Menü), `desktop/ui/view.css`.
+- **Was:** Die Tarifwahl steht beim Intercom (unter Mikrofon), nicht mehr beim Schlüssel (User 06.12.2026).
+  Funktion unverändert.
+- **Doku beim Release:** Zeile in die Desktop-Release-Doku; `docs/Intercom Pruefprotokoll.md` K1 sagt schon „Intercom“.
 
 ## Ausgeliefert
 

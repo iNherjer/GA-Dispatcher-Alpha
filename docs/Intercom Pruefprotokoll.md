@@ -99,7 +99,7 @@ Am besten mit KI-Verkehr oder einem Vereinskollegen in der Nähe.
 
 ## K · Gemini-Tarif und Rückfall (ab Tracker v683 + Desktop 1.7.7)
 
-- [ ] **K1 Tarif umstellen:** KI-Schlüssel → Gemini-Tarif ändern → „Tarif gespeichert und im Tracker aktiv.“; Log `VOICE_GEMINI_PLAN plan=…`.
+- [ ] **K1 Tarif umstellen:** Intercom-Menü (ab Desktop 1.7.8; in 1.7.7 unter KI-Schlüssel) → Gemini-Tarif ändern → „Tarif gespeichert und im Tracker aktiv.“; Log `VOICE_GEMINI_PLAN plan=…`.
 - [ ] **K2 Kostenlos:** Mit „Kostenlos“ antworten Intercom und Menüknöpfe nach wenigen Sekunden; Log `PAX_TEXT model=gemini-3.5-flash-lite status=200`.
 - [ ] **K3 Rückfall hält:** Fällt ein Modell aus (`VOICE_MODEL_FALLBACK model=… reason=503|429|timeout`), wartet keine spätere Frage mehr auf dieses Modell.
 - [ ] **K4 Bezahlt unverändert:** Mit „Bezahlt · 3.8 Flash“ klingt der Pax wie bisher; „Bezahlt · Flash-Lite“ antwortet schlichter, aber in der Rolle.

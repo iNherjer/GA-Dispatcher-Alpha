@@ -313,17 +313,6 @@
               </div>
             </form>
             <p data-part="aikey" id="voiceFormMessage" class="form-message" role="status"></p>
-            <div data-part="aikey" id="geminiPlanSettings" class="voice-credentials-form gemini-plan-settings">
-              <label>
-                <span data-i18n="desk.gemini-tarif">Gemini-Tarif</span>
-                <select id="geminiPlanSelect">
-                  <option value="paid" data-i18n="desk.gemini-plan-paid">Bezahlt · Intercom mit 3.8 Flash</option>
-                  <option value="paid_lite" data-i18n="desk.gemini-plan-paid-lite">Bezahlt · Intercom mit Flash-Lite (günstiger)</option>
-                  <option value="free" data-i18n="desk.gemini-plan-free">Kostenlos · Flash-Lite zuerst</option>
-                </select>
-              </label>
-              <p id="geminiPlanMessage" class="form-message subtle" role="status" data-i18n="desk.gemini-plan-hint">Kostenloser Tarif: wenige Anfragen pro Tag bei den Flash-Modellen. Fällt ein Modell aus, nutzt der Tracker für den Rest des Fluges das nächste.</p>
-            </div>
             <details data-part="audio" class="audio-subpanel">
               <summary data-i18n="desk.stimmen-effekte-und-warnungen">Stimmen, Effekte und Warnungen</summary>
               <div class="audio-output-menu">
@@ -356,6 +345,14 @@
               <span id="paxTalkMeter" class="radio-hold-meter pax-talk-meter" aria-hidden="true"><span></span></span>
               <p id="paxTalkTestStatus" class="subtle" role="status" data-i18n-initial>Test: 4 Sekunden sprechen, danach hörst du die Aufnahme und siehst, was der Tracker verstanden hat.</p>
               <p id="paxTalkStatus" class="form-message" role="status" data-i18n-initial>Intercom ist aus.</p>
+              <div id="geminiPlanSettings" class="gemini-plan-settings">
+                <label><span data-i18n="desk.gemini-tarif">Gemini-Tarif</span><select id="geminiPlanSelect">
+                  <option value="paid" data-i18n="desk.gemini-plan-paid">Bezahlt · Intercom mit 3.8 Flash</option>
+                  <option value="paid_lite" data-i18n="desk.gemini-plan-paid-lite">Bezahlt · Intercom mit Flash-Lite (günstiger)</option>
+                  <option value="free" data-i18n="desk.gemini-plan-free">Kostenlos · Flash-Lite zuerst</option>
+                </select></label>
+                <p id="geminiPlanMessage" class="subtle" role="status" data-i18n="desk.gemini-plan-hint">Kostenloser Tarif: wenige Anfragen pro Tag bei den Flash-Modellen. Fällt ein Modell aus, nutzt der Tracker für den Rest des Fluges das nächste.</p>
+              </div>
             </section>
             <section class="media-control" aria-label="Windows-Mediensteuerung" data-part="music" data-i18n-aria-label="desk.windows-mediensteuerung">
               <h3 data-part="none" data-i18n="desk.musik-windows-player">Musik / Windows-Player</h3>
