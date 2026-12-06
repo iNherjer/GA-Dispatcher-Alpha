@@ -1,0 +1,74 @@
+'use strict';
+// Gemini-Modellwahl je Tarif und Merken ausgefallener Modelle (Testerbefund 06.12.2026).
+// Gratis-Schluessel: 3.8/3.6/3 Flash haben nur ~20 Anfragen am Tag und werden bei Last zuerst
+// abgewiesen (503) oder haengen; Flash-Lite hat ~500 am Tag. Ein Modell, das mit 429/5xx oder
+// Zeitueberschreitung ausfaellt, rueckt fuer den Rest der Sitzung ans Ende der Kette, damit nicht
+// jede Anfrage erst wieder an ihm wartet. Nie Inhalte loggen, nur Modell, Status und Dauer.
+
+const LITE_MODEL = 'gemini-3.5-flash-lite';
+// paid: Intercom mit 3.8 Flash (Standard); paid_lite: Intercom mit Flash-Lite; free: Gratis-Tarif.
+const GEMINI_PLANS = Object.freeze(['paid', 'paid_lite', 'free']);
+const PAX_TEXT_ATTEMPT_MS = 10000;
+// "Rest des Fluges": haelt fuer die laufende Trackersitzung, laengstens 6 Stunden.
+const FALLBACK_HOLD_MS = 6 * 60 * 60 * 1000;
+const FALLBACK_STATUSES = new Set(['429', '500', '502', '503', '504', 'timeout']);
+
+function normalizeGeminiPlan(value) {
+  const plan = String(value || '').trim().toLowerCase();
+  return GEMINI_PLANS.includes(plan) ? plan : 'paid';
+}
+
+function liteFirst(list, keyOf) {
+  const index = list.findIndex(entry => keyOf(entry) === LITE_MODEL);
+  return index > 0 ? [list[index], ...list.slice(0, index), ...list.slice(index + 1)] : list.slice();
+}
+
+function createGeminiModelRouter(options = {}) {
+  const log = typeof options.log === 'function' ? options.log : () => {};
+  const now = typeof options.now === 'function' ? options.now : Date.now;
+  let plan = normalizeGeminiPlan(options.plan);
+  const paxAttemptMs = Number(options.paxAttemptMs) > 0 ? Number(options.paxAttemptMs) : PAX_TEXT_ATTEMPT_MS; // kuerzer nur in Tests
+  const fallenBack = new Map();
+
+  function isFallenBack(model) {
+    const at = fallenBack.get(model);
+    if (at == null) return false;
+    if (now() - at > FALLBACK_HOLD_MS) { fallenBack.delete(model); return false; }
+    return true;
+  }
+
+  // purpose: 'pax' (Intercom-/Menueantwort), 'stt' (Erkennung), 'other' (Boarding, Geschichten …).
+  function order(list, purpose = 'other', keyOf = entry => entry) {
+    let models = Array.isArray(list) ? list.slice() : [];
+    if (purpose === 'pax' && plan !== 'paid') models = liteFirst(models, keyOf);
+    if (purpose === 'stt' && plan === 'free') models = liteFirst(models, keyOf);
+    const healthy = models.filter(entry => !isFallenBack(keyOf(entry)));
+    return healthy.concat(models.filter(entry => isFallenBack(keyOf(entry))));
+  }
+
+  function attemptTimeoutMs(purpose) {
+    return purpose === 'pax' ? paxAttemptMs : 0;
+  }
+
+  function report(model, status, ms, purpose = 'other') {
+    const code = String(status || 'error');
+    const tag = purpose === 'pax' ? 'PAX_TEXT' : purpose === 'stt' ? 'PAX_STT' : 'VOICE_TEXT_ATTEMPT';
+    if (purpose !== 'other' || code !== '200') log(`${tag} model=${model} status=${code} ms=${Math.max(0, Math.round(Number(ms) || 0))}`);
+    if (FALLBACK_STATUSES.has(code) && !isFallenBack(model)) {
+      fallenBack.set(model, now());
+      log(`VOICE_MODEL_FALLBACK model=${model} reason=${code} plan=${plan} hold=session`);
+    }
+  }
+
+  function setPlan(value) {
+    const next = normalizeGeminiPlan(value);
+    if (next !== plan) log(`VOICE_GEMINI_PLAN plan=${next}`);
+    plan = next;
+    return plan;
+  }
+
+  return Object.freeze({ order, attemptTimeoutMs, report, setPlan, plan: () => plan,
+    fallenBack: () => [...fallenBack.keys()].filter(isFallenBack) });
+}
+
+module.exports = { createGeminiModelRouter, normalizeGeminiPlan, GEMINI_PLANS, LITE_MODEL, PAX_TEXT_ATTEMPT_MS, FALLBACK_HOLD_MS };

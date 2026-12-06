@@ -27,15 +27,17 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-04 · Desktop: Meldung „Der Passagier schweigt gerade …“
-- **Artefakt:** Desktop-App (nächste Version nach 1.7.6).
-- **Dateien:** `desktop/ui/pax-talk.js` (Fehlertext `pax_silent`), `desktop/ui/i18n-en.js` (Englisch).
-- **Was:** Fragt man per Intercom-Taste, während der Pax schweigt (ab Tracker v676), zeigt die Desktop-App
-  den Hinweis statt „Frage konnte nicht gestellt werden.“. Funktional ohne Update unkritisch.
-- **Commit:** `f08894209`.
-- **Doku beim Release:** Zeile in die Desktop-Release-Doku übernehmen.
+(keine)
 
 ## Ausgeliefert
+
+### 2026-12-06 · Gemini-Tarif und Modell-Rückfall – Tracker v683 Alpha + Desktop 1.7.7
+- Ausgeliefert mit Tracker v683 Alpha (EFB-Assets 68301), Doku `docs/Tracker-v683-Release.md`, und Desktop 1.7.7,
+  Doku `docs/Tracker-Desktop-1.7.7-Release.md`: Tarifwahl im KI-Schlüssel, Zeitlimit für Intercom-Antworten,
+  ausgefallene Modelle bleiben für den Rest der Sitzung hinten, `PAX_TEXT`-Diagnose.
+
+### 2026-12-04 · Desktop: Meldung „Der Passagier schweigt gerade …“
+- Ausgeliefert mit Desktop 1.7.7 (Commit `f08894209`), Zeile in `docs/Tracker-Desktop-1.7.7-Release.md`.
 
 ### 2026-12-06 · Intercom: schnelle Erkennung – Tracker v682 Alpha
 - Ausgeliefert mit Tracker v682 Alpha (EFB-Assets 68201), Doku `docs/Tracker-v682-Release.md`:

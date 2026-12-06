@@ -97,6 +97,13 @@ Am besten mit KI-Verkehr oder einem Vereinskollegen in der Nähe.
 - [ ] **J2 Kein Hängen:** Hängt Google, zeigt der Desktop nach spätestens ~20 s „Spracherkennung fehlgeschlagen …“ statt endlos „wird erkannt“; Log `PAX_STT … status=timeout` oder `status=429`.
 - [ ] **J3 Keine späte Antwort:** Nie eine Pax-Antwort, die Minuten nach der Frage kommt (Log `PAX_SPEECH status=transcription_failed late=1` wäre ein solcher verworfener Fall).
 
+## K · Gemini-Tarif und Rückfall (ab Tracker v683 + Desktop 1.7.7)
+
+- [ ] **K1 Tarif umstellen:** KI-Schlüssel → Gemini-Tarif ändern → „Tarif gespeichert und im Tracker aktiv.“; Log `VOICE_GEMINI_PLAN plan=…`.
+- [ ] **K2 Kostenlos:** Mit „Kostenlos“ antworten Intercom und Menüknöpfe nach wenigen Sekunden; Log `PAX_TEXT model=gemini-3.5-flash-lite status=200`.
+- [ ] **K3 Rückfall hält:** Fällt ein Modell aus (`VOICE_MODEL_FALLBACK model=… reason=503|429|timeout`), wartet keine spätere Frage mehr auf dieses Modell.
+- [ ] **K4 Bezahlt unverändert:** Mit „Bezahlt · 3.8 Flash“ klingt der Pax wie bisher; „Bezahlt · Flash-Lite“ antwortet schlichter, aber in der Rolle.
+
 ## F · Logs (nach jedem Testflug mitschicken)
 
 - `TRACKER_GPS_DEFINITION_ERROR`: welche Namen? `ON ANY RUNWAY` oder `AIRCRAFT WIND Y` dürfen **nicht** dabei sein.
@@ -106,6 +113,7 @@ Am besten mit KI-Verkehr oder einem Vereinskollegen in der Nähe.
 - `PAX_TRAFFIC watch=on …` und `PAX_TRAFFIC sighting clock=… rel=… nm=… alt=… watching=…` bei H1–H5.
 - `PAX_SPEECH … by=free` bei jedem gesprochenen Satz, `PAX_TRAFFIC glance=looked seen=…` und `watch=on … by=free` bei I4–I5.
 - `PAX_STT model=… status=… ms=…` je Erkennungsversuch (nur Modell, HTTP-Status, Dauer; nie der Wortlaut) bei J1–J3.
+- `PAX_TEXT …`, `VOICE_MODEL_FALLBACK …`, `VOICE_GEMINI_PLAN …` bei K1–K4.
 
 ## Ergebnisse
 

@@ -32,6 +32,13 @@ function normalizeBoolean(value, fallback) {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+// Gemini-Tarif fuer die Modellwahl im Tracker (tracker-gemini-model-router.js).
+const GEMINI_PLANS = new Set(['paid', 'paid_lite', 'free']);
+function normalizeGeminiPlan(value) {
+  const normalized = String(value || '').trim().toLowerCase();
+  return GEMINI_PLANS.has(normalized) ? normalized : 'paid';
+}
+
 function normalizeVoiceProvider(value) {
   const normalized = String(value || '').trim().toLowerCase();
   return VOICE_PROVIDERS.has(normalized) ? normalized : 'gemini';
@@ -132,6 +139,7 @@ class TrackerConfigStore {
         factor: [0.1, 0.2, 0.35, 0.5].includes(desktop.mediaDuck?.factor) ? desktop.mediaDuck.factor : 0.2
       },
       voiceProvider: normalizeVoiceProvider(desktop.voice?.provider),
+      geminiPlan: normalizeGeminiPlan(desktop.voice?.geminiPlan),
       hasVoiceApiKey: Boolean(String(desktop.voice?.encryptedApiKey || '').trim()) && this.encryptionAvailable(),
       runtimeChannel: normalizeRuntimeChannel(preferences.runtimeChannel),
       desktopUpdatePolicy: normalizeUpdatePolicy(preferences.desktopUpdatePolicy),
@@ -178,7 +186,8 @@ class TrackerConfigStore {
       if (!apiKey || apiKey.length > 1024) return null;
       return {
         provider: normalizeVoiceProvider(voice.provider),
-        apiKey
+        apiKey,
+        geminiPlan: normalizeGeminiPlan(voice.geminiPlan)
       };
     } catch (_) {
       return null;
@@ -267,6 +276,13 @@ class TrackerConfigStore {
     const { radioHold: _previous, ...desktop } = this.readDesktop();
     this.writeDesktop({ ...desktop, radioHold: next });
     return next;
+  }
+
+  setGeminiPlan(plan) {
+    const normalized = normalizeGeminiPlan(plan);
+    const desktop = this.readDesktop();
+    this.writeDesktop({ ...desktop, schemaVersion: 2, voice: { ...safeObject(desktop.voice), geminiPlan: normalized } });
+    return normalized;
   }
 
   setUpdatePolicy(policy) {

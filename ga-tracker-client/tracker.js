@@ -191,8 +191,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v682';
-const TRACKER_VERSION_CODE = 682;
+const TRACKER_VERSION = 'v683';
+const TRACKER_VERSION_CODE = 683;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -5225,10 +5225,12 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     audioControl: trackerAudioControl,
     provider: voiceCredentials?.provider,
     apiKey: voiceCredentials?.apiKey,
+    geminiPlan: voiceCredentials?.geminiPlan,
     storageFile: TRACKER_VOICE_CACHE_FILE,
     log: debugLog
   });
   const trackerVoiceState = trackerVoiceService.publicState();
+  if (trackerVoiceState.provider === 'gemini') debugLog(`VOICE_GEMINI_PLAN plan=${trackerVoiceService.geminiPlan()} source=start`);
   trackerLog(trackerVoiceState.configured
     ? `🔊 Zentrale Voice-Ausgabe bereit (${trackerVoiceState.provider}).`
     : '🔇 Zentrale Voice-Ausgabe nicht konfiguriert; Browser-Fallback bleibt aktiv.');
@@ -6032,6 +6034,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       // Local map tile cache in LocalAppData (not the synced Documents folder).
       tileCacheDir: require('./tracker-efb-tile-proxy').defaultTileCacheDirectory(),
       hardResetMission: hardResetTrackerMission,
+      // Desktop: Gemini-Tarif live umstellen (tracker-gemini-model-router.js).
+      setVoicePlan: plan => trackerVoiceService.setGeminiPlan(plan),
       // Pax-Gespraech E4: Intercom der Desktop-App.
       paxSpeech: (() => {
         const paxSpeech = require('./tracker-pax-speech').createPaxSpeech({
@@ -8318,7 +8322,7 @@ function main() {
       const voiceProvider = String(credentials?.voice?.provider || '').trim().toLowerCase();
       const voiceApiKey = String(credentials?.voice?.apiKey || '').trim();
       const voiceCredentials = voiceApiKey && ['gemini', 'openai'].includes(voiceProvider)
-        ? { provider: voiceProvider, apiKey: voiceApiKey }
+        ? { provider: voiceProvider, apiKey: voiceApiKey, geminiPlan: String(credentials?.voice?.geminiPlan || '').trim().toLowerCase() }
         : null;
       if (!syncId || !/^\d{4}$/.test(pin)) {
         trackerWarn("⚠️  Keine gültigen Zugangsdaten vom Desktop-Programm empfangen.");

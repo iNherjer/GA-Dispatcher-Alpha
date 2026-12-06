@@ -648,6 +648,16 @@ function registerIpc() {
       return { ok: false, message: error?.message || String(error) };
     }
   });
+  ipcMain.handle('settings:set-gemini-plan', async (_event, payload) => {
+    try {
+      const plan = configStore.setGeminiPlan(payload?.plan);
+      const live = await trackerProcess.setVoicePlan(plan);
+      broadcastState();
+      return { ok: true, plan, live: live?.ok === true, liveError: live?.ok ? '' : String(live?.error || '') };
+    } catch (error) {
+      return { ok: false, message: error?.message || String(error) };
+    }
+  });
   ipcMain.handle('settings:clear-voice-credentials', () => {
     try {
       const cleared = configStore.clearVoiceCredentials();

@@ -137,9 +137,15 @@ test('transcription tries fast models first, gives up per attempt and logs only 
  assert.deepEqual(calls[0].body.generationConfig.thinkingConfig,{thinkingLevel:'minimal'});
  assert.equal(calls[1].body.generationConfig.thinkingConfig,undefined);
  assert.equal(calls[0].body.generationConfig.temperature,0);
- assert.match(logs[0],/^PAX_STT model=gemini-3-flash-preview status=timeout ms=\d+$/);
- assert.match(logs[1],/^PAX_STT model=gemini-3.5-flash-lite status=429 ms=\d+$/);
- assert.match(logs[2],/^PAX_STT model=gemini-3.8-flash status=200 ms=\d+$/);
+ const stt=logs.filter(line=>line.startsWith('PAX_STT'));
+ assert.match(stt[0],/^PAX_STT model=gemini-3-flash-preview status=timeout ms=\d+$/);
+ assert.match(stt[1],/^PAX_STT model=gemini-3.5-flash-lite status=429 ms=\d+$/);
+ assert.match(stt[2],/^PAX_STT model=gemini-3.8-flash status=200 ms=\d+$/);
+ assert.ok(logs.includes('VOICE_MODEL_FALLBACK model=gemini-3-flash-preview reason=timeout plan=paid hold=session'));
+ // Rest des Fluges: die naechste Erkennung fragt die beiden ausgefallenen Modelle erst zuletzt.
+ calls.length=0;
+ await service.transcribe({audio:wav(1000),language:'de'});
+ assert.equal(calls[0].model,'gemini-3.8-flash');
  assert.doesNotMatch(logs.join('\n'),/warm/,'the log never contains what the pilot said');
  const stuck=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,transcribeAttemptMs:50,transcribeBudgetMs:120,
   fetchRemote:()=>new Promise(()=>{})});
@@ -205,4 +211,19 @@ test('speech test endpoint passes the test flag',async t=>{
  await post(address,TRACKER_PAX_SPEECH_TEST_PATH,wav(500),{'X-GA-Tracker-Desktop-Control':'speech-test-token'});
  await post(address,TRACKER_PAX_SPEECH_PATH,wav(500),{'X-GA-Tracker-Desktop-Control':'speech-test-token'});
  assert.deepEqual(seen,[{test:true},{test:false}]);
+});
+
+test('desktop switches the Gemini plan live, only with its control token',async t=>{
+ const {TRACKER_VOICE_PLAN_PATH}=require('./tracker-efb-http-server.js');
+ const plans=[];
+ const server=createTrackerEfbHttpServer({host:'127.0.0.1',port:0,hello:createTrackerEfbHttpHello({trackerVersion:'v683',trackerVersionCode:683,runtimeChannel:'alpha',id:'hello-plan-test',timestamp:1}),
+  desktopControlToken:'plan-token',setVoicePlan:plan=>{plans.push(plan);return plan==='free'?'free':'paid';}});
+ t.after(()=>server.stop());
+ const address=await server.start();
+ const json={'Content-Type':'application/json'};
+ assert.equal((await post(address,TRACKER_VOICE_PLAN_PATH,JSON.stringify({plan:'free'}),json)).statusCode,403);
+ const ok=await post(address,TRACKER_VOICE_PLAN_PATH,JSON.stringify({plan:'free'}),{...json,'X-GA-Tracker-Desktop-Control':'plan-token'});
+ assert.equal(ok.statusCode,200);
+ assert.deepEqual(JSON.parse(ok.body).message.payload,{ok:true,plan:'free'});
+ assert.deepEqual(plans,['free']);
 });

@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const boardingVoiceCore = require('../mission-boarding-voice-core.js');
+const { createGeminiModelRouter } = require('./tracker-gemini-model-router.js');
+const ANSWER_TABLE_ATTEMPT_MS = 25000;
 const paxIntentCore = require('../mission-pax-intent-core.js');
 const warningCore = require('../navigation-warning-core.js');
 const { normalizeMissionVoiceScope } = require('./tracker-mission-voice-scope.js');
@@ -210,22 +212,38 @@ async function generateOpenAiText({ apiKey, request, fetchRemote }) {
   return { generatedText: '', textModel: '' };
 }
 
-async function generateGeminiText({ apiKey, request, fetchRemote }) {
-  for (const model of request.textModels.gemini) {
+// router (tracker-gemini-model-router.js): Reihenfolge je Tarif, ausgefallene Modelle ans Ende,
+// Intercom-/Menueantworten mit Zeitlimit je Versuch. Ohne router wie frueher.
+async function generateGeminiText({ apiKey, request, fetchRemote, router = null, now = Date.now, attemptTimeoutMs = null }) {
+  const purpose = request.paxMenuRequest === true ? 'pax' : 'other';
+  const models = router ? router.order(request.textModels.gemini, purpose) : request.textModels.gemini;
+  const timeoutMs = attemptTimeoutMs != null ? attemptTimeoutMs : (router ? router.attemptTimeoutMs(purpose) : 0);
+  for (const model of models) {
+    const attemptAt = now();
+    let status = 'error';
     try {
-      const response = await fetchRemote(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: voicePrompt(request) }] }],
-          generationConfig: boardingVoiceCore.geminiTextGenerationConfig(model, request.paxMenuRequest)
-        })
-      });
-      if (!response?.ok) continue;
-      const data = await response.json();
-      const generatedText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      if (generatedText) return { generatedText, textModel: model };
-    } catch (_) {}
+      const run = async signal => {
+        const response = await fetchRemote(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: voicePrompt(request) }] }],
+            generationConfig: boardingVoiceCore.geminiTextGenerationConfig(model, request.paxMenuRequest)
+          }),
+          ...(signal ? { signal } : {})
+        });
+        status = String(response?.status || (response?.ok ? 200 : 'error'));
+        if (!response?.ok) return null;
+        const data = await response.json();
+        const generatedText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        if (!generatedText) status = 'empty';
+        return generatedText ? { generatedText, textModel: model } : null;
+      };
+      const result = timeoutMs > 0 ? await timedAttempt(timeoutMs, run) : await run(null);
+      if (result?.timedOut) status = 'timeout';
+      router?.report(model, status, now() - attemptAt, purpose);
+      if (result && !result.timedOut) return result;
+    } catch (_) { router?.report(model, status, now() - attemptAt, purpose); }
   }
   return { generatedText: '', textModel: '' };
 }
@@ -295,9 +313,11 @@ async function transcribeOpenAi({ apiKey, audio, language, fetchRemote, log = ()
   }
   return { text: '', model: '' };
 }
-async function transcribeGemini({ apiKey, audio, language, models = GEMINI_TRANSCRIBE_MODELS, fetchRemote, log = () => {}, now = Date.now, limits }) {
+async function transcribeGemini({ apiKey, audio, language, models = GEMINI_TRANSCRIBE_MODELS, fetchRemote, log = () => {}, now = Date.now, limits, router = null }) {
   const startedAt = now();
-  for (const entry of models) {
+  const ordered = router ? router.order(models, 'stt', entry => entry.model) : models;
+  const report = (model, status, ms) => (router ? router.report(model, status, ms, 'stt') : log(`PAX_STT model=${model} status=${status} ms=${ms}`));
+  for (const entry of ordered) {
     const model = entry.model;
     const budget = attemptBudget(startedAt, now, limits);
     if (budget < Math.min(500, limits?.attemptMs || 500)) { log(`PAX_STT model=${model} status=skipped_budget`); break; }
@@ -323,31 +343,31 @@ async function transcribeGemini({ apiKey, audio, language, models = GEMINI_TRANS
         return { text: cleanTranscript(Array.isArray(parts) ? parts.filter(part => !part?.thought).map(part => part?.text || '').join(' ') : ''), model };
       });
       if (result?.timedOut) status = 'timeout';
-      log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`);
+      report(model, status, now() - attemptAt);
       if (result && !result.timedOut) return result;
-    } catch (_) { log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`); }
+    } catch (_) { report(model, status, now() - attemptAt); }
   }
   return { text: '', model: '' };
 }
 
 // English mission: a fixed German line (text, or the fallback when no prompt or the prompt failed)
 // is translated right before it is spoken. Without an answer the German line stays.
-async function translateFixedLine({ provider, apiKey, request, fetchRemote, line }) {
+async function translateFixedLine({ provider, apiKey, request, fetchRemote, line, router = null }) {
   if (request.language !== 'en' || !line) return null;
   const translation = { ...request, language: 'de', prompt: 'Translate this spoken passenger or crew line into natural, idiomatic English. '
     + 'Keep names, place and airfield names, ICAO codes, numbers and units. Answer with the line only, no quotes.\n\n' + line };
   try {
     const generated = provider === 'openai'
       ? await generateOpenAiText({ apiKey, request: translation, fetchRemote })
-      : await generateGeminiText({ apiKey, request: translation, fetchRemote });
+      : await generateGeminiText({ apiKey, request: translation, fetchRemote, router });
     const text = boardingVoiceCore.normalizeSpokenText(generated.generatedText);
     return text ? { text, textModel: generated.textModel } : null;
   } catch (_) { return null; }
 }
 
-async function resolveRequestText({ provider, apiKey, request, fetchRemote }) {
+async function resolveRequestText({ provider, apiKey, request, fetchRemote, router = null }) {
   if (request.text) {
-    return await translateFixedLine({ provider, apiKey, request, fetchRemote, line: request.text })
+    return await translateFixedLine({ provider, apiKey, request, fetchRemote, line: request.text, router })
       || { text: request.text, textModel: '' };
   }
   let generated = { generatedText: '', textModel: '' };
@@ -355,7 +375,7 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote }) {
     try {
       generated = provider === 'openai'
         ? await generateOpenAiText({ apiKey, request, fetchRemote })
-        : await generateGeminiText({ apiKey, request, fetchRemote });
+        : await generateGeminiText({ apiKey, request, fetchRemote, router });
     } catch (_) {}
   }
   // Intercom Variante B: Aktionszeile [AKTION: …] abtrennen, bevor gesprochen wird. Immer entfernen,
@@ -376,7 +396,7 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote }) {
   if (!text) throw voiceError('voice_text_generation_empty', 502, 'Voice-Textgenerierung lieferte keinen verwendbaren Text.');
   // Text that is not the generated line is a German fallback.
   if (request.language === 'en' && text !== boardingVoiceCore.normalizeSpokenText(generated.generatedText)) {
-    const translated = await translateFixedLine({ provider, apiKey, request, fetchRemote, line: text });
+    const translated = await translateFixedLine({ provider, apiKey, request, fetchRemote, line: text, router });
     if (translated) return translated;
   }
   return { text, textModel: generated.textModel, ...(paxActions.length ? { paxActions } : {}) };
@@ -508,6 +528,8 @@ function createTrackerVoiceService(options = {}) {
   const now = typeof options.now === 'function' ? options.now : Date.now;
   // Nur fuer Tests kuerzer; im Betrieb gelten TRANSCRIBE_ATTEMPT_MS / TRANSCRIBE_BUDGET_MS.
   const transcribeLimits = { attemptMs: Number(options.transcribeAttemptMs) || 0, budgetMs: Number(options.transcribeBudgetMs) || 0 };
+  // Tarif (Desktop: Gemini-Tarif) und fuer den Rest der Sitzung gemerkte Ausfaelle je Modell.
+  const modelRouter = options.modelRouter || createGeminiModelRouter({ log, now, plan: options.geminiPlan });
   const maxEntries = Math.max(4, Math.min(256, Number(options.maxEntries) || DEFAULT_MAX_ENTRIES));
   const maxAudioBytes = Math.max(1024 * 1024, Number(options.maxAudioBytes) || DEFAULT_MAX_AUDIO_BYTES);
   const maxPendingJobs = Math.max(1, Math.min(64, Number(options.maxPendingJobs) || DEFAULT_MAX_PENDING_JOBS));
@@ -860,7 +882,7 @@ function createTrackerVoiceService(options = {}) {
       const resolvedText = request.kind === 'poi' && record.textReady
         ? { text: record.text, textModel: record.textModel }
         : request.kind === 'cargo' ? { text: '', textModel: '' }
-        : await resolveRequestText({ provider, apiKey, request, fetchRemote });
+        : await resolveRequestText({ provider, apiKey, request, fetchRemote, router: modelRouter });
       if (record.cancelled === true) return publicRecord(record);
       request = { ...request, text: resolvedText.text };
       record.text = resolvedText.text;
@@ -1359,7 +1381,8 @@ function createTrackerVoiceService(options = {}) {
     if (!request.prompt) return { text: '', textModel: '' };
     const generated = provider === 'openai'
       ? await generateOpenAiText({ apiKey, request, fetchRemote })
-      : await generateGeminiText({ apiKey, request, fetchRemote });
+      // Antworttabelle: mehrere Antworten in einem Abruf, darum laengeres Zeitlimit je Versuch.
+      : await generateGeminiText({ apiKey, request, fetchRemote, router: modelRouter, now, attemptTimeoutMs: ANSWER_TABLE_ATTEMPT_MS });
     return { text: String(generated.generatedText || '').trim(), textModel: generated.textModel || '' };
   }
 
@@ -1372,7 +1395,7 @@ function createTrackerVoiceService(options = {}) {
     const language = input.language === 'en' ? 'en' : 'de';
     const result = provider === 'openai'
       ? await transcribeOpenAi({ apiKey, audio, language, fetchRemote, log, now, limits: transcribeLimits })
-      : await transcribeGemini({ apiKey, audio, language, fetchRemote, log, now, limits: transcribeLimits });
+      : await transcribeGemini({ apiKey, audio, language, fetchRemote, log, now, limits: transcribeLimits, router: modelRouter });
     if (!result.model) return { ok: false, error: 'transcription_failed', text: '' };
     return { ok: true, text: result.text, model: result.model, provider };
   }
@@ -1380,6 +1403,8 @@ function createTrackerVoiceService(options = {}) {
   return Object.freeze({
     enqueueWarning,
     generateText,
+    setGeminiPlan: plan => modelRouter.setPlan(plan),
+    geminiPlan: () => modelRouter.plan(),
     transcribe,
     activatePlayback,
     cancel,

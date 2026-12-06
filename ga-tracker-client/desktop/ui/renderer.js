@@ -23,6 +23,9 @@ const elements = {
   formMessage: document.getElementById('formMessage'),
   voiceCredentialsForm: document.getElementById('voiceCredentialsForm'),
   voiceProviderSelect: document.getElementById('voiceProviderSelect'),
+  geminiPlanSettings: document.getElementById('geminiPlanSettings'),
+  geminiPlanSelect: document.getElementById('geminiPlanSelect'),
+  geminiPlanMessage: document.getElementById('geminiPlanMessage'),
   voiceApiKeyInput: document.getElementById('voiceApiKeyInput'),
   saveVoiceCredentialsButton: document.getElementById('saveVoiceCredentialsButton'),
   clearVoiceCredentialsButton: document.getElementById('clearVoiceCredentialsButton'),
@@ -968,6 +971,8 @@ function render(state) {
   elements.pinInput.placeholder = _dT(settings.hasPin ? 'gespeichert' : '••••');
   if (document.activeElement !== elements.voiceProviderSelect) elements.voiceProviderSelect.value = settings.voiceProvider === 'openai' ? 'openai' : 'gemini';
   elements.voiceApiKeyInput.placeholder = _dT(settings.hasVoiceApiKey ? 'geschützt gespeichert' : 'API-Key eingeben');
+  if (elements.geminiPlanSettings) elements.geminiPlanSettings.hidden = settings.voiceProvider === 'openai';
+  if (elements.geminiPlanSelect && document.activeElement !== elements.geminiPlanSelect) elements.geminiPlanSelect.value = ['paid', 'paid_lite', 'free'].includes(settings.geminiPlan) ? settings.geminiPlan : 'paid';
   elements.clearVoiceCredentialsButton.disabled = !settings.hasVoiceApiKey;
   if (document.activeElement !== elements.runtimeChannelSelect && !channelChangePending) elements.runtimeChannelSelect.value = runtimeChannel;
   if (!channelChangePending) {
@@ -1050,6 +1055,14 @@ elements.voiceCredentialsForm.addEventListener('submit', async (event) => {
   elements.voiceApiKeyInput.value = '';
   elements.voiceFormMessage.className = 'form-message success';
   elements.voiceFormMessage.textContent = _dT('API-Key geschützt gespeichert. Ein laufender Tracker wird neu gestartet.');
+});
+
+elements.geminiPlanSelect?.addEventListener('change', async () => {
+  const result = await window.trackerDesktop.setGeminiPlan(elements.geminiPlanSelect.value);
+  elements.geminiPlanMessage.className = 'form-message ' + (result?.ok ? 'success' : 'error');
+  elements.geminiPlanMessage.textContent = !result?.ok
+    ? _dT(result?.message || 'Tarif konnte nicht gespeichert werden.')
+    : _dT(result.live ? 'Tarif gespeichert und im Tracker aktiv.' : 'Tarif gespeichert, gilt ab dem nächsten Trackerstart.');
 });
 
 elements.clearVoiceCredentialsButton.addEventListener('click', async () => {

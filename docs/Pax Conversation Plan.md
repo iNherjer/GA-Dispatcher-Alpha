@@ -507,6 +507,19 @@ trotzdem eingereicht (Antwort ~2 min nach der Frage). Mit bezahltem Schluessel d
 
 Boarding-Texte, Pax-Antworten und Stimme liefen beim Tester normal (User 06.12.); betroffen war nur die Erkennung.
 
+## Gemini-Tarif und Rueckfall (User 2026-12-06, Tracker v683 + Desktop 1.7.7)
+
+**Befund v682:** Erkennung schnell, Antworten beim Gratis-Tester 12–45 s oder keine: 3.8 Flash und 3 Flash Preview
+antworten ihm mit 503 oder haengen; Flash-Lite liefert in rund 1 s. Gratis-Grenzen laut Berichten ~20/Tag fuer
+3.x Flash, ~500/Tag fuer 3.5 Flash-Lite (Google veroeffentlicht keine Zahlen, pro Projekt, Reset 9 Uhr MEZ).
+
+**Entscheidung User:** Tarifwahl in der Desktop-App (bezahlt mit 3.8 Flash, bezahlt mit Flash-Lite, kostenlos);
+ein Rueckfall bleibt fuer den Rest des Fluges, damit nicht jede Frage erneut wartet.
+Umsetzung `tracker-gemini-model-router.js`: Tarif ordnet Intercom/Menue (und bei „kostenlos“ die Erkennung)
+mit Flash-Lite zuerst; 429/5xx/Zeitueberschreitung schiebt das Modell fuer die Sitzung (max. 6 h) ans Ende;
+Intercom-/Menueantwort 10 s je Versuch, Antworttabelle 25 s. Boarding/Geschichten behalten ihre Reihenfolge
+(nutzen 3 Flash Preview zuerst, Flash-Lite als Rueckfall), profitieren aber vom gemerkten Ausfall.
+
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 
 Ziel: Gespraech jenseits der Absichten, Pax antwortet frei in seiner Rolle

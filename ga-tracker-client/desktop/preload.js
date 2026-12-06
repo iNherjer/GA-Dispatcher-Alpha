@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('trackerDesktop', {
   saveCredentials: (pilotId, pin) => ipcRenderer.invoke('settings:save-credentials', { pilotId, pin }),
   saveVoiceCredentials: (provider, apiKey) => ipcRenderer.invoke('settings:save-voice-credentials', { provider, apiKey }),
   clearVoiceCredentials: () => ipcRenderer.invoke('settings:clear-voice-credentials'),
+  setGeminiPlan: (plan) => ipcRenderer.invoke('settings:set-gemini-plan', { plan }),
   setRuntimeChannel: (channel) => ipcRenderer.invoke('settings:set-runtime-channel', { channel }),
   setUpdatePolicy: (policy) => ipcRenderer.invoke('settings:set-update-policy', { policy }),
   setModuleUpdatePolicy: (module, policy) => ipcRenderer.invoke('settings:set-module-update-policy', { module, policy }),

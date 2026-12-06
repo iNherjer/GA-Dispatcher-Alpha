@@ -60,6 +60,7 @@ test('credentials are encrypted in app data while personal tracker config is pre
     paxTalk: { enabled: false, bindings: [], micDeviceId: '' },
     mediaDuck: { enabled: true, factor: 0.2 },
     voiceProvider: 'gemini',
+    geminiPlan: 'paid',
     hasVoiceApiKey: false,
     runtimeChannel: 'alpha',
     desktopUpdatePolicy: 'automatic',
@@ -112,6 +113,7 @@ test('startup preferences default to automatic tracker start and visible window'
     paxTalk: { enabled: false, bindings: [], micDeviceId: '' },
     mediaDuck: { enabled: true, factor: 0.2 },
     voiceProvider: 'gemini',
+    geminiPlan: 'paid',
     hasVoiceApiKey: false,
     runtimeChannel: 'stable',
     desktopUpdatePolicy: 'ask',
@@ -167,7 +169,12 @@ test('voice API key is OS-encrypted, never exposed through public settings, and 
   assert.equal(desktopConfig.voice.provider, 'openai');
   assert.equal(desktopConfig.voice.encryptedApiKey, Buffer.from('protected:sk-secret-voice-value').toString('base64'));
   assert.equal(serialized.includes('sk-secret-voice-value'), false);
-  assert.deepEqual(store.voiceCredentials(), { provider: 'openai', apiKey: 'sk-secret-voice-value' });
+  assert.deepEqual(store.voiceCredentials(), { provider: 'openai', apiKey: 'sk-secret-voice-value', geminiPlan: 'paid' });
+  assert.equal(store.setGeminiPlan('free'), 'free');
+  assert.equal(store.publicSettings().geminiPlan, 'free');
+  assert.equal(store.voiceCredentials().geminiPlan, 'free', 'the plan travels with the key to the tracker');
+  assert.equal(store.setGeminiPlan('bogus'), 'paid');
+  assert.equal(store.readDesktop().voice.encryptedApiKey, Buffer.from('protected:sk-secret-voice-value').toString('base64'), 'changing the plan keeps the key');
   assert.equal(store.publicSettings().voiceProvider, 'openai');
   assert.equal(store.publicSettings().hasVoiceApiKey, true);
   assert.equal(Object.hasOwn(store.publicSettings(), 'apiKey'), false);

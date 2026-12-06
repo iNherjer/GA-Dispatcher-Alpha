@@ -12,7 +12,7 @@ const pack = (name, version) => ({ phase: 'ready', installed: !fresh, installedC
 const off = { process: 'stopped', relay: 'waiting', relayCloudflare: 'waiting', relayRender: 'waiting', simulator: 'waiting', telemetry: 'off', detail: 'Tracker ist nicht gestartet.', logs: [] };
 const live = { process: 'running', relay: 'connected', relayCloudflare: 'connected', relayRender: 'connected', simulator: 'connected', telemetry: 'live', detail: 'Live-Daten werden übertragen.', logs: [{ at: Date.now(), line: 'SimConnect verbunden' }, { at: Date.now(), line: 'Relay verbunden' }] };
 const state = {
-  appVersion: '1.7.6', trackerVersion: 'v675',
+  appVersion: '1.7.7', trackerVersion: 'v683',
   settings: { pilotId: fresh ? '' : 'Foxtrot-Mike-764', hasPin: !fresh, voiceProvider: 'gemini', hasVoiceApiKey: !fresh, runtimeChannel: 'stable', desktopUpdatePolicy: 'ask', updatePolicy: 'ask', homebaseUpdatePolicy: 'ask', efbUpdatePolicy: 'ask', bridgeUpdatePolicy: 'ask',
     autoStartTracker: true, startMinimized: false, autoStartBridge: false, stopBridgeWithTracker: true, uiLanguage: 'de', windowView: fresh || scenario === 'compact' ? 'compact' : 'full', onboarding: fresh ? '' : 'done',
     mediaDuck: { enabled: true, factor: 0.2 }, audioOutputDeviceId: '',
@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('trackerDesktop', {
   },
   saveVoiceCredentials: async (provider, apiKey) => { await wait(400); if (!apiKey) return { ok: false, message: 'API-Key fehlt oder ist zu lang.' }; return set({ voiceProvider: provider, hasVoiceApiKey: true }); },
   clearVoiceCredentials: () => set({ hasVoiceApiKey: false }),
+  setGeminiPlan: async (plan) => { await set({ geminiPlan: plan }); return { ok: true, plan, live: true }; },
   setRuntimeChannel: (runtimeChannel) => set({ runtimeChannel }), setUpdatePolicy: (updatePolicy) => set({ updatePolicy }),
   setModuleUpdatePolicy: (module, policy) => set({ [`${module}UpdatePolicy`]: policy }), setStartupPreferences: (value) => set(value), setUiLanguage: (uiLanguage) => set({ uiLanguage }),
   setWindowView: async (windowView, remember = true) => { if (remember) state.settings.windowView = windowView; await ipcRenderer.invoke('preview:view', windowView); push(); return { ok: true }; },

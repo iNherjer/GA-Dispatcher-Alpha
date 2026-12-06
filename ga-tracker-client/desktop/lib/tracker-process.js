@@ -307,6 +307,31 @@ class TrackerProcess extends EventEmitter {
     });
   }
 
+  // Gemini-Tarif live an den laufenden Tracker; ohne laufenden Tracker gilt er beim naechsten Start.
+  setVoicePlan(plan) {
+    if (!this.child || !this.desktopControlToken) return Promise.resolve({ ok: false, error: 'tracker_not_running' });
+    const body = JSON.stringify({ plan: String(plan || '') });
+    return new Promise((resolve) => {
+      const request = http.request({ host: '127.0.0.1', port: this.localControlPort || DEFAULT_EFB_HTTP_PORT,
+        path: '/api/v1/voice/plan', method: 'POST', headers: {
+          'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'X-GA-Tracker-Desktop-Control': this.desktopControlToken
+        } }, response => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('error', () => resolve({ ok: false, error: 'tracker_unreachable' }));
+        response.on('end', () => {
+          let parsed = null;
+          try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (_) {}
+          if (response.statusCode === 200 && parsed?.message?.payload) { resolve(parsed.message.payload); return; }
+          resolve({ ok: false, error: parsed?.error || (response.statusCode === 404 ? 'tracker_too_old' : 'tracker_http_' + response.statusCode) });
+        });
+      });
+      request.setTimeout(5000, () => request.destroy(new Error('timeout')));
+      request.on('error', error => resolve({ ok: false, error: error?.message === 'timeout' ? 'tracker_timeout' : 'tracker_unreachable' }));
+      request.end(body);
+    });
+  }
+
   hardResetMission() {
     if (!this.child) {
       return Promise.resolve({ ok: false, status: 'blocked', error: 'tracker_not_running', message: 'Der Tracker muss für den Missionsreset laufen.' });

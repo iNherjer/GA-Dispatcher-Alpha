@@ -39,6 +39,8 @@ const EFB_MISSION_INTENT_PATH = '/api/v1/mission/intents';
 const TRACKER_MISSION_HARD_RESET_PATH = '/api/v1/tracker/mission/hard-reset';
 // Intercom der Desktop-App (Pax-Gespraech E4): WAV rein, erkannte Frage raus.
 const TRACKER_PAX_SPEECH_PATH = '/api/v1/pax/speech';
+// Desktop: Gemini-Tarif live umstellen (paid | paid_lite | free), ohne Trackerneustart.
+const TRACKER_VOICE_PLAN_PATH = '/api/v1/voice/plan';
 // Mikrofon-Test: nur erkennen, nie eine Frage stellen (eigener Pfad, alte Tracker antworten 404).
 const TRACKER_PAX_SPEECH_TEST_PATH = '/api/v1/pax/speech-test';
 const MAX_PAX_SPEECH_BYTES = 640 * 1024;
@@ -321,6 +323,7 @@ function createTrackerEfbHttpServer(options = {}) {
   const desktopControlToken = String(options.desktopControlToken || '').trim();
   const hardResetMission = typeof options.hardResetMission === 'function' ? options.hardResetMission : null;
   const paxSpeech = typeof options.paxSpeech === 'function' ? options.paxSpeech : null;
+  const setVoicePlan = typeof options.setVoicePlan === 'function' ? options.setVoicePlan : null;
   const shutdown = typeof options.shutdown === 'function' ? options.shutdown : null;
   const log = typeof options.log === 'function' ? options.log : () => {};
   let server = null;
@@ -601,6 +604,25 @@ function createTrackerEfbHttpServer(options = {}) {
       } catch (error) {
         log(`EFB_TILE_CACHE_CLEAR_ERROR error=${sanitizeLogField(error?.message || error, 120)}`);
         jsonResponse(response, 500, { error: 'map_tile_cache_clear_failed' });
+      }
+      return;
+    }
+    if (request.method === 'POST' && pathname === TRACKER_VOICE_PLAN_PATH) {
+      if (!hasDesktopControlToken(request, desktopControlToken)) {
+        request.resume();
+        jsonResponse(response, 403, { error: 'tracker_desktop_control_rejected' });
+        return;
+      }
+      if (!setVoicePlan) {
+        request.resume();
+        jsonResponse(response, 503, { error: 'voice_plan_unavailable' });
+        return;
+      }
+      try {
+        const payload = await readJsonBody(request, MAX_TRACKER_CONTROL_REQUEST_BYTES);
+        jsonResponse(response, 200, { hello, message: createMessage('tracker.voice.plan', { ok: true, plan: setVoicePlan(payload?.plan) }) });
+      } catch (error) {
+        jsonResponse(response, error?.statusCode || 400, { error: 'voice_plan_invalid' });
       }
       return;
     }
@@ -1012,6 +1034,7 @@ module.exports = {
   EFB_MISSION_INTENT_PATH,
   TRACKER_MISSION_HARD_RESET_PATH,
   TRACKER_PAX_SPEECH_PATH,
+  TRACKER_VOICE_PLAN_PATH,
   TRACKER_PAX_SPEECH_TEST_PATH,
   TRACKER_MAP_TILE_CACHE_CLEAR_PATH,
   TRACKER_MAP_TILE_CACHE_PATH,
