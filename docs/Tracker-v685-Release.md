@@ -23,3 +23,10 @@ auch mit der jeweils älteren Gegenseite.
 
 - Intercom mit „Standard“, dann mit Schalter und „Qualität“: `PAX_STT model=…` zeigt das Erkennungsmodell,
   `PAX_SPEECH … chars=` sollte zur Satzlänge passen; `cold=1` nur bei der ersten Frage nach Start/Pause.
+
+## Artefakt
+
+- [Tracker v685 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v685) aus Commit `0f0f9d9ad`.
+  Windows-x64-EXE mit 177349103 Bytes, SHA-256 `b36d8909280001f5e1b2f8b81c97136e924b458d69a76d16122c3014a775b7c3`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal. Tests: 1736 bestanden, 2 übersprungen.
+  Im MSFS noch nicht geprüft.
