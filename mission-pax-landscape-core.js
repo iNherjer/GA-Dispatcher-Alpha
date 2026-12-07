@@ -84,11 +84,20 @@ function clockCenter(hour) { return ((hour % 12) * 30 + 180) % 360 - 180; }
 
 const ENGLISH_SEE = /\b(you|we|i|can|could|to|do|did|will|would|let's|lets)\s+see\b/gi;
 
+// Falsch-positive Treffer (User 07.12.2026): Ein Ortswort allein („Auf dem Weihnachtsmarkt will ich mir den
+// grossen Kirchturm anschauen“, „Wir landen gleich am Flugplatz“) loeste eine Kartensuche aus. Gesucht wird nur,
+// wenn der Satz auf etwas jetzt Sichtbares zeigt (Richtung, Uhrzeit oder Sicht-Hinweis) und nicht von Plaenen,
+// spaeter oder frueher spricht. Was hier durchfaellt, soll spaeter die KI-Such-Aktion abfangen
+// (docs/Pax Conversation Plan.md, „Such-Aktion“).
+const SIGHT_WORDS = /\b(siehst|sieht man|seht ihr|sehe ich|sieh mal|siehe mal|schau mal|schau dir|guck mal|guck dir|erkennst|erkennt man|ist das|sind das|war das|da dr(ü|ue)ben|dr(ü|ue)ben|dort|da unten|da vorne?|da hinten|see that|see the|is that|are those|over there|down there|(gerade|grade|jetzt|schon) (ü|ue)ber|(ü|ue)berfliegen|flying over)\b/i;
+const PLAN_WORDS = /\b(nachher|sp(ä|ae)ter|morgen|(ü|ue)bermorgen|heute abend|abends|nach der landung|wenn wir (gelandet|angekommen|da|dort|unten) sind|fr(ü|ue)her|gestern|besichtig\p{L}*|anschauen|ansehen|angucken|anzuschauen|anzusehen|besuchen|hingehen|later|tomorrow|tonight|after landing|visit)\b/iu;
 function detect(text) {
   const question = String(text || '');
+  if (PLAN_WORDS.test(question)) return null;
   const clock = clockOf(question);
   const direction = clock ? 'clock' : (DIRECTION_WORDS.find(([, pattern]) => pattern.test(question)) || [null])[0];
   const kinds = Object.keys(KINDS).filter(kind => KINDS[kind].words.test(kind === 'lake' ? question.replace(ENGLISH_SEE, ' ') : question));
+  if (kinds.length && !direction && !SIGHT_WORDS.test(question)) return null;
   if (!kinds.length && !(direction && GENERIC_WORDS.test(question))) return null;
   const request = { direction, kinds: kinds.length ? kinds : GENERIC_KINDS.slice() };
   if (clock) request.clock = clock;

@@ -150,3 +150,11 @@ test('compound words trigger the landscape search, place names do not (Testflug 
  assert.equal(core.detect('Sind wir schon über Kirchheim?'),null);
  assert.equal(core.detect('Wann sollten wir ungefähr da sein?'),null);
 });
+
+test('a place word alone does not search: only what is visible now, not plans (User 07.12.2026)',()=>{
+ const core=require('../mission-pax-landscape-core.js');
+ for(const text of ['Siehst du da vorne links den Kirchturm?','Schau mal, da unten der See!','Kennst du die Burg da drüben?','Siehst du den Fluss?','Welcher Berg ist das auf zwei Uhr?','Ist das die Autobahn unter uns?','Sind wir schon über dem See?','Is that the river down there?'])
+  assert.ok(core.detect(text),text);
+ for(const text of ['Auf dem Weihnachtsmarkt möchte ich mir den großen Kirchturm anschauen.','Sollen wir nachher noch in die Kirche gehen?','Morgen wollen wir an den See fahren.','Das Konzert ist im Münster, oder?','Ich war früher oft auf der Burg.','Wir landen gleich am Flugplatz.','Wie weit ist es noch bis zum Flughafen?','Nach der Landung schauen wir uns den Dom an.','Hast du die Straße zum Hotel schon rausgesucht?','Wollen wir später auf den Turm steigen?','Fährt vom Flugplatz ein Bus in die Stadt?','Wie heißt nochmal das Dorf, in dem deine Oma wohnt?','We will visit the cathedral later.'])
+  assert.equal(core.detect(text),null,text);
+});

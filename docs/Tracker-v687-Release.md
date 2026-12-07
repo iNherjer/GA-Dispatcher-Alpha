@@ -18,5 +18,12 @@ Nur Tracker; Desktop 1.7.14 bleibt.
 - **Landschaftssuche erkennt zusammengesetzte Wörter** (`mission-pax-landscape-core.js`): Kirchturm, Kirchtürme,
   Klosterkirche, Münster, Kathedrale; alles auf „-turm“ (Fernsehturm, Wasserturm). Ortsnamen wie „Kirchheim“ lösen
   keine Kirchen-Suche aus. Betrifft nur Intercom-Landschaftsfragen.
+- **Keine Suche bei bloßem Ortswort** (User 07.12.2026): Vorher löste jedes Ortswort eine Kartensuche aus,
+  12 von 12 Prüfsätzen ohne Sichtbezug („Auf dem Weihnachtsmarkt will ich mir den großen Kirchturm anschauen“,
+  „Wir landen gleich am Flugplatz“, „Sollen wir nachher in die Kirche?“). Jetzt nur mit Sichtbezug: Richtung,
+  Uhrzeit oder Sicht-Hinweis („siehst“, „schau mal“, „ist das“, „da drüben“, „gerade über“); Sätze mit Plan- oder
+  Zeitwörtern („nachher“, „morgen“, „nach der Landung“, „anschauen“, „besichtigen“, „früher“) nie. Prüfliste
+  12/12 richtig in beide Richtungen (`tracker-pax-landscape.test.js`). Rest: Richtungswort ohne Sicht
+  („Links vom Weihnachtsmarkt steht die Kirche“) sucht noch – soll die KI-Such-Aktion später sauber lösen.
 - EFB-Assets 68701 (nur Revision), Web v2635. Nächster Schritt: zweistufige Such-Aktion durch die KI
   (`docs/Pax Conversation Plan.md`, Abschnitt „Such-Aktion“).

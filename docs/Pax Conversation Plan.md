@@ -557,6 +557,8 @@ kein abgeschnittener Anfang). Flash-Lite 2,9–6,9 % Wortfehler („da vor“, �
 erfand in 3 von 7 Aufnahmen Absaetze aus der Schreibhilfe (Ladung, Sehenswuerdigkeiten, Fliegerwoerter). Fix in
 v687: Laengenpruefung (>25 Zeichen/s Aufnahme → naechstes Modell), Schreibhilfe nur noch Namen, Landschaftssuche
 mit zusammengesetzten Woertern (Kirchturm, Muenster, -turm). Details `docs/Tracker-v687-Release.md`.
+Falsch-positive Treffer (User): Ortswort allein sucht nicht mehr; noetig ist ein Sichtbezug, Plan-/Zeitwoerter
+sperren die Suche (`mission-pax-landscape-core.detect`, `SIGHT_WORDS`/`PLAN_WORDS`).
 
 ## Such-Aktion: der Pax schaut nach (Plan, User 2026-12-07)
 
