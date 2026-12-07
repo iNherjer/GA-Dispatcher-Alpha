@@ -167,6 +167,44 @@ test('a transcription that arrives after the desktop gave up is not submitted',a
  assert.match(logs[0],/status=transcription_failed late=1/);
 });
 
+test('a failed recognition says why: overloaded, key rejected or no connection (Testerbefund 07.12.2026)',async()=>{
+ const make=status=>createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,transcribeAttemptMs:50,transcribeBudgetMs:400,
+  fetchRemote:async()=>{if(status==='throw')throw new Error('ENOTFOUND');if(status==='hang')return new Promise(()=>{});return {ok:false,status};}});
+ const reason=async status=>{const r=await make(status).transcribe({audio:wav(1000)});assert.equal(r.error,'transcription_failed');return r.sttReason;};
+ assert.equal(await reason(503),'busy');
+ assert.equal(await reason(429),'busy');
+ assert.equal(await reason('hang'),'busy');
+ assert.equal(await reason(401),'auth');
+ assert.equal(await reason(403),'auth');
+ assert.equal(await reason('throw'),'network');
+ assert.equal(await reason(404),undefined,'unknown cause: no guess');
+ // Der Grund geht mit zum Desktop und ins Log; spaete Antworten zaehlen als ueberlastet.
+ const logs=[];
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>({ok:false,error:'transcription_failed',text:'',sttReason:'busy'})},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:['pax_wellbeing'],paxFreeQuestion:true}),
+  submitIntent:async()=>({ok:true}),log:line=>logs.push(line)});
+ assert.deepEqual(await speech.handle(wav(800)),{ok:false,error:'transcription_failed',sttReason:'busy'});
+ assert.match(logs[0],/status=transcription_failed stt=busy/);
+ let clock=0;
+ const late=createPaxSpeech({voiceService:{transcribe:async()=>{clock+=LATE_AFTER_MS+1;return {ok:true,text:'Wie geht es dir?'};}},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:['pax_wellbeing'],paxFreeQuestion:true}),
+  submitIntent:async()=>({ok:true}),now:()=>clock});
+ assert.equal((await late.handle(wav(800))).sttReason,'busy');
+});
+
+test('a question while free questions are closed tells the desktop why (v691)',async()=>{
+ const logs=[];
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Wie geht es dir heute?'})},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:['prepare_mission'],paxFreeQuestion:false}),
+  submitIntent:async()=>({ok:true}),log:line=>logs.push(line)});
+ const result=await speech.handle(wav(800));
+ assert.equal(result.error,'no_match');assert.equal(result.freeClosed,true);
+ assert.match(logs[0],/status=no_match .*free=closed|status=no_match free=closed/);
+ const open=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'x'})},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:['pax_wellbeing'],paxFreeQuestion:true}),submitIntent:async()=>({ok:true})});
+ assert.equal((await open.handle(wav(800))).freeClosed,undefined);
+});
+
 function post(address,path,body,headers={}){
  return new Promise((resolve,reject)=>{const req=http.request({host:'127.0.0.1',port:address.port,path,method:'POST',headers:{'Content-Type':'audio/wav',...headers}},res=>{
   const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({statusCode:res.statusCode,body:Buffer.concat(chunks).toString()}));});

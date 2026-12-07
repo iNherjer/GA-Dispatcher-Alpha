@@ -73,7 +73,7 @@ function createPaxSpeech(options = {}) {
     const mic = options.mic && Number.isFinite(options.mic.waitMs) ? options.mic : null;
     let stats = '';
     const done = (result) => {
-      log(`PAX_SPEECH${test ? '_TEST' : ''} status=${result.ok ? 'ok' : result.error}${result.late ? ' late=1' : ''} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}${stats}`);
+      log(`PAX_SPEECH${test ? '_TEST' : ''} status=${result.ok ? 'ok' : result.error}${result.late ? ' late=1' : ''}${result.sttReason ? ` stt=${result.sttReason}` : ''}${result.freeClosed ? ' free=closed' : ''} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}${stats}`);
       return result;
     };
     if (!submitIntent || typeof voiceService?.transcribe !== 'function') return done({ ok: false, error: 'pax_speech_unavailable' });
@@ -108,8 +108,8 @@ function createPaxSpeech(options = {}) {
       const heard = await voiceService.transcribe({ audio: buffer, language, hints });
       // Der Desktop wartet 25 s; ein spaeteres Ergebnis kaeme ohne Bezug zur Frage an (Testerbefund
       // 06.12.2026: Antwort zwei Minuten spaeter). Dann nichts einreichen.
-      if (!test && now() - startedAt > LATE_AFTER_MS) return done({ ok: false, error: 'transcription_failed', late: true });
-      if (!heard?.ok) return done({ ok: false, error: heard?.error || 'transcription_failed' });
+      if (!test && now() - startedAt > LATE_AFTER_MS) return done({ ok: false, error: 'transcription_failed', late: true, sttReason: 'busy' });
+      if (!heard?.ok) return done({ ok: false, error: heard?.error || 'transcription_failed', ...(heard?.sttReason ? { sttReason: heard.sttReason } : {}) });
       const transcript = String(heard.text || '').trim();
       if (!transcript) return done({ ok: false, error: 'nothing_heard', transcript: '' });
       // Nach der Erkennung frisch lesen: Flugzustand und Menue koennen sich geaendert haben.
@@ -120,8 +120,10 @@ function createPaxSpeech(options = {}) {
       const matched = speechCore.match(transcript, preview
         ? { allowedActions: speechCore.RULES.map(([intent]) => intent), freeQuestion: true }
         : { allowedActions: fresh.allowedActions, freeQuestion: fresh.paxFreeQuestion === true });
-      if (test) return done({ ok: true, test: true, preview, transcript, intent: matched.intent || null, matchedBy: matched.matchedBy, reason: matched.reason, durationMs: info.durationMs });
-      if (!matched.intent) return done({ ok: false, error: matched.reason || 'no_match', transcript });
+      if (test) return done({ ok: true, test: true, preview, transcript, intent: matched.intent || null, matchedBy: matched.matchedBy, reason: matched.reason, durationMs: info.durationMs,
+        ...(!preview && fresh.paxFreeQuestion !== true ? { freeClosed: true } : {}) });
+      // Freie Frage gerade zu (vor dem Einsteigen, Abschied): Der Desktop sagt dann, warum.
+      if (!matched.intent) return done({ ok: false, error: matched.reason || 'no_match', transcript, ...(fresh.paxFreeQuestion !== true ? { freeClosed: true } : {}) });
       counter += 1;
       const result = await submitIntent({
         commandId: `pax-speech-${startedAt}-${counter}`,

@@ -328,6 +328,7 @@ function attemptBudget(startedAt, now, limits = {}) {
 }
 async function transcribeOpenAi({ apiKey, audio, language, hints = '', fetchRemote, log = () => {}, now = Date.now, limits }) {
   const startedAt = now();
+  const statuses = [];
   for (const model of OPENAI_TRANSCRIBE_MODELS) {
     const budget = attemptBudget(startedAt, now, limits);
     if (budget < Math.min(500, limits?.attemptMs || 500)) { log(`PAX_STT model=${model} status=skipped_budget`); break; }
@@ -356,14 +357,16 @@ async function transcribeOpenAi({ apiKey, audio, language, hints = '', fetchRemo
       }
       log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`);
       if (result && !result.timedOut) return result;
-    } catch (_) { log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`); }
+      statuses.push(status);
+    } catch (_) { log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`); statuses.push(status); }
   }
-  return { text: '', model: '' };
+  return { text: '', model: '', statuses };
 }
 async function transcribeGemini({ apiKey, audio, language, hints = '', models = GEMINI_TRANSCRIBE_MODELS, fetchRemote, log = () => {}, now = Date.now, limits, router = null }) {
   const startedAt = now();
   const ordered = router ? router.order(models, 'stt', entry => entry.model) : models;
   const report = (model, status, ms) => (router ? router.report(model, status, ms, 'stt') : log(`PAX_STT model=${model} status=${status} ms=${ms}`));
+  const statuses = [];
   for (const entry of ordered) {
     const model = entry.model;
     const budget = attemptBudget(startedAt, now, limits);
@@ -397,9 +400,22 @@ async function transcribeGemini({ apiKey, audio, language, hints = '', models = 
       }
       report(model, status, now() - attemptAt);
       if (result && !result.timedOut) return result;
-    } catch (_) { report(model, status, now() - attemptAt); }
+      statuses.push(status);
+    } catch (_) { report(model, status, now() - attemptAt); statuses.push(status); }
   }
-  return { text: '', model: '' };
+  return { text: '', model: '', statuses };
+}
+
+// Testerbefund 07.12.2026: Bei ueberlasteten Google-Servern (503/429/Zeitlimit) hiess es „Schluessel oder
+// Verbindung pruefen“. Grund fuer den Desktop: auth (Schluessel abgelehnt), busy (Anbieter ueberlastet/zu
+// langsam), network (keine Antwort), sonst leer. Abgelehnte Erkennungstexte (implausible) zaehlen nicht.
+function transcriptionFailureReason(statuses = []) {
+  const list = (Array.isArray(statuses) ? statuses : []).map(String);
+  if (!list.length) return '';
+  if (list.some(status => ['400', '401', '403'].includes(status))) return 'auth';
+  if (list.every(status => status === 'error')) return 'network';
+  if (list.every(status => ['timeout', '429', '500', '502', '503', '504', 'error'].includes(status))) return 'busy';
+  return '';
 }
 
 // English mission: a fixed German line (text, or the fallback when no prompt or the prompt failed)
@@ -1529,7 +1545,10 @@ function createTrackerVoiceService(options = {}) {
     const result = provider === 'openai'
       ? await transcribeOpenAi({ apiKey, audio, language, hints, fetchRemote, log, now, limits: transcribeLimits })
       : await transcribeGemini({ apiKey, audio, language, hints, fetchRemote, log, now, limits: transcribeLimits, router: modelRouter });
-    if (!result.model) return { ok: false, error: 'transcription_failed', text: '' };
+    if (!result.model) {
+      const reason = transcriptionFailureReason(result.statuses);
+      return { ok: false, error: 'transcription_failed', text: '', ...(reason ? { sttReason: reason } : {}) };
+    }
     return { ok: true, text: result.text, model: result.model, provider };
   }
 

@@ -23,6 +23,17 @@ test('pax talk settings keep at most four valid inputs and default to off', () =
   assert.deepEqual(settings.bindings.map(binding => binding.vk), [0x41, 0x42, 0x43, 0x44]);
 });
 
+test('intercom messages say why recognition failed and when free questions are closed (Desktop 1.7.16)', () => {
+  const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+  const script = read('ui/pax-talk.js'), en = read('ui/i18n-en.js');
+  for (const code of ['transcription_busy', 'transcription_auth', 'transcription_network', 'free_closed']) assert.match(script, new RegExp(`${code}: '`), code);
+  assert.match(script, /result\.error === 'transcription_failed' && ERRORS\['transcription_' \+ result\.sttReason\]/);
+  assert.match(script, /result\.freeClosed === true && \['no_match', 'no_pax_menu'\]\.includes\(result\.error\)/);
+  assert.doesNotMatch(script, /Schlüssel oder Verbindung prüfen/, 'no blanket key hint any more');
+  for (const text of ['Die Spracherkennung (Google) ist gerade überlastet. Bitte gleich nochmal versuchen.', 'Frei fragen kannst du den Pax ab dem Einsteigen bis zum Abschied.',
+    'freie Fragen erst ab dem Einsteigen', 'Spracherkennung fehlgeschlagen. Bitte nochmal versuchen.']) assert.ok(en.includes(JSON.stringify(text) + ':'), text);
+});
+
 test('dead microphone handling: reopen on tracker restart, periodically, on silence and on muted/ended tracks (Desktop 1.7.15)', () => {
   const read = file => fs.readFileSync(path.join(root, file), 'utf8');
   const script = read('ui/pax-talk.js'), main = read('main.js');

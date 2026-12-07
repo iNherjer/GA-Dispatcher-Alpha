@@ -1756,6 +1756,64 @@ test('look_outside (v690): the silent decision is followed by exactly one spoken
   runtime.detachSimulator();
 });
 
+test('intercom (v691): free questions from boarding on, before the start; the concern is paced', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const prompts = [];
+  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: () => {},
+    playBoardingVoice: request => { const payload = request.effect.payload;
+      if (payload.action === 'pax_free_question') prompts.push(payload.prompt || '');
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
+        text: payload.action === 'pax_free_question' ? 'Ja, ich hoere dich.' : 'Willkommen.', status: 'ok', playback: 'completed' } }; } });
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  const epoch = Date.now();
+  runtime.observeTelemetry({ observedAt: epoch, lat: 48.1, lon: 8.2, hdg: 0, onGround: true, altFt: 900, gsKts: 0, aglFt: 3, gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 3 });
+  const ask = async (id, text) => { const run = manager.getActiveRun();
+    return runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: id, intent: 'pax_free_question', payload: { text, spoken: true } }); };
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `board-${++seq}`, intent })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(manager.getPublicSnapshot().execution.paxFreeQuestion, false, 'not before the pax is aboard');
+  assert.equal((await ask('too-early', 'Hoerst du mich?')).ok, false);
+  for (const intent of ['sign_manifest', 'confirm_load']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `board-${++seq}`, intent })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  for (let i = 0; i < 40 && manager.getExecutionSnapshot().state.phase !== 'boarded'; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(manager.getExecutionSnapshot().state.phase, 'boarded');
+  assert.equal(manager.getExecutionSnapshot().state.flags.active, false, 'mission not started yet');
+  const free = () => manager.getPublicSnapshot().execution.paxFreeQuestion;
+  for (let i = 0; i < 40 && !free(); i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(free(), true, 'free question open after boarding');
+  for (const [n, text] of ['Hoerst du mich?', 'Wie geht es dir heute?', 'Ist dir kalt?', 'Bereit?'].entries()) {
+    for (let i = 0; i < 40 && !free(); i++) await new Promise(resolve => setImmediate(resolve));
+    const result = await ask(`boarded-${n}`, text);
+    assert.equal(result.ok, true, JSON.stringify(result).slice(0, 300));
+    for (let i = 0; i < 40 && prompts.length < n + 1; i++) await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(prompts.length, 4);
+  if (prompts[0]) {
+    assert.match(prompts[0], /Flugzustand: eingestiegen, steht noch vor dem Start\./);
+    assert.deepEqual(prompts.map(p => /Dein Anliegen darf ab und zu anklingen/.test(p)), [true, false, false, true], 'concern on the 1st and 4th question');
+  }
+  for (let i = 0; i < 40 && (manager.getExecutionSnapshot().state.voice.paxConversation || []).length < 4; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(manager.getExecutionSnapshot().state.voice.paxConversation.at(-1).answer, 'Ja, ich hoere dich.');
+  // Der Start bleibt moeglich, und danach gilt das normale Tor.
+  const run = manager.getActiveRun();
+  assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: 'start', intent: 'start_mission' })).ok, true);
+  runtime.detachSimulator();
+});
+
 test('accepted reset survives revision advance during simulator cleanup', async t => {
   const manager = committedManager(t);
   const run = manager.getActiveRun();

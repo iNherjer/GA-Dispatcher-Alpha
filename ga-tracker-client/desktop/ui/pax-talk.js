@@ -34,7 +34,7 @@
       if (result && result.thrown) message = errorText('');
       else message = result && result.ok
         ? _dT('Gehört: ') + '„' + result.transcript + '“'
-        : (result && result.transcript ? _dT('Gehört: ') + '„' + result.transcript + '“ – ' : '') + errorText(result && result.error);
+        : (result && result.transcript ? _dT('Gehört: ') + '„' + result.transcript + '“ – ' : '') + errorText(resultError(result));
       if (info.more) message = '';
     },
     onChange: () => { busy = queue ? queue.busy : false; render(); }
@@ -46,7 +46,13 @@
     no_pax_menu: 'Gerade ist keine Frage an den Pax möglich.',
     pax_not_available: 'Gerade ist keine Frage an den Pax möglich.',
     voice_key_missing: 'Für die Spracherkennung fehlt der Stimmen-Schlüssel (Konto).',
-    transcription_failed: 'Spracherkennung fehlgeschlagen. Schlüssel oder Verbindung prüfen.',
+    transcription_failed: 'Spracherkennung fehlgeschlagen. Bitte nochmal versuchen.',
+    // Grund vom Tracker (ab v691): ueberlastet, Schluessel abgelehnt, keine Verbindung.
+    transcription_busy: 'Die Spracherkennung (Google) ist gerade überlastet. Bitte gleich nochmal versuchen.',
+    transcription_auth: 'Die Spracherkennung lehnt den Schlüssel ab. Schlüssel im Konto prüfen.',
+    transcription_network: 'Keine Verbindung zur Spracherkennung. Internet prüfen.',
+    // Freie Frage gerade zu (ab Tracker v691 gemeldet): vor dem Einsteigen oder beim Abschied.
+    free_closed: 'Frei fragen kannst du den Pax ab dem Einsteigen bis zum Abschied.',
     audio_too_short: 'Zu kurz – Intercom-Taste beim Sprechen gedrückt halten.',
     audio_too_long: 'Zu lang – bitte höchstens 15 Sekunden.',
     pax_speech_busy: 'Die letzte Frage wird noch erkannt.',
@@ -61,6 +67,13 @@
     audio_silent: 'Das Mikrofon lieferte keinen Ton und wird neu geöffnet. Bitte nochmal sprechen.'
   };
   const errorText = code => _dT(ERRORS[code] || 'Frage konnte nicht gestellt werden.');
+  // Genauere Meldung, wenn der Tracker den Grund mitliefert; aeltere Tracker: wie bisher.
+  const resultError = result => {
+    if (!result) return '';
+    if (result.error === 'transcription_failed' && ERRORS['transcription_' + result.sttReason]) return 'transcription_' + result.sttReason;
+    if (result.freeClosed === true && ['no_match', 'no_pax_menu'].includes(result.error)) return 'free_closed';
+    return result.error;
+  };
   const levelOptions = () => ({ mode: settings && settings.micLevelMode === 'manual' ? 'manual' : 'auto', gainDb: settings ? settings.micGainDb : 0 });
   const LEVEL_TEXT = {
     quiet: 'Pegel: sehr leise. Mikrofon in Windows lauter stellen oder näher sprechen.',
@@ -349,10 +362,11 @@
     try {
       const result = await api.testPaxSpeech(encodeWav(input, rate));
       if (result && result.ok) {
-        const target = result.intent ? _dT(TEST_TARGETS[result.intent] || 'Frage') : _dT('keine passende Frage gerade');
+        const target = result.intent ? _dT(TEST_TARGETS[result.intent] || 'Frage')
+          : result.freeClosed === true ? _dT('freie Fragen erst ab dem Einsteigen') : _dT('keine passende Frage gerade');
         testMessage = _dT('Verstanden: ') + '„' + result.transcript + '“ → ' + target
           + (result.preview ? ' ' + _dT('(im Flug; gerade läuft keine Mission)') : '') + ' · ' + levelText;
-      } else testMessage = (result && result.transcript ? _dT('Verstanden: ') + '„' + result.transcript + '“ – ' : '') + errorText(result && result.error) + ' · ' + levelText;
+      } else testMessage = (result && result.transcript ? _dT('Verstanden: ') + '„' + result.transcript + '“ – ' : '') + errorText(resultError(result)) + ' · ' + levelText;
     } catch (_) { testMessage = errorText('') + ' · ' + levelText; }
     render();
   }

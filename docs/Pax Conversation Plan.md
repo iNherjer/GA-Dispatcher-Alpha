@@ -696,6 +696,21 @@ Gespraechszeile gelten nicht mehr).
    reden, nur weil Winter ist. Pruefen, welche SimVars Schneebedeckung, Niederschlag (Art/Staerke), Wolken, Sicht
    usw. liefern, und daraus verlaessliche Lagedaten fuer die Pax-Prompts machen.
 
+### Tracker v691 + Desktop 1.7.16 (07.12.2026): Fragen ab dem Einsteigen, Regel vorn, Anliegen getaktet
+
+- Befund v690 (Lite): „keine Ahnung“ auf „Was ist da?“ – Hinschau-Regel stand am Ende des langen Prompts.
+  Jetzt direkt nach der Frage unter „ZUERST ENTSCHEIDEN“ (Probe Lite 13/18 → 18/18, 3.8 unveraendert 18/18,
+  0 Fehlausloeser, „Ausschau halten“ bleibt `watch_airspace`).
+- Befund: Anlass (Muetzen/Weihnachtsmarkt) in fast jeder Antwort. „Ab und zu“ wirkt bei Einzelabrufen nicht;
+  jetzt zaehlt der Adapter die freien Fragen je Lauf (`paxConcernTurn`), nur bei der 1., 4., 7. … darf das
+  Anliegen anklingen, sonst klare Pause (`concernAllowed`). Probe: 3.8 2/6, Lite 1/6, nur an erlaubten Stellen.
+  Beide Modelle bekommen denselben Prompt; die Taktung ist fuer 3.8 sogar wichtiger.
+- Testerbefund (kostenloser Tarif): Am Stand nach dem Einsteigen keine Antwort, weil freie Fragen erst ab dem
+  Losrollen offen waren. Jetzt offen ab Phase `boarded` (vor dem Start, nicht beim Abschied; `boardedTalkOpen`).
+- „Spracherkennung fehlgeschlagen“ war Google-Ueberlastung (503/429/Zeitueberschreitung): Tracker meldet den
+  Grund (`stt=busy|auth|network`, `free=closed`), Desktop 1.7.16 zeigt ihn verstaendlich an.
+- Nebenbefund fuer Punkt 4 der Liste: Lite erfindet bei −1 °C „verschneite Daecher“.
+
 ## Weitere Sprach-Aktionen (Ideen, noch zu besprechen)
 
 - POI-/Arbeitsmissionen: Fragen zur laufenden Mission im Arbeitsbereich („Hast du das Objekt schon gesehen?“,

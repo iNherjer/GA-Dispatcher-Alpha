@@ -1139,6 +1139,11 @@
         if (event.type === 'APT_FLIGHT_VOICE_REQUESTED' && object(event.payload).kind === 'premature_taxi') {
             return (phase === 'prepare' || phase === 'boarding') && !state.flags.active && !state.flags.closingPending;
         }
+        // Freie Intercom-Frage nach dem Einsteigen (Tracker v691): nur die freie Frage, nur in boarded, vor dem Start.
+        if (event.type === 'APT_FLIGHT_VOICE_REQUESTED' && object(event.payload).kind === 'pax_query'
+            && object(event.payload).action === 'pax_free_question' && phase === 'boarded' && !state.flags.active) {
+            return !state.flags.closingPending && !state.flags.farewellStarted && !state.flags.farewellCompleted;
+        }
         if (event.type === 'APT_FLIGHT_VOICE_REQUESTED') return state.flags.active && !state.flags.closingPending
             && !state.flags.farewellStarted && !state.flags.farewellCompleted && phase !== 'closing';
         if (event.type === 'APT_APPROACH_VOICE_REQUESTED') {

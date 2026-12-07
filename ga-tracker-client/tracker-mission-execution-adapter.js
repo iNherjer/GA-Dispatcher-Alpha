@@ -438,8 +438,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
           && !locationCore.resolveAptDestination(validated.snapshot.location,sample).atDestination) return errorResult('bush_target_required');
     }
     // Neue Pax-Gespraechsfragen teilen das Tor der bestehenden Pax-Fragen.
-    const paxConversation = (paxIntentCore.isConversationIntent(intent) || intent === paxIntentCore.FREE_QUESTION)
-      && validated.snapshot.view.allowedActions.includes('pax_weather');
+    const paxConversation = ((paxIntentCore.isConversationIntent(intent) || intent === paxIntentCore.FREE_QUESTION)
+      && validated.snapshot.view.allowedActions.includes('pax_weather'))
+      || (intent === paxIntentCore.FREE_QUESTION && paxIntentCore.boardedTalkOpen(validated.snapshot.state));
     if (!(['close_cargo_window', 'open_cargo_window'].includes(intent) && !validated.snapshot.state.flags.closed)
         && !paxConversation
         && !validated.snapshot.view.allowedActions.includes(intent)) {
@@ -918,10 +919,14 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         pools = paxDataPoolsCore.build({ context, flightData: telemetry, comfortState: observations.comfort?.state, manifestItems, glance,
           missingRequired: manifestItems.filter(item => item.required && !['loaded', 'unloaded', 'dropped'].includes(item.status)).map(item => item.storyName || item.label || item.id) });
       } catch (error) { log(`PAX_POOLS error=${cleanString(error?.message, 120)}`); }
+      const concernTurn = observations.paxConcernTurn?.runId === snapshot.runId ? observations.paxConcernTurn.count : 0;
+      observations.paxConcernTurn = { runId: snapshot.runId, count: concernTurn + 1 };
       const paxActions = (paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : []);
       const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
         comfortSummary: observations.comfort?.summary || null, recentQuestions: recent,
         conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions,
+        // Anliegen im Takt (v691): bei der 1., 4., 7. … freien Frage des Laufs darf es anklingen.
+        concernAllowed: concernTurn % 3 === 0,
         spoken: safeObject(request.payload).spoken === true }, flightState);
       if (glance) log(`PAX_TRAFFIC glance=${glance.status} seen=${glance.seen.map(item => `${item.clock}h/${item.relation}/${item.distNm}`).join(',') || '-'}`);
       if (!cue) return errorResult('pax_query_not_available');

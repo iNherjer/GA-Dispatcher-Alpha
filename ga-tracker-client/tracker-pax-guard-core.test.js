@@ -39,5 +39,5 @@ test('an insult never reaches the prompt or the conversation, hard content gets 
   const deflection = intentCore.renderGuardedDeflection(ctx, 'enroute');
   assert.equal(deflection.prompt, null);
   assert.ok(deflection.fallbackText);
-  assert.equal(intentCore.renderGuardedDeflection(ctx, 'boarding'), null);
+  assert.equal(intentCore.renderGuardedDeflection(ctx, 'farewell'), null); // v691: ab dem Einsteigen offen, beim Abschied zu
 });

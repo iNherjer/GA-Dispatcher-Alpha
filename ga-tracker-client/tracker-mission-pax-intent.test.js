@@ -44,7 +44,15 @@ test('ETA answer uses remaining distance and ground speed, never invents a time'
 
 test('free question: only with a passenger in flight-related states, cleaned input',()=>{
  assert.equal(core.freeQuestionAvailable({hasPassenger:true},'enroute'),true);
- assert.equal(core.freeQuestionAvailable({hasPassenger:true},'boarding'),false);
+ // v691: ab dem Einsteigen (boarding = vor dem Start; offen nur in boarded, siehe boardedTalkOpen).
+ assert.equal(core.freeQuestionAvailable({hasPassenger:true},'boarding'),true);
+ assert.equal(core.freeQuestionAvailable({hasPassenger:true},'farewell'),false);
+ assert.equal(core.boardedTalkOpen({phase:'boarded',flags:{},effects:[]}),true);
+ assert.equal(core.boardedTalkOpen({phase:'boarding',flags:{},effects:[]}),false,'pax not aboard yet');
+ assert.equal(core.boardedTalkOpen({phase:'prepare',flags:{},effects:[]}),false);
+ assert.equal(core.boardedTalkOpen({phase:'boarded',flags:{active:true},effects:[]}),false,'active mission uses the normal gate');
+ assert.equal(core.boardedTalkOpen({phase:'boarded',flags:{},effects:[{type:'voice.flight',status:'requested',payload:{kind:'pax_query'}}]}),false,'one question at a time');
+ assert.equal(core.boardedTalkOpen({phase:'boarded',flags:{},effects:[{type:'voice.flight',status:'completed',payload:{kind:'pax_query'}}]}),true);
  assert.equal(core.freeQuestionAvailable({hasPassenger:false},'enroute'),false);
  assert.equal(core.cleanQuestion(' a '),'');
  assert.equal(core.cleanQuestion('Wo\u0000 sind   wir?'),'Wo sind wir?');
@@ -81,7 +89,13 @@ test('free question prompt keeps role, sticks to facts and quotes the pilot',()=
  assert.equal(cue.answerKey,undefined,'free answers are never taken from the table');
  assert.ok(cue.fallbackText);
  assert.equal(core.renderFreeQuestion('',{hasPassenger:true,baseContext:'x'},{},'enroute'),null);
- assert.equal(core.renderFreeQuestion('Hallo',{hasPassenger:true,baseContext:'x'},{},'boarding'),null);
+ assert.match(core.renderFreeQuestion('Hallo',{hasPassenger:true,baseContext:'x'},{},'boarding').prompt,/Flugzustand: eingestiegen, steht noch vor dem Start\./);
+ assert.equal(core.renderFreeQuestion('Hallo',{hasPassenger:true,baseContext:'x'},{},'farewell'),null);
+ // Anliegen im Takt (v691): ohne Angabe erlaubt, sonst der deutliche Hinweis.
+ assert.match(cue.prompt,/Dein Anliegen darf ab und zu anklingen/);
+ const held=core.renderFreeQuestion('Wie geht es dir?',{hasPassenger:true,baseContext:'Rolle: Monteurin.'},{flightData:{},destination:{},concernAllowed:false},'enroute');
+ assert.match(held.prompt,/Euren Anlass und deine Vorfreude darauf hast du schon erwaehnt: lass beides diesmal ganz weg/);
+ assert.doesNotMatch(held.prompt,/Dein Anliegen darf/);
  assert.equal(core.renderFreeQuestion('Hallo',{hasPassenger:true},{},'enroute').prompt,null,'no role context: fallback only');
 });
 
@@ -133,7 +147,12 @@ test('look_outside (v690): the decision is only the action line, the answer repl
  assert.match(first.prompt,/Schreib jetzt also keinen Satz, sondern nur diese eine Zeile/);
  assert.match(first.prompt,/Plaene fuer spaeter, ueber die Kabine oder das Gepaeck, dann antworte normal und ohne solche Zeile/);
  // Testflug 07.12.2026: „kenne mich nicht aus“ darf der Such-Aktion nicht widersprechen.
- assert.match(first.prompt,/dass du es nicht weisst \(fragt der Pilot nach etwas, das draussen zu sehen ist, gilt stattdessen die Regel zum Hinausschauen unten\)/);
+ assert.match(first.prompt,/dass du es nicht weisst \(fragt der Pilot nach etwas, das draussen zu sehen ist, gilt stattdessen die Regel zum Hinausschauen oben\)/);
+ // v691: Aktionen direkt hinter der Aeusserung, vor den Antwort-Regeln (Flash-Lite ueberlas sie am Ende).
+ assert.ok(first.prompt.indexOf('ZUERST ENTSCHEIDEN:') > first.prompt.indexOf('Der Pilot sagt zu dir'));
+ assert.ok(first.prompt.indexOf('[AKTION: look_outside]') < first.prompt.indexOf('Antworte als diese Figur'));
+ assert.ok(first.prompt.indexOf('[AKTION: look_outside]') < first.prompt.indexOf('Regeln: Bleib immer in der Rolle'));
+ assert.match(first.prompt,/nicht: nach Verkehr oder anderen Flugzeugen Ausschau halten/);
  const plain=core.renderFreeQuestion('Wie geht es dir?',ctx,{flightData:{},destination:{}},'enroute');
  assert.doesNotMatch(plain.prompt,/Regel zum Hinausschauen/,'without the action the fact rule is unchanged');
  assert.match(plain.prompt,/Dein Anliegen darf ab und zu anklingen/);

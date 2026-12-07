@@ -501,7 +501,7 @@ function publicPaxActions(actions, run, state, runtime) {
     ? actions.concat(paxIntentCore.conversationAvailable(context).filter(action => !actions.includes(action)))
     : actions;
   return { flightState, allowedActions: withConversation.filter(action => paxIntentCore.fitsState(action, flightState)),
-    freeQuestion: actions.includes('pax_weather') && paxIntentCore.freeQuestionAvailable(context, flightState) };
+    freeQuestion: (actions.includes('pax_weather') || paxIntentCore.boardedTalkOpen(state)) && paxIntentCore.freeQuestionAvailable(context, flightState) };
 }
 
 function publicExecutionSnapshot(run) {
