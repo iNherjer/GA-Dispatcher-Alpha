@@ -21,3 +21,12 @@ Windows-App; der Erkennungsschalter ohne Neustart braucht Tracker v686, sonst gi
 - App starten, Tracker läuft, Intercom an → Mikrofon-Symbol in Windows sofort da.
 - Erste Frage „Test 1 2 3, kannst du mich hören?“ direkt nach dem Rauschen → vollständig in `-erkannt.txt`.
 - Rohaufnahme ohne Blöcke exakt 0 (Auswertung über die Testsystem-Sitzung).
+
+## Artefakt
+
+- NSIS-Installer für Windows x64 aus Commit `777fab5f7` (Tag `tracker-desktop-v1.7.14`), 100603763 Bytes,
+  SHA-256 `9d40535278299be5392fd132bd4f8e6518c2af990a329c94dd574deda4fb9871`.
+- Gebaut mit kopiertem `node_modules`; Build-Log `packed runtime dependencies verified count=16`, im `app.asar`
+  16 Module und Version 1.7.14. Desktop-Tests 184 bestanden, 3 übersprungen.
+- Öffentlicher Download bytegenau geprüft; über `latest.yml` und `alpha.yml` für alle, Download-Knopf auf der
+  Webseite (Web v2634). Kein Windows-Test. Rückfall: `latest.yml`/`alpha.yml` auf 1.7.13.
