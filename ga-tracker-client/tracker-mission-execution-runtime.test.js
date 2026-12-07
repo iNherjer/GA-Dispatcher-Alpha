@@ -1497,7 +1497,7 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   assert.match(free.payload.fallbackText,/Gedanken/);
   if (free.payload.prompt) {
     assert.match(free.payload.prompt,/„Warst du schon mal hier\?“/);
-    assert.match(free.payload.prompt,/Flugzustand: im Flug/);
+    assert.match(free.payload.prompt,/Jetzt: Ihr seid in der Luft/);
   }
   // E6: Frage und tatsaechliche Antwort landen im Gespraechsverlauf und gehen in die naechste freie Frage.
   assert.equal(free.payload.question,'Warst du schon mal hier?');
@@ -1641,7 +1641,7 @@ test('intercom Variante B: free question gets data pools and the pax glance, the
   assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside']);
   assert.ok(cue.payload.prompt, 'prompt built');
   {
-    assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden seit Start/);
+    assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden bisher/);
     assert.match(cue.payload.prompt, /Verkehr: Du hast gerade hinausgeschaut und siehst ein Flugzeug auf 2 Uhr, hoeher als ihr, ziemlich nah/);
     assert.match(cue.payload.prompt, /\[AKTION: watch_airspace\]/);
     assert.doesNotMatch(cue.payload.prompt, /vorne und rechts/, 'the field of view stays internal');
@@ -1803,7 +1803,7 @@ test('intercom (v691): free questions from boarding on, before the start; the co
   }
   assert.equal(prompts.length, 4);
   if (prompts[0]) {
-    assert.match(prompts[0], /Flugzustand: eingestiegen, steht noch vor dem Start\./);
+    assert.match(prompts[0], /Jetzt: Ihr sitzt zusammen im Flugzeug[^\n]*Ihr seid eingestiegen;/);
     assert.deepEqual(prompts.map(p => /Dein Anliegen darf ab und zu anklingen/.test(p)), [true, false, false, true], 'concern on the 1st and 4th question');
   }
   for (let i = 0; i < 40 && (manager.getExecutionSnapshot().state.voice.paxConversation || []).length < 4; i++) await new Promise(resolve => setImmediate(resolve));

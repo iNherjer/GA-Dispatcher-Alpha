@@ -63,20 +63,47 @@ test('situation sheet lists only known facts, no coordinates',()=>{
  const sheet=core.situation({missionData:{dest:'EDTQ'},cargoText:'Werkzeugkiste'},
   {flightData:{lat:48.1,lon:8.2,altFt:3540,aglFt:2210,gsKts:118,windKts:12,windGustKts:22,visKm:25,turbulencePct:40,tempC:6},
    destination:{dArrivalNm:24},comfortSummary:{mood:'entspannt'},recentQuestions:['a','b','c','Wo sind wir?']},'enroute');
- assert.match(sheet,/Ziel: EDTQ, noch 24 NM, etwa 12 Minuten/);
- assert.match(sheet,/Hoehe: etwa 3500 ft, rund 2200 ft ueber Grund, 118 kt/);
+ assert.match(sheet,/^Jetzt: Ihr seid in der Luft auf dem Weg nach EDTQ, etwa 2200 ft ueber Grund, noch etwa 24 NM \(etwa 12 Minuten\)\./);
  assert.match(sheet,/Wind 12 kt, Boeen 22 kt, Sicht ueber 10 km, leicht unruhig, 6 °C/);
  assert.match(sheet,/„b“; „c“; „Wo sind wir\?“/);
  assert.doesNotMatch(sheet,/48\.1|8\.2/);
  const ground=core.situation({},{flightData:{altFt:1200}},'landed');
- assert.doesNotMatch(ground,/Hoehe|Wetter|Ziel/);
+ assert.match(ground,/^Jetzt: Ihr seid gelandet und sitzt noch im Flugzeug/);
+ assert.doesNotMatch(ground,/ft|Wetter|Luft/);
 });
 
 test('ground position comes from the simulator runway flag, never guessed',()=>{
- assert.match(core.situation({},{flightData:{onGround:true,onRunway:true}},'taxi_out'),/Position: auf einer Piste\./);
- assert.match(core.situation({},{flightData:{onGround:true,onRunway:false}},'landed'),/nicht auf einer Piste/);
- assert.doesNotMatch(core.situation({},{flightData:{onGround:true}},'taxi_out'),/Position/);
- assert.doesNotMatch(core.situation({},{flightData:{onGround:false,onRunway:true}},'enroute'),/Position/);
+ assert.match(core.situation({},{flightData:{onGround:true,onRunway:true,gsKts:0}},'taxi_out'),/das Flugzeug steht auf der Startbahn/);
+ assert.match(core.situation({},{flightData:{onGround:true,onRunway:false,gsKts:12}},'landed'),/rollt mit etwa 12 Knoten auf Rollweg oder Vorfeld/);
+ assert.doesNotMatch(core.situation({},{flightData:{onGround:true}},'taxi_out'),/Startbahn:|Rollweg/);
+ assert.doesNotMatch(core.situation({},{flightData:{onGround:false,onRunway:true}},'enroute'),/Startbahn|Rollweg/);
+});
+
+test('now sentence (User 07.12.2026): place, motion, engine and next step from real values, nothing made up',()=>{
+ const base='ROLLE: x\nFLUG: EDTW → EDTF · 28.8 NM\nAN BORD: 1';
+ const stand=core.nowText({baseContext:base},{flightData:{onGround:true,onRunway:false,gsKts:0.02,engRpm:1100},destination:{dArrivalNm:28.6}},'taxi_out');
+ assert.equal(stand,'Ihr sitzt zusammen im Flugzeug auf dem Flugplatz EDTW und seid noch am Boden: das Flugzeug steht auf Rollweg oder Vorfeld, der Motor laeuft. Der Flug nach EDTF (29 NM) hat noch nicht begonnen, als Naechstes kommt der Start.');
+ assert.match(core.nowText({baseContext:base},{flightData:{onGround:true,gsKts:0,engRpm:0}},'boarding'),/das Flugzeug steht, der Motor ist aus\. Ihr seid eingestiegen; der Flug nach EDTF hat noch nicht begonnen, als Naechstes rollt ihr zur Startbahn\./);
+ assert.match(core.nowText({baseContext:base},{flightData:{onGround:true,onRunway:true,gsKts:45,engRpm:2500}},'taxi_out'),/Ihr beschleunigt gerade zum Start, gleich hebt ihr ab\./);
+ const cloud=core.nowText({baseContext:base},{flightData:{aglFt:2400,inCloud:true,gsKts:100},destination:{dArrivalNm:15}},'enroute');
+ assert.equal(cloud,'Ihr seid in der Luft auf dem Weg nach EDTF, etwa 2400 ft ueber Grund, noch etwa 15 NM (etwa 9 Minuten); gerade fliegt ihr durch Wolken, draussen ist ringsum nur Grau.');
+ assert.doesNotMatch(cloud,/Landschaft|unter euch/,'no picture that could contradict the cloud');
+ assert.match(core.nowText({baseContext:base},{flightData:{aglFt:900},destination:{dArrivalNm:5}},'approach'),/im Anflug auf EDTF.*die Landung kommt bald\./);
+ assert.match(core.nowText({baseContext:base},{flightData:{onGround:true,gsKts:8},destination:{dArrivalNm:0.4,atDestination:true}},'landed'),/^Ihr seid in EDTF gelandet und sitzt noch im Flugzeug: das Flugzeug rollt mit etwa 8 Knoten\.$/);
+ assert.match(core.situation({},{flightData:{precipState:8}},'enroute'),/Wetter jetzt: Schnee\./);
+ assert.match(core.situation({},{flightData:{precipActive:true}},'enroute'),/Wetter jetzt: Niederschlag\./);
+ // Abholung: die FLUG-Zeile ist aus Pax-Sicht schon vertauscht; ohne sie das Missionsziel.
+ assert.match(core.nowText({missionData:{dest:'EDTQ'}},{flightData:{}},'enroute'),/auf dem Weg nach EDTQ\.$/);
+});
+
+test('menu buttons get the now sentence right before the button question',()=>{
+ const ctx={hasPassenger:true,baseContext:'ROLLE: x\nFLUG: EDTW → EDTF · 28.8 NM',missionData:{dest:'EDTF'}};
+ const cue=core.render('pax_destination_plans',ctx,{flightData:{onGround:true,gsKts:0}},'taxi_out');
+ assert.match(cue.prompt,/\n\nJetzt: Ihr sitzt zusammen im Flugzeug auf dem Flugplatz EDTW[^\n]*\n\nButton-Frage:/);
+ assert.doesNotMatch(core.render('pax_destination_plans',ctx,{}).prompt,/Jetzt:/,'web callers without state stay unchanged');
+ const wrapped=core.withNow('BASIS\n\nButton-Frage: Wetter?\nTask',ctx,{flightData:{onGround:true,gsKts:0}},'taxi_out');
+ assert.match(wrapped,/^BASIS\n\nJetzt: Ihr sitzt[^\n]*\n\nButton-Frage: Wetter\?/);
+ assert.equal(core.withNow('ohne Knopf',ctx,{},'taxi_out'),'ohne Knopf');
 });
 
 test('free question prompt keeps role, sticks to facts and quotes the pilot',()=>{
@@ -89,7 +116,7 @@ test('free question prompt keeps role, sticks to facts and quotes the pilot',()=
  assert.equal(cue.answerKey,undefined,'free answers are never taken from the table');
  assert.ok(cue.fallbackText);
  assert.equal(core.renderFreeQuestion('',{hasPassenger:true,baseContext:'x'},{},'enroute'),null);
- assert.match(core.renderFreeQuestion('Hallo',{hasPassenger:true,baseContext:'x'},{},'boarding').prompt,/Flugzustand: eingestiegen, steht noch vor dem Start\./);
+ assert.match(core.renderFreeQuestion('Hallo',{hasPassenger:true,baseContext:'x'},{},'boarding').prompt,/Jetzt: Ihr sitzt zusammen im Flugzeug auf dem Startflugplatz und seid noch am Boden\. Ihr seid eingestiegen;/);
  assert.equal(core.renderFreeQuestion('Hallo',{hasPassenger:true,baseContext:'x'},{},'farewell'),null);
  // Anliegen im Takt (v691): ohne Angabe erlaubt, sonst der deutliche Hinweis.
  assert.match(cue.prompt,/Dein Anliegen darf ab und zu anklingen/);

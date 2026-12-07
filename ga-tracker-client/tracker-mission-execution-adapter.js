@@ -950,7 +950,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const flightState = paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {});
       if (!paxIntentCore.fitsState(intent, flightState)) return errorResult('pax_query_not_available');
       const cue = paxIntentCore.render(intent, context, { flightData: telemetry, destination: observations.latestDestination || {},
-        comfortSummary: observations.comfort?.summary || null });
+        comfortSummary: observations.comfort?.summary || null }, flightState);
       if (!cue) return errorResult('pax_query_not_available');
       const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
       if (result?.ok && intent === 'pax_watch_airspace') { trafficSpotter.watch(snapshot.runId, now()); log('PAX_TRAFFIC watch=on minutes=10'); }
@@ -961,6 +961,12 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const cue = paxQueryCore.render(intent, context, { flightData: observations.latestTelemetry || {},
         comfortState: observations.comfort?.state, manifestItems: snapshot.state.manifest?.items || [], missingRequired: snapshot.state.manifest?.items?.filter(item => item.required && !['loaded','unloaded','dropped'].includes(item.status)).map(item => item.storyName || item.label || item.id) || [] });
       if (!cue) return errorResult('pax_query_not_available');
+      // Lagesatz „Jetzt“ auch fuer Wohlbefinden/Ladung/Wetter (generierter Kern, darum hier davorgesetzt).
+      if (context.hasPassenger === true) {
+        const telemetry = observations.latestTelemetry || {};
+        cue.prompt = paxIntentCore.withNow(cue.prompt, context, { flightData: telemetry, destination: observations.latestDestination || {} },
+          paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {}));
+      }
       return submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
     }
     if (snapshot.recipe==='apt' && ['training_ready','training_abort','training_extra','training_repeat_instruction'].includes(intent)) {
@@ -1307,6 +1313,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       .then(found => ({ request, found: found && typeof found === 'object' ? found : { status: 'failed', features: [] }, ms: now() - startedAt }));
   };
   const LOOK_MAX_AGE_MS = 30000;
+  const GROUND_VIEW_NM = 2;
   // Antwort der Such-Aktion (v690): Die KI hat nur entschieden hinauszuschauen (stumm, kein Fuellsatz);
   // jetzt beantwortet der Pax die Frage mit den Kartentreffern - als einzige gesprochene Antwort.
   const answerLookOutside = (snapshot, row, source) => {
@@ -1325,11 +1332,17 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if (pending.seq !== observations.paxQuestionSeq) { log('PAX_LANDSCAPE by=ai status=dropped reason=newer_question'); return; }
       const telemetry = observations.latestTelemetry || {};
       const position = { lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg };
-      const features = Array.isArray(found.features) ? found.features : [];
+      const allFeatures = Array.isArray(found.features) ? found.features : [];
+      // Am Boden (Testflug 07.12.2026: „von hier oben … Aichhalden“ bei 0 kt) sieht der Pax nur, was nah ist,
+      // und nichts liegt „unter uns“.
+      const onGround = telemetry.onGround === true;
+      const features = onGround
+        ? allFeatures.filter(f => !(Number(f?.distanceNm) > GROUND_VIEW_NM)).map(f => (f?.side === 'fast unter uns' ? { ...f, side: 'ganz nah' } : f))
+        : allFeatures;
       // partial: einige Kacheln fehlen noch, die vorhandenen Treffer zaehlen trotzdem.
       const status = found.status === 'ok' || (found.status === 'partial' && features.length) ? 'ok' : 'failed';
       const landscape = paxLandscapeCore.describe(request, features, status, position);
-      log(`PAX_LANDSCAPE by=ai from=${source} dir=${request.direction || '-'}${request.clock || ''} kinds=${request.kinds.length} status=${found.status} hits=${features.length} ms=${ms}`);
+      log(`PAX_LANDSCAPE by=ai from=${source} dir=${request.direction || '-'}${request.clock || ''} kinds=${request.kinds.length} status=${found.status} hits=${features.length}${onGround ? ` ground=${allFeatures.length}` : ''} ms=${ms}`);
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
       const flightState = paxIntentCore.flightState(current.state, telemetry, observations.latestDestination || {});
       const cue = paxIntentCore.renderFreeQuestion(row.question, context, { flightData: telemetry, destination: observations.latestDestination || {},
@@ -1546,6 +1559,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       aglFt: finite(sample.aglFt),
       hdg: finite(sample.hdg),
       gsKts: finite(sample.gsKts),
+      engRpm: finite(sample.engRpm),
       onGround,
       onRunway: typeof sample.onRunway === 'boolean' ? sample.onRunway : null,
       bankDeg: finite(stressSample.bankDeg),

@@ -711,6 +711,25 @@ Gespraechszeile gelten nicht mehr).
   Grund (`stt=busy|auth|network`, `free=closed`), Desktop 1.7.16 zeigt ihn verstaendlich an.
 - Nebenbefund fuer Punkt 4 der Liste: Lite erfindet bei −1 °C „verschneite Daecher“.
 
+### Lagesatz „Jetzt“ (07.12.2026, fuer Tracker v692)
+
+- Befund (Testflug v690/v691, Log-Abgleich der Debug-Sitzung): Die freie Frage bekam richtig „am Boden“
+  (gs 0, airborneSeen=false), trotzdem sagte der Pax „von hier oben“, „hoffe, wir sind gleich da“. Ursachen:
+  nur „Flugzustand: am Boden, Rollen zum Start“ (obwohl das Flugzeug stand), kein „als Naechstes kommt der Start“,
+  Kartentreffer in mehreren NM beim Hinausschauen am Boden, Gespraechsverlauf mit „von hier oben“, Pool
+  „Befinden seit Start“. Menue-Knoepfe hatten gar keine Phase (Tester-Log 06.12.: „Baumkronen da unten“ bei 0 kt).
+- User-Vorgaben: positiv beschreiben statt verbieten; echte Werte in den Satz einbauen statt ausgedachter Bilder
+  (kein Gras/Hangars); keine Saetze, die sich widersprechen koennen (Landschaft vs. Wolken); Motor mit aufnehmen.
+- Umsetzung: `nowText` im Pax-Intent-Kern baut aus Phase + Telemetrie einen Satz (Flugplatz aus der FLUG-Zeile,
+  steht/rollt mit kt, Startbahn oder Rollweg/Vorfeld, Motor laeuft/aus aus `engRpm`, Hoehe ueber Grund,
+  Reststrecke, Wolken nur als „draussen nur Grau“, was als Naechstes kommt). Er steht als erste LAGE-Zeile
+  der freien Frage und direkt vor jeder Knopf-Frage (Wohlbefinden/Ladung/Wetter ueber `withNow` im Adapter,
+  weil mission-pax-query-core generiert ist; Web ohne Zustand unveraendert). Verlaufsregel: „wo ihr gerade seid,
+  sagt allein der Jetzt-Satz“. Hinausschauen am Boden: nur Treffer bis 2 NM, „fast unter uns“ → „ganz nah“.
+- Echte Probe (Lage aus dem Log: Piste, gs 0, Motor an, Verlauf mit „von hier oben“, 10 freie Fragen + 6 Knoepfe):
+  Lite alt 5/16 → neu 0/16, 3.8 alt 0/16 → neu 1/16 (Fehlzaehlung, Antwort korrekt). In Wolken: keine
+  Landschaft, nur Grau (beide Modelle).
+
 ## Weitere Sprach-Aktionen (Ideen, noch zu besprechen)
 
 - POI-/Arbeitsmissionen: Fragen zur laufenden Mission im Arbeitsbereich („Hast du das Objekt schon gesehen?“,

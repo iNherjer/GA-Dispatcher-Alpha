@@ -12,7 +12,7 @@ const decimal = value => (Number.isFinite(Number(value)) ? String(Math.round(Num
 
 function wellbeingPool(comfortState, context = {}) {
   const summary = comfortCore.evaluate(comfortState || null, null, context).summary || {};
-  return `Befinden seit Start: Stimmung ${summary.mood || 'unbekannt'}; Pilot-Events ${summary.pilotEvents ?? 0}, davon schwer ${summary.pilotSevere ?? 0}; `
+  return `Befinden bisher: Stimmung ${summary.mood || 'unbekannt'}; Pilot-Events ${summary.pilotEvents ?? 0}, davon schwer ${summary.pilotSevere ?? 0}; `
     + `Wetter-Events ${summary.weatherEvents ?? 0}, davon schwer ${summary.weatherSevere ?? 0}; max G ${decimal(summary.maxG)}, `
     + `max Querlage ${Math.round(Number(summary.maxBankDeg) || 0)} Grad, max Sinken ${Math.round(Number(summary.maxDescentFpm) || 0)} ft/min. Turbulenzen, Boeen und Regen nicht dem Piloten anlasten; harte G-Last, steile Kurven oder starker Sinkflug darfst du humorvoll bewerten.`;
 }

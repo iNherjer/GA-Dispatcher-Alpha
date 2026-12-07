@@ -8,7 +8,7 @@ test('data pools: wellbeing, cargo, felt weather and the pax glance; empty pools
   const lines = pools.build({ context: { hasPassenger: true, cargoText: 'Rucksack' }, flightData: { turbulencePct: 60, inCloud: true },
     manifestItems: [{ label: 'Rucksack', status: 'loaded', healthPct: 40 }, { label: 'Kiste', status: 'dropped', required: true }],
     glance: { status: 'looked', seen: [{ clock: 2, relation: 'higher', distNm: 2.1 }] } });
-  assert.match(lines[0], /^Befinden seit Start: Stimmung /);
+  assert.match(lines[0], /^Befinden bisher: Stimmung /);
   assert.match(lines[1], /Rucksack: sichtbar beschaedigt; Kiste \(Pflicht\): nicht mehr an Bord/);
   assert.match(lines[2], /^Wetter spuerbar: Turbulenz 60 Prozent, in Wolken/);
   assert.equal(lines[3], 'Verkehr: Du hast gerade hinausgeschaut und siehst ein Flugzeug auf 2 Uhr, hoeher als ihr, in mittlerer Entfernung.');
