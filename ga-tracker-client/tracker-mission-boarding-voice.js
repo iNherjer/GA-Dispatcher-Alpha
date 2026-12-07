@@ -289,7 +289,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
         kind: recipe.kind || 'boarding',
         ...(recipe.paxMenuRequest === true ? { paxMenuRequest: true } : {}),
         ...(Array.isArray(recipe.paxActions) && recipe.paxActions.length ? { paxActions: recipe.paxActions } : {}),
-        // Such-Aktion (v688): Fuellsatz-Text fertig -> Mission bereitet die zweite Antwort schon waehrend der Sprachausgabe vor.
+        // Such-Aktion: Die KI-Entscheidung (look_outside) geht sofort an die Mission, die dann die Antwort erzeugt.
         ...(onPaxTextReady && request.effect?.payload?.kind === 'pax_query' && Array.isArray(recipe.paxActions) && recipe.paxActions.length ? {
           onTextReady: ({ text, actions }) => { if (actions.length) onPaxTextReady({ missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId, text, actions }); }
         } : {}),
@@ -372,25 +372,18 @@ function createTrackerMissionBoardingVoice(options = {}) {
           return { ok: false, status: 'pending', error: recorded.error, sideEffect: false };
         }
       }
-      // Zweite Antwort der Such-Aktion: fertig erzeugt, aber erst nach dem Fuellsatz abspielen.
-      // Nur warten, wenn der Fuellsatz ueberhaupt hoerbar abgespielt wird (sonst haenge die Sprachspur bis zur Zeitgrenze).
-      const afterEffectId = cleanString(request.effect?.payload?.afterEffectId, 220);
-      const fillerAudible = recipe.audioEnabled === true && job?.audioAvailable === true
-        && Math.round(Number(getAudioPlaybackCandidates({})) || 0) > 0;
-      if (afterEffectId && fillerAudible && typeof voiceService.waitForPlayback === 'function') {
-        const waitedAt = Date.now();
-        const before = await voiceService.waitForPlayback(afterEffectId, { timeoutMs: 20000 });
-        log(`MISSION_BOARDING_VOICE_AFTER effect=${effectId} after=${afterEffectId} status=${before?.status || '-'} waitMs=${Date.now() - waitedAt}`);
-        if (!isPlaybackAllowed()) {
-          voiceService.cancel?.(effectId, 'mission_end');
-          return completed(request, { voiceStatus: 'mission_end' });
-        }
-      }
       voiceService.activatePlayback?.(effectId);
     }
     if (!isPlaybackAllowed()) {
       voiceService.cancel?.(effectId, 'mission_end');
       return completed(request, { voiceStatus: 'mission_end' });
+    }
+    // Such-Aktion (v690): Die KI hat nur entschieden hinauszuschauen. Nichts abspielen, nichts in den Verlauf
+    // (Text leer, ohne Rueckfallsatz); die eigentliche Antwort erzeugt die Mission ueber onPaxTextReady.
+    if (job?.status === 'ready' && job.decisionOnly === true) {
+      log(`MISSION_BOARDING_VOICE_DECISION effect=${effectId} actions=${(job.paxActions || []).join(',') || '-'}`);
+      return completed(request, { voiceStatus: 'decision_only',
+        voiceOutcome: { ...voiceOutcome(recipe, { status: 'ok', playback: 'skipped', textModel: job.textModel, paxActions: job.paxActions }), text: '' } });
     }
     if (job?.synthesizeAudio === false && job.audioAvailable !== true) recipe = { ...recipe, audioEnabled: false };
     if (!job || job.status !== 'ready' || (recipe.audioEnabled === true && job.audioAvailable !== true)) {

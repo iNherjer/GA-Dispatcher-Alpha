@@ -659,7 +659,34 @@ Abweichungen vom Plan oben, nach Bau und Probe:
   Gluemerhoehe sein.“). Lite je Stufe ~0,5–0,6 s.
 - Verworfene Erkennungstexte (Laengenpruefung v687) ergeben leeren Text → `nothing_heard`, nie eine Frage.
 
-**Liste fuer nachher (User 07.12.2026, nach v688 abarbeiten):**
+### Tracker v690 (07.12.2026): kein Fuellsatz mehr, eine einzige Antwort
+
+Ersetzt den Fuellsatz-Ablauf aus v688 (Abschnitte oben zu Fuellsatz, `afterEffectId`, Rueckfall aus der
+Gespraechszeile gelten nicht mehr).
+- **Befund Testflug 07.12.2026 (v689):** „Was ist das fuer ein Dorf rechts von uns?“ → Stufe 1 sagte statt eines
+  kurzen Fuellsatzes eine ganze Antwort („frag mich nicht, ich kenne mich nicht aus … im Chor warm singen“) und
+  haengte trotzdem `look_outside` an; die zweite Antwort („Ach schau mal, da drueben … Aichhalden … Freiburg …
+  einsingen“, 295 Zeichen) widersprach ihr, klang wie eine eigene Entdeckung und kam erst ~45 s nach dem
+  Loslassen fertig gesprochen. Ursache: Die Faktenregel („sag ehrlich, dass du es nicht weisst“) und „Dein
+  Anliegen darf anklingen“ standen gegen die Hinschau-Regel; der Fuellsatz selbst brauchte 12 s Sprachausgabe.
+- **Stumme Entscheidung:** Mit `look_outside` schreibt die KI nur die Aktionszeile. Der Voice-Service verwirft
+  jeden Text dazu (nie gesprochen, kein Rueckfallsatz, keine Uebersetzung, keine Sprachausgabe), meldet die
+  Entscheidung sofort (`onTextReady` → `paxTextReady` → Adapter) und loggt `VOICE_PAX_DECISION effectId= actions=
+  discardedChars= text="…"`. Nur mit Abnehmer (`onTextReady`); ohne bleibt es eine normale Antwort.
+  Boarding-Voice schliesst den Effekt ohne Abspielen ab (`MISSION_BOARDING_VOICE_DECISION`, Ergebnistext leer →
+  keine Gespraechszeile).
+- **Eine Antwort:** Der Adapter erzeugt sofort die Antwort mit den (vorab gesuchten) Kartentreffern als normale
+  Stimme in der Sprachspur (kein `afterEffectId`, keine Parallelspur mehr). Prompt: „Antworte ihm jetzt direkt auf
+  seine Frage, als Antwort an ihn (nicht so, als haettest du es gerade selbst entdeckt)“, ein bis zwei kurze Saetze,
+  ohne Anliegen; Spracherkennungs-Hinweis wie bei der Frage. Log `PAX_LANDSCAPE by=ai from=decision …`.
+- **Faktenregel:** Mit angebotener Such-Aktion gilt „sag ehrlich, dass du es nicht weisst“ nicht fuer Fragen
+  nach draussen (Verweis auf die Hinschau-Regel). Ohne Aktion unveraendert.
+- **Echte Probe 07.12.** (Lite, Schwarzwald bei Aichhalden, Chor-Passagierin mit Anliegen): 8/8 Entscheidungen
+  richtig (5 Hinschau-Fragen, 3 ohne: Befinden, Erzaehlung vom Muenster, Vorfreude). Entscheidung immer nur die
+  Zeile (0 verworfene Zeichen), 1,3–2,5 s; fertige Antwort samt Sprachausgabe 6,9–8,3 s nach der Frage,
+  96–163 Zeichen, z. B. „Das muesste Schiltach sein, da unten direkt rechts von uns.“
+
+**Liste fuer nachher (User 07.12.2026, nach v688/v690 abarbeiten):**
 1. Taxiway-Orientierung am Platz aus demselben Speicher: Ebene `aeroway` (Rollwege mit `ref`, Vorfeld-Flaechen,
    Pisten) → „Wir sind auf Rollweg A“ (Taxi-Hinweise, Pax-Fragen am Boden).
 2. Kacheln/Umgebungsspeicher fuer andere Funktionen, die im Flug heute Overpass nutzen (pruefen, welche).

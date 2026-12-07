@@ -674,35 +674,33 @@ test('prepared answer stays verbatim even when earlier speech exists (no history
  assert.equal(last.fallbackText,'Erst mal einen Kaffee in Winzeln.');
 });
 
-test('look_outside (v688): filler text is reported early, the second answer plays only after the filler',async()=>{
+test('look_outside (v690): the decision is reported at once, never played and leaves no answer text',async()=>{
  const active=run();
  active.resumeBundle.executionEffectPlan.effects['voice.approach']={context:{supported:true,mode:'passenger',taskDomain:'private_return',baseContext:'Rolle: Monteurin.',speaker:{name:'Mara',taskDomain:'private_return'},passenger:{name:'Mara'},audioEnabled:true}};
- const calls=[],events=[],ready=[];let fillerDone=null;
- const voiceService={publicState:()=>({configured:true}),request:v=>calls.push(v),
-  wait:async()=>({status:'ready',audioAvailable:true,text:'x',speaker:{taskDomain:'private_return'}}),
+ const calls=[],events=[],ready=[];
+ let job={status:'ready',synthesizeAudio:false,audioAvailable:false,decisionOnly:true,text:'',paxActions:['look_outside'],speaker:{taskDomain:'private_return'}};
+ const voiceService={publicState:()=>({configured:true}),request:v=>calls.push(v),wait:async()=>job,
   activatePlayback:id=>events.push(`activate:${id}`),
-  waitForPlayback:id=>id==='filler'?new Promise(resolve=>{fillerDone=()=>{events.push('filler-done');resolve({status:'completed',completed:true});};}):Promise.resolve({status:'completed',completed:true})};
+  waitForPlaybackClaim:async id=>{events.push(`claim:${id}`);return {claimed:true,status:'completed'};},
+  waitForPlayback:async id=>{events.push(`wait:${id}`);return {status:'completed',completed:true};}};
  const snapshot=()=>({runId:active.runId,missionId:active.missionId,recipe:'apt',state:{flags:{active:true},voice:{}}});
- let candidates=0;
- const handler=createTrackerMissionBoardingVoice({authorityManager:{getActiveRun:()=>active,getExecutionSnapshot:snapshot},voiceService,getAudioPlaybackCandidates:()=>candidates,
+ const handler=createTrackerMissionBoardingVoice({authorityManager:{getActiveRun:()=>active,getExecutionSnapshot:snapshot},voiceService,getAudioPlaybackCandidates:()=>1,
   onPaxTextReady:info=>ready.push(info)});
  const question={kind:'pax_query',action:'pax_free_question',prompt:'Live-Prompt',fallbackText:'Rückfall.',question:'Was ist das?',paxActions:['look_outside']};
- await handler.dispatch({...request(),effect:{effectId:'filler',type:'voice.flight',payload:question}});
+ const result=await handler.dispatch({...request(),effect:{effectId:'decision',type:'voice.flight',payload:question}});
  assert.equal(typeof calls[0].onTextReady,'function');
- calls[0].onTextReady({text:'Moment, ich schau mal.',actions:['look_outside']});
+ calls[0].onTextReady({text:'',actions:['look_outside']});
  calls[0].onTextReady({text:'Hallo.',actions:[]});
- assert.deepEqual(ready,[{missionId:'mission-a',runId:'run-a',effectId:'filler',text:'Moment, ich schau mal.',actions:['look_outside']}]);
- candidates=1; // ab hier spielt ein Geraet ab
- const second=handler.dispatch({...request(),effect:{effectId:'second',type:'voice.flight',payload:{kind:'pax_query',action:'pax_free_question',prompt:'Stufe 2',fallbackText:'Da.',question:'Was ist das?',afterEffectId:'filler'}}});
- await new Promise(resolve=>setTimeout(resolve,20));
- assert.equal(calls.length,2,'second answer generated while the filler plays');
+ assert.deepEqual(ready,[{missionId:'mission-a',runId:'run-a',effectId:'decision',text:'',actions:['look_outside']}]);
+ assert.equal(result.voiceStatus,'decision_only');
+ assert.equal(result.voiceOutcome.text,'','no fallback sentence lands in the conversation');
+ assert.equal(result.voiceOutcome.playback,'skipped');
+ assert.deepEqual(result.voiceOutcome.paxActions,['look_outside']);
+ assert.ok(!events.some(e=>/^(claim|wait):decision/.test(e)),'nothing is played: '+events.join(','));
+ // Die Antwort danach ist eine ganz normale Stimme (kein Warten auf einen Fuellsatz).
+ job={status:'ready',audioAvailable:true,text:'Das ist das Muenster.',speaker:{taskDomain:'private_return'}};
+ const answer=await handler.dispatch({...request(),effect:{effectId:'answer',type:'voice.flight',payload:{kind:'pax_query',action:'pax_free_question',prompt:'Antwort',fallbackText:'Da.',question:'Was ist das?'}}});
  assert.equal(calls[1].onTextReady,undefined,'no action offered, no hook');
- assert.ok(!events.includes('activate:second'),'not played before the filler ended');
- fillerDone(); await second;
- assert.ok(events.indexOf('filler-done')<events.indexOf('activate:second'));
- // Ohne Abspielgeraet wird der Fuellsatz nie hoerbar zu Ende gespielt: nicht warten (sonst haengt die Sprachspur).
- candidates=0; fillerDone=null;
- await handler.dispatch({...request(),effect:{effectId:'silent',type:'voice.flight',payload:{kind:'pax_query',action:'pax_free_question',prompt:'Stufe 2',fallbackText:'Da.',question:'Was ist das?',afterEffectId:'filler'}}});
- assert.equal(fillerDone,null,'no wait for an inaudible filler');
- assert.ok(events.includes('activate:silent'));
+ assert.equal(answer.voiceOutcome.text,'Das ist das Muenster.');
+ assert.ok(events.includes('claim:answer'));
 });

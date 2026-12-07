@@ -438,6 +438,13 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
     generated = { ...generated, generatedText: split.text };
     paxActions = split.actions;
   }
+  // Such-Aktion (v690, User 07.12.2026): Mit look_outside ist der Text nur die Entscheidung der KI. Er wird nie
+  // gesprochen (kein Fuellsatz mehr); die Mission erzeugt sofort die eigentliche Antwort mit den Kartentreffern.
+  // Nur wenn jemand die Entscheidung abnimmt (onTextReady), sonst gilt der Text wie bisher.
+  if (paxActions.includes('look_outside') && typeof request.onTextReady === 'function') {
+    return { text: '', textModel: generated.textModel, paxActions, decisionOnly: true,
+      discardedText: boardingVoiceCore.normalizeSpokenText(generated.generatedText) || '' };
+  }
   const text = request.kind === 'boarding'
     ? boardingVoiceCore.finalizeBoardingText({
       generatedText: generated.generatedText,
@@ -717,6 +724,7 @@ function createTrackerVoiceService(options = {}) {
       voiceName: record.voiceName || '',
       text: record.text || '',
       ...(Array.isArray(record.paxActions) && record.paxActions.length ? { paxActions: [...record.paxActions] } : {}),
+      ...(record.decisionOnly === true ? { decisionOnly: true } : {}),
       speaker: { ...record.speaker },
       cue: {
         id: record.cue?.id || 'none',
@@ -963,6 +971,20 @@ function createTrackerVoiceService(options = {}) {
         : request.kind === 'cargo' ? { text: '', textModel: '' }
         : await resolveRequestText({ provider, apiKey, request, fetchRemote, router: modelRouter });
       if (record.cancelled === true) return publicRecord(record);
+      if (resolvedText.decisionOnly === true) {
+        // Stumme Entscheidung: keine Sprachausgabe, kein Text fuer den Verlauf; die Mission uebernimmt.
+        record.text = '';
+        record.textModel = resolvedText.textModel;
+        record.paxActions = resolvedText.paxActions;
+        record.decisionOnly = true;
+        record.synthesizeAudio = request.synthesizeAudio = false;
+        log(`VOICE_PAX_DECISION effectId=${record.effectId} actions=${resolvedText.paxActions.join(',')} discardedChars=${resolvedText.discardedText.length}${resolvedText.discardedText ? ` text="${resolvedText.discardedText.replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, 200)}"` : ''}`);
+        try { request.onTextReady({ text: '', actions: resolvedText.paxActions.slice() }); } catch (_) {}
+        record.status = 'ready';
+        record.updatedAt = now();
+        persist();
+        return publicRecord(record);
+      }
       request = { ...request, text: resolvedText.text };
       record.text = resolvedText.text;
       record.textModel = resolvedText.textModel;
@@ -970,7 +992,7 @@ function createTrackerVoiceService(options = {}) {
       // Spoken text in the log (shortened), so passenger remarks can be checked against
       // SIM_WEATHER lines of the same minute (diagnostics, 26.11.2026).
       if (record.text) log(`VOICE_TEXT effectId=${record.effectId} kind=${request.kind || '-'} chars=${String(record.text).length} text="${String(record.text).replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, 300)}"`);
-      // Such-Aktion (v688): Text steht, Sprachausgabe folgt - die Mission darf schon weiterarbeiten.
+      // Aktionen ohne eigene Antwort (z. B. watch_airspace): Text steht, Sprachausgabe folgt.
       if (typeof request.onTextReady === 'function' && record.text) {
         try { request.onTextReady({ text: record.text, actions: Array.isArray(record.paxActions) ? record.paxActions.slice() : [] }); } catch (_) {}
       }

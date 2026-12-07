@@ -863,7 +863,7 @@ test('intercom Variante B: the action line is never spoken and only permitted ac
   service.request({ effectId: 'run-9:free', kind: 'direct', paxMenuRequest: true, paxActions: ['watch_airspace', 'poi_report_found'],
     prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: info => early.push({ ...info, spokenSoFar: spoken.length }) });
   const ready = await service.wait('run-9:free');
-  // v688: Text und Aktionen gehen vor der Sprachausgabe an die Mission.
+  // Text und Aktionen gehen vor der Sprachausgabe an die Mission.
   assert.deepEqual(early, [{ text: 'Klar, ich schau mit.', actions: ['watch_airspace'], spokenSoFar: 0 }]);
   assert.equal(ready.text, 'Klar, ich schau mit.');
   assert.deepEqual(ready.paxActions, ['watch_airspace']);
@@ -879,6 +879,43 @@ test('intercom Variante B: the action line is never spoken and only permitted ac
 // dauerhaft, danach blieb jede Passagierstimme stumm.
 const geminiAudioResponse = () => ({ ok: true, status: 200, json: async () => ({
   candidates: [{ content: { parts: [{ inlineData: { data: Buffer.from([1, 2]).toString('base64'), mimeType: 'audio/L16;rate=24000' } }] } }] }) });
+test('look_outside (v690): the decision is silent - no speech, no text, no fallback or translation, only the hook', async () => {
+  const calls = [];
+  const logs = [];
+  const answers = ['Puh, keine Ahnung, ich schau mal.\n[AKTION: look_outside]', '[AKTION: look_outside]'];
+  const service = createTrackerVoiceService({
+    provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)),
+    fetchRemote: async (url, options) => {
+      calls.push(url);
+      if (/tts/.test(url)) return geminiAudioResponse();
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: answers.shift() }] } }] }) };
+    }
+  });
+  for (const [id, language] of [['run-9:look-de', 'de'], ['run-9:look-en', 'en']]) {
+    const early = [];
+    const before = calls.length;
+    service.request({ effectId: id, kind: 'direct', paxMenuRequest: true, paxActions: ['look_outside'], language,
+      prompt: 'Frage', fallbackText: 'Entschuldige, da war ich gerade in Gedanken.', speaker: { gender: 'female' }, onTextReady: info => early.push(info) });
+    const ready = await service.wait(id);
+    assert.deepEqual(early, [{ text: '', actions: ['look_outside'] }]);
+    assert.equal(ready.status, 'ready');
+    assert.equal(ready.text, '', 'neither the discarded text nor the fallback sentence');
+    assert.equal(ready.decisionOnly, true);
+    assert.equal(ready.audioAvailable, false);
+    assert.deepEqual(ready.paxActions, ['look_outside']);
+    assert.equal(calls.length - before, 1, `one text call, no TTS, no translation (${language})`);
+  }
+  assert.ok(logs.some(line => /VOICE_PAX_DECISION effectId=run-9:look-de actions=look_outside discardedChars=\d+ text="Puh/.test(line)), logs.join('\n'));
+  assert.ok(logs.some(line => /VOICE_PAX_DECISION effectId=run-9:look-en actions=look_outside discardedChars=0$/.test(line)), logs.join('\n'));
+  // Ohne Abnehmer (kein onTextReady) bleibt es eine normale, gesprochene Antwort.
+  answers.push('Moment.\n[AKTION: look_outside]');
+  service.request({ effectId: 'run-9:look-plain', kind: 'direct', paxMenuRequest: true, paxActions: ['look_outside'], prompt: 'Frage', speaker: { gender: 'female' } });
+  const plain = await service.wait('run-9:look-plain');
+  assert.equal(plain.text, 'Moment.');
+  assert.equal(plain.decisionOnly, undefined);
+  assert.equal(plain.audioAvailable, true);
+});
+
 const neverAnswers = (options) => new Promise((_resolve, reject) => {
   options?.signal?.addEventListener?.('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
 });

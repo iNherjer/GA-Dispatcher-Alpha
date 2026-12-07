@@ -295,8 +295,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const backgroundVoice = handler => request => {
     const id = request.effect.effectId;
     if (!voiceOperations.has(id)) {
-      const parallel = Boolean(request.effect?.payload?.afterEffectId);
-      const operation = (parallel ? Promise.resolve() : voiceLane).then(() => {
+      const operation = voiceLane.then(() => {
         const run=authorityManager.getActiveRun();
         if(run?.runId!==request.runId||run?.missionId!==request.missionId)return {ok:true,status:'completed'};
         return handler(request);
@@ -304,8 +303,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
         ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', status: 'warning',
           kind: request.effect.type.replace('voice.', ''), playback: 'failed', error: error?.message || 'voice_effect_failed' }
       }));
-      voiceLane = parallel ? Promise.all([voiceLane, operation]).then(() => undefined, () => undefined)
-        : operation.then(() => undefined, () => undefined);
+      voiceLane = operation.then(() => undefined, () => undefined);
       voiceOperations.set(id, operation);
       operation.then(async result => {
         const current = authorityManager.getExecutionSnapshot?.();

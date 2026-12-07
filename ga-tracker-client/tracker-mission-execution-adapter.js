@@ -931,6 +931,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         // Nur die juengste Frage darf eine Such-Antwort bekommen; eine neuere Frage verwirft die alte Suche.
         const lookRequest = offerLook ? paxLandscapeCore.requestFor(question) : null;
         observations.paxLook = offerLook ? { runId: snapshot.runId, seq: questionSeq, question: cue.question, at: now(), request: lookRequest,
+          spoken: safeObject(request.payload).spoken === true,
           // Vorab nur aus dem Umgebungsspeicher (billig); ohne ihn erst, wenn die KI wirklich hinausschaut.
           prefetch: surroundings ? startLookup({ lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg }, lookRequest) : null } : null;
       }
@@ -1301,8 +1302,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       .then(found => ({ request, found: found && typeof found === 'object' ? found : { status: 'failed', features: [] }, ms: now() - startedAt }));
   };
   const LOOK_MAX_AGE_MS = 30000;
-  // Zweite Antwort: Der Fuellsatz steht (Text fertig, v688) oder ist gesprochen (Gespraechszeile, Rueckfall);
-  // jetzt nennt der Pax die Treffer. Abgespielt wird sie erst nach dem Fuellsatz (afterEffectId).
+  // Antwort der Such-Aktion (v690): Die KI hat nur entschieden hinauszuschauen (stumm, kein Fuellsatz);
+  // jetzt beantwortet der Pax die Frage mit den Kartentreffern - als einzige gesprochene Antwort.
   const answerLookOutside = (snapshot, row, source) => {
     if (observations.paxLookAnswered?.runId !== snapshot.runId) observations.paxLookAnswered = { runId: snapshot.runId, ids: new Set() };
     if (observations.paxLookAnswered.ids.has(row.effectId)) return;
@@ -1328,9 +1329,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const flightState = paxIntentCore.flightState(current.state, telemetry, observations.latestDestination || {});
       const cue = paxIntentCore.renderFreeQuestion(row.question, context, { flightData: telemetry, destination: observations.latestDestination || {},
         comfortSummary: observations.comfort?.summary || null, landscape, landscapeFeatures: features,
-        conversation: current.state?.voice?.paxConversation || [], lookFollowUp: { filler: row.answer } }, flightState);
+        conversation: current.state?.voice?.paxConversation || [], lookFollowUp: true, spoken: pending.spoken === true }, flightState);
       if (!cue) { log('PAX_LANDSCAPE by=ai status=dropped reason=not_available'); return; }
-      const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', { ...cue, afterEffectId: row.effectId }, `${snapshot.runId}:look:${row.effectId}`, 'intent:pax_look_outside');
+      const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:look:${row.effectId}`, 'intent:pax_look_outside');
       if (result?.ok) {
         if (typeof options.onPaxSpeechQueued === 'function') options.onPaxSpeechQueued();
         else paxTrafficSpeechPending = true; // Rueckfall: naechster Telemetrie-Takt (takePaxTrafficSighting)
@@ -1353,7 +1354,6 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         observations.paxActionsHandled.ids.add(row.effectId);
         const actions = Array.isArray(row.actions) ? row.actions : [];
         if (actions.includes('watch_airspace')) { trafficSpotter.watch(snapshot.runId, now()); log('PAX_TRAFFIC watch=on minutes=10 by=free'); }
-        if (actions.includes('look_outside') && row.question) answerLookOutside(snapshot, row, 'played');
       }
     } catch (error) {
       log(`PAX_ACTIONS error=${cleanString(error?.message, 120)}`);
@@ -1804,7 +1804,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     },
     hasNewLandingApproachCandidate: () => landingApproachCandidate,
     // Pax-Ausguck: true einmal nach einer neuen Verkehrsmeldung (die Laufzeit spielt sie dann ab).
-    // Such-Aktion (v688): Die Stimme meldet den fertigen Fuellsatz-Text, bevor er gesprochen wird.
+    // Such-Aktion (v690): Die Stimme meldet die stumme KI-Entscheidung look_outside sofort.
     paxTextReady: (info = {}) => {
       try {
         const snapshot = authorityManager.getExecutionSnapshot();
@@ -1813,7 +1813,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         const effect = (snapshot.state?.effects || []).find(item => item.effectId === info.effectId);
         const question = effect?.payload?.question;
         if (!question || effect.payload.action !== paxIntentCore.FREE_QUESTION) return { ok: false, status: 'ignored' };
-        answerLookOutside(snapshot, { effectId: info.effectId, question, answer: cleanString(info.text, 600) }, 'text');
+        answerLookOutside(snapshot, { effectId: info.effectId, question }, 'decision');
         return { ok: true, status: 'accepted' };
       } catch (error) {
         log(`PAX_LANDSCAPE by=ai error=${cleanString(error?.message, 120)}`);
