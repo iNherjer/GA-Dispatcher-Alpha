@@ -31,6 +31,7 @@
     "appId": "de.vfrmultitool.tracker",
     "productName": "VFR Multitool Tracker",
     "asar": true,
+    "afterPack": "scripts/verify-packed-dependencies.js",
     "asarUnpack": [
       "lib/windows-media.ps1",
       "lib/windows-media-volume.cs",

@@ -245,6 +245,12 @@ getrennt in LocalAppData abgelegt, wobei Stable den bisherigen Pfad behaelt.
    - `cd ga-tracker-client/desktop`
    - `npm test`
    - `npm run build:win`
+   - Im Build-Worktree `node_modules` kopieren (`cp -cR`) oder `npm ci` ausfuehren, nie
+     verlinken: Mit Symlink packt electron-builder nur `electron-updater` und `semver`, die
+     App stirbt beim Start an `Cannot find module 'fs-extra'` und kann sich nicht mehr selbst
+     aktualisieren (Desktop 1.7.4 und 1.7.7–1.7.9). Seit 07.12.2026 bricht der Build in dem
+     Fall ab (`afterPack`: `scripts/verify-packed-dependencies.js`, Log
+     `packed runtime dependencies verified count=16`).
 3. Release:
    - Unveraenderlichen Tag `tracker-desktop-v<version>` verwenden.
    - Installer, Blockmap und die zugehoerigen Update-Metadaten gemeinsam hochladen.
