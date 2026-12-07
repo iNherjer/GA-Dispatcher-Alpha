@@ -1479,6 +1479,7 @@ function createTrackerVoiceService(options = {}) {
     enqueueWarning,
     generateText,
     setGeminiPlan: plan => modelRouter.setPlan(plan),
+    setSttPin: value => (typeof modelRouter.setSttPin === 'function' ? modelRouter.setSttPin(value) : ''),
     geminiPlan: () => modelRouter.plan(),
     sttPin: () => (typeof modelRouter.sttPin === 'function' ? modelRouter.sttPin() : ''),
     transcribe,

@@ -313,9 +313,10 @@ class TrackerProcess extends EventEmitter {
   }
 
   // Gemini-Tarif live an den laufenden Tracker; ohne laufenden Tracker gilt er beim naechsten Start.
-  setVoicePlan(plan) {
+  // sttPin (optional): Testschalter Erkennung live ('lite' oder ''), ab Tracker v686.
+  setVoicePlan(plan, sttPin) {
     if (!this.child || !this.desktopControlToken) return Promise.resolve({ ok: false, error: 'tracker_not_running' });
-    const body = JSON.stringify({ plan: String(plan || '') });
+    const body = JSON.stringify(typeof sttPin === 'string' ? { plan: String(plan || ''), sttPin } : { plan: String(plan || '') });
     return new Promise((resolve) => {
       const request = http.request({ host: '127.0.0.1', port: this.localControlPort || DEFAULT_EFB_HTTP_PORT,
         path: '/api/v1/voice/plan', method: 'POST', headers: {

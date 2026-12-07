@@ -148,7 +148,9 @@
   }
   async function getStream(deviceId) {
     // Ohne Browser-Automatik (startete leise, regelte bis an den Anschlag); gepegelt wird je Aufnahme (levelAudio).
-    const base = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false };
+    // Ohne Echo-/Rauschunterdrueckung (Testflug 07.12.2026, Desktop 1.7.14): sie lieferte waehrend des
+    // Funkrauschens Bloecke mit exakt 0 und schluckte Satzanfaenge („Test 123“). Intercom laeuft ueber Headset.
+    const base = { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
     if (!deviceId) return navigator.mediaDevices.getUserMedia({ audio: base, video: false });
     try { return await navigator.mediaDevices.getUserMedia({ audio: { ...base, deviceId: { exact: deviceId } }, video: false }); }
     catch (error) {
@@ -159,7 +161,27 @@
       throw error;
     }
   }
-  async function openMic() {
+  // Bereitschaft (Desktop 1.7.14): Mikrofon offen, solange Intercom an ist und der Tracker laeuft, damit die
+  // erste Frage nach einem Neustart keinen Kaltstart hat (Testflug: 2,3 s, Satzanfang fehlte). Aufgenommen und
+  // verschickt wird weiterhin nur bei gedrueckter Taste; ausserhalb nur der kurze Vorlauf im Arbeitsspeicher.
+  let trackerUp = false, standbyOpening = false, standbyFailedAt = 0, opening = null;
+  const standbyWanted = () => Boolean(settings && settings.enabled && trackerUp);
+  function idleClose() { idleTimer = null; if (!standbyWanted()) closeMic(); }
+  function syncStandby() {
+    if (standbyWanted()) {
+      if (stream || standbyOpening || recording || testing || Date.now() - standbyFailedAt < 60000) return;
+      standbyOpening = true;
+      openMic().catch(() => { standbyFailedAt = Date.now(); if (!recording && !testing) closeMic(); }).then(() => { standbyOpening = false; });
+    } else if (stream && !recording && !testing && !idleTimer) {
+      idleTimer = setTimeout(idleClose, MIC_IDLE_MS);
+    }
+  }
+  // Gemeinsames Oeffnen: Bereitschaft und Taste duerfen nicht zwei Mikrofon-Streams anlegen.
+  function openMic() {
+    if (!opening) opening = doOpenMic().finally(() => { opening = null; });
+    return opening;
+  }
+  async function doOpenMic() {
     clearTimeout(idleTimer); idleTimer = null;
     const wanted = (settings && settings.micDeviceId) || '';
     if (stream && openedFor === wanted) return;
@@ -224,7 +246,7 @@
     try { talkSound && talkSound.close(); } catch (_) {}
     const rate = context ? context.sampleRate : 48000;
     const shot = capture.stop();
-    clearTimeout(idleTimer); idleTimer = setTimeout(closeMic, MIC_IDLE_MS);
+    clearTimeout(idleTimer); idleTimer = setTimeout(idleClose, MIC_IDLE_MS);
     if (!shot.ready) { message = errorText('mic_not_ready'); render(); return; }
     if (shot.heldMs < MIN_MS || shot.frames < rate * MIN_MS / 1000) { message = errorText('audio_too_short'); render(); return; }
     const options = levelOptions();
@@ -254,7 +276,7 @@
     const rate = context ? context.sampleRate : 48000;
     const raw = collect();
     testing = false; stopMeter();
-    clearTimeout(idleTimer); idleTimer = setTimeout(closeMic, MIC_IDLE_MS);
+    clearTimeout(idleTimer); idleTimer = setTimeout(idleClose, MIC_IDLE_MS);
     const level = window.GAPaxTalkCapture.levelAudio(raw, levelOptions());
     // Fast Stille: kein Pegeln, sondern Hinweis aufs Mikrofon.
     if (level.rawPeakDb < -60) { testMessage = _dT('Fast nichts zu hören. Richtiges Mikrofon gewählt und nicht stummgeschaltet?'); render(); return; }
@@ -298,6 +320,7 @@
     try { const result = await api.setPaxTalk(patch); if (result && result.settings) settings = result.settings; }
     catch (error) { message = error.message; }
     if (settings && !settings.enabled) closeMic();
+    syncStandby();
     render();
   }
   $('paxTalkEnabled').onchange = () => save({ enabled: $('paxTalkEnabled').checked });
@@ -323,6 +346,11 @@
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => refreshMics(false));
   window.addEventListener('pagehide', closeMic);
   if (window.GAI18n) window.GAI18n.onChange(() => { refreshMics(false); render(); });
-  api.getState().then(state => { settings = (state.settings && state.settings.paxTalk) || null; refreshMics(false); }).catch(() => {});
-  if (api.onStateChanged) api.onStateChanged(state => { if (state && state.settings && state.settings.paxTalk) { settings = state.settings.paxTalk; render(); } });
+  const takeTracker = state => { trackerUp = Boolean(state && state.tracker && state.tracker.pid); };
+  api.getState().then(state => { settings = (state.settings && state.settings.paxTalk) || null; takeTracker(state); refreshMics(false); syncStandby(); }).catch(() => {});
+  if (api.onStateChanged) api.onStateChanged(state => {
+    if (state && state.tracker !== undefined) takeTracker(state);
+    if (state && state.settings && state.settings.paxTalk) { settings = state.settings.paxTalk; render(); }
+    syncStandby();
+  });
 })();

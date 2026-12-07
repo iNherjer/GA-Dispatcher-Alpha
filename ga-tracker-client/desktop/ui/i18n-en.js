@@ -205,7 +205,7 @@
       "desk.intercom-aufnahmen-info": "For troubleshooting speech recognition: keeps the last 20 intercom questions as WAV, each raw from the microphone and as sent to recognition. Stays on this PC only. Default: off.",
       "desk.erkennung-auto": "Follow intercom model",
       "desk.erkennung-lite": "Always Flash-Lite",
-      "desk.erkennung-test-hint": "For comparison only. Applies from the next tracker start.",
+      "desk.erkennung-test-hint": "For comparison only. Applies immediately (from tracker v686, otherwise from the next tracker start).",
       "desk.windows-standardmikrofon": "Windows default microphone"
   });
   root.GAI18n.registerPhrases('en', {

@@ -324,6 +324,7 @@ function createTrackerEfbHttpServer(options = {}) {
   const hardResetMission = typeof options.hardResetMission === 'function' ? options.hardResetMission : null;
   const paxSpeech = typeof options.paxSpeech === 'function' ? options.paxSpeech : null;
   const setVoicePlan = typeof options.setVoicePlan === 'function' ? options.setVoicePlan : null;
+  const setVoiceSttPin = typeof options.setVoiceSttPin === 'function' ? options.setVoiceSttPin : null;
   const shutdown = typeof options.shutdown === 'function' ? options.shutdown : null;
   const log = typeof options.log === 'function' ? options.log : () => {};
   let server = null;
@@ -620,7 +621,10 @@ function createTrackerEfbHttpServer(options = {}) {
       }
       try {
         const payload = await readJsonBody(request, MAX_TRACKER_CONTROL_REQUEST_BYTES);
-        jsonResponse(response, 200, { hello, message: createMessage('tracker.voice.plan', { ok: true, plan: setVoicePlan(payload?.plan) }) });
+        const result = { ok: true, plan: setVoicePlan(payload?.plan) };
+        // Optional: Testschalter Erkennung (sttPin 'lite' oder '') ohne Tracker-Neustart.
+        if (typeof payload?.sttPin === 'string' && setVoiceSttPin) result.sttPin = setVoiceSttPin(payload.sttPin);
+        jsonResponse(response, 200, { hello, message: createMessage('tracker.voice.plan', result) });
       } catch (error) {
         jsonResponse(response, error?.statusCode || 400, { error: 'voice_plan_invalid' });
       }

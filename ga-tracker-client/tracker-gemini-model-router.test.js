@@ -97,3 +97,13 @@ test('test switch pins recognition to Flash-Lite whatever the intercom model, ev
  assert.deepEqual(router.order(PAX,'pax'),PAX,'answers keep following the intercom model');
  assert.equal(createGeminiModelRouter({plan:'paid'}).order(stt,'stt',e=>e.model)[0].model,'gemini-3-flash-preview','without the switch nothing changes');
 });
+
+test('recognition test switch can change live from the desktop app (Desktop 1.7.14)',()=>{
+ const stt=[{model:'gemini-3-flash-preview'},{model:'gemini-3.5-flash-lite'}];
+ const logs=[];const router=createGeminiModelRouter({plan:'paid',log:line=>logs.push(line)});
+ assert.equal(router.setSttPin('lite'),'lite');
+ assert.equal(router.order(stt,'stt',e=>e.model)[0].model,'gemini-3.5-flash-lite');
+ assert.equal(router.setSttPin(''),'');
+ assert.equal(router.order(stt,'stt',e=>e.model)[0].model,'gemini-3-flash-preview');
+ assert.deepEqual(logs,['VOICE_STT_PIN model=lite source=desktop','VOICE_STT_PIN model=auto source=desktop']);
+});

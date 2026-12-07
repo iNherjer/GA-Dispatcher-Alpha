@@ -249,7 +249,9 @@ function splitPaxActions(raw, allowed = []) {
   return { text: spoken, actions };
 }
 
-const SPOKEN_HINT = '(Der Satz kommt aus einer Spracherkennung im lauten Cockpit und kann einzelne falsch erkannte oder fehlende Woerter enthalten. Versteh ihn aus dem Zusammenhang so, wie er gemeint war; ergibt er gar keinen Sinn, frag kurz und natuerlich nach, was gemeint war.)';
+// Testflug 07.12.2026: Die erste Fassung ("ergibt er keinen Sinn, frag nach") liess Flash-Lite auch klar erkannte
+// Fragen anzweifeln ("Meinst du die Landebahn vor uns?"). Darum: Normalfall direkt antworten, Nachfrage nur als Ausnahme.
+const SPOKEN_HINT = '(Gesprochen und per Spracherkennung mitgeschrieben; einzelne Woerter koennen fehlen oder falsch sein. Antworte direkt auf das, was offensichtlich gemeint ist, ohne den Wortlaut anzuzweifeln. Nur wenn der Satz voellig unverstaendlich ist, frag kurz nach.)';
 function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   const question = cleanQuestion(text);
   if (!question || !freeQuestionAvailable(context, state)) return null;

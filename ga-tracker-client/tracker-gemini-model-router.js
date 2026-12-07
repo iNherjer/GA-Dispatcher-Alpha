@@ -37,7 +37,7 @@ function createGeminiModelRouter(options = {}) {
   const log = typeof options.log === 'function' ? options.log : () => {};
   const now = typeof options.now === 'function' ? options.now : Date.now;
   let plan = normalizeGeminiPlan(options.plan);
-  const sttPin = normalizeSttPin(options.sttPin);
+  let sttPin = normalizeSttPin(options.sttPin);
   const paxAttemptMs = Number(options.paxAttemptMs) > 0 ? Number(options.paxAttemptMs) : PAX_TEXT_ATTEMPT_MS; // kuerzer nur in Tests
   const otherAttemptMs = Number(options.otherAttemptMs) > 0 ? Number(options.otherAttemptMs) : OTHER_TEXT_ATTEMPT_MS; // kuerzer nur in Tests
   const fallenBack = new Map();
@@ -86,7 +86,15 @@ function createGeminiModelRouter(options = {}) {
     return plan;
   }
 
-  return Object.freeze({ order, attemptTimeoutMs, report, setPlan, plan: () => plan, sttPin: () => sttPin,
+  // Testschalter Erkennung live (Desktop 1.7.14); vorher nur ueber die Umgebungsvariable beim Start.
+  function setSttPin(value) {
+    const next = normalizeSttPin(value);
+    if (next !== sttPin) log(`VOICE_STT_PIN model=${next || 'auto'} source=desktop`);
+    sttPin = next;
+    return sttPin;
+  }
+
+  return Object.freeze({ order, attemptTimeoutMs, report, setPlan, setSttPin, plan: () => plan, sttPin: () => sttPin,
     fallenBack: () => [...fallenBack.keys()].filter(isFallenBack) });
 }
 

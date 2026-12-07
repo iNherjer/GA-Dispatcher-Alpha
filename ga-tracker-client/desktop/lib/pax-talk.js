@@ -43,12 +43,20 @@ function savePaxRecording(directory, { raw, sent, test = false, now = new Date()
   fs.writeFileSync(path.join(directory, files[0]), Buffer.from(raw));
   if (isWav(sent)) { files.push(`${base}-gesendet.wav`); fs.writeFileSync(path.join(directory, files[1]), Buffer.from(sent)); }
   // Aeltere Fragen loeschen (Dateinamen sortieren zeitlich).
-  const groups = [...new Set(fs.readdirSync(directory).filter(name => /^intercom-.+-(roh|gesendet)\.wav$/.test(name))
-    .map(name => name.replace(/-(roh|gesendet)\.wav$/, '')))].sort();
+  const groups = [...new Set(fs.readdirSync(directory).filter(name => /^intercom-.+-(roh\.wav|gesendet\.wav|erkannt\.txt)$/.test(name))
+    .map(name => name.replace(/-(roh\.wav|gesendet\.wav|erkannt\.txt)$/, '')))].sort();
   for (const old of groups.slice(0, Math.max(0, groups.length - MAX_SAVED_RECORDINGS))) {
-    for (const suffix of ['-roh.wav', '-gesendet.wav']) { try { fs.unlinkSync(path.join(directory, old + suffix)); } catch (_) {} }
+    for (const suffix of ['-roh.wav', '-gesendet.wav', '-erkannt.txt']) { try { fs.unlinkSync(path.join(directory, old + suffix)); } catch (_) {} }
   }
-  return { ok: true, files };
+  return { ok: true, files, base };
+}
+// Erkannter Text als -erkannt.txt neben die Aufnahme (nur im Diagnose-Ordner, nie im Log).
+function savePaxTranscript(directory, base, text) {
+  if (!/^intercom-[0-9TZ-]+(-test)?$/.test(String(base || ''))) return { ok: false, error: 'base_invalid' };
+  const clean = String(text == null ? '' : text).replace(/\r/g, '').slice(0, 2000);
+  const file = `${base}-erkannt.txt`;
+  fs.writeFileSync(path.join(directory, file), clean + '\n', 'utf8');
+  return { ok: true, file };
 }
 
-module.exports = { normalizePaxTalkSettings, savePaxRecording, PAX_RECORDINGS_FOLDER, MAX_SAVED_RECORDINGS, MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES };
+module.exports = { normalizePaxTalkSettings, savePaxRecording, savePaxTranscript, PAX_RECORDINGS_FOLDER, MAX_SAVED_RECORDINGS, MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES };

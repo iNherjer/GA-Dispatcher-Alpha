@@ -4,7 +4,7 @@ const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
 const os = require('node:os');
-const { normalizePaxTalkSettings, savePaxRecording, MAX_SAVED_RECORDINGS } = require('../lib/pax-talk');
+const { normalizePaxTalkSettings, savePaxRecording, savePaxTranscript, MAX_SAVED_RECORDINGS } = require('../lib/pax-talk');
 const { TrackerProcess } = require('../lib/tracker-process');
 
 const root = path.resolve(__dirname, '..');
@@ -104,4 +104,24 @@ test('diagnostic recordings stay off by default and are saved only when switched
   assert.match(main, /paxTalk\?\.saveRecordings !== true\) return \{ ok: false, error: 'disabled' \}/);
   const ui = fs.readFileSync(path.join(root, 'ui', 'pax-talk.js'), 'utf8');
   assert.match(ui, /settings\.saveRecordings !== true/);
+});
+
+test('recognised text lands next to the recording and is pruned with it (Desktop 1.7.14)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pax-txt-'));
+  const wav = () => { const bytes = new Uint8Array(100); bytes.set(Buffer.from('RIFF'), 0); bytes.set(Buffer.from('WAVE'), 8); return bytes; };
+  const first = savePaxRecording(dir, { raw: wav(), now: new Date(Date.UTC(2026, 11, 7, 9, 0, 0)) });
+  assert.deepEqual(savePaxTranscript(dir, first.base, 'Test 123, kannst du mich hören?'), { ok: true, file: `${first.base}-erkannt.txt` });
+  assert.equal(fs.readFileSync(path.join(dir, `${first.base}-erkannt.txt`), 'utf8'), 'Test 123, kannst du mich hören?\n');
+  assert.equal(savePaxTranscript(dir, '../evil', 'x').ok, false);
+  for (let i = 1; i <= MAX_SAVED_RECORDINGS; i++) savePaxRecording(dir, { raw: wav(), now: new Date(Date.UTC(2026, 11, 7, 9, i, 0)) });
+  assert.equal(fs.existsSync(path.join(dir, `${first.base}-erkannt.txt`)), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('intercom mic runs without browser echo and noise suppression and stays ready while the tracker runs', () => {
+  const ui = fs.readFileSync(path.join(root, 'ui', 'pax-talk.js'), 'utf8');
+  assert.match(ui, /echoCancellation: false, noiseSuppression: false, autoGainControl: false/);
+  assert.match(ui, /standbyWanted = \(\) => Boolean\(settings && settings\.enabled && trackerUp\)/);
+  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+  assert.match(main, /trackerProcess\.setVoicePlan\(configStore\.publicSettings\(\)\.geminiPlan, settings\.sttModel === 'lite' \? 'lite' : ''\)/);
 });

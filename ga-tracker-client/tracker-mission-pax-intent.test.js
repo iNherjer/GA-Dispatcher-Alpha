@@ -115,8 +115,10 @@ test('pax lookout: watch request is acknowledged, sightings name the clock in ro
 test('a spoken free question tells the passenger it may contain misheard words, typed ones do not (07.12.2026)',()=>{
  const context={hasPassenger:true,baseContext:'Rolle: Sophie.',missionData:{dest:'EDTF'}};
  const spoken=core.renderFreeQuestion('Wie war das mit dem Konzert?',context,{flightData:{},destination:{},spoken:true},'enroute');
- assert.match(spoken.prompt,/Der Pilot sagt zu dir: „Wie war das mit dem Konzert\?“\n\(Der Satz kommt aus einer Spracherkennung/);
- assert.match(spoken.prompt,/frag kurz und natuerlich nach/);
+ assert.match(spoken.prompt,/Der Pilot sagt zu dir: „Wie war das mit dem Konzert\?“\n\(Gesprochen und per Spracherkennung mitgeschrieben/);
+ // Testflug 07.12.2026: direkt antworten, klare Fragen nicht anzweifeln; Nachfrage nur bei voellig Unverstaendlichem.
+ assert.match(spoken.prompt,/Antworte direkt auf das, was offensichtlich gemeint ist, ohne den Wortlaut anzuzweifeln/);
+ assert.match(spoken.prompt,/Nur wenn der Satz voellig unverstaendlich ist, frag kurz nach/);
  const typed=core.renderFreeQuestion('Wie war das mit dem Konzert?',context,{flightData:{},destination:{}},'enroute');
  assert.doesNotMatch(typed.prompt,/Spracherkennung/);
  const insult=core.renderFreeQuestion('egal',context,{flightData:{},destination:{},spoken:true,guard:'insult'},'enroute');

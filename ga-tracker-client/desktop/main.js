@@ -58,7 +58,7 @@ function radioHoldLog(line) {
 }
 const windowsInput = new WindowsInput({ log: radioHoldLog });
 // Intercom (Pax-Gespraech E4): zweiter Eingabe-Helfer, eigene Tasten, nur gedrueckt wird aufgenommen.
-const { MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES, savePaxRecording, PAX_RECORDINGS_FOLDER } = require('./lib/pax-talk');
+const { MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES, savePaxRecording, savePaxTranscript, PAX_RECORDINGS_FOLDER } = require('./lib/pax-talk');
 const paxTalkInput = new WindowsInput({ log: line => radioHoldLog('INTERCOM ' + line) });
 function sendPaxTalk(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
@@ -535,15 +535,31 @@ function registerIpc() {
     if (Number.isFinite(payload?.micGainDb)) patch.micGainDb = payload.micGainDb;
     if (typeof payload?.sttModel === 'string') patch.sttModel = payload.sttModel;
     if (typeof payload?.saveRecordings === 'boolean') patch.saveRecordings = payload.saveRecordings;
+    const before = configStore.publicSettings().paxTalk?.sttModel || '';
     const settings = configStore.setPaxTalk(patch);
     configurePaxTalk(settings); broadcastState();
+    // Testschalter Erkennung live an den laufenden Tracker (ab v686); aelterer Tracker: gilt beim naechsten Start.
+    if (trackerProcess && (settings.sttModel || '') !== before) {
+      trackerProcess.setVoicePlan(configStore.publicSettings().geminiPlan, settings.sttModel === 'lite' ? 'lite' : '').catch(() => {});
+    }
     return { ok: true, settings };
   });
+  // Diagnose: erkannter Text zur zuletzt gespeicherten Aufnahme (nur wenn der Schalter an ist, nie ins Log).
+  // Reihenfolge wie im Fenster: erst Aufnahme speichern, dann Erkennung; bei mehreren in der Warteschlange FIFO.
+  const pendingPaxRecordings = [];
+  function keepPaxTranscript(result) {
+    while (pendingPaxRecordings.length && Date.now() - pendingPaxRecordings[0].at > 60000) pendingPaxRecordings.shift();
+    const last = pendingPaxRecordings.shift();
+    if (!last || configStore.publicSettings().paxTalk?.saveRecordings !== true) return;
+    const text = typeof result?.transcript === 'string' ? result.transcript : `(nichts erkannt: ${result?.error || 'leer'})`;
+    try { savePaxTranscript(last.directory, last.base, text); } catch (_) {}
+  }
   // Mikrofon-Test: nur Erkennung, der Tracker stellt keine Frage.
   ipcMain.handle('pax-talk:test', async (_event, bytes) => {
     if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_PAX_SPEECH_BYTES) return { ok: false, error: 'audio_invalid' };
     if (!trackerProcess) return { ok: false, error: 'tracker_not_running' };
     const result = await trackerProcess.paxSpeech(Buffer.from(bytes), { test: true });
+    keepPaxTranscript(result);
     radioHoldLog(`INTERCOM TEST status=${result?.ok ? 'ok' : (result?.error || 'failed')} bytes=${bytes.length}`);
     return result;
   });
@@ -552,7 +568,9 @@ function registerIpc() {
   ipcMain.handle('pax-talk:save-recording', (_event, raw, sent, test) => {
     if (configStore.publicSettings().paxTalk?.saveRecordings !== true) return { ok: false, error: 'disabled' };
     try {
-      const result = savePaxRecording(path.join(configStore.dataDirectory, PAX_RECORDINGS_FOLDER), { raw, sent, test: test === true });
+      const directory = path.join(configStore.dataDirectory, PAX_RECORDINGS_FOLDER);
+      const result = savePaxRecording(directory, { raw, sent, test: test === true });
+      if (result.ok) { pendingPaxRecordings.push({ directory, base: result.base, at: Date.now() }); if (pendingPaxRecordings.length > 5) pendingPaxRecordings.shift(); }
       if (result.ok) radioHoldLog(`INTERCOM RECORDING saved files=${result.files.length}${test === true ? ' test=1' : ''}`);
       return result;
     } catch (error) { return { ok: false, error: 'save_failed' }; }
@@ -571,6 +589,7 @@ function registerIpc() {
     const waitMs = Number.isFinite(mic?.waitMs) && mic.waitMs >= 0 ? Math.min(60000, Math.round(mic.waitMs)) : null;
     const micInfo = { waitMs, cold: mic?.cold === true };
     const result = await trackerProcess.paxSpeech(Buffer.from(bytes), { mic: micInfo });
+    keepPaxTranscript(result);
     const level = Number.isFinite(mic?.gainDb) && Number.isFinite(mic?.rawPeakDb)
       ? ` level=${mic.levelMode === 'manual' ? 'manual' : 'auto'} gainDb=${Math.round(mic.gainDb)} rawPeakDb=${Math.round(mic.rawPeakDb)}` : '';
     radioHoldLog(`INTERCOM SPEECH status=${result?.ok ? 'ok' : (result?.error || 'failed')} intent=${result?.intent || '-'} bytes=${bytes.length} micWaitMs=${waitMs == null ? '-' : waitMs} cold=${micInfo.cold ? 1 : 0}${level}`);

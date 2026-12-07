@@ -27,7 +27,10 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-(keine)
+### 2026-12-07 · Intercom: Mikrofon ohne Echo-/Rauschunterdrückung + bereit, erkannter Text, Pax zweifelt nicht – Tracker v686 Alpha + Desktop 1.7.14
+- Tracker v686: entschärfter Hinweis für gesprochene Fragen, Erkennungsschalter live (`sttPin`), EFB-Assets 68601.
+- Desktop 1.7.14: Mikrofon ohne Echo-/Rauschunterdrückung, offen solange Intercom an + Tracker läuft,
+  `-erkannt.txt` neben den Aufnahmen. Doku `docs/Tracker-v686-Release.md`, `docs/Tracker-Desktop-1.7.14-Release.md`.
 
 ## Ausgeliefert
 
