@@ -110,8 +110,10 @@ test('a Gemini plan stored by 1.7.7/1.7.8 is switched to the free default once',
   store.writeDesktop({ ...desktop, voice: { ...desktop.voice, geminiPlan: 'paid' } });
   assert.equal(store.publicSettings().geminiPlan, 'free');
   assert.equal(store.voiceCredentials().geminiPlan, 'free');
-  store.setGeminiPlan('paid_lite');
-  assert.equal(store.publicSettings().geminiPlan, 'paid_lite');
+  store.setGeminiPlan('paid');
+  assert.equal(store.publicSettings().geminiPlan, 'paid');
+  assert.equal(store.setGeminiPlan('paid_lite'), 'free', 'the old middle choice falls back to Standard');
+  assert.equal(store.publicSettings().geminiPlan, 'free');
 });
 
 test('startup preferences default to automatic tracker start and visible window', () => {

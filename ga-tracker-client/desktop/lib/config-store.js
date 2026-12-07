@@ -36,12 +36,13 @@ function normalizeBoolean(value, fallback) {
 // Standard ist seit 1.7.9 der kostenlose Tarif (User 06.12.2026: Tester mit 'paid' hatten massive
 // Verzoegerungen). Ein in 1.7.7/1.7.8 gespeicherter Wert traegt keinen Wahl-Vermerk und gilt
 // deshalb einmalig als 'free'; erst eine Wahl ab 1.7.9 (geminiPlanChoice) bleibt bestehen.
-const GEMINI_PLANS = new Set(['paid', 'paid_lite', 'free']);
 const DEFAULT_GEMINI_PLAN = 'free';
 const GEMINI_PLAN_CHOICE = 2;
+// Seit 1.7.10 nur noch zwei Wahlen in der App: Standard ('free', Flash-Lite) und Qualitaet ('paid',
+// 3.8 Flash). 'paid_lite' unterschied sich nur in der Erkennung und faellt auf Standard.
 function normalizeGeminiPlan(value) {
   const normalized = String(value || '').trim().toLowerCase();
-  return GEMINI_PLANS.has(normalized) ? normalized : DEFAULT_GEMINI_PLAN;
+  return normalized === 'paid' ? 'paid' : DEFAULT_GEMINI_PLAN;
 }
 function storedGeminiPlan(voice) {
   const settings = safeObject(voice);
