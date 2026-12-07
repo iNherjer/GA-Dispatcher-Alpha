@@ -23,6 +23,17 @@ test('pax talk settings keep at most four valid inputs and default to off', () =
   assert.deepEqual(settings.bindings.map(binding => binding.vk), [0x41, 0x42, 0x43, 0x44]);
 });
 
+test('dead microphone handling: reopen on tracker restart, periodically, on silence and on muted/ended tracks (Desktop 1.7.15)', () => {
+  const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+  const script = read('ui/pax-talk.js'), main = read('main.js');
+  assert.match(script, /MIC_REFRESH_MS = 15 \* 60 \* 1000/);
+  for (const reason of ['tracker_restart', 'periodic', 'silent_stream', 'silent_recording', 'no_blocks', 'silent_test', 'ended', 'muted']) assert.match(script, new RegExp(`reopenMic\\('${reason}'`), reason);
+  const stop = script.slice(script.indexOf('async function stop()'), script.indexOf('// Probe abspielen'));
+  assert.ok(stop.indexOf("reopenMic('silent_recording'") < stop.indexOf('queue.push'), 'a silent recording is never sent');
+  assert.match(main, /ipcMain\.handle\('pax-talk:mic-event'/);
+  assert.match(main, /INTERCOM MIC_\$\{event\}/);
+});
+
 test('pax talk is wired from window to main process, microphone stays audio-only', () => {
   const read = file => fs.readFileSync(path.join(root, file), 'utf8');
   const html = read('ui/index.html'), script = read('ui/pax-talk.js'), preload = read('preload.js'), main = read('main.js');

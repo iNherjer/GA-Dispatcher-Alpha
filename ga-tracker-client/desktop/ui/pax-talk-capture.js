@@ -10,6 +10,11 @@
 // ein kurzer Vorlauf (PREROLL_MS) vor dem Druecken, und Messwerte fuers Log (nie Inhalte).
 const PREROLL_MS = 300;
 
+function hasSignal(data) {
+  for (let i = 0; i < data.length; i++) if (data[i] !== 0) return true;
+  return false;
+}
+
 function createPaxTalkCapture(options = {}) {
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const onReady = typeof options.onReady === 'function' ? options.onReady : () => {};
@@ -33,9 +38,12 @@ function createPaxTalkCapture(options = {}) {
       return;
     }
     chunks.push(copy); frames += copy.length;
-    if (waiting) { waiting = false; micWaitMs = now() - startedAt; onReady({ micWaitMs, cold }); }
+    // Testflug 07.12.2026 (Desktop 1.7.15): Ein stillgelegtes Mikrofon lieferte Bloecke aus reinen Nullen,
+    // das Rauschen kam trotzdem. Bereit erst bei echtem Ton (auch Grundrauschen ist nie exakt 0).
+    if (waiting && hasSignal(copy)) { waiting = false; micWaitMs = now() - startedAt; onReady({ micWaitMs, cold }); }
   }
-  // Ergebnis der Aufnahme; ready=false: das Mikrofon hat bis zum Loslassen keinen Ton geliefert.
+  // Ergebnis der Aufnahme; ready=false: das Mikrofon hat bis zum Loslassen keinen Ton geliefert
+  // (frames > 0 dabei: Bloecke kamen, aber nur Stille = Mikrofon tot).
   function stop() {
     recording = false;
     const input = new Float32Array(frames);
@@ -84,5 +92,5 @@ function levelAudio(input, options = {}) {
   return { output, gainDb: Math.round(gainDb), rawPeakDb, peakDb: Math.round(dbOf(peakOf(output))), verdict };
 }
 
-return { createPaxTalkCapture, levelAudio, clampGainDb, PREROLL_MS, MANUAL_MIN_DB, MANUAL_MAX_DB };
+return { createPaxTalkCapture, hasSignal, levelAudio, clampGainDb, PREROLL_MS, MANUAL_MIN_DB, MANUAL_MAX_DB };
 });

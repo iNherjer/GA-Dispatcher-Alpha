@@ -425,6 +425,7 @@
       "Pegel: am Mikrofon übersteuert. In Windows das Mikrofon leiser stellen.": "Level: the microphone itself is clipping. Turn the microphone down in Windows.",
       "Pegel: gut.": "Level: good.",
       "Das Mikrofon war noch nicht bereit – erst nach dem Rauschen sprechen.": "The microphone was not ready yet – start speaking after the hiss.",
+      "Das Mikrofon lieferte keinen Ton und wird neu geöffnet. Bitte nochmal sprechen.": "The microphone delivered no sound and is being reopened. Please speak again.",
       "Erkenne …": "Recognising …",
       "Erkenne … (nächste Frage wartet)": "Recognising … (next question waiting)",
       "Gehört: ": "Heard: ",

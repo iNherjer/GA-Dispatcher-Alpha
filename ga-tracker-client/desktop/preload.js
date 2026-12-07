@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('trackerDesktop', {
   savePaxRecording: (raw, sent, test) => ipcRenderer.invoke('pax-talk:save-recording', raw instanceof Uint8Array ? raw : new Uint8Array(0),
     sent instanceof Uint8Array ? sent : new Uint8Array(0), test === true),
   openPaxRecordings: () => ipcRenderer.invoke('pax-talk:open-recordings'),
+  logPaxMic: info => ipcRenderer.invoke('pax-talk:mic-event', info && typeof info === 'object' ? info : {}),
   submitPaxSpeech: (bytes, mic) => ipcRenderer.invoke('pax-talk:submit', bytes instanceof Uint8Array ? bytes : new Uint8Array(0),
     { waitMs: Number(mic && mic.waitMs), cold: mic && mic.cold === true, gainDb: Number(mic && mic.gainDb),
       rawPeakDb: Number(mic && mic.rawPeakDb), levelMode: mic && mic.levelMode === 'manual' ? 'manual' : 'auto' }),

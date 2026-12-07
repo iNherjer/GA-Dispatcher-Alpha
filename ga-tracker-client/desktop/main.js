@@ -583,6 +583,17 @@ function registerIpc() {
   });
   // Aufnahme aus dem Fenster: nur rohe Bytes, Groesse begrenzt; der Inhalt wird nie geloggt.
   // mic: nur Messwerte der Aufnahme (Wartezeit bis zum ersten Mikrofonton, Kaltstart), fuers Log.
+  // Mikrofon-Diagnose (Desktop 1.7.15): neu geoeffnet / stille Aufnahme; nur Ereignis, Grund, Geraetename.
+  ipcMain.handle('pax-talk:mic-event', (_event, info) => {
+    const clean = (value, max) => String(value == null ? '' : value).replace(/[^\x20-\x7e\u00c0-\u017f]/g, '').slice(0, max);
+    const event = clean(info?.event, 20).toUpperCase().replace(/[^A-Z_]/g, '');
+    if (!event) return { ok: false };
+    const extra = [info?.reason ? ` reason=${clean(info.reason, 30).replace(/[^a-z_]/g, '')}` : '',
+      Number.isFinite(info?.heldMs) ? ` heldMs=${Math.round(info.heldMs)}` : '', info?.test ? ' test=1' : '',
+      Number.isFinite(info?.blocks) ? ` blocks=${Math.round(info.blocks)}` : ''].join('');
+    radioHoldLog(`INTERCOM MIC_${event}${extra} device="${clean(info?.device, 80).replace(/"/g, "'")}"`);
+    return { ok: true };
+  });
   ipcMain.handle('pax-talk:submit', async (_event, bytes, mic) => {
     if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_PAX_SPEECH_BYTES) return { ok: false, error: 'audio_invalid' };
     if (!trackerProcess) return { ok: false, error: 'tracker_not_running' };

@@ -15,6 +15,11 @@
   const talkSound = window.GAPaxTalkSound ? window.GAPaxTalkSound.createPaxTalkSound({
     getOutputDeviceId: () => (window.GADesktopAudioOutputId ? window.GADesktopAudioOutputId() : '') }) : null;
   const TARGET_RATE = 16000, MAX_SECONDS = 15, MIN_MS = 400, MIC_IDLE_MS = 10 * 60 * 1000, TEST_MS = 4000;
+  // Desktop 1.7.15 (Testflug 07.12.2026): Das dauerhaft offene Mikrofon lieferte nach Stunden (Tracker-Update
+  // dazwischen) nur noch Nullen, ohne Fehlermeldung. Darum neu oeffnen: bei Tracker-Neustart, im Leerlauf alle
+  // 15 min, nach 5 s reiner Nullen, wenn der Kanal stumm/beendet meldet und nach einer stillen Aufnahme.
+  const MIC_REFRESH_MS = 15 * 60 * 1000, MIC_DEAD_MS = 5000, MIC_AUTO_REOPEN_GAP_MS = 30000;
+  let openedAt = 0, zeroSince = 0, lastDeadReopenAt = 0, lastAutoReopenAt = 0, lastPressAt = 0, trackerPid = null, pendingReopen = '';
   let settings = null, learning = false, message = '', busy = false, testing = false, testMessage = '';
   let stream = null, context = null, source = null, processor = null, idleTimer = null, openedFor = null;
   let recording = false, chunks = [], frames = 0, level = 0, meterTimer = null;
@@ -51,7 +56,9 @@
     mission_intent_not_allowed: 'Diese Frage ist gerade nicht möglich.',
     mic_denied: 'Kein Zugriff aufs Mikrofon.',
     mic_not_ready: 'Das Mikrofon war noch nicht bereit – erst nach dem Rauschen sprechen.',
-    mic_missing: 'Das gewählte Mikrofon wurde nicht gefunden. Windows-Standardmikrofon wird verwendet.'
+    mic_missing: 'Das gewählte Mikrofon wurde nicht gefunden. Windows-Standardmikrofon wird verwendet.',
+    mic_silent: 'Das Mikrofon lieferte keinen Ton und wird neu geöffnet. Bitte nochmal sprechen.',
+    audio_silent: 'Das Mikrofon lieferte keinen Ton und wird neu geöffnet. Bitte nochmal sprechen.'
   };
   const errorText = code => _dT(ERRORS[code] || 'Frage konnte nicht gestellt werden.');
   const levelOptions = () => ({ mode: settings && settings.micLevelMode === 'manual' ? 'manual' : 'auto', gainDb: settings ? settings.micGainDb : 0 });
@@ -176,6 +183,29 @@
       idleTimer = setTimeout(idleClose, MIC_IDLE_MS);
     }
   }
+  // Diagnose ins Desktop-Log (nur Ereignis, Grund und Geraetename, nie Ton).
+  function deviceLabel() {
+    try { const track = stream && stream.getAudioTracks()[0]; return track ? String(track.label || '').slice(0, 80) : ''; } catch (_) { return ''; }
+  }
+  function micEvent(event, extra = {}) {
+    try { if (api.logPaxMic) api.logPaxMic({ event, device: deviceLabel(), ...extra }).catch(() => {}); } catch (_) {}
+  }
+  // Neu oeffnen; waehrend Aufnahme oder Test erst danach. auto: hoechstens alle 30 s (keine Schleife).
+  function reopenMic(reason, auto = true) {
+    if (recording || testing) { pendingReopen = pendingReopen || reason; return; }
+    if (auto && Date.now() - lastAutoReopenAt < MIC_AUTO_REOPEN_GAP_MS) return;
+    if (auto) lastAutoReopenAt = Date.now();
+    pendingReopen = '';
+    micEvent('REOPEN', { reason });
+    closeMic();
+    standbyFailedAt = 0;
+    syncStandby();
+  }
+  function afterUse() { if (pendingReopen) reopenMic(pendingReopen, false); }
+  setInterval(() => {
+    if (stream && !recording && !testing && Date.now() - openedAt > MIC_REFRESH_MS && Date.now() - lastPressAt > 60000) reopenMic('periodic');
+  }, 60000);
+
   // Gemeinsames Oeffnen: Bereitschaft und Taste duerfen nicht zwei Mikrofon-Streams anlegen.
   function openMic() {
     if (!opening) opening = doOpenMic().finally(() => { opening = null; });
@@ -188,6 +218,12 @@
     if (stream) closeMic();
     stream = await getStream(wanted);
     openedFor = wanted;
+    openedAt = Date.now(); zeroSince = 0;
+    const mine = stream, track = stream.getAudioTracks()[0];
+    if (track) {
+      track.onended = () => { if (stream === mine) reopenMic('ended'); };
+      track.onmute = () => { if (stream === mine) reopenMic('muted'); };
+    }
     context = new AudioContext();
     source = context.createMediaStreamSource(stream);
     processor = context.createScriptProcessor(4096, 1, 1);
@@ -195,7 +231,16 @@
       const data = event.inputBuffer.getChannelData(0);
       // Taste: Vorlauf und Aufnahme in capture; Mikrofon-Test sammelt selbst.
       if (!testing) capture.feed(data, context.sampleRate);
-      if (!recording && !testing) return;
+      if (!recording && !testing) {
+        // Bereitschaft: laenger als 5 s exakt 0 = toter Kanal (echtes Grundrauschen ist nie 0).
+        if (window.GAPaxTalkCapture.hasSignal(data)) zeroSince = 0;
+        else if (!zeroSince) zeroSince = Date.now();
+        // Hoechstens alle 5 min: Headsets mit Rauschsperre liefern im Leerlauf ebenfalls exakt 0.
+        else if (Date.now() - zeroSince > MIC_DEAD_MS && Date.now() - lastDeadReopenAt > 5 * 60 * 1000) {
+          zeroSince = 0; lastDeadReopenAt = Date.now(); setTimeout(() => reopenMic('silent_stream'), 0);
+        }
+        return;
+      }
       let peak = 0;
       for (let i = 0; i < data.length; i++) { const value = Math.abs(data[i]); if (value > peak) peak = value; }
       level = Math.max(peak, level * 0.6);
@@ -233,7 +278,7 @@
   async function start() {
     if (!settings || !settings.enabled || recording || testing) return;
     const wanted = (settings && settings.micDeviceId) || '';
-    message = ''; recording = true;
+    message = ''; recording = true; lastPressAt = Date.now();
     // Hoerbare Rueckmeldung erst mit dem ersten Mikrofonton (capture onReady), nicht schon beim Druecken.
     capture.start(Boolean(stream) && openedFor === wanted);
     startMeter(); render();
@@ -247,14 +292,26 @@
     const rate = context ? context.sampleRate : 48000;
     const shot = capture.stop();
     clearTimeout(idleTimer); idleTimer = setTimeout(idleClose, MIC_IDLE_MS);
-    if (!shot.ready) { message = errorText('mic_not_ready'); render(); return; }
-    if (shot.heldMs < MIN_MS || shot.frames < rate * MIN_MS / 1000) { message = errorText('audio_too_short'); render(); return; }
+    // Bloecke kamen, aber nur Nullen: Mikrofon tot. Nicht senden (die Erkennung erfindet sonst Saetze), neu oeffnen.
+    if (!shot.ready && shot.frames > 0 && shot.heldMs >= MIN_MS) {
+      micEvent('SILENT', { heldMs: shot.heldMs }); message = errorText('mic_silent'); render(); reopenMic('silent_recording', false); return;
+    }
+    // Offenes Mikrofon, aber gar keine Bloecke trotz langem Druecken: ebenfalls tot.
+    if (!shot.ready && !shot.cold && shot.frames === 0 && shot.heldMs >= 1500) {
+      micEvent('SILENT', { heldMs: shot.heldMs, blocks: 0 }); message = errorText('mic_silent'); render(); reopenMic('no_blocks', false); return;
+    }
+    if (!shot.ready) { message = errorText('mic_not_ready'); render(); afterUse(); return; }
+    if (shot.heldMs < MIN_MS || shot.frames < rate * MIN_MS / 1000) { message = errorText('audio_too_short'); render(); afterUse(); return; }
     const options = levelOptions();
     const level = window.GAPaxTalkCapture.levelAudio(shot.input, options);
+    if (level.rawPeakDb <= -90) {
+      micEvent('SILENT', { heldMs: shot.heldMs }); message = errorText('mic_silent'); render(); reopenMic('silent_recording', false); return;
+    }
     const wav = encodeWav(level.output, rate);
     keepRecording(shot.input, wav, rate, false);
     message = '';
     queue.push({ wav, mic: { waitMs: shot.micWaitMs, cold: shot.cold, gainDb: level.gainDb, rawPeakDb: level.rawPeakDb, levelMode: options.mode } });
+    afterUse();
   }
 
   // Probe abspielen ueber das Standard-Ausgabegeraet (AudioContext, keine Blob-URL wegen CSP).
@@ -277,6 +334,8 @@
     const raw = collect();
     testing = false; stopMeter();
     clearTimeout(idleTimer); idleTimer = setTimeout(idleClose, MIC_IDLE_MS);
+    if (!(window.GAPaxTalkCapture.hasSignal(raw))) { micEvent('SILENT', { test: 1 }); testMessage = errorText('mic_silent'); render(); reopenMic('silent_test', false); return; }
+    afterUse();
     const level = window.GAPaxTalkCapture.levelAudio(raw, levelOptions());
     // Fast Stille: kein Pegeln, sondern Hinweis aufs Mikrofon.
     if (level.rawPeakDb < -60) { testMessage = _dT('Fast nichts zu hören. Richtiges Mikrofon gewählt und nicht stummgeschaltet?'); render(); return; }
@@ -346,7 +405,13 @@
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => refreshMics(false));
   window.addEventListener('pagehide', closeMic);
   if (window.GAI18n) window.GAI18n.onChange(() => { refreshMics(false); render(); });
-  const takeTracker = state => { trackerUp = Boolean(state && state.tracker && state.tracker.pid); };
+  const takeTracker = state => {
+    const pid = state && state.tracker && state.tracker.pid;
+    trackerUp = Boolean(pid);
+    // Tracker neu gestartet (z. B. Update): Mikrofon frisch oeffnen (Testflug 07.12.2026).
+    if (pid && trackerPid && pid !== trackerPid && stream) reopenMic('tracker_restart', false);
+    if (pid) trackerPid = pid;
+  };
   api.getState().then(state => { settings = (state.settings && state.settings.paxTalk) || null; takeTracker(state); refreshMics(false); syncStandby(); }).catch(() => {});
   if (api.onStateChanged) api.onStateChanged(state => {
     if (state && state.tracker !== undefined) takeTracker(state);

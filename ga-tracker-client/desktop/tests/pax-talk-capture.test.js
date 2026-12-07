@@ -63,3 +63,19 @@ test('manual gain is fixed, peaks are limited softly and the test tells too loud
   assert.ok(hot.output.every(value => Math.abs(value) <= 1), 'never beyond full scale');
   assert.equal(levelAudio(tone(0.1), { mode: 'manual', gainDb: 99 }).gainDb, 24);
 });
+
+test('a dead microphone delivering only zeros never plays the hiss and is reported as silent (Desktop 1.7.15)', () => {
+  let clock = 0; const ready = [];
+  const capture = createPaxTalkCapture({ now: () => clock, onReady: info => ready.push(info) });
+  capture.start(true);
+  for (let i = 0; i < 20; i++) { clock += 100; capture.feed(block(0), 48000); }
+  assert.equal(capture.ready, false);
+  const shot = capture.stop();
+  assert.deepEqual(ready, [], 'no hiss for digital silence');
+  assert.equal(shot.ready, false);
+  assert.ok(shot.frames > 0, 'blocks arrived: the stream runs but is dead');
+  // Ein Block mit Grundrauschen genuegt.
+  capture.start(true);
+  capture.feed(block(0), 48000); capture.feed(block(0.0004), 48000);
+  assert.equal(capture.ready, true);
+});

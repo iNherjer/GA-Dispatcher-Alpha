@@ -32,6 +32,7 @@ function wavInfo(buffer) {
 // Messwerte der Aufnahme fuers Log, nie Inhalte (Testflug 07.12.2026: abgeschnittene Anfaenge?):
 // leadMs = Zeit bis zum ersten deutlichen Ton (nahe 0 = Satzanfang vermutlich abgeschnitten),
 // peakDb = lautester Wert in dBFS (sehr leise = falsches/stummes Mikrofon).
+const SILENT_PEAK_DB = -90;
 function audioStats(buffer, info) {
   if (!info || info.bits !== 16 || !info.channels) return null;
   let offset = 12, start = -1, size = 0;
@@ -83,6 +84,9 @@ function createPaxSpeech(options = {}) {
       + (mic ? ` micWaitMs=${Math.round(mic.waitMs)} cold=${mic.cold ? 1 : 0}` : '');
     if (buffer.length < MIN_WAV_BYTES || info.durationMs < 300) return done({ ok: false, error: 'audio_too_short' });
     if (buffer.length > MAX_WAV_BYTES) return done({ ok: false, error: 'audio_too_long' });
+    // Testflug 07.12.2026 (v688): Das Mikrofon lieferte nur Nullen, Flash-Lite erfand dazu Saetze
+    // („Luftraum frei“). Stille (hoechstens 1 Bit) geht nie an die Erkennung.
+    if (measured && measured.peakDb <= SILENT_PEAK_DB) return done({ ok: false, error: 'audio_silent' });
     const run = getActiveRun();
     const view = getExecutionView() || {};
     const allowedActions = Array.isArray(view.allowedActions) ? view.allowedActions : [];

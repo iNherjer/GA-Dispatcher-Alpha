@@ -7,8 +7,10 @@ const {createPaxSpeech,wavInfo,LATE_AFTER_MS}=require('./tracker-pax-speech.js')
 const {createTrackerEfbHttpServer,createTrackerEfbHttpHello,TRACKER_PAX_SPEECH_PATH,TRACKER_PAX_SPEECH_TEST_PATH}=require('./tracker-efb-http-server.js');
 const {createTrackerVoiceService}=require('./tracker-voice-service.js');
 
-function wav(ms,rate=16000){
+// Standard: leises Grundrauschen wie ein echtes Mikrofon (-54 dBFS); amp=0 = digitale Stille (totes Mikrofon).
+function wav(ms,rate=16000,amp=64){
  const samples=Math.round(rate*ms/1000),data=Buffer.alloc(samples*2),head=Buffer.alloc(44);
+ if(amp) for(let i=0;i<samples;i++) data.writeInt16LE(i%2?amp:-amp,i*2);
  head.write('RIFF',0);head.writeUInt32LE(36+data.length,4);head.write('WAVE',8);head.write('fmt ',12);
  head.writeUInt32LE(16,16);head.writeUInt16LE(1,20);head.writeUInt16LE(1,22);head.writeUInt32LE(rate,24);
  head.writeUInt32LE(rate*2,28);head.writeUInt16LE(2,32);head.writeUInt16LE(16,34);head.write('data',36);head.writeUInt32LE(data.length,40);
@@ -270,8 +272,8 @@ test('the log shows how the recording looked: length, lead-in, level, microphone
  for(let i=8000;i<12000;i++) audio.writeInt16LE(i%2?16000:-16000,44+i*2); // Ton ab 500 ms, -6 dBFS
  await speech.handle(audio,{mic:{waitMs:912,cold:true}});
  assert.match(logs[0],/ audioMs=1000 leadMs=500 peakDb=-6 micWaitMs=912 cold=1$/);
- await speech.handle(wav(1000));
- assert.match(logs[1],/ audioMs=1000 leadMs=- peakDb=-96$/,'silence: no lead-in, lowest level, no desktop values');
+ await speech.handle(wav(1000,16000,0));
+ assert.match(logs[1],/status=audio_silent .* audioMs=1000 leadMs=- peakDb=-96$/,'silence: no lead-in, lowest level, no desktop values, never transcribed');
  assert.doesNotMatch(logs.join('\n'),/Wie geht/);
 });
 
@@ -296,4 +298,19 @@ test('a transcription far too long for the recording is discarded and the next m
  const none=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,
   fetchRemote:async()=>({ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text:invented}]}}]})})});
  assert.equal((await none.transcribe({audio:wav(2800),language:'de'})).text,'');
+});
+
+test('digital silence from a dead microphone never reaches the recognition (Testflug 07.12.2026, v689)',async()=>{
+ const logs=[];let asked=0,submitted=0;
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>{asked++;return {ok:true,text:'Luftraum frei'};}},
+  getActiveRun:()=>({missionId:'m',runId:'r'}),getExecutionView:()=>({allowedActions:['pax_eta'],paxFreeQuestion:true}),
+  submitIntent:async()=>{submitted++;return {ok:true};},log:line=>logs.push(line)});
+ const result=await speech.handle(wav(2500,16000,0),{mic:{waitMs:93,cold:false}});
+ assert.equal(result.error,'audio_silent');
+ assert.equal(asked,0); assert.equal(submitted,0);
+ assert.match(logs[0],/^PAX_SPEECH status=audio_silent .*peakDb=-96 micWaitMs=93 cold=0$/);
+ // Ein Bit Rauschen ist noch Stille; echtes Grundrauschen geht durch.
+ assert.equal((await speech.handle(wav(1000,16000,1))).error,'audio_silent');
+ assert.equal((await speech.handle(wav(1000,16000,64))).ok,true);
+ assert.equal(asked,1);
 });
