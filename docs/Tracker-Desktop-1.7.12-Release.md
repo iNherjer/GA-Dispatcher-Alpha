@@ -24,3 +24,12 @@ Nur die Windows-App, Tracker v685 bleibt (funktioniert auch mit älteren Tracker
   Tracker-Log `peakDb` um −3, Desktop-Log `rawPeakDb` zeigt den Rohpegel.
 - „Spracherkennung (Test): Nach Intercom-Modell“ + „Qualität“, Tracker neu starten → `PAX_STT model=gemini-3-flash-preview`,
   kein `VOICE_STT_PIN` im Log.
+
+## Artefakt
+
+- NSIS-Installer für Windows x64 aus Commit `a0bb79b82` (Tag `tracker-desktop-v1.7.12`), 100601181 Bytes,
+  SHA-256 `ee68186592e7614646a175fd8650329d62a2f71c0ce087a9c1e23650c1402244`.
+- Gebaut mit kopiertem `node_modules`; Build-Log `packed runtime dependencies verified count=16`, im `app.asar`
+  16 Module und Version 1.7.12. Desktop-Tests 180 bestanden, 3 übersprungen.
+- Öffentlicher Download bytegenau geprüft; über `latest.yml` und `alpha.yml` für alle, Download-Knopf auf der
+  Webseite (Web v2631). Kein Windows-Test. Rückfall: `latest.yml`/`alpha.yml` auf 1.7.11.
