@@ -31,6 +31,11 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-07 · Desktop startet wieder (fs-extra) + Intercom-Modell Standard/Qualität – Desktop 1.7.10
+- Ausgeliefert mit Desktop 1.7.10 (Commit `a8270add9`), Doku `docs/Tracker-Desktop-1.7.10-Release.md`:
+  Installer 1.7.4/1.7.7–1.7.9 ohne Laufzeit-Module (Symlink-Build), neue Build-Prüfung `afterPack`,
+  Intercom-Modell „Standard · Flash-Lite“ / „Qualität · 3.8 Flash“.
+
 ### 2026-12-06 · Missionen erkennen den Flug wieder + Stimme hängt nicht mehr fest – Tracker v684 Alpha
 - Ausgeliefert mit Tracker v684 Alpha (EFB-Assets 68401, Commit `72c835f8e`), Doku `docs/Tracker-v684-Release.md`:
   Mission-Samples in der Luft (ReferenceError Pax-Ausguck seit v678), `TRACKER_TELEMETRY_READ_ERROR`,
