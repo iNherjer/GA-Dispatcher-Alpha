@@ -1560,10 +1560,14 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       parkingBrake: typeof sample.parkingBrake === 'boolean' ? sample.parkingBrake : (fullPoi && sample.parkingBrake === 1 ? true : null)
     };
     // Umgebungsspeicher im Hintergrund fuellen, solange ein Pax an Bord ist (drosselt selbst: 700 m / 20 s).
+    // Pax an Bord einmal je Lauf ermitteln (der Kontext ist gross; wie paxTrafficContext), nicht bei jedem Takt.
     if (surroundings && observations.latestTelemetry.lat != null && observations.latestTelemetry.lon != null) {
-      let paxAboard = false;
-      try { paxAboard = authorityManager.getExecutionPaxQueryContext?.()?.hasPassenger === true; } catch (_) {}
-      if (paxAboard) surroundings.update(observations.latestTelemetry).catch(() => {});
+      if (observations.surroundingsPax?.runId !== snapshot.runId) {
+        let paxAboard = false;
+        try { paxAboard = authorityManager.getExecutionPaxQueryContext?.()?.hasPassenger === true; } catch (_) {}
+        observations.surroundingsPax = { runId: snapshot.runId, aboard: paxAboard };
+      }
+      if (observations.surroundingsPax.aboard) surroundings.update(observations.latestTelemetry).catch(() => {});
     }
     observations.latestDestination = {
       atDestination: destination.atDestination === true,

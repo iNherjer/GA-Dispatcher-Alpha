@@ -373,10 +373,13 @@ function createTrackerMissionBoardingVoice(options = {}) {
         }
       }
       // Zweite Antwort der Such-Aktion: fertig erzeugt, aber erst nach dem Fuellsatz abspielen.
+      // Nur warten, wenn der Fuellsatz ueberhaupt hoerbar abgespielt wird (sonst haenge die Sprachspur bis zur Zeitgrenze).
       const afterEffectId = cleanString(request.effect?.payload?.afterEffectId, 220);
-      if (afterEffectId && typeof voiceService.waitForPlayback === 'function') {
+      const fillerAudible = recipe.audioEnabled === true && job?.audioAvailable === true
+        && Math.round(Number(getAudioPlaybackCandidates({})) || 0) > 0;
+      if (afterEffectId && fillerAudible && typeof voiceService.waitForPlayback === 'function') {
         const waitedAt = Date.now();
-        const before = await voiceService.waitForPlayback(afterEffectId, { timeoutMs: 60000 });
+        const before = await voiceService.waitForPlayback(afterEffectId, { timeoutMs: 20000 });
         log(`MISSION_BOARDING_VOICE_AFTER effect=${effectId} after=${afterEffectId} status=${before?.status || '-'} waitMs=${Date.now() - waitedAt}`);
         if (!isPlaybackAllowed()) {
           voiceService.cancel?.(effectId, 'mission_end');

@@ -1703,9 +1703,10 @@ test('look_outside (v688): second answer starts while the filler still plays and
   bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
   const manager = committedManager(t, bundle);
   const logs = [], played = [];
-  let runtime = null, releaseFiller = null;
+  let runtime = null, releaseFiller = null, updates = 0, lookups = 0;
   runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
-    landscapeLookup: async () => ({ status: 'ok', features: [{ kind: 'water', label: 'Fluss', name: 'Dreisam', distanceNm: 0.2, side: 'unter uns' }] }),
+    surroundings: { update: () => { updates++; return Promise.resolve(true); },
+      lookup: async () => { lookups++; return { status: 'partial', features: [{ kind: 'water', label: 'Fluss', name: 'Dreisam', distanceNm: 0.2, side: 'unter uns' }] }; } },
     playBoardingVoice: async request => { const payload = request.effect.payload;
       if (payload.action === 'pax_free_question') played.push({ id: request.effect.effectId, after: payload.afterEffectId || null });
       const look = (payload.paxActions || []).includes('look_outside');
@@ -1736,12 +1737,16 @@ test('look_outside (v688): second answer starts while the filler still plays and
   for (let i = 0; i < 40 && played.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 2));
   assert.equal(played.length, 2, JSON.stringify(played) + logs.filter(l => /PAX_/.test(l)).join('\n'));
   assert.equal(played[1].after, played[0].id);
-  assert.ok(logs.some(line => /PAX_LANDSCAPE by=ai from=text .*status=ok hits=1/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
+  assert.ok(logs.some(line => /PAX_LANDSCAPE by=ai from=text .*status=partial hits=1/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
+  assert.ok(updates >= 1, 'store kept up to date while the pax is aboard');
+  assert.equal(lookups, 1, 'one prefetch, reused for the second answer');
   releaseFiller();
   for (let i = 0; i < 10; i++) { tick(101000 + i * 1000); await new Promise(resolve => setTimeout(resolve, 2)); }
   assert.equal(played.length, 2, 'the played filler row does not trigger a second search');
   const talk = manager.getExecutionSnapshot().state.voice.paxConversation;
   assert.ok(talk.some(row => row.answer === 'Muesste die Dreisam sein.'));
+  const second = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
+  if (second.payload.prompt) assert.match(second.payload.prompt, /Dreisam/, 'partial store answer still names the hit');
   runtime.detachSimulator();
 });
 

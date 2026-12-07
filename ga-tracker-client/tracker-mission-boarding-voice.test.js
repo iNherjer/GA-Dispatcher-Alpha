@@ -683,7 +683,8 @@ test('look_outside (v688): filler text is reported early, the second answer play
   activatePlayback:id=>events.push(`activate:${id}`),
   waitForPlayback:id=>id==='filler'?new Promise(resolve=>{fillerDone=()=>{events.push('filler-done');resolve({status:'completed',completed:true});};}):Promise.resolve({status:'completed',completed:true})};
  const snapshot=()=>({runId:active.runId,missionId:active.missionId,recipe:'apt',state:{flags:{active:true},voice:{}}});
- const handler=createTrackerMissionBoardingVoice({authorityManager:{getActiveRun:()=>active,getExecutionSnapshot:snapshot},voiceService,getAudioPlaybackCandidates:()=>0,
+ let candidates=0;
+ const handler=createTrackerMissionBoardingVoice({authorityManager:{getActiveRun:()=>active,getExecutionSnapshot:snapshot},voiceService,getAudioPlaybackCandidates:()=>candidates,
   onPaxTextReady:info=>ready.push(info)});
  const question={kind:'pax_query',action:'pax_free_question',prompt:'Live-Prompt',fallbackText:'Rückfall.',question:'Was ist das?',paxActions:['look_outside']};
  await handler.dispatch({...request(),effect:{effectId:'filler',type:'voice.flight',payload:question}});
@@ -691,6 +692,7 @@ test('look_outside (v688): filler text is reported early, the second answer play
  calls[0].onTextReady({text:'Moment, ich schau mal.',actions:['look_outside']});
  calls[0].onTextReady({text:'Hallo.',actions:[]});
  assert.deepEqual(ready,[{missionId:'mission-a',runId:'run-a',effectId:'filler',text:'Moment, ich schau mal.',actions:['look_outside']}]);
+ candidates=1; // ab hier spielt ein Geraet ab
  const second=handler.dispatch({...request(),effect:{effectId:'second',type:'voice.flight',payload:{kind:'pax_query',action:'pax_free_question',prompt:'Stufe 2',fallbackText:'Da.',question:'Was ist das?',afterEffectId:'filler'}}});
  await new Promise(resolve=>setTimeout(resolve,20));
  assert.equal(calls.length,2,'second answer generated while the filler plays');
@@ -698,4 +700,9 @@ test('look_outside (v688): filler text is reported early, the second answer play
  assert.ok(!events.includes('activate:second'),'not played before the filler ended');
  fillerDone(); await second;
  assert.ok(events.indexOf('filler-done')<events.indexOf('activate:second'));
+ // Ohne Abspielgeraet wird der Fuellsatz nie hoerbar zu Ende gespielt: nicht warten (sonst haengt die Sprachspur).
+ candidates=0; fillerDone=null;
+ await handler.dispatch({...request(),effect:{effectId:'silent',type:'voice.flight',payload:{kind:'pax_query',action:'pax_free_question',prompt:'Stufe 2',fallbackText:'Da.',question:'Was ist das?',afterEffectId:'filler'}}});
+ assert.equal(fillerDone,null,'no wait for an inaudible filler');
+ assert.ok(events.includes('activate:silent'));
 });

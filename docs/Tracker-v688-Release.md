@@ -11,6 +11,9 @@ Nur Tracker; Desktop 1.7.14 bleibt.
 - **Zweite Antwort ohne lange Pause:** Sie wird schon erzeugt, sobald der Füllsatz-Text steht, und spielt direkt
   nach dem Füllsatz (nie davor, nie doppelt). Gemessen mit echten Abrufen: Pause nach dem Füllsatz 0–2,7 s statt
   4,0–6,3 s. Der Pax spricht dabei, als sähe er es selbst (keine „laut Karte“-Sätze).
+- **Prüfung vor Auslieferung (07.12.2026):** Ohne Abspielgerät bzw. ohne Pax-Audio wartet die zweite Antwort nicht
+  auf einen Füllsatz, der nie hörbar endet (sonst hätte die Sprachspur bis zu 60 s gehangen); Wartegrenze 20 s.
+  „Pax an Bord“ für den Umgebungsspeicher wird einmal je Lauf ermittelt statt bei jedem Telemetrie-Takt.
 - **Umgebungsspeicher statt Overpass** (`tracker-surroundings.js`, `tracker-vector-tile.js`): Overpass war im Feld
   nie erfolgreich (Zeitüberschreitung/502). Jetzt OpenFreeMap-Vektorkacheln (dieselbe Quelle wie „VFR Vektor
   (OSM)“), im Hintergrund rund ums Flugzeug geladen, solange ein Passagier an Bord ist: 4 km Nahbereich (Kirchen,
