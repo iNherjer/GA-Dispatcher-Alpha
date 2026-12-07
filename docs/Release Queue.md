@@ -31,6 +31,11 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-07 · Intercom: freie Fragen ab dem Einsteigen, Hinschauen auch mit Flash-Lite, Anliegen dosiert, Erkennungsfehler mit Grund – Tracker v691 Alpha + Desktop 1.7.16
+- Hinschau-/Ausschau-Regel unter „ZUERST ENTSCHEIDEN“, Anliegen nur bei jeder dritten freien Frage, `stt=`/`free=closed`
+  im Log und verständliche Hinweise im Desktop. Doku `docs/Tracker-v691-Release.md`, `docs/Tracker-Desktop-1.7.16-Release.md`.
+- Ausgeliefert: Tracker v691 Alpha, Desktop 1.7.16 für alle (07.12.2026), Web v2645.
+
 ### 2026-12-07 · Intercom: Pax schaut ohne Füllsatz nach und antwortet genau einmal – Tracker v690 Alpha
 - Stumme KI-Entscheidung `look_outside` (nie gesprochen), danach eine Antwort mit Kartentreffern als Antwort an den
   Piloten; Faktenregel widerspricht der Such-Aktion nicht mehr. Doku `docs/Tracker-v690-Release.md`.

@@ -28,4 +28,8 @@
 
 ## Artefakt
 
-- Noch nicht gebaut.
+- `VFR-Multitool-Tracker.exe` aus Commit `aa6836c0d` (Tag `v691`), 177390664 Bytes,
+  SHA-256 `451f1fc41dbb3b7a264b9ed8131298ca74dd29bbab6a637be06bfc97fe3e435a`; enthält v691, 69101,
+  `boardedTalkOpen`, `transcriptionFailureReason`, `paxConcernTurn`.
+- Tracker-Tests 1755 (1753 bestanden, 2 übersprungen, 0 Fehler).
+- Öffentlicher Download bytegenau geprüft; Alpha-Kanal aktiv seit Web v2645 (07.12.2026). Kein Windows-Test.
