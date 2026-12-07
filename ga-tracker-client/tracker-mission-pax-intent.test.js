@@ -124,3 +124,19 @@ test('a spoken free question tells the passenger it may contain misheard words, 
  const insult=core.renderFreeQuestion('egal',context,{flightData:{},destination:{},spoken:true,guard:'insult'},'enroute');
  assert.doesNotMatch(insult.prompt,/Spracherkennung/);
 });
+
+test('look_outside (v688): offered action text, split from the answer, second answer continues the filler', () => {
+ const ctx={hasPassenger:true,baseContext:'Rolle: Monteurin.',missionData:{dest:'EDTQ'}};
+ const first=core.renderFreeQuestion('Siehst du da vorne den Kirchturm?',ctx,{flightData:{},destination:{},paxActions:['look_outside'],spoken:true},'enroute');
+ assert.deepEqual(first.paxActions,['look_outside']);
+ assert.match(first.prompt,/\[AKTION: look_outside\]/);
+ assert.match(first.prompt,/Plaene fuer spaeter, ueber die Kabine oder das Gepaeck, dann antworte normal und ohne solche Zeile/);
+ assert.deepEqual(core.splitPaxActions('Moment, ich schau mal.\n[AKTION: look_outside]',['look_outside']).actions,['look_outside']);
+ assert.deepEqual(core.splitPaxActions('Moment.\n[AKTION: look_outside]',[]).actions,[],'not offered, not taken');
+ const second=core.renderFreeQuestion('Siehst du da vorne den Kirchturm?',ctx,{flightData:{},destination:{},lookFollowUp:{filler:'Moment, ich schau mal.'},
+   landscape:{ok:true,text:'KARTE: vorne, ca. 1 NM: Muenster'},landscapeFeatures:[{name:'Muenster',label:'Kirche',distanceNm:1,side:'vorne'}]},'enroute');
+ assert.equal(second.paxActions,undefined);
+ assert.match(second.prompt,/Du hast eben geantwortet: „Moment, ich schau mal\.“/);
+ assert.match(second.prompt,/KARTE: vorne, ca\. 1 NM: Muenster/);
+ assert.doesNotMatch(second.prompt,/Gesprochen und per Spracherkennung/);
+});

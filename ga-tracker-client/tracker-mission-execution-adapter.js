@@ -127,8 +127,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const random = typeof options.random === 'function' ? options.random : () => Math.random();
   const flightLog = options.flightLog && typeof options.flightLog === 'object' ? options.flightLog : null;
-  // E3b: Kartenabfrage fuer Landschaftsfragen (Tests ersetzen sie).
-  const landscapeLookup = typeof options.landscapeLookup === 'function' ? options.landscapeLookup : paxLandscapeCore.lookup;
+  // E3b: Kartenabfrage fuer Landschaftsfragen (Tests ersetzen sie). Seit v688 aus dem Umgebungsspeicher
+  // (OpenFreeMap-Kacheln, tracker-surroundings.js); Overpass nur noch ohne Speicher.
+  const surroundings = options.surroundings && typeof options.surroundings.lookup === 'function' ? options.surroundings : null;
+  const landscapeLookup = typeof options.landscapeLookup === 'function' ? options.landscapeLookup
+    : surroundings ? (position, request) => surroundings.lookup(position, request) : paxLandscapeCore.lookup;
   // E6: lokaler Vorfilter + Schweigen nach wiederholten Beleidigungen (nur Speicher, kein Wortlaut im Log).
   const paxGuard = createPaxGuard({ now: () => now() });
   // Pax-Ausguck: der Pax meldet von sich aus Verkehr in seinem Sichtfeld (User 05.12.2026).
@@ -886,6 +889,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if (!paxIntentCore.freeQuestionAvailable(context, flightState)) return errorResult('pax_query_not_available');
       const question = paxIntentCore.cleanQuestion(safeObject(request.payload).text);
       if (!question) return errorResult('pax_question_empty');
+      // Jede neue Frage macht eine noch offene Such-Antwort hinfaellig.
+      const questionSeq = observations.paxQuestionSeq = (observations.paxQuestionSeq || 0) + 1;
       if (paxGuard.silent(snapshot.runId)) { log('PAX_GUARD status=silent'); return errorResult('pax_silent'); }
       const guard = paxGuard.check(snapshot.runId, question);
       if (guard.verdict !== 'ok') log(`PAX_GUARD verdict=${guard.verdict} strikes=${guard.strikes} silentFrom=${guard.silentFrom}`);
@@ -895,16 +900,10 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         return submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', deflection, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
       }
       const recent = observations.paxQuestions?.runId === snapshot.runId ? observations.paxQuestions.list : [];
-      let landscape = null, landscapeFeatures = [];
-      const landscapeRequest = guard.verdict === 'ok' ? paxLandscapeCore.detect(question) : null;
-      if (landscapeRequest) {
-        const startedAt = now();
-        let found = { status: 'failed', features: [] };
-        try { found = await landscapeLookup({ lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg }, landscapeRequest) || found; } catch (_) {}
-        landscapeFeatures = Array.isArray(found.features) ? found.features : [];
-        landscape = paxLandscapeCore.describe(landscapeRequest, landscapeFeatures, found.status === 'ok' ? 'ok' : 'failed', { lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg });
-        log(`PAX_LANDSCAPE dir=${landscapeRequest.direction || '-'}${landscapeRequest.clock || ''} kinds=${landscapeRequest.kinds.join(',')} status=${found.status} hits=${landscapeFeatures.length} ms=${now() - startedAt}`);
-      }
+      // Such-Aktion (v688, User 07.12.2026): Ob nach draussen gefragt ist, entscheidet nur die KI (look_outside).
+      // Mit Position laeuft die Kartensuche schon jetzt im Hintergrund an; die zweite Antwort wartet darauf.
+      const hasPosition = Number.isFinite(Number(telemetry.lat)) && Number.isFinite(Number(telemetry.lon));
+      const offerLook = guard.verdict === 'ok' && hasPosition;
       const current = authorityManager.getExecutionSnapshot();
       if (!current || current.runId !== snapshot.runId) return errorResult('mission_run_conflict');
       // Intercom Variante B: alle Datenpakete und der Blick des Pax; die KI waehlt, was passt.
@@ -919,15 +918,22 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         pools = paxDataPoolsCore.build({ context, flightData: telemetry, comfortState: observations.comfort?.state, manifestItems, glance,
           missingRequired: manifestItems.filter(item => item.required && !['loaded', 'unloaded', 'dropped'].includes(item.status)).map(item => item.storyName || item.label || item.id) });
       } catch (error) { log(`PAX_POOLS error=${cleanString(error?.message, 120)}`); }
-      const paxActions = paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : [];
+      const paxActions = (paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : []);
       const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
-        comfortSummary: observations.comfort?.summary || null, recentQuestions: recent, landscape, landscapeFeatures,
+        comfortSummary: observations.comfort?.summary || null, recentQuestions: recent,
         conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions,
         spoken: safeObject(request.payload).spoken === true }, flightState);
       if (glance) log(`PAX_TRAFFIC glance=${glance.status} seen=${glance.seen.map(item => `${item.clock}h/${item.relation}/${item.distNm}`).join(',') || '-'}`);
       if (!cue) return errorResult('pax_query_not_available');
       const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
       if (result?.ok && guard.verdict === 'ok') observations.paxQuestions = { runId: snapshot.runId, list: recent.concat(question).slice(-3) };
+      if (result?.ok) {
+        // Nur die juengste Frage darf eine Such-Antwort bekommen; eine neuere Frage verwirft die alte Suche.
+        const lookRequest = offerLook ? paxLandscapeCore.requestFor(question) : null;
+        observations.paxLook = offerLook ? { runId: snapshot.runId, seq: questionSeq, question: cue.question, at: now(), request: lookRequest,
+          // Vorab nur aus dem Umgebungsspeicher (billig); ohne ihn erst, wenn die KI wirklich hinausschaut.
+          prefetch: surroundings ? startLookup({ lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg }, lookRequest) : null } : null;
+      }
       return result;
     })();
     if ((paxIntentCore.isConversationIntent(intent) || ['pax_wellbeing', 'pax_cargo', 'pax_weather'].includes(intent))
@@ -1287,6 +1293,45 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     }
   };
 
+  // Such-Aktion: Kartensuche starten (Umgebungsspeicher wartet auf laufende Kachel-Abrufe), nie werfen.
+  const startLookup = (position, request) => {
+    const startedAt = now();
+    return Promise.resolve().then(() => landscapeLookup(position, request))
+      .catch(() => null)
+      .then(found => ({ request, found: found && typeof found === 'object' ? found : { status: 'failed', features: [] }, ms: now() - startedAt }));
+  };
+  const LOOK_MAX_AGE_MS = 30000;
+  // Zweite Antwort: Der Pax hat den Fuellsatz gesagt (Zeile im Gespraech mit look_outside), jetzt nennt er die Treffer.
+  const answerLookOutside = (snapshot, row) => {
+    const pending = observations.paxLook;
+    const stale = () => !pending || pending.runId !== snapshot.runId || pending.seq !== observations.paxQuestionSeq;
+    if (stale() || pending.question !== row.question) { log('PAX_LANDSCAPE by=ai status=dropped reason=newer_question'); return; }
+    observations.paxLook = null;
+    if (now() - pending.at > LOOK_MAX_AGE_MS) { log('PAX_LANDSCAPE by=ai status=dropped reason=too_old'); return; }
+    const sample = observations.latestTelemetry || {};
+    (pending.prefetch || startLookup({ lat: sample.lat, lon: sample.lon, hdg: sample.hdg }, pending.request)).then(({ request, found, ms }) => {
+      const current = authorityManager.getExecutionSnapshot();
+      if (!current || current.runId !== snapshot.runId) return;
+      if (pending.seq !== observations.paxQuestionSeq) { log('PAX_LANDSCAPE by=ai status=dropped reason=newer_question'); return; }
+      const telemetry = observations.latestTelemetry || {};
+      const position = { lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg };
+      const features = Array.isArray(found.features) ? found.features : [];
+      // partial: einige Kacheln fehlen noch, die vorhandenen Treffer zaehlen trotzdem.
+      const status = found.status === 'ok' || (found.status === 'partial' && features.length) ? 'ok' : 'failed';
+      const landscape = paxLandscapeCore.describe(request, features, status, position);
+      log(`PAX_LANDSCAPE by=ai dir=${request.direction || '-'}${request.clock || ''} kinds=${request.kinds.length} status=${found.status} hits=${features.length} ms=${ms}`);
+      const context = authorityManager.getExecutionPaxQueryContext?.() || {};
+      const flightState = paxIntentCore.flightState(current.state, telemetry, observations.latestDestination || {});
+      const cue = paxIntentCore.renderFreeQuestion(row.question, context, { flightData: telemetry, destination: observations.latestDestination || {},
+        comfortSummary: observations.comfort?.summary || null, landscape, landscapeFeatures: features,
+        conversation: current.state?.voice?.paxConversation || [], lookFollowUp: { filler: row.answer } }, flightState);
+      if (!cue) { log('PAX_LANDSCAPE by=ai status=dropped reason=not_available'); return; }
+      const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:look:${row.effectId}`, 'intent:pax_look_outside');
+      // Wie die Verkehrsmeldung: der naechste Telemetrie-Takt stoesst das Abspielen an (takePaxTrafficSighting).
+      if (result?.ok) paxTrafficSpeechPending = true;
+    }).catch(error => log(`PAX_LANDSCAPE by=ai error=${cleanString(error?.message, 120)}`));
+  };
+
   // Intercom Variante B: Aktionen aus freien Antworten (state.voice.paxConversation[].actions) einmal anwenden.
   const applyPaxConversationActions = (snapshot) => {
     try {
@@ -1302,6 +1347,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         observations.paxActionsHandled.ids.add(row.effectId);
         const actions = Array.isArray(row.actions) ? row.actions : [];
         if (actions.includes('watch_airspace')) { trafficSpotter.watch(snapshot.runId, now()); log('PAX_TRAFFIC watch=on minutes=10 by=free'); }
+        if (actions.includes('look_outside') && row.question) answerLookOutside(snapshot, row);
       }
     } catch (error) {
       log(`PAX_ACTIONS error=${cleanString(error?.message, 120)}`);
@@ -1507,6 +1553,12 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       inMenuOrMap: sample.inMenuOrMap === true,
       parkingBrake: typeof sample.parkingBrake === 'boolean' ? sample.parkingBrake : (fullPoi && sample.parkingBrake === 1 ? true : null)
     };
+    // Umgebungsspeicher im Hintergrund fuellen, solange ein Pax an Bord ist (drosselt selbst: 700 m / 20 s).
+    if (surroundings && observations.latestTelemetry.lat != null && observations.latestTelemetry.lon != null) {
+      let paxAboard = false;
+      try { paxAboard = authorityManager.getExecutionPaxQueryContext?.()?.hasPassenger === true; } catch (_) {}
+      if (paxAboard) surroundings.update(observations.latestTelemetry).catch(() => {});
+    }
     observations.latestDestination = {
       atDestination: destination.atDestination === true,
       hasAptArrival: destination.hasAptArrival === true,

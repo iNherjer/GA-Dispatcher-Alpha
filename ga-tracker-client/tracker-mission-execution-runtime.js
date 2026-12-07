@@ -59,6 +59,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const adapter = createTrackerMissionExecutionAdapter({
     log,
     ...(typeof options.landscapeLookup === 'function' ? { landscapeLookup: options.landscapeLookup } : {}),
+    ...(options.surroundings ? { surroundings: options.surroundings } : {}),
     now: options.now,
     random: options.random,
     syncInitialPayload: options.syncInitialPayload === true,

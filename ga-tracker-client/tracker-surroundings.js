@@ -1,0 +1,232 @@
+'use strict';
+// Umgebungsspeicher (User 07.12.2026): haelt im Hintergrund die benannten Objekte rund ums Flugzeug bereit,
+// aus den OpenFreeMap-Kartenkacheln (dieselbe Quelle wie die Karte „VFR Vektor (OSM)“). Ersetzt fuer die
+// Landschaftsfragen die chronisch ueberlastete Overpass-API (im Feld nie erfolgreich, 07.12.2026).
+// - Nahring z14 (~4 km): Kirchen, Burgen und andere Landmarken gibt es erst in z14.
+// - Fernring z12 (~15 km): Orte, Seen, Fluesse, Gipfel, Strassen, Flugplaetze.
+// Im Speicher stehen nur ausgelesene Objekte (Name, Merkmale, Geometrie), keine Rohkacheln.
+// Wird ein Bereich gerade geladen, wartet eine Abfrage auf genau diesen Abruf (gespeichert ist das Versprechen).
+// Eigener Baustein, damit spaeter auch andere Systeme die Umgebung nutzen (Pax-Ausguck, Ueberflug-Hinweise,
+// Rollwege), siehe docs/Pax Conversation Plan.md, „Such-Aktion“.
+
+const { decodeTile, tileFor } = require('./tracker-vector-tile');
+const landscapeCore = require('../mission-pax-landscape-core.js');
+
+const TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
+const TILEJSON_TTL_MS = 6 * 60 * 60 * 1000;
+const NEAR_ZOOM = 14, NEAR_RADIUS_M = 4000;
+const FAR_ZOOM = 12, FAR_RADIUS_M = 15000;
+const NEAR_LAYERS = ['poi', 'mountain_peak', 'water_name', 'aerodrome_label'];
+const FAR_LAYERS = ['place', 'water_name', 'waterway', 'transportation_name', 'mountain_peak', 'aerodrome_label'];
+const MAX_PARALLEL = 4;
+const TILE_TIMEOUT_MS = 6000;
+const UPDATE_MIN_MOVE_M = 700;
+const UPDATE_MIN_INTERVAL_MS = 20000;
+const FAILED_RETRY_MS = 60000;
+const LOOKUP_WAIT_MS = 2500;
+const MAX_TILES = 220;
+
+const ROAD_CLASSES = new Set(['motorway', 'trunk', 'primary']);
+const PLACE_CLASSES = new Set(['city', 'town', 'village']);
+
+function finite(value) { const number = Number(value); return value != null && value !== '' && Number.isFinite(number) ? number : null; }
+function nameOf(props) { return String(props['name:de'] || props.name_de || props.name || '').trim(); }
+
+// Kachel-Objekt -> Overpass-aehnliches Element mit OSM-Merkmalen, damit die bestehende Auswertung
+// (mission-pax-landscape-core.evaluate: Richtung, Entfernung, Namen) unveraendert gilt.
+function toElement(feature) {
+  const p = feature.props || {}, name = nameOf(p), ref = String(p.ref || '').trim();
+  const tags = {};
+  if (feature.layer === 'poi') {
+    if (p.class === 'place_of_worship') tags.amenity = 'place_of_worship';
+    else if (p.class === 'castle') tags.historic = p.subclass === 'ruins' ? 'ruins' : 'castle';
+    else if (/^(tower|communications_tower|water_tower|lighthouse)$/.test(p.subclass || '')) tags.man_made = 'tower';
+    else return null;
+  } else if (feature.layer === 'place') {
+    if (!PLACE_CLASSES.has(p.class)) return null;
+    tags.place = p.class;
+  } else if (feature.layer === 'water_name') {
+    if (p.class !== 'lake') return null;
+    tags.natural = 'water';
+  } else if (feature.layer === 'waterway') {
+    if (!/^(river|canal)$/.test(p.class || '') || p.brunnel === 'tunnel') return null;
+    tags.waterway = p.class;
+  } else if (feature.layer === 'transportation_name') {
+    if (!ROAD_CLASSES.has(p.class)) return null;
+    tags.highway = p.class;
+    if (p.brunnel === 'bridge') tags.bridge = 'yes';
+  } else if (feature.layer === 'mountain_peak') {
+    if (p.class !== 'peak' && p.class !== 'volcano') return null;
+    tags.natural = 'peak';
+  } else if (feature.layer === 'aerodrome_label') {
+    tags.aeroway = 'aerodrome';
+  } else return null;
+  if (!name && !ref) return null;
+  if (name) tags.name = name;
+  if (ref) tags.ref = ref;
+  if (feature.type === 'point') {
+    const point = feature.parts[0] && feature.parts[0][0];
+    return point ? { tags, lat: point.lat, lon: point.lon } : null;
+  }
+  // Linien: alle Teile als Mitglieder (die Auswertung nimmt den naechsten Punkt).
+  return { tags, members: feature.parts.map(part => ({ role: 'outer', geometry: part })) };
+}
+
+function tilesAround(lat, lon, zoom, radiusM) {
+  const dLat = radiusM / 111320;
+  const dLon = radiusM / (111320 * Math.max(0.2, Math.cos(lat * Math.PI / 180)));
+  const a = tileFor(lat + dLat, lon - dLon, zoom), b = tileFor(lat - dLat, lon + dLon, zoom);
+  const list = [];
+  for (let x = a.x; x <= b.x; x++) for (let y = a.y; y <= b.y; y++) list.push({ z: zoom, x, y });
+  return list;
+}
+function tileCenter({ z, x, y }) {
+  const scale = Math.pow(2, z);
+  const lon = (x + 0.5) / scale * 360 - 180;
+  const n = Math.PI * (1 - 2 * (y + 0.5) / scale);
+  return { lat: Math.atan(Math.sinh(n)) * 180 / Math.PI, lon };
+}
+function distanceM(lat1, lon1, lat2, lon2) {
+  const r = 6371000, toRad = d => d * Math.PI / 180;
+  const a = Math.sin(toRad(lat2 - lat1) / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lon2 - lon1) / 2) ** 2;
+  return 2 * r * Math.asin(Math.sqrt(a));
+}
+
+function createSurroundings(options = {}) {
+  const fetchRemote = typeof options.fetchRemote === 'function' ? options.fetchRemote : globalThis.fetch;
+  const now = typeof options.now === 'function' ? options.now : () => Date.now();
+  const log = typeof options.log === 'function' ? options.log : () => {};
+  const nearRadius = finite(options.nearRadiusM) || NEAR_RADIUS_M;
+  const farRadius = finite(options.farRadiusM) || FAR_RADIUS_M;
+  const tiles = new Map(); // key -> { key, z, x, y, promise, elements, status, at }
+  let template = null, templateAt = 0, templatePromise = null;
+  let lastUpdate = null;
+  let active = 0;
+  const queue = [];
+
+  async function tileTemplate() {
+    if (template && now() - templateAt < TILEJSON_TTL_MS) return template;
+    if (templatePromise) return templatePromise;
+    templatePromise = (async () => {
+      try {
+        const response = await fetchRemote(TILEJSON_URL, { headers: { Accept: 'application/json', 'User-Agent': 'VFR-Multitool-Tracker' } });
+        const json = response?.ok ? await response.json() : null;
+        const url = Array.isArray(json?.tiles) ? String(json.tiles[0] || '') : '';
+        if (/^https:\/\/tiles\.openfreemap\.org\/.+\{z\}\/\{x\}\/\{y\}/.test(url)) { template = url; templateAt = now(); }
+      } catch (_) {}
+      templatePromise = null;
+      return template;
+    })();
+    return templatePromise;
+  }
+
+  function slot(run) {
+    return new Promise(resolve => {
+      const start = () => { active++; run().then(resolve, () => resolve(null)).finally(() => { active--; const next = queue.shift(); if (next) next(); }); };
+      if (active < MAX_PARALLEL) start(); else queue.push(start);
+    });
+  }
+
+  async function fetchTile(entry) {
+    const url = await tileTemplate();
+    if (!url) return { status: 'failed', elements: [] };
+    return slot(async () => {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), TILE_TIMEOUT_MS) : null;
+      try {
+        const response = await fetchRemote(url.replace('{z}', entry.z).replace('{x}', entry.x).replace('{y}', entry.y),
+          { headers: { 'User-Agent': 'VFR-Multitool-Tracker' }, signal: controller?.signal });
+        if (response?.status === 204 || response?.status === 404) return { status: 'ok', elements: [] };
+        if (!response?.ok) return { status: 'failed', elements: [] };
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const layers = entry.z >= NEAR_ZOOM ? NEAR_LAYERS : FAR_LAYERS;
+        const elements = decodeTile(bytes, entry.z, entry.x, entry.y, layers).map(toElement).filter(Boolean);
+        return { status: 'ok', elements, bytes: bytes.length };
+      } catch (_) {
+        return { status: 'failed', elements: [] };
+      } finally { if (timer) clearTimeout(timer); }
+    }).then(result => result || { status: 'failed', elements: [] });
+  }
+
+  function ensure(list) {
+    return list.map(({ z, x, y }) => {
+      const key = `${z}/${x}/${y}`;
+      const existing = tiles.get(key);
+      if (existing && (existing.status !== 'failed' || now() - existing.at < FAILED_RETRY_MS)) return existing;
+      const entry = { key, z, x, y, status: 'loading', elements: [], at: now() };
+      entry.promise = fetchTile(entry).then(result => {
+        entry.status = result.status; entry.elements = result.elements; entry.at = now();
+        return entry;
+      });
+      tiles.set(key, entry);
+      return entry;
+    });
+  }
+
+  function wanted(lat, lon) {
+    return tilesAround(lat, lon, NEAR_ZOOM, nearRadius).concat(tilesAround(lat, lon, FAR_ZOOM, farRadius));
+  }
+
+  function evict(lat, lon) {
+    for (const [key, entry] of tiles) {
+      const center = tileCenter(entry);
+      const limit = (entry.z >= NEAR_ZOOM ? nearRadius : farRadius) * 2 + 3000;
+      if (entry.status !== 'loading' && distanceM(lat, lon, center.lat, center.lon) > limit) tiles.delete(key);
+    }
+    if (tiles.size > MAX_TILES) {
+      const old = [...tiles.values()].filter(entry => entry.status !== 'loading').sort((a, b) => a.at - b.at);
+      for (const entry of old.slice(0, tiles.size - MAX_TILES)) tiles.delete(entry.key);
+    }
+  }
+
+  // Hintergrund: bei Bewegung (> 700 m) oder alle 20 s die Ringe ergaenzen. Gibt das Versprechen zurueck.
+  function update(position = {}, force = false) {
+    const lat = finite(position.lat), lon = finite(position.lon);
+    if (lat == null || lon == null) return Promise.resolve(false);
+    const moved = lastUpdate ? distanceM(lat, lon, lastUpdate.lat, lastUpdate.lon) : Infinity;
+    if (!force && lastUpdate && moved < UPDATE_MIN_MOVE_M && now() - lastUpdate.at < UPDATE_MIN_INTERVAL_MS) return lastUpdate.promise;
+    evict(lat, lon);
+    const before = tiles.size;
+    const entries = ensure(wanted(lat, lon));
+    const added = tiles.size - before;
+    const startedAt = now();
+    const promise = Promise.all(entries.map(entry => entry.promise)).then(done => {
+      if (added > 0) {
+        const failed = done.filter(entry => entry.status === 'failed').length;
+        log(`SURROUNDINGS update tiles=${done.length} new=${added} failed=${failed} objects=${objectCount()} ms=${now() - startedAt}`);
+      }
+      return true;
+    });
+    lastUpdate = { lat, lon, at: now(), promise };
+    return promise;
+  }
+
+  function objectCount() { let count = 0; for (const entry of tiles.values()) count += entry.elements.length; return count; }
+
+  // Abfrage wie mission-pax-landscape-core.lookup: wartet hoechstens waitMs auf noch ladende Kacheln.
+  async function lookup(position = {}, request = {}, lookupOptions = {}) {
+    const lat = finite(position.lat), lon = finite(position.lon);
+    if (lat == null || lon == null || !request) return { status: 'no_position', features: [] };
+    const entries = ensure(wanted(lat, lon));
+    const waitMs = finite(lookupOptions.waitMs) || LOOKUP_WAIT_MS;
+    let timer = null;
+    const timeout = new Promise(resolve => { timer = setTimeout(resolve, waitMs); });
+    try { await Promise.race([Promise.all(entries.map(entry => entry.promise)), timeout]); }
+    finally { clearTimeout(timer); }
+    const ready = entries.filter(entry => entry.status === 'ok');
+    if (!ready.length) return { status: entries.some(entry => entry.status === 'loading') ? 'timeout' : 'failed', features: [] };
+    const elements = ready.flatMap(entry => entry.elements);
+    const status = ready.length === entries.length ? 'ok' : 'partial';
+    return { status, features: landscapeCore.evaluate({ elements }, { lat, lon, hdg: finite(position.hdg) }, request) };
+  }
+
+  function publicState() {
+    let loading = 0, failed = 0;
+    for (const entry of tiles.values()) { if (entry.status === 'loading') loading++; else if (entry.status === 'failed') failed++; }
+    return { tiles: tiles.size, loading, failed, objects: objectCount() };
+  }
+
+  return { update, lookup, publicState };
+}
+
+module.exports = { createSurroundings, toElement, tilesAround, NEAR_ZOOM, FAR_ZOOM };

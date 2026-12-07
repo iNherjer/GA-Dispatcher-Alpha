@@ -1441,8 +1441,12 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   const calls = [];
   const options = { authorityManager: manager, enabled: true, playBoardingVoice: request => {
     calls.push(request.effect.type);
-    return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: request.effect.payload.kind || 'boarding',
-      text: request.effect.payload.action === 'pax_free_question' ? 'Ja, als Kind war ich oft am Platz.' : 'Komforttest', status: 'ok', playback: 'completed' } };
+    const payload = request.effect.payload;
+    // Such-Aktion: Bei der Autobahn-Frage meldet die "KI" look_outside und sagt nur einen Fuellsatz.
+    const look = payload.action === 'pax_free_question' && (payload.paxActions || []).includes('look_outside') && /Autobahn/.test(payload.question || '');
+    return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
+      text: look ? 'Moment, ich schau mal.' : payload.action === 'pax_free_question' ? 'Ja, als Kind war ich oft am Platz.' : 'Komforttest', status: 'ok', playback: 'completed',
+      ...(look ? { paxActions: ['look_outside'] } : {}) } };
   }, landscapeLookup: async (position, request) => ({ status: 'ok', features: request.direction === 'left'
     ? [{ kind: 'road', label: 'Strasse', name: 'Autobahn A 5', distanceNm: 1.6, side: 'links' }] : [] }) };
   let runtime = createTrackerMissionExecutionRuntime(options);
@@ -1506,14 +1510,29 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   const landscapeResult=await runtime.executeIntent({missionId:run.missionId,runId:run.runId,expectedRevision:run.revision,commandId:'free-2',intent:'pax_free_question',payload:{text:'Was ist das für eine Autobahn links von uns?'}});
   assert.equal(landscapeResult.ok,true,JSON.stringify(landscapeResult));
   await new Promise(resolve=>setImmediate(resolve));
+  // Such-Aktion (v688): Stufe 1 bietet look_outside an, ohne selbst zu suchen ...
+  const lookFirst=manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1);
+  assert.ok(lookFirst.payload.paxActions.includes('look_outside'));
+  assert.doesNotMatch(lookFirst.payload.prompt || '',/Autobahn A 5/);
+  if (lookFirst.payload.prompt) assert.match(lookFirst.payload.prompt,/\[AKTION: look_outside\]/);
+  // ... nach dem Fuellsatz kommt die zweite Antwort mit dem Kartentreffer.
+  const freeCount=()=>manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').length;
+  const before=freeCount();
+  for (let i = 0; i < 40 && freeCount() === before; i++) { tick(270000 + i * 1000,{windKts:30}); await new Promise(resolve=>setImmediate(resolve)); }
+  assert.equal(freeCount(),before+1,'second answer queued');
   const landscapeCue=manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1);
+  assert.equal(landscapeCue.payload.question,'Was ist das für eine Autobahn links von uns?');
+  assert.equal(landscapeCue.payload.paxActions,undefined,'no action in the second answer');
   assert.match(landscapeCue.payload.fallbackText,/A 5/);
   if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/links, ca\. 1,6 NM: Autobahn A 5/);
+  if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/Du hast eben geantwortet: „Moment, ich schau mal\.“/);
   if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/Bisheriges Gespraech[\s\S]*Pilot: „Warst du schon mal hier\?“ \/ Du: „/);
+  for (let i = 0; i < 40 && manager.getExecutionSnapshot().state.effects.some(e=>e.payload.action==='pax_free_question' && e.status!=='completed'); i++) {
+    tick(310000 + i * 1000,{windKts:30}); await new Promise(resolve=>setImmediate(resolve)); }
   // E6: Beleidigung geht ohne Wortlaut raus, beim zweiten Mal schweigt der Pax (auch Menuefragen).
   const ask=async (id,text)=>{ for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.allowedActions.includes('pax_weather'); i++) await new Promise(resolve => setImmediate(resolve));
     run=manager.getActiveRun(); return runtime.executeIntent({missionId:run.missionId,runId:run.runId,expectedRevision:run.revision,commandId:id,intent:'pax_free_question',payload:{text}}); };
-  assert.equal((await ask('rude-1','Du Idiot')).ok,true);
+  { const r=await ask('rude-1','Du Idiot'); assert.equal(r.ok,true,JSON.stringify(r).slice(0,300)); }
   await new Promise(resolve=>setImmediate(resolve));
   const rude=manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1);
   assert.equal(rude.payload.question,'[unfreundliche Bemerkung]');
@@ -1617,7 +1636,7 @@ test('intercom Variante B: free question gets data pools and the pax glance, the
   assert.equal(result.ok, true, JSON.stringify(result));
   await new Promise(resolve => setImmediate(resolve));
   const cue = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
-  assert.deepEqual(cue.payload.paxActions, ['watch_airspace']);
+  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside']);
   assert.ok(cue.payload.prompt, 'prompt built');
   {
     assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden seit Start/);
@@ -1630,6 +1649,48 @@ test('intercom Variante B: free question gets data pools and the pax glance, the
   assert.ok(logs.some(line => /PAX_TRAFFIC watch=on minutes=10 by=free/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
   assert.deepEqual(manager.getExecutionSnapshot().state.voice.paxConversation.at(-1).actions, ['watch_airspace']);
   assert.equal(logs.filter(line => /watch=on minutes=10 by=free/.test(line)).length, 1, 'applied once');
+  runtime.detachSimulator();
+});
+
+test('look_outside (v688): a newer question drops the pending second answer', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [];
+  let lookups = 0;
+  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
+    landscapeLookup: async () => { lookups++; return { status: 'ok', features: [] }; },
+    playBoardingVoice: request => { const payload = request.effect.payload;
+      const look = (payload.paxActions || []).includes('look_outside') && /Kirche/.test(payload.question || '');
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
+        text: look ? 'Moment, ich schau mal.' : 'Ok.', status: 'ok', playback: 'completed', ...(look ? { paxActions: ['look_outside'] } : {}) } }; } });
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `look-${++seq}`, intent })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  const tick = offset => runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, hdg: 0, onGround: false, altFt: 3000, gsKts: 90, aglFt: 2000,
+    gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 30 });
+  tick(100000);
+  const ask = async (id, text) => { for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.paxFreeQuestion; i++) await new Promise(resolve => setImmediate(resolve));
+    const run = manager.getActiveRun(); return runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: id, intent: 'pax_free_question', payload: { text } }); };
+  assert.equal((await ask('look-q1', 'Was ist das für eine Kirche da vorne?')).ok, true);
+  for (let i = 0; i < 20 && !manager.getExecutionSnapshot().state.voice.paxConversation?.length; i++) await new Promise(resolve => setImmediate(resolve));
+  // Bevor der naechste Takt die Such-Aktion anwendet, fragt der Pilot schon etwas anderes.
+  assert.equal((await ask('look-q2', 'Wie geht es dir?')).ok, true);
+  for (let i = 0; i < 10; i++) { tick(101000 + i * 1000); await new Promise(resolve => setImmediate(resolve)); }
+  assert.ok(logs.some(line => /PAX_LANDSCAPE by=ai status=dropped reason=newer_question/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
+  assert.equal(manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').length, 2, 'no second answer');
+  assert.ok(!logs.some(line => /PAX_LANDSCAPE by=ai dir=/.test(line)));
+  assert.ok(!logs.some(line => /Kirche|Wie geht/.test(line)), 'pilot words never in the log');
   runtime.detachSimulator();
 });
 

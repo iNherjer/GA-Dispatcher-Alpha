@@ -323,4 +323,16 @@ async function lookup(position, request, options = {}) {
   return { status: 'failed', features: [] };
 }
 
-module.exports = { OVERPASS_ENDPOINTS, KINDS, CLOCK_HALF_WIDTH, detect, roughLocation, buildQuery, evaluate, describe, lookup, relative, inSector };
+// Such-Aktion (v688): Die KI hat schon entschieden, dass nach draussen gefragt ist. Hier nur Richtung/Uhrzeit
+// und Arten aus dem Satz; ohne erkannte Art alle Arten (die KI waehlt im zweiten Schritt, was passt).
+function requestFor(text) {
+  const question = String(text || '');
+  const clock = clockOf(question);
+  const direction = clock ? 'clock' : (DIRECTION_WORDS.find(([, pattern]) => pattern.test(question)) || [null])[0];
+  const kinds = Object.keys(KINDS).filter(kind => KINDS[kind].words.test(kind === 'lake' ? question.replace(ENGLISH_SEE, ' ') : question));
+  const request = { direction, kinds: kinds.length ? kinds : Object.keys(KINDS).filter(kind => kind !== 'bridge') };
+  if (clock) request.clock = clock;
+  return request;
+}
+
+module.exports = { OVERPASS_ENDPOINTS, KINDS, CLOCK_HALF_WIDTH, detect, requestFor, roughLocation, buildQuery, evaluate, describe, lookup, relative, inSector };

@@ -1,0 +1,96 @@
+'use strict';
+// Umgebungsspeicher (v688): Kachel-Decoder, Zuordnung auf OSM-artige Merkmale, Warten auf laufende Abrufe.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { decodeTile, tileFor } = require('./tracker-vector-tile.js');
+const { createSurroundings, toElement, NEAR_ZOOM } = require('./tracker-surroundings.js');
+const landscapeCore = require('../mission-pax-landscape-core.js');
+
+// Mini-Encoder fuer Testkacheln (Protobuf von Hand).
+const varint = value => { const out = []; while (value > 127) { out.push((value & 127) | 128); value = Math.floor(value / 128); } out.push(value); return out; };
+const key = (field, wire) => varint(field * 8 + wire);
+const bytesField = (field, bytes) => [...key(field, 2), ...varint(bytes.length), ...bytes];
+const str = text => [...Buffer.from(text, 'utf8')];
+const zig = n => (n << 1) ^ (n >> 31);
+function encodeTile(layerName, features, extent = 4096) {
+  const keys = [], values = [];
+  const index = (list, item) => { let i = list.indexOf(item); if (i < 0) { list.push(item); i = list.length - 1; } return i; };
+  const encodedFeatures = features.map(({ type, props, points }) => {
+    const tags = [];
+    for (const [k, v] of Object.entries(props)) tags.push(index(keys, k), index(values, v));
+    const geometry = [];
+    let x = 0, y = 0;
+    points.forEach(([px, py], i) => {
+      if (i === 0) geometry.push(1 + (1 << 3));
+      if (i === 1) geometry.push(2 + ((points.length - 1) << 3));
+      geometry.push(zig(px - x), zig(py - y)); x = px; y = py;
+    });
+    const packed = list => list.flatMap(varint);
+    return [...bytesField(2, packed(tags)), ...key(3, 0), ...varint(type), ...bytesField(4, packed(geometry))];
+  });
+  const layer = [...bytesField(1, str(layerName)), ...encodedFeatures.flatMap(f => bytesField(2, f)),
+    ...keys.flatMap(k => bytesField(3, str(k))), ...values.flatMap(v => bytesField(4, bytesField(1, str(v)))),
+    ...key(5, 0), ...varint(extent), ...key(15, 0), ...varint(2)];
+  return Uint8Array.from(bytesField(3, layer));
+}
+
+test('vector tile decoder reads points and lines with properties and degree coordinates', () => {
+  const tile = tileFor(48.0, 7.85, 14);
+  const buffer = encodeTile('poi', [
+    { type: 1, props: { class: 'place_of_worship', subclass: 'place_of_worship', name: 'Muenster' }, points: [[2048, 2048]] },
+    { type: 2, props: { class: 'river' }, points: [[0, 0], [4096, 4096]] }
+  ]);
+  const features = decodeTile(buffer, 14, tile.x, tile.y);
+  assert.equal(features.length, 2);
+  assert.equal(features[0].type, 'point');
+  assert.equal(features[0].props.name, 'Muenster');
+  assert.ok(Math.abs(features[0].parts[0][0].lat - 48.0) < 0.02 && Math.abs(features[0].parts[0][0].lon - 7.85) < 0.03);
+  assert.equal(features[1].type, 'line');
+  assert.equal(features[1].parts[0].length, 2);
+  assert.deepEqual(decodeTile(buffer, 14, tile.x, tile.y, ['water_name']), [], 'unwanted layers are skipped');
+});
+
+test('tile features map to OSM-like tags the landscape evaluation understands', () => {
+  const at = [{ lat: 48, lon: 8 }];
+  assert.equal(toElement({ layer: 'poi', type: 'point', props: { class: 'place_of_worship', name: 'St. Martin' }, parts: [at] }).tags.amenity, 'place_of_worship');
+  assert.equal(toElement({ layer: 'place', type: 'point', props: { class: 'village', name: 'Merzhausen' }, parts: [at] }).tags.place, 'village');
+  assert.equal(toElement({ layer: 'mountain_peak', type: 'point', props: { class: 'peak', name: 'Schauinsland' }, parts: [at] }).tags.natural, 'peak');
+  assert.equal(toElement({ layer: 'poi', type: 'point', props: { class: 'shop' }, parts: [at] }), null, 'nothing without a name');
+});
+
+test('lookup waits for tiles still loading, answers from memory afterwards and gives up after waitMs', async () => {
+  const position = { lat: 48.0, lon: 7.85, hdg: 0 };
+  const near = tileFor(48.0, 7.85, NEAR_ZOOM);
+  const churchTile = encodeTile('poi', [{ type: 1, props: { class: 'place_of_worship', name: 'Muenster' }, points: [[2048, 1024]] }]);
+  let release, tileCalls = 0, hold = true;
+  const gate = new Promise(resolve => { release = resolve; });
+  const fetchRemote = async url => {
+    if (url === 'https://tiles.openfreemap.org/planet') return { ok: true, json: async () => ({ tiles: ['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf'] }) };
+    tileCalls++;
+    if (hold) await gate;
+    const match = url.match(/\/(\d+)\/(\d+)\/(\d+)\.pbf$/);
+    const bytes = Number(match[1]) === NEAR_ZOOM && Number(match[2]) === near.x && Number(match[3]) === near.y ? churchTile : new Uint8Array(0);
+    return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) };
+  };
+  const logs = [];
+  const store = createSurroundings({ fetchRemote, log: line => logs.push(line), nearRadiusM: 600, farRadiusM: 2000 });
+  const request = landscapeCore.requestFor('Was ist das fuer eine Kirche?');
+  const pending = store.lookup(position, request);
+  setTimeout(release, 30);
+  const found = await pending;
+  assert.equal(found.status, 'ok');
+  assert.ok(found.features.some(feature => /Muenster/.test(feature.name)), JSON.stringify(found.features));
+  const calls = tileCalls;
+  hold = false;
+  const again = await store.lookup(position, request);
+  assert.equal(tileCalls, calls, 'answered from memory');
+  assert.ok(again.features.length);
+  await store.update(position, true);
+  assert.ok(store.publicState().objects >= 1);
+  // Kalt und haengend: nach waitMs ohne Treffer zurueck, statt zu blockieren.
+  const slow = createSurroundings({ fetchRemote: async url => url.endsWith('/planet') ? fetchRemote(url) : new Promise(() => {}), nearRadiusM: 600, farRadiusM: 2000 });
+  const startedAt = Date.now();
+  const timedOut = await slow.lookup(position, request, { waitMs: 50 });
+  assert.equal(timedOut.status, 'timeout');
+  assert.ok(Date.now() - startedAt < 1000);
+});

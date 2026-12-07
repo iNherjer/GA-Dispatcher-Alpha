@@ -560,7 +560,7 @@ mit zusammengesetzten Woertern (Kirchturm, Muenster, -turm). Details `docs/Track
 Falsch-positive Treffer (User): Ortswort allein sucht nicht mehr; noetig ist ein Sichtbezug, Plan-/Zeitwoerter
 sperren die Suche (`mission-pax-landscape-core.detect`, `SIGHT_WORDS`/`PLAN_WORDS`).
 
-## Such-Aktion: der Pax schaut nach (Plan, User 2026-12-07)
+## Such-Aktion: der Pax schaut nach (Plan, User 2026-12-07; gebaut v688)
 
 **Ziel:** Fragen nach etwas draussen loesen die Kartensuche auch dann aus, wenn die Wortliste
 (`mission-pax-landscape-core.detect`) sie nicht erkennt („Was glitzert da drueben?“, „Kennst du das grosse
@@ -625,6 +625,39 @@ St. Peter sein.“
 adapter.js`, dort wo heute `paxActions`/Landschaft laufen); `passenger-voice.js` bleibt Sprecher, keine
 Zustandsmaschine. Tests: Aktion erkannt/nicht erkannt, Fuellsatz ohne Vermutung, Stufe 2 mit/ohne Treffer,
 neue Frage bricht Stufe 2 ab. Probelauf mit echtem Kontext (je 10 Saetze mit/ohne Landschaftsbezug).
+
+### Umsetzung Tracker v688 (07.12.2026, Release nach Freigabe)
+
+Abweichungen vom Plan oben, nach Bau und Probe:
+- **Umgebungsspeicher** `ga-tracker-client/tracker-surroundings.js` + Decoder `tracker-vector-tile.js` (ohne
+  Abhaengigkeiten). Ringe: z14 4 km (`poi`, `mountain_peak`, `water_name`, `aerodrome_label`), z12 15 km (`place`,
+  Gewaesser, `transportation_name` Autobahn/Bundesstrasse, Gipfel, Flugplaetze). Nur im Arbeitsspeicher (keine
+  Platte); Nachladen bei > 700 m Bewegung oder alle 20 s, nur mit Passagier an Bord; Kacheln jenseits 2× Radius
+  + 3 km fallen raus, hoechstens 220. Gemessen Freiburg: 72 Kacheln in 0,8 s, ~2700 Objekte, Abfrage 0–3 ms.
+  Laufende Kachel-Abrufe werden als Versprechen gehalten; eine Abfrage wartet hoechstens 2,5 s darauf.
+  Log `SURROUNDINGS update tiles= new= failed= objects= ms=`. Im Missions-Worker und im Hauptprozess angelegt.
+- **Kein Vorab-Abruf ueber die Wortliste mehr:** Der Speicher ist schon da; die Suche startet bei jeder freien
+  Frage mit Position sofort im Speicher (ohne Netz, falls das Areal steht), die KI entscheidet, ob sie genutzt
+  wird. Ohne Speicher (Altpfad) erst nach `look_outside`. `detect` steuert keinen Prompt mehr.
+- `requestFor(text)` (landscape-core): Richtung/Uhrzeit und genannte Arten aus dem Satz, sonst alle Arten.
+- Stufe 2 startet, wenn die Fuellsatz-Zeile im Gespraechsverlauf steht (nach dem Abspielen), Schluessel
+  `${runId}:look:${effectId}`. Verworfen bei neuerer Frage (Fragezaehler, auch Abwehr-Antworten) oder wenn die
+  Frage aelter als 30 s ist. Log `PAX_LANDSCAPE by=ai dir= kinds= status= hits= ms=` bzw. `status=dropped reason=`.
+- Prompt-Regel (geschaerft nach Probe): nur bei einer Frage nach etwas jetzt Sichtbarem oder der Bitte, jetzt
+  hinauszuschauen; Erzaehlungen, Plaene, Kabine/Gepaeck ohne Aktion.
+- **Echte Probe 07.12.** (Freiburg, 3 Pax × 7 Saetze × 2 Durchgaenge, echte Kartentreffer):
+  Hinschau-Fragen 18/18 (Lite) und 18/18 (3.8); Rucksack/„nachher Weihnachtsmarkt“/Ankunftszeit 0/36
+  Fehlausloeser; „Links vom Weihnachtsmarkt steht uebrigens die Kirche …“ Lite 3/6 (Pax will von sich aus
+  hinsehen, harmlos), 3.8 0/6. Stufe 2 nennt die Treffer natuerlich („Muesste die Dreisam sein.“, „Das duerfte die
+  Gluemerhoehe sein.“). Lite je Stufe ~0,5–0,6 s.
+- Verworfene Erkennungstexte (Laengenpruefung v687) ergeben leeren Text → `nothing_heard`, nie eine Frage.
+
+**Spaeter:**
+- Stufe 2 schon starten, wenn der Fuellsatz-Text fertig ist statt nach dem Abspielen (spart ~TTS-Zeit; braucht
+  Rueckmeldung ueber Prozessgrenze).
+- Orientierung am Platz aus demselben Speicher: Ebene `aeroway` (Rollwege mit `ref`, Vorfeld-Flaechen, Pisten)
+  → „Wir sind auf Rollweg A“ (Taxi-Hinweise, Pax-Fragen am Boden).
+- Andere Nutzer des Speichers: Pax-Ausguck „schau mal, die Burg“, Ueberflug-Hinweise.
 
 ## Weitere Sprach-Aktionen (Ideen, noch zu besprechen)
 

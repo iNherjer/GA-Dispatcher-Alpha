@@ -292,4 +292,8 @@ test('a transcription far too long for the recording is discarded and the next m
  const ok=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,
   fetchRemote:async()=>({ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text:long}]}}]})})});
  assert.equal((await ok.transcribe({audio:wav(15000),language:'de'})).text,long);
+ // v688: Verwerfen alle Modelle den Text, gibt es keine Frage (also auch keine Such-Aktion).
+ const none=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,
+  fetchRemote:async()=>({ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text:invented}]}}]})})});
+ assert.equal((await none.transcribe({audio:wav(2800),language:'de'})).text,'');
 });

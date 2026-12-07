@@ -158,3 +158,12 @@ test('a place word alone does not search: only what is visible now, not plans (U
  for(const text of ['Auf dem Weihnachtsmarkt möchte ich mir den großen Kirchturm anschauen.','Sollen wir nachher noch in die Kirche gehen?','Morgen wollen wir an den See fahren.','Das Konzert ist im Münster, oder?','Ich war früher oft auf der Burg.','Wir landen gleich am Flugplatz.','Wie weit ist es noch bis zum Flughafen?','Nach der Landung schauen wir uns den Dom an.','Hast du die Straße zum Hotel schon rausgesucht?','Wollen wir später auf den Turm steigen?','Fährt vom Flugplatz ein Bus in die Stadt?','Wie heißt nochmal das Dorf, in dem deine Oma wohnt?','We will visit the cathedral later.'])
   assert.equal(core.detect(text),null,text);
 });
+
+test('requestFor (v688): direction, clock and kinds from the sentence, all kinds when none is named', () => {
+ assert.deepEqual(core.requestFor('Was ist das für eine Kirche links?'),{direction:'left',kinds:['church']});
+ const clock=core.requestFor('Was ist da auf 2 Uhr?');
+ assert.equal(clock.direction,'clock'); assert.equal(clock.clock,2);
+ assert.ok(clock.kinds.length>5,'no kind named: all kinds');
+ assert.ok(!clock.kinds.includes('bridge'));
+ assert.equal(core.requestFor('Schau mal raus').direction,null);
+});

@@ -92,6 +92,8 @@ function runMissionWorker() {
         independentStartReadiness: options.independentStartReadiness === true,
         syncInitialPayload: true, allowIntentRevisionRebase: true, recoverCargoCheckpoint: true, fairEffectScheduling: true,
         getPilotId: () => options.pilotId, getAudioSettings: () => audioSettings,
+        // Umgebungsspeicher fuer Landschaftsfragen (OpenFreeMap-Kacheln statt Overpass, v688).
+        surroundings: require('./tracker-surroundings.js').createSurroundings({ log }),
         flightLog,
         playBoardingVoice: request => invokeParent('playBoardingVoice', request),
         prepareBoardingVoice: request => invokeParent('prepareBoardingVoice', request),
