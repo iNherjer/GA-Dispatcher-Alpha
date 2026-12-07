@@ -31,6 +31,11 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-07 · Intercom erkennt besser + Testschalter Flash-Lite – Tracker v685 Alpha + Desktop 1.7.11
+- Ausgeliefert mit Tracker v685 Alpha (EFB-Assets 68501) und Desktop 1.7.11, Doku `docs/Tracker-v685-Release.md`
+  und `docs/Tracker-Desktop-1.7.11-Release.md`: Wortliste für die Erkennung, `spoken`-Hinweis im Pax-Prompt,
+  `VFR_MULTITOOL_PAX_STT_MODEL=lite`, Rauschen erst mit Mikrofonton, Mikrofon 10 min offen, Log-Messwerte.
+
 ### 2026-12-07 · Desktop startet wieder (fs-extra) + Intercom-Modell Standard/Qualität – Desktop 1.7.10
 - Ausgeliefert mit Desktop 1.7.10 (Commit `a8270add9`), Doku `docs/Tracker-Desktop-1.7.10-Release.md`:
   Installer 1.7.4/1.7.7–1.7.9 ohne Laufzeit-Module (Symlink-Build), neue Build-Prüfung `afterPack`,
