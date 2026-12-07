@@ -31,6 +31,11 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-07 · Intercom: Pax schaut ohne Füllsatz nach und antwortet genau einmal – Tracker v690 Alpha
+- Stumme KI-Entscheidung `look_outside` (nie gesprochen), danach eine Antwort mit Kartentreffern als Antwort an den
+  Piloten; Faktenregel widerspricht der Such-Aktion nicht mehr. Doku `docs/Tracker-v690-Release.md`.
+- Ausgeliefert: Tracker v690 Alpha (07.12.2026), Web v2643.
+
 ### 2026-12-07 · Intercom: totes Mikrofon erkennen und neu öffnen, stille Aufnahmen nie zur Erkennung – Tracker v689 Alpha + Desktop 1.7.15
 - Desktop 1.7.15: Mikrofon neu öffnen nach Tracker-Neustart, alle 15 min und bei reiner Stille; stille Aufnahme
   wird nicht verschickt (`INTERCOM MIC_*`-Logs). Tracker v689: Stillesperre `audio_silent`.

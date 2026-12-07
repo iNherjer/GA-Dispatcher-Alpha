@@ -24,4 +24,8 @@
 
 ## Artefakt
 
-- Noch nicht gebaut. Tracker-Tests 1752 (1750 bestanden, 2 übersprungen, 0 Fehler).
+- `VFR-Multitool-Tracker.exe` aus Commit `af2fd07cb` (Tag `v690`), 177386510 Bytes,
+  SHA-256 `9bc5c990b643e9fba1009259035112ad3bc3e49ef3c8d974af490641939e5482`; enthält v690, 69001,
+  `VOICE_PAX_DECISION`, kein `afterEffectId` mehr.
+- Tracker-Tests 1752 (1750 bestanden, 2 übersprungen, 0 Fehler).
+- Öffentlicher Download bytegenau geprüft; Alpha-Kanal aktiv seit Web v2643 (07.12.2026). Kein Windows-Test.
