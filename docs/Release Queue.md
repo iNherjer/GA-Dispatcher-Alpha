@@ -31,6 +31,11 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-07 · Pax: Lagesatz „Jetzt“ aus echten Werten – Tracker v692 Alpha
+- Flugplatz, steht/rollt, Piste, Motor, Höhe, Wolken, nächster Schritt für freie Fragen und alle Pax-Knöpfe;
+  Hinausschauen am Boden nur bis 2 NM. Doku `docs/Tracker-v692-Release.md`.
+- Ausgeliefert: Tracker v692 Alpha (07.12.2026), Web v2647.
+
 ### 2026-12-07 · Intercom: freie Fragen ab dem Einsteigen, Hinschauen auch mit Flash-Lite, Anliegen dosiert, Erkennungsfehler mit Grund – Tracker v691 Alpha + Desktop 1.7.16
 - Hinschau-/Ausschau-Regel unter „ZUERST ENTSCHEIDEN“, Anliegen nur bei jeder dritten freien Frage, `stt=`/`free=closed`
   im Log und verständliche Hinweise im Desktop. Doku `docs/Tracker-v691-Release.md`, `docs/Tracker-Desktop-1.7.16-Release.md`.
