@@ -27,4 +27,9 @@ Windows-App; passt zu Tracker v689 (der verwirft stille Aufnahmen zusätzlich au
 
 ## Artefakt
 
-- Noch nicht gebaut.
+- NSIS-Installer für Windows x64 aus Commit `840dbb033` (Tag `tracker-desktop-v1.7.15`), 100605124 Bytes,
+  SHA-256 `3c548f02a2bd505adeacafaf28e78fb36e7468279c51e3d56aa87430735696ea`.
+- Gebaut mit kopiertem `node_modules`; Build-Log `packed runtime dependencies verified count=16`, im `app.asar`
+  16 Module. Desktop-Tests 185 bestanden.
+- Öffentlicher Download bytegenau geprüft; über `latest.yml` und `alpha.yml` für alle, Download-Knopf auf der
+  Webseite (Web v2641). Kein Windows-Test. Rückfall: `latest.yml`/`alpha.yml` auf 1.7.14.

@@ -12,4 +12,7 @@ Zusammen mit Desktop 1.7.15.
 
 ## Artefakt
 
-- Noch nicht gebaut. Tracker-Tests 1748 bestanden (SAR-Test schwankt unter Last, einzeln 3× grün), Desktop-Tests 185.
+- `VFR-Multitool-Tracker.exe` aus Commit `840dbb033` (Tag `v689`), 177385001 Bytes,
+  SHA-256 `4a4008d0dc126c13008a48a20b4c52abc1529095d5d67cbd28ec058d296cb60c`; enthält v689, 68901, `SILENT_PEAK_DB`.
+- Tracker-Tests 1748 bestanden (SAR-Test schwankt unter Last, einzeln 3× grün), Desktop-Tests 185.
+- Öffentlicher Download bytegenau geprüft; Alpha-Kanal aktiv seit Web v2641 (07.12.2026). Kein Windows-Test.

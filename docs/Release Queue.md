@@ -31,6 +31,12 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-07 · Intercom: totes Mikrofon erkennen und neu öffnen, stille Aufnahmen nie zur Erkennung – Tracker v689 Alpha + Desktop 1.7.15
+- Desktop 1.7.15: Mikrofon neu öffnen nach Tracker-Neustart, alle 15 min und bei reiner Stille; stille Aufnahme
+  wird nicht verschickt (`INTERCOM MIC_*`-Logs). Tracker v689: Stillesperre `audio_silent`.
+  Doku `docs/Tracker-v689-Release.md`, `docs/Tracker-Desktop-1.7.15-Release.md`.
+- Ausgeliefert: Tracker v689 Alpha + Desktop 1.7.15 für alle (07.12.2026), Web v2641.
+
 ### 2026-12-07 · Intercom: der Pax schaut nach (Such-Aktion über die KI), Umgebungsspeicher statt Overpass – Tracker v688 Alpha
 - KI entscheidet über `look_outside`, Füllsatz, zweite Antwort mit Kartentreffern schon ab fertigem Füllsatz-Text,
   OpenFreeMap-Vektorkacheln im Hintergrund. Doku `docs/Tracker-v688-Release.md`.
