@@ -584,6 +584,23 @@ St. Peter sein.“
   Kartensuche. Messung der echten Zeiten aus den Tester-Logs vor dem Feinschliff; lohnt er nicht, entfaellt er
   (eine Zeile).
 
+**Datenquelle (Befund + Entscheidung User 2026-12-07): Vektorkacheln statt Overpass.**
+- Overpass im Feld nie erfolgreich: beide `PAX_LANDSCAPE` im Tester-Log `failed` nach genau 3,0 s; Nachstellung
+  07.12.: overpass-api.de Zeitueberschreitung 12–15 s, lz4/z 502 oder Zeitueberschreitung, andere Instanzen
+  Fehlerseiten. Zusaetzlich frass der erste Server das ganze 3-s-Budget (Ausweichserver nie gefragt).
+- Neu: OpenFreeMap-Kartenkacheln (`tiles.openfreemap.org/planet`, OpenMapTiles-Schema), dieselbe Quelle wie die
+  Karte „VFR Vektor (OSM)“. Ebenen `poi` (Kirchen, Tuerme, Burgen …), `place`, `water_name`/`waterway`,
+  `transportation_name`, `mountain_peak`, `aerodrome_label`. Gemessen 07.12.: Kachel 25–200 ms; Kirchen
+  (`place_of_worship`) erst ab z14 (Land 9–42 KB, Freiburg-Mitte 410 KB je Kachel); z12/z13 ohne Kirchen.
+- **Umgebungsspeicher (User):** im Hintergrund ein Areal ums Flugzeug bereithalten statt erst bei der Frage zu
+  laden. z14-Ring ~5 km (nahe Landmarken), z12-Ring ~15 km (Orte, Seen, Fluesse, Gipfel). Im Speicher nur die
+  ausgelesenen Objekte (Name, Art, Koordinate), Kacheln selbst im vorhandenen Kachel-Speicher auf der Platte
+  (geteilt mit dem EFB-Kartenspeicher). Nachladen beim Weiterfliegen (~15–20 z14-Kacheln/min bei 100 kt,
+  Land ~0,5 MB/min). Eigener Baustein (`tracker-surroundings`), nicht im Pax-Code, damit ihn spaeter auch andere
+  Systeme nutzen (Pax-Ausguck „schau mal, die Burg“, Ueberflug-Hinweise, Missionen mit Umgebungsbezug).
+  Die Such-Aktion fragt den Speicher; ist das Areal noch im Aufbau, wartet sie auf genau diesen Abruf.
+- Overpass bleibt nur als Rueckfall (alle Server gleichzeitig, kurze Grenze).
+
 **Ablauf KI-Weg:**
 1. Stufe 1: normale freie Frage. Enthaelt die Antwort `look_outside`, wird der Fuellsatz gesprochen; parallel
    holt die Suche das Ergebnis (Speicher, laufender Vorab-Abruf oder neuer Abruf). Richtung/Arten leitet ein kleiner Helfer aus dem Satz ab (Richtungswoerter wie in
