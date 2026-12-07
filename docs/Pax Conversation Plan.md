@@ -692,6 +692,9 @@ Gespraechszeile gelten nicht mehr).
 2. Kacheln/Umgebungsspeicher fuer andere Funktionen, die im Flug heute Overpass nutzen (pruefen, welche).
 3. Pax-Ausrufe bei tollen Sachen am Boden: der Pax meldet sich von selbst („schau mal, die Burg!“), aus dem
    Speicher, sparsam getaktet.
+4. Wetter (User 07.12.2026): Der Pax soll die aktuellen Bedingungen im Sim kennen, statt pauschal von Schnee zu
+   reden, nur weil Winter ist. Pruefen, welche SimVars Schneebedeckung, Niederschlag (Art/Staerke), Wolken, Sicht
+   usw. liefern, und daraus verlaessliche Lagedaten fuer die Pax-Prompts machen.
 
 ## Weitere Sprach-Aktionen (Ideen, noch zu besprechen)
 
