@@ -567,17 +567,26 @@ sperren die Suche (`mission-pax-landscape-core.detect`, `SIGHT_WORDS`/`PLAN_WORD
 Gebaeude?“). Der Pax ueberbrueckt die Suche hoerbar: „Oh, Moment, ich schau mal …“ – danach „Jaaa, das koennte
 St. Peter sein.“
 
-**Zweigleisig (Entscheidung User 2026-12-07):**
-- **Schneller Weg bleibt:** Erkennt die Wortliste die Frage eindeutig, laeuft wie bisher eine Stufe – Suche vor
-  dem KI-Abruf, eine Antwort mit Kartentreffer. Kein zusaetzlicher Abruf.
-- **KI-Weg fuer den Rest:** Jede andere freie Frage bekommt die erlaubte Aktion `look_outside` (`PAX_ACTIONS`,
-  Schlusszeile `[AKTION: look_outside]`, Mechanik wie `watch_airspace`). Regel im Prompt: nur, wenn der Pilot
-  nach etwas fragt oder auf etwas zeigt, das draussen zu sehen ist; dann ist der gesprochene Text nur ein kurzer
-  Fuellsatz (hoechstens ein paar Woerter, in der Rolle), keine Vermutung.
+**Entscheidung User 2026-12-07 (ersetzt „zweigleisig“): ein Weg, immer ueber die KI.**
+- Die Wortliste (`detect`) steuert keinen Prompt mehr. Sie stoesst hoechstens einen **Vorab-Abruf** an, dessen
+  Ergebnis nur in den Zwischenspeicher geht; die KI sieht davon nichts, Fehlausloeser („Schau mal nach dem
+  Rucksack, nicht dass der nach vorne rutscht“) kosten nur eine Kartenabfrage.
+- Ob gesucht wird, entscheidet allein die KI ueber die Aktion `look_outside` (`PAX_ACTIONS`, Schlusszeile
+  `[AKTION: look_outside]`). Regel im Prompt: nur, wenn der Pilot nach etwas fragt oder auf etwas zeigt, das jetzt
+  draussen zu sehen ist; dann nur ein kurzer Fuellsatz in der Rolle, keine Vermutung.
+- **Zwischenspeicher mit Warten (User):** Die Suche laeuft ueber eine Funktion, die zuerst im Speicher nachsieht.
+  Eintrag = Rohergebnis der Kartenabfrage (8 km rund um die Position, alle Arten) mit Position und Zeit; die
+  Richtung wird erst danach ausgewertet, so beantwortet ein Eintrag auch „und was ist das rechts?“.
+  Passt ein Eintrag (unter ~1,5 km entfernt, juenger als ~90 s), wird er sofort genutzt. **Laeuft der Abruf noch,
+  wartet die KI-Anfrage auf genau diesen Abruf** (gespeichert wird das laufende Versprechen, nicht erst das
+  Ergebnis) statt einen zweiten zu starten. Sonst neuer Abruf.
+- Zeitvorteil des Vorab-Abrufs = Bedenkzeit der KI fuer Stufe 1 (Flash-Lite ~1 s, 3.8 ~2–5 s) bei 1–3 s
+  Kartensuche. Messung der echten Zeiten aus den Tester-Logs vor dem Feinschliff; lohnt er nicht, entfaellt er
+  (eine Zeile).
 
 **Ablauf KI-Weg:**
 1. Stufe 1: normale freie Frage. Enthaelt die Antwort `look_outside`, wird der Fuellsatz gesprochen; parallel
-   startet die Kartensuche. Richtung/Arten leitet ein kleiner Helfer aus dem Satz ab (Richtungswoerter wie in
+   holt die Suche das Ergebnis (Speicher, laufender Vorab-Abruf oder neuer Abruf). Richtung/Arten leitet ein kleiner Helfer aus dem Satz ab (Richtungswoerter wie in
    `detect`, sonst „vorne“, Arten generisch `GENERIC_KINDS` + passende Arten), Position/Kurs von jetzt.
 2. Stufe 2: zweiter KI-Abruf mit Landschaftsblock (wie heute `facts.landscape`, Treffer oder „Karte hilft
    nicht“) und dem Hinweis, dass der Pax gerade „ich schau mal“ gesagt hat – die Antwort setzt dort an

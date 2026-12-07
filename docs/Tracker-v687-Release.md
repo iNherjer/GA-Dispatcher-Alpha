@@ -27,3 +27,11 @@ Nur Tracker; Desktop 1.7.14 bleibt.
   („Links vom Weihnachtsmarkt steht die Kirche“) sucht noch – soll die KI-Such-Aktion später sauber lösen.
 - EFB-Assets 68701 (nur Revision), Web v2635. Nächster Schritt: zweistufige Such-Aktion durch die KI
   (`docs/Pax Conversation Plan.md`, Abschnitt „Such-Aktion“).
+
+## Artefakt
+
+- `VFR-Multitool-Tracker.exe` aus Commit `dfff9ea73` (Tag `v687`), PE32+ x86-64, 177353717 Bytes,
+  SHA-256 `185d2246fd75984a8617a681b1a906313db2e417bdccb2d5a38f1be3c66ab34d`. Im Binary: v687, Assets 68701,
+  `status=implausible`, neue Schreibhilfe, neue Sichtwörter. Gebaut mit `--no-bytecode --public`.
+- Tracker-Tests 1740 bestanden, 2 übersprungen. Öffentlicher Download bytegenau geprüft, Alpha-Kanal aktiv
+  (Web v2636). Im MSFS/EFB noch nicht geprüft.

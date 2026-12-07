@@ -27,11 +27,14 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-07 · Intercom: keine erfundenen Erkennungstexte, Schreibhilfe nur Namen, Kirchturm-Suche – Tracker v687 Alpha
-- Längenprüfung (>25 Zeichen/s Aufnahme → nächstes Modell), Schreibhilfe nur Pax-Name/Start/Ziel/Zielort,
-  Landschaftssuche mit zusammengesetzten Wörtern. Doku `docs/Tracker-v687-Release.md`. Build nur nach OK.
+(keine)
 
 ## Ausgeliefert
+
+### 2026-12-07 · Intercom: keine erfundenen Erkennungstexte, Schreibhilfe nur Namen, Kirchturm-Suche – Tracker v687 Alpha
+- Längenprüfung (>25 Zeichen/s Aufnahme → nächstes Modell), Schreibhilfe nur Pax-Name/Start/Ziel/Zielort,
+  Landschaftssuche mit zusammengesetzten Wörtern. Doku `docs/Tracker-v687-Release.md`.
+- Ausgeliefert: Tracker v687 Alpha (07.12.2026), Web v2636; dazu Landschaftssuche nur mit Sichtbezug.
 
 ### 2026-12-07 · Intercom: Mikrofon ohne Echo-/Rauschunterdrückung + bereit, erkannter Text, Pax zweifelt nicht – Tracker v686 Alpha + Desktop 1.7.14
 - Tracker v686: entschärfter Hinweis für gesprochene Fragen, Erkennungsschalter live (`sttPin`), EFB-Assets 68601.
