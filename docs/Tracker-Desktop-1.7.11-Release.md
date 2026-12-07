@@ -24,3 +24,12 @@ Mit älterem Tracker funktioniert alles wie bisher, nur ohne die neuen Logwerte.
 - Nach dem Start der App das erste Mal die Intercom-Taste drücken: kurz „Mikrofon wird geöffnet …“, dann
   Rauschen, dann sprechen → Satz vollständig erkannt. Log `cold=1` mit `micWaitMs`.
 - Zweite Frage nach 2–3 Minuten: Rauschen sofort, `cold=0`.
+
+## Artefakt
+
+- NSIS-Installer für Windows x64 aus Commit `cf40a97e8` (Tag `tracker-desktop-v1.7.11`), 100599245 Bytes,
+  SHA-256 `87e46526cc9a466ca79cb7e000a639f759258915092d69e668e2aac83e427f3c`.
+- Gebaut mit kopiertem `node_modules`; Build-Log `packed runtime dependencies verified count=16`, im `app.asar`
+  16 Module, Version 1.7.11 und `ui/pax-talk-capture.js`. Desktop-Tests 177 bestanden, 3 übersprungen.
+- Öffentlicher Download bytegenau geprüft; über `latest.yml` und `alpha.yml` für alle, Download-Knopf auf der
+  Webseite (Web v2630). Kein Windows-Test. Rückfall: `latest.yml`/`alpha.yml` auf 1.7.10.
