@@ -156,6 +156,19 @@
             <button id="clearMapTileCacheButton" class="text-button" type="button" data-i18n-initial>Karten-Cache leeren</button>
           </div>
           <p data-part="help" id="mapTileCacheMessage" class="form-message" role="status" aria-live="polite"></p>
+          <label data-part="help" class="toggle-row">
+            <span>
+              <strong data-i18n="desk.intercom-aufnahmen">Intercom-Aufnahmen speichern</strong>
+              <small data-i18n="desk.intercom-aufnahmen-info">Zur Fehlersuche bei der Spracherkennung: legt die letzten 20 Intercom-Fragen als WAV ab, je roh vom Mikrofon und so, wie sie an die Erkennung gingen. Bleibt nur auf diesem PC. Standard: aus.</small>
+            </span>
+            <span class="toggle-control">
+              <input id="paxRecordingsCheckbox" type="checkbox">
+              <span class="toggle-track" aria-hidden="true"></span>
+            </span>
+          </label>
+          <div data-part="help" class="inline-actions">
+            <button id="paxRecordingsFolderButton" class="text-button" type="button" data-i18n-initial>Aufnahmen-Ordner</button>
+          </div>
 
           <details data-part="help" class="log-panel">
             <summary>

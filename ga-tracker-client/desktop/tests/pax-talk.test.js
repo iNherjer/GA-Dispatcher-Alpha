@@ -3,15 +3,16 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
-const { normalizePaxTalkSettings } = require('../lib/pax-talk');
+const os = require('node:os');
+const { normalizePaxTalkSettings, savePaxRecording, MAX_SAVED_RECORDINGS } = require('../lib/pax-talk');
 const { TrackerProcess } = require('../lib/tracker-process');
 
 const root = path.resolve(__dirname, '..');
 
 test('pax talk settings keep at most four valid inputs and default to off', () => {
-  assert.deepEqual(normalizePaxTalkSettings(), { enabled: false, bindings: [], micDeviceId: '', micLevelMode: 'auto', micGainDb: 0, sttModel: '' });
+  assert.deepEqual(normalizePaxTalkSettings(), { enabled: false, bindings: [], micDeviceId: '', micLevelMode: 'auto', micGainDb: 0, sttModel: '', saveRecordings: false });
   assert.deepEqual(normalizePaxTalkSettings({ micLevelMode: 'manual', micGainDb: 40, sttModel: 'lite' }),
-    { enabled: false, bindings: [], micDeviceId: '', micLevelMode: 'manual', micGainDb: 24, sttModel: 'lite' });
+    { enabled: false, bindings: [], micDeviceId: '', micLevelMode: 'manual', micGainDb: 24, sttModel: 'lite', saveRecordings: false });
   assert.equal(normalizePaxTalkSettings({ micLevelMode: 'x', micGainDb: 'abc', sttModel: 'pro' }).sttModel, '');
   assert.equal(normalizePaxTalkSettings({ micGainDb: -30 }).micGainDb, -12);
   assert.equal(normalizePaxTalkSettings({ micDeviceId: 'abc123' }).micDeviceId, 'abc123');
@@ -83,4 +84,24 @@ test('the tracker always gets the recognition test switch from the intercom menu
   } finally {
     if (previous === undefined) delete process.env.VFR_MULTITOOL_PAX_STT_MODEL; else process.env.VFR_MULTITOOL_PAX_STT_MODEL = previous;
   }
+});
+
+test('diagnostic recordings keep raw and sent wav and only the last questions', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pax-rec-'));
+  const wav = () => { const bytes = new Uint8Array(100); bytes.set(Buffer.from('RIFF'), 0); bytes.set(Buffer.from('WAVE'), 8); return bytes; };
+  assert.equal(savePaxRecording(dir, { raw: new Uint8Array(100) }).ok, false);
+  const first = savePaxRecording(dir, { raw: wav(), sent: wav(), now: new Date(Date.UTC(2026, 11, 7, 10, 0, 0)) });
+  assert.deepEqual(first.files, ['intercom-2026-12-07T10-00-00-000Z-roh.wav', 'intercom-2026-12-07T10-00-00-000Z-gesendet.wav']);
+  for (let i = 1; i <= MAX_SAVED_RECORDINGS; i++) savePaxRecording(dir, { raw: wav(), sent: wav(), test: i % 2 === 0, now: new Date(Date.UTC(2026, 11, 7, 10, i, 0)) });
+  const names = fs.readdirSync(dir);
+  assert.equal(names.length, MAX_SAVED_RECORDINGS * 2);
+  assert.equal(names.some(name => name.startsWith('intercom-2026-12-07T10-00-00')), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('diagnostic recordings stay off by default and are saved only when switched on', () => {
+  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+  assert.match(main, /paxTalk\?\.saveRecordings !== true\) return \{ ok: false, error: 'disabled' \}/);
+  const ui = fs.readFileSync(path.join(root, 'ui', 'pax-talk.js'), 'utf8');
+  assert.match(ui, /settings\.saveRecordings !== true/);
 });

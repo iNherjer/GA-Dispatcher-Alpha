@@ -2,6 +2,8 @@
 // Intercom (docs/Pax Conversation Plan.md, E4): eigene Tasten/Joystick-
 // Buttons, unabhaengig von der Funk-Pause. Aufgenommen wird nur, solange eine
 // davon gedrueckt ist; die Erkennung macht der Tracker.
+const fs = require('node:fs');
+const path = require('node:path');
 const { normalizeBindings } = require('./windows-input');
 
 const MAX_PAX_TALK_BINDINGS = 4;
@@ -18,8 +20,35 @@ function normalizePaxTalkSettings(value = {}) {
     micLevelMode: source.micLevelMode === 'manual' ? 'manual' : 'auto',
     micGainDb: Number.isFinite(Number(source.micGainDb)) ? Math.max(-12, Math.min(24, Math.round(Number(source.micGainDb)))) : 0,
     // Testschalter Erkennung: '' = nach Intercom-Modell, 'lite' = immer Flash-Lite (Tracker-Umgebung, ab Trackerstart).
-    sttModel: source.sttModel === 'lite' ? 'lite' : ''
+    sttModel: source.sttModel === 'lite' ? 'lite' : '',
+    // Hilfe & Diagnose (User 07.12.2026): Aufnahmen lokal ablegen, Standard aus.
+    saveRecordings: source.saveRecordings === true
   };
 }
 
-module.exports = { normalizePaxTalkSettings, MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES };
+// Diagnose-Aufnahmen: nur auf diesem PC, nie hochgeladen; je Frage die Rohaufnahme vom Mikrofon und die
+// gepegelte Fassung, die an die Erkennung ging. Es bleiben die letzten MAX_SAVED_RECORDINGS Fragen.
+const PAX_RECORDINGS_FOLDER = 'intercom-aufnahmen';
+const MAX_SAVED_RECORDINGS = 20;
+function isWav(bytes) {
+  return bytes instanceof Uint8Array && bytes.length > 44 && bytes.length <= MAX_PAX_SPEECH_BYTES * 8
+    && Buffer.from(bytes.subarray(0, 4)).toString('ascii') === 'RIFF' && Buffer.from(bytes.subarray(8, 12)).toString('ascii') === 'WAVE';
+}
+function savePaxRecording(directory, { raw, sent, test = false, now = new Date() } = {}) {
+  if (!isWav(raw)) return { ok: false, error: 'audio_invalid' };
+  fs.mkdirSync(directory, { recursive: true });
+  const stamp = now.toISOString().replace(/[:.]/g, '-');
+  const base = `intercom-${stamp}${test ? '-test' : ''}`;
+  const files = [`${base}-roh.wav`];
+  fs.writeFileSync(path.join(directory, files[0]), Buffer.from(raw));
+  if (isWav(sent)) { files.push(`${base}-gesendet.wav`); fs.writeFileSync(path.join(directory, files[1]), Buffer.from(sent)); }
+  // Aeltere Fragen loeschen (Dateinamen sortieren zeitlich).
+  const groups = [...new Set(fs.readdirSync(directory).filter(name => /^intercom-.+-(roh|gesendet)\.wav$/.test(name))
+    .map(name => name.replace(/-(roh|gesendet)\.wav$/, '')))].sort();
+  for (const old of groups.slice(0, Math.max(0, groups.length - MAX_SAVED_RECORDINGS))) {
+    for (const suffix of ['-roh.wav', '-gesendet.wav']) { try { fs.unlinkSync(path.join(directory, old + suffix)); } catch (_) {} }
+  }
+  return { ok: true, files };
+}
+
+module.exports = { normalizePaxTalkSettings, savePaxRecording, PAX_RECORDINGS_FOLDER, MAX_SAVED_RECORDINGS, MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES };

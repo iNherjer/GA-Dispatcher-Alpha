@@ -27,7 +27,10 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-(keine)
+### 2026-12-07 · Intercom-Aufnahmen speichern (Diagnose) – Desktop 1.7.13
+- Hilfe & Diagnose: Schalter „Intercom-Aufnahmen speichern“ (Standard aus) + Knopf „Aufnahmen-Ordner“. Legt die
+  letzten 20 Intercom-Fragen als WAV im Datenordner `intercom-aufnahmen` ab, je `-roh.wav` (ungepegelt, volle
+  Mikrofon-Abtastrate) und `-gesendet.wav`. Doku `docs/Tracker-Desktop-1.7.13-Release.md`. Build nur nach OK.
 
 ## Ausgeliefert
 

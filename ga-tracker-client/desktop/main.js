@@ -58,7 +58,7 @@ function radioHoldLog(line) {
 }
 const windowsInput = new WindowsInput({ log: radioHoldLog });
 // Intercom (Pax-Gespraech E4): zweiter Eingabe-Helfer, eigene Tasten, nur gedrueckt wird aufgenommen.
-const { MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES } = require('./lib/pax-talk');
+const { MAX_PAX_TALK_BINDINGS, MAX_PAX_SPEECH_BYTES, savePaxRecording, PAX_RECORDINGS_FOLDER } = require('./lib/pax-talk');
 const paxTalkInput = new WindowsInput({ log: line => radioHoldLog('INTERCOM ' + line) });
 function sendPaxTalk(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
@@ -534,6 +534,7 @@ function registerIpc() {
     if (typeof payload?.micLevelMode === 'string') patch.micLevelMode = payload.micLevelMode;
     if (Number.isFinite(payload?.micGainDb)) patch.micGainDb = payload.micGainDb;
     if (typeof payload?.sttModel === 'string') patch.sttModel = payload.sttModel;
+    if (typeof payload?.saveRecordings === 'boolean') patch.saveRecordings = payload.saveRecordings;
     const settings = configStore.setPaxTalk(patch);
     configurePaxTalk(settings); broadcastState();
     return { ok: true, settings };
@@ -547,6 +548,21 @@ function registerIpc() {
     return result;
   });
   ipcMain.handle('pax-talk:state', () => ({ input: paxTalkInput.publicState() }));
+  // Diagnose-Aufnahmen (Hilfe & Diagnose, Standard aus): nur wenn eingeschaltet, nur in den Datenordner.
+  ipcMain.handle('pax-talk:save-recording', (_event, raw, sent, test) => {
+    if (configStore.publicSettings().paxTalk?.saveRecordings !== true) return { ok: false, error: 'disabled' };
+    try {
+      const result = savePaxRecording(path.join(configStore.dataDirectory, PAX_RECORDINGS_FOLDER), { raw, sent, test: test === true });
+      if (result.ok) radioHoldLog(`INTERCOM RECORDING saved files=${result.files.length}${test === true ? ' test=1' : ''}`);
+      return result;
+    } catch (error) { return { ok: false, error: 'save_failed' }; }
+  });
+  ipcMain.handle('pax-talk:open-recordings', async () => {
+    const dir = path.join(configStore.dataDirectory, PAX_RECORDINGS_FOLDER);
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
+    const error = await shell.openPath(dir);
+    return { ok: !error, message: error || '' };
+  });
   // Aufnahme aus dem Fenster: nur rohe Bytes, Groesse begrenzt; der Inhalt wird nie geloggt.
   // mic: nur Messwerte der Aufnahme (Wartezeit bis zum ersten Mikrofonton, Kaltstart), fuers Log.
   ipcMain.handle('pax-talk:submit', async (_event, bytes, mic) => {

@@ -98,6 +98,7 @@
       $('paxTalkGainRow').hidden = settings.micLevelMode !== 'manual';
       if (document.activeElement !== $('paxTalkGain')) $('paxTalkGain').value = String(settings.micGainDb || 0);
       $('paxTalkGainValue').textContent = (settings.micGainDb > 0 ? '+' : '') + (settings.micGainDb || 0) + ' dB';
+      if (document.activeElement !== $('paxRecordingsCheckbox')) $('paxRecordingsCheckbox').checked = settings.saveRecordings === true;
       if (document.activeElement !== $('paxTalkSttModel')) $('paxTalkSttModel').value = settings.sttModel === 'lite' ? 'lite' : '';
       const mic = $('paxTalkMic');
       if (document.activeElement !== mic && mic.value !== (settings.micDeviceId || '')) {
@@ -229,6 +230,7 @@
     const options = levelOptions();
     const level = window.GAPaxTalkCapture.levelAudio(shot.input, options);
     const wav = encodeWav(level.output, rate);
+    keepRecording(shot.input, wav, rate, false);
     message = '';
     queue.push({ wav, mic: { waitMs: shot.micWaitMs, cold: shot.cold, gainDb: level.gainDb, rawPeakDb: level.rawPeakDb, levelMode: options.mode } });
   }
@@ -259,6 +261,7 @@
     const levelText = _dT(LEVEL_TEXT[level.verdict] || LEVEL_TEXT.ok) + ' (' + level.rawPeakDb + ' dB'
       + (level.gainDb ? ', ' + (level.gainDb > 0 ? '+' : '') + level.gainDb + ' dB' : '') + ')';
     const input = level.output;
+    keepRecording(raw, encodeWav(input, rate), rate, true);
     testMessage = levelText + ' ' + _dT('Aufnahme wird abgespielt …'); render();
     await playBack(input, rate).catch(() => {});
     testMessage = _dT('Erkenne …'); render();
@@ -271,6 +274,22 @@
       } else testMessage = (result && result.transcript ? _dT('Verstanden: ') + '„' + result.transcript + '“ – ' : '') + errorText(result && result.error) + ' · ' + levelText;
     } catch (_) { testMessage = errorText('') + ' · ' + levelText; }
     render();
+  }
+
+  // Diagnose (Hilfe & Diagnose): Roh- und gesendete Fassung lokal ablegen, nur wenn eingeschaltet.
+  // Die Rohfassung in voller Mikrofon-Abtastrate, ungepegelt.
+  function keepRecording(raw, sent, rate, test) {
+    if (!settings || settings.saveRecordings !== true || !api.savePaxRecording) return;
+    try { api.savePaxRecording(encodeRaw(raw, rate), sent, test).catch(() => {}); } catch (_) {}
+  }
+  function encodeRaw(input, sampleRate) {
+    const buffer = new ArrayBuffer(44 + input.length * 2), view = new DataView(buffer);
+    const text = (at, value) => { for (let i = 0; i < value.length; i++) view.setUint8(at + i, value.charCodeAt(i)); };
+    text(0, 'RIFF'); view.setUint32(4, 36 + input.length * 2, true); text(8, 'WAVE'); text(12, 'fmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, input.length * 2, true);
+    for (let i = 0; i < input.length; i++) { const sample = Math.max(-1, Math.min(1, input[i])); view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true); }
+    return new Uint8Array(buffer);
   }
 
   async function save(patch) {
@@ -286,6 +305,8 @@
   $('paxTalkLevelMode').onchange = () => save({ micLevelMode: $('paxTalkLevelMode').value === 'manual' ? 'manual' : 'auto' });
   $('paxTalkGain').oninput = () => { if (settings) { settings.micGainDb = Number($('paxTalkGain').value) || 0; $('paxTalkGainValue').textContent = (settings.micGainDb > 0 ? '+' : '') + settings.micGainDb + ' dB'; } };
   $('paxTalkGain').onchange = () => save({ micGainDb: Number($('paxTalkGain').value) || 0 });
+  $('paxRecordingsCheckbox').onchange = () => save({ saveRecordings: $('paxRecordingsCheckbox').checked });
+  $('paxRecordingsFolderButton').onclick = () => { api.openPaxRecordings().catch(() => {}); };
   $('paxTalkSttModel').onchange = () => save({ sttModel: $('paxTalkSttModel').value === 'lite' ? 'lite' : '' });
   $('paxTalkMicRefresh').onclick = () => { message = ''; refreshMics(true); };
   $('paxTalkTest').onclick = () => runTest();
