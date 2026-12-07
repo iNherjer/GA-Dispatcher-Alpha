@@ -28,7 +28,8 @@ contextBridge.exposeInMainWorld('trackerDesktop', {
   getPaxTalkState: () => ipcRenderer.invoke('pax-talk:state'),
   testPaxSpeech: bytes => ipcRenderer.invoke('pax-talk:test', bytes instanceof Uint8Array ? bytes : new Uint8Array(0)),
   submitPaxSpeech: (bytes, mic) => ipcRenderer.invoke('pax-talk:submit', bytes instanceof Uint8Array ? bytes : new Uint8Array(0),
-    { waitMs: Number(mic && mic.waitMs), cold: mic && mic.cold === true }),
+    { waitMs: Number(mic && mic.waitMs), cold: mic && mic.cold === true, gainDb: Number(mic && mic.gainDb),
+      rawPeakDb: Number(mic && mic.rawPeakDb), levelMode: mic && mic.levelMode === 'manual' ? 'manual' : 'auto' }),
   onPaxTalkRecord: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, state) => callback(state);

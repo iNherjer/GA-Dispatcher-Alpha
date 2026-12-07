@@ -31,6 +31,11 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-07 · Intercom: eigener Mikrofon-Pegel + Erkennungs-Testschalter im Menü – Desktop 1.7.12
+- Ausgeliefert mit Desktop 1.7.12, Doku `docs/Tracker-Desktop-1.7.12-Release.md`: ohne Browser-Pegelautomatik,
+  Pegel automatisch (−3 dBFS) oder von Hand, Pegelurteil im Mikrofontest, „Spracherkennung (Test)“ setzt
+  `VFR_MULTITOOL_PAX_STT_MODEL` beim Trackerstart.
+
 ### 2026-12-07 · Intercom erkennt besser + Testschalter Flash-Lite – Tracker v685 Alpha + Desktop 1.7.11
 - Ausgeliefert mit Tracker v685 Alpha (EFB-Assets 68501) und Desktop 1.7.11, Doku `docs/Tracker-v685-Release.md`
   und `docs/Tracker-Desktop-1.7.11-Release.md`: Wortliste für die Erkennung, `spoken`-Hinweis im Pax-Prompt,

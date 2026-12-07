@@ -338,6 +338,11 @@
               <ul id="paxTalkBindings" class="radio-hold-bindings"></ul>
               <button id="paxTalkLearn" type="button" class="secondary-button" data-i18n-initial>+ Intercom-Taste hinzufügen</button>
               <label><span data-i18n="desk.mikrofon">Mikrofon</span><select id="paxTalkMic"><option value="" data-i18n="desk.windows-standardmikrofon">Windows-Standardmikrofon</option></select></label>
+              <label><span data-i18n="desk.mikrofon-pegel">Mikrofon-Pegel</span><select id="paxTalkLevelMode">
+                <option value="auto" data-i18n="desk.mikrofon-pegel-auto">Automatisch (empfohlen)</option>
+                <option value="manual" data-i18n="desk.mikrofon-pegel-manual">Von Hand</option>
+              </select></label>
+              <label id="paxTalkGainRow" hidden><span data-i18n="desk.mikrofon-verstaerkung">Verstärkung</span><input id="paxTalkGain" type="range" min="-12" max="24" step="1" value="0"><span id="paxTalkGainValue" class="subtle">0 dB</span></label>
               <div class="media-buttons">
                 <button id="paxTalkMicRefresh" type="button" class="secondary-button" data-i18n-initial>Mikrofone aktualisieren</button>
                 <button id="paxTalkTest" type="button" class="secondary-button" data-i18n-initial>Mikrofon testen</button>
@@ -351,6 +356,11 @@
                   <option value="paid" data-i18n="desk.gemini-plan-paid">Qualität · 3.8 Flash</option>
                 </select></label>
                 <p id="geminiPlanMessage" class="subtle" role="status" data-i18n="desk.gemini-plan-hint">Standard ist schnell und läuft auch mit kostenlosem Gemini-Schlüssel. Qualität braucht einen bezahlten Schlüssel und kostet etwa das Doppelte, ab Januar 2027 etwa das Vierfache. Fällt ein Modell aus, nutzt der Tracker für den Rest des Fluges das nächste.</p>
+                <label><span data-i18n="desk.erkennung-test">Spracherkennung (Test)</span><select id="paxTalkSttModel">
+                  <option value="" data-i18n="desk.erkennung-auto">Nach Intercom-Modell</option>
+                  <option value="lite" data-i18n="desk.erkennung-lite">Immer Flash-Lite</option>
+                </select></label>
+                <p id="paxTalkSttMessage" class="subtle" role="status" data-i18n="desk.erkennung-test-hint">Nur zum Vergleichen. Gilt ab dem nächsten Trackerstart.</p>
               </div>
             </section>
             <section class="media-control" aria-label="Windows-Mediensteuerung" data-part="music" data-i18n-aria-label="desk.windows-mediensteuerung">

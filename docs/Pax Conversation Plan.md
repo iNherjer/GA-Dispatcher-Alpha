@@ -545,6 +545,9 @@ Intercom-/Menueantwort 10 s je Versuch, Antworttabelle 25 s. Boarding/Geschichte
   Mikrofon erst danach geoeffnet, nach 60 s wieder zu. Behoben in Desktop 1.7.11
   (`docs/Tracker-Desktop-1.7.11-Release.md`): Rauschen erst mit echtem Mikrofonton, 10 min offen, 300 ms
   Vorlauf; Log `PAX_SPEECH … audioMs leadMs peakDb micWaitMs cold` (nur Zahlen).
+- Feldtest 07.12. mit 1.7.11: Anfang nicht mehr abgeschnitten, aber Pegel nach jedem Start −20…−16 dB (leer
+  erkannt), danach 0 dB (Anschlag). Desktop 1.7.12: eigener Pegel statt Browser-Automatik (automatisch oder von
+  Hand), Testschalter im Intercom-Menü statt Umgebungsvariable (`docs/Tracker-Desktop-1.7.12-Release.md`).
 
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 

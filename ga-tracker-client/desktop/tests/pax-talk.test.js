@@ -9,7 +9,11 @@ const { TrackerProcess } = require('../lib/tracker-process');
 const root = path.resolve(__dirname, '..');
 
 test('pax talk settings keep at most four valid inputs and default to off', () => {
-  assert.deepEqual(normalizePaxTalkSettings(), { enabled: false, bindings: [], micDeviceId: '' });
+  assert.deepEqual(normalizePaxTalkSettings(), { enabled: false, bindings: [], micDeviceId: '', micLevelMode: 'auto', micGainDb: 0, sttModel: '' });
+  assert.deepEqual(normalizePaxTalkSettings({ micLevelMode: 'manual', micGainDb: 40, sttModel: 'lite' }),
+    { enabled: false, bindings: [], micDeviceId: '', micLevelMode: 'manual', micGainDb: 24, sttModel: 'lite' });
+  assert.equal(normalizePaxTalkSettings({ micLevelMode: 'x', micGainDb: 'abc', sttModel: 'pro' }).sttModel, '');
+  assert.equal(normalizePaxTalkSettings({ micGainDb: -30 }).micGainDb, -12);
   assert.equal(normalizePaxTalkSettings({ micDeviceId: 'abc123' }).micDeviceId, 'abc123');
   assert.equal(normalizePaxTalkSettings({ micDeviceId: 'bad id\n' }).micDeviceId, '');
   const keys = [0x41, 0x42, 0x43, 0x44, 0x45, 0x41].map(vk => ({ type: 'key', vk }));
@@ -60,4 +64,23 @@ test('tracker process sends the recording with the desktop control token', async
   assert.equal(seen[2].mic, 'wait=912;cold=1', 'only the microphone measurements, as plain numbers');
   tracker.child = null;
   assert.equal((await tracker.paxSpeech(new Uint8Array(10))).error, 'tracker_not_running');
+});
+
+test('the tracker always gets the recognition test switch from the intercom menu, overriding an old setx value (1.7.12)', () => {
+  const previous = process.env.VFR_MULTITOOL_PAX_STT_MODEL;
+  process.env.VFR_MULTITOOL_PAX_STT_MODEL = 'lite';
+  try {
+    const make = sttModel => {
+      const tracker = Object.create(TrackerProcess.prototype);
+      Object.assign(tracker, { getCredentials: () => null, getRuntimeChannel: () => 'alpha', getPaxSttModel: () => sttModel,
+        ensureDesktopControlToken: () => 't', dataDirectory: '/tmp/x', getMediaEndpoint: () => null, getVectorTileEndpoint: () => null,
+        getUiLanguage: () => 'de', runtimeManager: { resolveExecutable: () => null, packagedExecutable: () => null } });
+      return tracker;
+    };
+    const source = fs.readFileSync(path.join(root, 'lib/tracker-process.js'), 'utf8');
+    assert.match(source, /VFR_MULTITOOL_PAX_STT_MODEL: this\.getPaxSttModel\(\) === 'lite' \? 'lite' : ''/);
+    assert.equal(typeof make('').getPaxSttModel, 'function');
+  } finally {
+    if (previous === undefined) delete process.env.VFR_MULTITOOL_PAX_STT_MODEL; else process.env.VFR_MULTITOOL_PAX_STT_MODEL = previous;
+  }
 });

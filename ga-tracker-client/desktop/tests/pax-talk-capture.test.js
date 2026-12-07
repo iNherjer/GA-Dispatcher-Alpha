@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createPaxTalkCapture, PREROLL_MS } = require('../ui/pax-talk-capture.js');
+const { createPaxTalkCapture, levelAudio, PREROLL_MS } = require('../ui/pax-talk-capture.js');
 
 const block = (value, length = 4800) => new Float32Array(length).fill(value);
 
@@ -40,4 +40,26 @@ test('released before the microphone delivered anything: no recording, and a col
   const shot = capture.stop();
   assert.equal(shot.ready, false);
   assert.equal(shot.frames, 0);
+});
+
+const tone = (peak, length = 4800) => Float32Array.from({ length }, (_, i) => peak * Math.sin(i / 7));
+
+test('automatic level lifts quiet recordings and tames loud ones to about -3 dBFS (07.12.2026)', () => {
+  const quiet = levelAudio(tone(0.1), {});           // -20 dB wie die erste Frage nach dem Start
+  assert.deepEqual({ gainDb: quiet.gainDb, rawPeakDb: quiet.rawPeakDb, peakDb: quiet.peakDb, verdict: quiet.verdict }, { gainDb: 17, rawPeakDb: -20, peakDb: -3, verdict: 'ok' });
+  const loud = levelAudio(tone(0.99), {});
+  assert.equal(loud.verdict, 'clipped', 'already at the limit at the microphone');
+  assert.equal(loud.peakDb, -3);
+  const whisper = levelAudio(tone(0.001), {});
+  assert.equal(whisper.gainDb, 26, 'never more than +26 dB');
+  assert.equal(whisper.verdict, 'quiet');
+});
+
+test('manual gain is fixed, peaks are limited softly and the test tells too loud from good', () => {
+  const ok = levelAudio(tone(0.1), { mode: 'manual', gainDb: 10 });
+  assert.deepEqual({ gainDb: ok.gainDb, peakDb: ok.peakDb, verdict: ok.verdict }, { gainDb: 10, peakDb: -10, verdict: 'ok' });
+  const hot = levelAudio(tone(0.5), { mode: 'manual', gainDb: 24 });
+  assert.equal(hot.verdict, 'loud');
+  assert.ok(hot.output.every(value => Math.abs(value) <= 1), 'never beyond full scale');
+  assert.equal(levelAudio(tone(0.1), { mode: 'manual', gainDb: 99 }).gainDb, 24);
 });

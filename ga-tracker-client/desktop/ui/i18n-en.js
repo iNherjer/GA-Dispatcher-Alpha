@@ -196,6 +196,14 @@
       "desk.intercom-aktiv": "Intercom active",
       "desk.intercom-tasten": "Intercom keys",
       "desk.mikrofon": "Microphone",
+      "desk.mikrofon-pegel": "Microphone level",
+      "desk.mikrofon-pegel-auto": "Automatic (recommended)",
+      "desk.mikrofon-pegel-manual": "Manual",
+      "desk.mikrofon-verstaerkung": "Gain",
+      "desk.erkennung-test": "Speech recognition (test)",
+      "desk.erkennung-auto": "Follow intercom model",
+      "desk.erkennung-lite": "Always Flash-Lite",
+      "desk.erkennung-test-hint": "For comparison only. Applies from the next tracker start.",
       "desk.windows-standardmikrofon": "Windows default microphone"
   });
   root.GAI18n.registerPhrases('en', {
@@ -409,6 +417,10 @@
       "Bitte zuerst eine Intercom-Taste hinzufügen.": "Please add an intercom key first.",
       "Höre zu …": "Listening …",
       "Mikrofon wird geöffnet …": "Opening microphone …",
+      "Pegel: sehr leise. Mikrofon in Windows lauter stellen oder näher sprechen.": "Level: very quiet. Turn the microphone up in Windows or speak closer.",
+      "Pegel: zu laut. Verstärkung verringern.": "Level: too loud. Lower the gain.",
+      "Pegel: am Mikrofon übersteuert. In Windows das Mikrofon leiser stellen.": "Level: the microphone itself is clipping. Turn the microphone down in Windows.",
+      "Pegel: gut.": "Level: good.",
       "Das Mikrofon war noch nicht bereit – erst nach dem Rauschen sprechen.": "The microphone was not ready yet – start speaking after the hiss.",
       "Erkenne …": "Recognising …",
       "Erkenne … (nächste Frage wartet)": "Recognising … (next question waiting)",

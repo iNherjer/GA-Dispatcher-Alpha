@@ -531,6 +531,9 @@ function registerIpc() {
     const patch = {};
     if (typeof payload?.enabled === 'boolean') patch.enabled = payload.enabled;
     if (typeof payload?.micDeviceId === 'string') patch.micDeviceId = payload.micDeviceId;
+    if (typeof payload?.micLevelMode === 'string') patch.micLevelMode = payload.micLevelMode;
+    if (Number.isFinite(payload?.micGainDb)) patch.micGainDb = payload.micGainDb;
+    if (typeof payload?.sttModel === 'string') patch.sttModel = payload.sttModel;
     const settings = configStore.setPaxTalk(patch);
     configurePaxTalk(settings); broadcastState();
     return { ok: true, settings };
@@ -552,7 +555,9 @@ function registerIpc() {
     const waitMs = Number.isFinite(mic?.waitMs) && mic.waitMs >= 0 ? Math.min(60000, Math.round(mic.waitMs)) : null;
     const micInfo = { waitMs, cold: mic?.cold === true };
     const result = await trackerProcess.paxSpeech(Buffer.from(bytes), { mic: micInfo });
-    radioHoldLog(`INTERCOM SPEECH status=${result?.ok ? 'ok' : (result?.error || 'failed')} intent=${result?.intent || '-'} bytes=${bytes.length} micWaitMs=${waitMs == null ? '-' : waitMs} cold=${micInfo.cold ? 1 : 0}`);
+    const level = Number.isFinite(mic?.gainDb) && Number.isFinite(mic?.rawPeakDb)
+      ? ` level=${mic.levelMode === 'manual' ? 'manual' : 'auto'} gainDb=${Math.round(mic.gainDb)} rawPeakDb=${Math.round(mic.rawPeakDb)}` : '';
+    radioHoldLog(`INTERCOM SPEECH status=${result?.ok ? 'ok' : (result?.error || 'failed')} intent=${result?.intent || '-'} bytes=${bytes.length} micWaitMs=${waitMs == null ? '-' : waitMs} cold=${micInfo.cold ? 1 : 0}${level}`);
     return result;
   });
   ipcMain.handle('radio-hold:remove', (_event, index) => {
@@ -913,6 +918,8 @@ async function startApplication() {
     runtimeManager,
     getMediaEndpoint: () => mediaEndpoint,
     getVectorTileEndpoint: () => vectorTileEndpoint,
+    // Testschalter Erkennung aus dem Intercom-Menue; ueberschreibt eine alte Windows-Umgebungsvariable.
+    getPaxSttModel: () => configStore.publicSettings().paxTalk?.sttModel || '',
     getCredentials: () => {
       const credentials = configStore.credentials();
       if (!credentials) return null;

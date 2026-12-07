@@ -22,7 +22,7 @@ function cleanLogLine(line) {
 }
 
 class TrackerProcess extends EventEmitter {
-  constructor({ electronApp, dataDirectory, runtimeManager, getCredentials, getRuntimeChannel, getMediaEndpoint, getVectorTileEndpoint, getUiLanguage }) {
+  constructor({ electronApp, dataDirectory, runtimeManager, getCredentials, getRuntimeChannel, getMediaEndpoint, getVectorTileEndpoint, getUiLanguage, getPaxSttModel }) {
     super();
     this.app = electronApp;
     this.dataDirectory = dataDirectory;
@@ -31,6 +31,7 @@ class TrackerProcess extends EventEmitter {
     this.getVectorTileEndpoint = typeof getVectorTileEndpoint === 'function' ? getVectorTileEndpoint : () => null;
     this.getCredentials = typeof getCredentials === 'function' ? getCredentials : () => null;
     this.getRuntimeChannel = typeof getRuntimeChannel === 'function' ? getRuntimeChannel : () => 'stable';
+    this.getPaxSttModel = typeof getPaxSttModel === 'function' ? getPaxSttModel : () => '';
     this.getUiLanguage = typeof getUiLanguage === 'function' ? getUiLanguage : () => 'de';
     this.child = null;
     this.status = createTrackerStatus();
@@ -68,6 +69,8 @@ class TrackerProcess extends EventEmitter {
       VFR_MULTITOOL_DESKTOP_AUDIO_PLAYER: '1',
       VFR_MULTITOOL_DESKTOP_NAVIGATION_PLAYER: '1',
       VFR_MULTITOOL_DESKTOP_CONTROL_TOKEN: desktopControlToken,
+      // Immer gesetzt: '' hebt eine per setx gesetzte, nicht mehr gewollte Testeinstellung auf.
+      VFR_MULTITOOL_PAX_STT_MODEL: this.getPaxSttModel() === 'lite' ? 'lite' : '',
       // Start language for EFB and toolbar (tracker display setting ui.language).
       VFR_MULTITOOL_UI_LANGUAGE: this.getUiLanguage() === 'en' ? 'en' : 'de'
     };

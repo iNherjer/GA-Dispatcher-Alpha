@@ -54,6 +54,13 @@
     mic_missing: 'Das gewählte Mikrofon wurde nicht gefunden. Windows-Standardmikrofon wird verwendet.'
   };
   const errorText = code => _dT(ERRORS[code] || 'Frage konnte nicht gestellt werden.');
+  const levelOptions = () => ({ mode: settings && settings.micLevelMode === 'manual' ? 'manual' : 'auto', gainDb: settings ? settings.micGainDb : 0 });
+  const LEVEL_TEXT = {
+    quiet: 'Pegel: sehr leise. Mikrofon in Windows lauter stellen oder näher sprechen.',
+    loud: 'Pegel: zu laut. Verstärkung verringern.',
+    clipped: 'Pegel: am Mikrofon übersteuert. In Windows das Mikrofon leiser stellen.',
+    ok: 'Pegel: gut.'
+  };
   const TEST_TARGETS = {
     pax_eta: 'Wie lange noch?', pax_wellbeing: 'Wohlbefinden', pax_cargo: 'Ladung', pax_weather: 'Wetter',
     pax_flight_mood: 'Wie gefällt dir der Flug?', pax_destination_plans: 'Was hast du am Ziel vor?',
@@ -87,6 +94,11 @@
         item.append(label, remove); list.append(item);
       });
       if (!settings.bindings.length) { const empty = document.createElement('li'); empty.className = 'empty'; empty.textContent = _dT('Noch keine Eingabe belegt.'); list.append(empty); }
+      if (document.activeElement !== $('paxTalkLevelMode')) $('paxTalkLevelMode').value = settings.micLevelMode === 'manual' ? 'manual' : 'auto';
+      $('paxTalkGainRow').hidden = settings.micLevelMode !== 'manual';
+      if (document.activeElement !== $('paxTalkGain')) $('paxTalkGain').value = String(settings.micGainDb || 0);
+      $('paxTalkGainValue').textContent = (settings.micGainDb > 0 ? '+' : '') + (settings.micGainDb || 0) + ' dB';
+      if (document.activeElement !== $('paxTalkSttModel')) $('paxTalkSttModel').value = settings.sttModel === 'lite' ? 'lite' : '';
       const mic = $('paxTalkMic');
       if (document.activeElement !== mic && mic.value !== (settings.micDeviceId || '')) {
         if (settings.micDeviceId && ![...mic.options].some(option => option.value === settings.micDeviceId)) mic.append(new Option(_dT('Gespeichertes Mikrofon'), settings.micDeviceId));
@@ -134,7 +146,8 @@
     stream = context = source = processor = null; openedFor = null; level = 0;
   }
   async function getStream(deviceId) {
-    const base = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    // Ohne Browser-Automatik (startete leise, regelte bis an den Anschlag); gepegelt wird je Aufnahme (levelAudio).
+    const base = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false };
     if (!deviceId) return navigator.mediaDevices.getUserMedia({ audio: base, video: false });
     try { return await navigator.mediaDevices.getUserMedia({ audio: { ...base, deviceId: { exact: deviceId } }, video: false }); }
     catch (error) {
@@ -213,9 +226,11 @@
     clearTimeout(idleTimer); idleTimer = setTimeout(closeMic, MIC_IDLE_MS);
     if (!shot.ready) { message = errorText('mic_not_ready'); render(); return; }
     if (shot.heldMs < MIN_MS || shot.frames < rate * MIN_MS / 1000) { message = errorText('audio_too_short'); render(); return; }
-    const wav = encodeWav(shot.input, rate);
+    const options = levelOptions();
+    const level = window.GAPaxTalkCapture.levelAudio(shot.input, options);
+    const wav = encodeWav(level.output, rate);
     message = '';
-    queue.push({ wav, mic: { waitMs: shot.micWaitMs, cold: shot.cold } });
+    queue.push({ wav, mic: { waitMs: shot.micWaitMs, cold: shot.cold, gainDb: level.gainDb, rawPeakDb: level.rawPeakDb, levelMode: options.mode } });
   }
 
   // Probe abspielen ueber das Standard-Ausgabegeraet (AudioContext, keine Blob-URL wegen CSP).
@@ -235,13 +250,16 @@
     catch (_) { testing = false; stopMeter(); testMessage = errorText('mic_denied'); closeMic(); render(); return; }
     await new Promise(resolve => setTimeout(resolve, TEST_MS));
     const rate = context ? context.sampleRate : 48000;
-    let peak = 0;
-    const input = collect();
-    for (let i = 0; i < input.length; i++) peak = Math.max(peak, Math.abs(input[i]));
+    const raw = collect();
     testing = false; stopMeter();
     clearTimeout(idleTimer); idleTimer = setTimeout(closeMic, MIC_IDLE_MS);
-    if (peak < 0.02) { testMessage = _dT('Fast nichts zu hören. Richtiges Mikrofon gewählt und nicht stummgeschaltet?'); render(); return; }
-    testMessage = _dT('Aufnahme wird abgespielt …'); render();
+    const level = window.GAPaxTalkCapture.levelAudio(raw, levelOptions());
+    // Fast Stille: kein Pegeln, sondern Hinweis aufs Mikrofon.
+    if (level.rawPeakDb < -60) { testMessage = _dT('Fast nichts zu hören. Richtiges Mikrofon gewählt und nicht stummgeschaltet?'); render(); return; }
+    const levelText = _dT(LEVEL_TEXT[level.verdict] || LEVEL_TEXT.ok) + ' (' + level.rawPeakDb + ' dB'
+      + (level.gainDb ? ', ' + (level.gainDb > 0 ? '+' : '') + level.gainDb + ' dB' : '') + ')';
+    const input = level.output;
+    testMessage = levelText + ' ' + _dT('Aufnahme wird abgespielt …'); render();
     await playBack(input, rate).catch(() => {});
     testMessage = _dT('Erkenne …'); render();
     try {
@@ -249,9 +267,9 @@
       if (result && result.ok) {
         const target = result.intent ? _dT(TEST_TARGETS[result.intent] || 'Frage') : _dT('keine passende Frage gerade');
         testMessage = _dT('Verstanden: ') + '„' + result.transcript + '“ → ' + target
-          + (result.preview ? ' ' + _dT('(im Flug; gerade läuft keine Mission)') : '');
-      } else testMessage = (result && result.transcript ? _dT('Verstanden: ') + '„' + result.transcript + '“ – ' : '') + errorText(result && result.error);
-    } catch (_) { testMessage = errorText(''); }
+          + (result.preview ? ' ' + _dT('(im Flug; gerade läuft keine Mission)') : '') + ' · ' + levelText;
+      } else testMessage = (result && result.transcript ? _dT('Verstanden: ') + '„' + result.transcript + '“ – ' : '') + errorText(result && result.error) + ' · ' + levelText;
+    } catch (_) { testMessage = errorText('') + ' · ' + levelText; }
     render();
   }
 
@@ -265,6 +283,10 @@
   }
   $('paxTalkEnabled').onchange = () => save({ enabled: $('paxTalkEnabled').checked });
   $('paxTalkMic').onchange = () => { closeMic(); save({ micDeviceId: $('paxTalkMic').value }); };
+  $('paxTalkLevelMode').onchange = () => save({ micLevelMode: $('paxTalkLevelMode').value === 'manual' ? 'manual' : 'auto' });
+  $('paxTalkGain').oninput = () => { if (settings) { settings.micGainDb = Number($('paxTalkGain').value) || 0; $('paxTalkGainValue').textContent = (settings.micGainDb > 0 ? '+' : '') + settings.micGainDb + ' dB'; } };
+  $('paxTalkGain').onchange = () => save({ micGainDb: Number($('paxTalkGain').value) || 0 });
+  $('paxTalkSttModel').onchange = () => save({ sttModel: $('paxTalkSttModel').value === 'lite' ? 'lite' : '' });
   $('paxTalkMicRefresh').onclick = () => { message = ''; refreshMics(true); };
   $('paxTalkTest').onclick = () => runTest();
   $('paxTalkLearn').onclick = async () => {
