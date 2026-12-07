@@ -27,35 +27,15 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-06 · Missionen erkennen den Flug wieder + Stimme hängt nicht mehr fest (Tracker)
-- **Anlass:** Testerflug 06.12.2026 (v681, Shark, APT EDRY→EDDS): ein TTS-Abruf ohne Antwort
-  hielt einen der zwei Erzeugungsplätze, im Flug blieben alle Pax-Stimmen stumm (je 75 s
-  `boarding_voice_timeout`). Zusätzlich kam `AIRBORNE` nie im Missionszustand an, deshalb
-  zählte die Landung in Stuttgart nicht als Ankunft. **Ursache (Flugschreiber-Lücke
-  20:19–20:47 = genau die Flugzeit):** der Pax-Ausguck (seit v678, f7f1e03c6) las in der
-  SimConnect-Schleife `navigationWarnings`, das nur in `startTracker()` existiert. Der Zweig
-  läuft nur in der Luft → `ReferenceError`, still im Konsolen-„Lesefehler“ verschluckt →
-  **seit v678 Alpha erreicht in der Luft kein Missions-Sample den Missionsprozess** (auch kein
-  Relay-GPS/Crew-Status ab dieser Stelle). Betrifft alle Missionsarten auf Alpha, Stable v666 nicht.
-- **Dateien:** `ga-tracker-client/tracker.js`, `tracker-voice-service.js`,
-  `tracker-gemini-model-router.js`, `tracker-mission-execution-runtime.js` (+ Tests, neu
-  `tracker-simconnect-scope.test.js`).
-- **Inhalt (Flug):** Warnungen über modulweiten Verweis `trackerNavigationWarnings`;
-  `controlAckTypeFor` (gleiche Falle im Fehlerpfad von Missionsbefehlen) auf Modulebene;
-  Lesefehler der Telemetrie zusätzlich als `TRACKER_TELEMETRY_READ_ERROR` ins Debug-Log
-  (1×/min je Fehler); Scope-Test (Babel) verbietet Namen aus `startTracker()` in
-  `connectSimConnect()` und ungebundene Namen in allen Tracker-Node-Dateien. Repo-weiter Scan
-  (07.12.): keine weiteren erreichbaren Fälle (Reste in Kernen sind abgesichert/unerreichbar).
-- **Inhalt (Stimme):** TTS-Versuch je Modell/Stimme max. 40 s (Gemini und OpenAI, beim Hedge Gesamtlimit
-  Verzögerung + 40 s); Texte außerhalb des Intercoms (Boarding, Flug-/Anflugbemerkungen)
-  25 s je Modell, ein stummes Modell rückt wie beim Intercom für die Sitzung nach hinten;
-  kein Auftrag hält einen Platz länger als 150 s (`VOICE_SLOT_RELEASED`); bereits abgebrochene
-  Aufträge in der Warteschlange starten nicht mehr. Neue Logzeilen
-  `MISSION_EXECUTION_TELEMETRY_REJECTED` (abgelehnte Telemetrie-Entscheidung, gedrosselt) und
-  `MISSION_AIRBORNE_MISMATCH` (30 s in der Luft ohne `AIRBORNE`, mit letzter Ablehnung, 1×/min).
-- **Doku beim Release:** Release-Notiz; im Testerhinweis auf die zwei neuen Logzeilen achten.
+(keine)
 
 ## Ausgeliefert
+
+### 2026-12-06 · Missionen erkennen den Flug wieder + Stimme hängt nicht mehr fest – Tracker v684 Alpha
+- Ausgeliefert mit Tracker v684 Alpha (EFB-Assets 68401, Commit `72c835f8e`), Doku `docs/Tracker-v684-Release.md`:
+  Mission-Samples in der Luft (ReferenceError Pax-Ausguck seit v678), `TRACKER_TELEMETRY_READ_ERROR`,
+  Scope-Test, Zeitgrenzen für TTS/Texte und Erzeugungsplätze, `MISSION_EXECUTION_TELEMETRY_REJECTED`,
+  `MISSION_AIRBORNE_MISMATCH`.
 
 ### 2026-12-06 · Desktop: Gemini-Tarif ins Intercom-Menü – Desktop 1.7.8
 - Ausgeliefert mit Desktop 1.7.8 (Commit `f97b57e25`), Doku `docs/Tracker-Desktop-1.7.8-Release.md`.
