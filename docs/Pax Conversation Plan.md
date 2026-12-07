@@ -549,6 +549,64 @@ Intercom-/Menueantwort 10 s je Versuch, Antworttabelle 25 s. Boarding/Geschichte
   erkannt), danach 0 dB (Anschlag). Desktop 1.7.12: eigener Pegel statt Browser-Automatik (automatisch oder von
   Hand), Testschalter im Intercom-Menü statt Umgebungsvariable (`docs/Tracker-Desktop-1.7.12-Release.md`).
 
+## Testprotokoll 2026-12-07 + Tracker v687
+
+Festes Testprotokoll: `docs/Intercom Test Protocol.md` (6 Saetze, Durchgaenge A Flash-Lite fest / B Standard /
+C Qualitaet). Ergebnis mit Desktop 1.7.14 + Tracker v686: Mikrofon sauber (kein Kaltstart, keine Null-Bloecke,
+kein abgeschnittener Anfang). Flash-Lite 2,9–6,9 % Wortfehler („da vor“, „Dann“ statt „Wann“). 3 Flash Preview
+erfand in 3 von 7 Aufnahmen Absaetze aus der Schreibhilfe (Ladung, Sehenswuerdigkeiten, Fliegerwoerter). Fix in
+v687: Laengenpruefung (>25 Zeichen/s Aufnahme → naechstes Modell), Schreibhilfe nur noch Namen, Landschaftssuche
+mit zusammengesetzten Woertern (Kirchturm, Muenster, -turm). Details `docs/Tracker-v687-Release.md`.
+
+## Such-Aktion: der Pax schaut nach (Plan, User 2026-12-07)
+
+**Ziel:** Fragen nach etwas draussen loesen die Kartensuche auch dann aus, wenn die Wortliste
+(`mission-pax-landscape-core.detect`) sie nicht erkennt („Was glitzert da drueben?“, „Kennst du das grosse
+Gebaeude?“). Der Pax ueberbrueckt die Suche hoerbar: „Oh, Moment, ich schau mal …“ – danach „Jaaa, das koennte
+St. Peter sein.“
+
+**Zweigleisig (Entscheidung User 2026-12-07):**
+- **Schneller Weg bleibt:** Erkennt die Wortliste die Frage eindeutig, laeuft wie bisher eine Stufe – Suche vor
+  dem KI-Abruf, eine Antwort mit Kartentreffer. Kein zusaetzlicher Abruf.
+- **KI-Weg fuer den Rest:** Jede andere freie Frage bekommt die erlaubte Aktion `look_outside` (`PAX_ACTIONS`,
+  Schlusszeile `[AKTION: look_outside]`, Mechanik wie `watch_airspace`). Regel im Prompt: nur, wenn der Pilot
+  nach etwas fragt oder auf etwas zeigt, das draussen zu sehen ist; dann ist der gesprochene Text nur ein kurzer
+  Fuellsatz (hoechstens ein paar Woerter, in der Rolle), keine Vermutung.
+
+**Ablauf KI-Weg:**
+1. Stufe 1: normale freie Frage. Enthaelt die Antwort `look_outside`, wird der Fuellsatz gesprochen; parallel
+   startet die Kartensuche. Richtung/Arten leitet ein kleiner Helfer aus dem Satz ab (Richtungswoerter wie in
+   `detect`, sonst „vorne“, Arten generisch `GENERIC_KINDS` + passende Arten), Position/Kurs von jetzt.
+2. Stufe 2: zweiter KI-Abruf mit Landschaftsblock (wie heute `facts.landscape`, Treffer oder „Karte hilft
+   nicht“) und dem Hinweis, dass der Pax gerade „ich schau mal“ gesagt hat – die Antwort setzt dort an
+   („Jaaa, das koennte … sein“). Keine erneute Aktion in Stufe 2.
+3. Verlauf: ein Eintrag je Frage mit beiden Saetzen; der Fuellsatz zaehlt nicht als eigene Antwort.
+
+**Grenzen und Sonderfaelle:**
+- Zeitgrenze Suche wie heute (Overpass ~3 s); ohne Ergebnis → Stufe 2 mit „Karte hilft nicht“ (hoerbar
+  unsichere Vermutung). Stufe 2 nie spaeter als ~8 s nach dem Fuellsatz, sonst kurzer Rueckfallsatz.
+- Neue Intercom-Frage waehrend der Suche: Stufe 2 verwerfen, neue Frage hat Vorrang (kein Nachklappen).
+- Am Boden: Suche erlaubt (vom Platz aus sieht man auch etwas), Lage „am Boden“ steht im Prompt.
+- Kosten: nur bei ausgeloester Aktion ein zweiter Abruf (~gleiche Groesse wie eine freie Frage).
+- Fuellsatz muss schnell kommen: mit Flash-Lite ~1 s, mit 3.8 2–5 s; bei 3.8 ggf. Stufe 1 auf Flash-Lite
+  (offen, nach Messung entscheiden).
+- Logs: `PAX_LANDSCAPE by=ai kinds=… ok=… ms=…`, `PAX_SPEECH … stage=1|2`. Nie Inhalte.
+
+**Ort im Code (Vorschlag):** Aktion + Regel `mission-pax-intent-core.js`; Richtung/Arten-Helfer
+`mission-pax-landscape-core.js`; Ablauf Stufe 1 → Suche → Stufe 2 im Adapter (`tracker-mission-execution-
+adapter.js`, dort wo heute `paxActions`/Landschaft laufen); `passenger-voice.js` bleibt Sprecher, keine
+Zustandsmaschine. Tests: Aktion erkannt/nicht erkannt, Fuellsatz ohne Vermutung, Stufe 2 mit/ohne Treffer,
+neue Frage bricht Stufe 2 ab. Probelauf mit echtem Kontext (je 10 Saetze mit/ohne Landschaftsbezug).
+
+## Weitere Sprach-Aktionen (Ideen, noch zu besprechen)
+
+- POI-/Arbeitsmissionen: Fragen zur laufenden Mission im Arbeitsbereich („Hast du das Objekt schon gesehen?“,
+  „Wie viele Fotos fehlen noch?“) aus den Missionsdaten beantworten.
+- Meldungen des Piloten, die etwas ausloesen („Ich sehe den Unfallort“, „Ladung ist gesichert“) – nur als
+  Bestaetigung an bestehende Missionsbausteine, nie als neue Missionsbefehle.
+- Grundsatz: Aktionen nur aus einer festen Liste je Lage (`PAX_ACTIONS`, Freigabe ueber Runtime-Vertrag),
+  Fachentscheidung in den Core-Dateien, die KI waehlt nur aus.
+
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 
 Ziel: Gespraech jenseits der Absichten, Pax antwortet frei in seiner Rolle

@@ -288,7 +288,29 @@ function transcribePrompt(language, hints = '') {
     : 'Transkribiere diese kurze Aufnahme woertlich auf Deutsch. Ein Pilot spricht im Kleinflugzeug mit seinem Passagier. Gib nur die gesprochenen Worte aus, ohne Anfuehrungszeichen und ohne Kommentar. Ist nichts Verstaendliches zu hoeren, gib nichts aus.';
 }
 function cleanTranscript(value) {
-  return String(value || '').replace(/[\u0000-\u001f]+/g, ' ').replace(/^["'„“”\s]+|["'„“”\s]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  return String(value || '').replace(/[\u0000-\u001f]+/g, ' ').replace(/^["'„“”\s]+|["'„“”\s]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, TRANSCRIPT_MAX_CHARS);
+}
+// Laengenpruefung (Testflug 07.12.2026): Preview schrieb nach dem echten Satz Text aus dem Flugkontext weiter
+// (104-180 Zeichen je Sekunde Aufnahme, echte Sprache hoechstens 15). Zu viel Text fuer die Aufnahmedauer gilt
+// als erfunden: verwerfen und das naechste Modell fragen. Gemessen wird das Tempo, nicht die Laenge, damit
+// auch 15 s Dauerreden durchgeht.
+const TRANSCRIPT_MAX_CHARS = 450;
+const TRANSCRIPT_MAX_CHARS_PER_SECOND = 25;
+const TRANSCRIPT_MIN_ALLOWED_CHARS = 40;
+function wavSeconds(audio) {
+  const bytes = Buffer.isBuffer(audio) ? audio : Buffer.from(audio || []);
+  if (bytes.length <= 44) return 0;
+  const riff = bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE';
+  const rate = riff ? bytes.readUInt32LE(24) : 16000;
+  const channels = riff ? bytes.readUInt16LE(22) : 1;
+  const bits = riff ? bytes.readUInt16LE(34) : 16;
+  const perSecond = rate * channels * bits / 8;
+  return perSecond > 0 ? (bytes.length - 44) / perSecond : 0;
+}
+function plausibleTranscript(text, audio) {
+  const seconds = wavSeconds(audio);
+  if (!seconds) return true;
+  return String(text || '').length <= Math.max(TRANSCRIPT_MIN_ALLOWED_CHARS, TRANSCRIPT_MAX_CHARS_PER_SECOND * seconds);
 }
 // Ein Versuch mit hartem Zeitlimit: bricht die Anfrage ab und wartet auch dann nicht laenger,
 // wenn fetch das Abbruchsignal nicht beachtet. Ergebnis: Antwort oder { timedOut: true }.
@@ -328,6 +350,10 @@ async function transcribeOpenAi({ apiKey, audio, language, hints = '', fetchRemo
         return { text: cleanTranscript(data?.text), model };
       });
       if (result?.timedOut) status = 'timeout';
+      if (result && !result.timedOut && !plausibleTranscript(result.text, audio)) {
+        log(`PAX_STT model=${model} status=implausible chars=${result.text.length} audioMs=${Math.round(wavSeconds(audio) * 1000)} ms=${now() - attemptAt}`);
+        continue;
+      }
       log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`);
       if (result && !result.timedOut) return result;
     } catch (_) { log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`); }
@@ -364,6 +390,11 @@ async function transcribeGemini({ apiKey, audio, language, hints = '', models = 
         return { text: cleanTranscript(Array.isArray(parts) ? parts.filter(part => !part?.thought).map(part => part?.text || '').join(' ') : ''), model };
       });
       if (result?.timedOut) status = 'timeout';
+      if (result && !result.timedOut && !plausibleTranscript(result.text, audio)) {
+        // Kein Modellwechsel fuer den Rest des Fluges: nur diese Antwort verwerfen, naechstes Modell fragen.
+        log(`PAX_STT model=${model} status=implausible chars=${result.text.length} audioMs=${Math.round(wavSeconds(audio) * 1000)} ms=${now() - attemptAt}`);
+        continue;
+      }
       report(model, status, now() - attemptAt);
       if (result && !result.timedOut) return result;
     } catch (_) { report(model, status, now() - attemptAt); }

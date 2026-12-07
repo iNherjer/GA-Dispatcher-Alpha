@@ -51,9 +51,12 @@ const KINDS = Object.freeze({
     filters: ['node[place~"^(city|town|village)$"][name]'], label: 'Ort' },
   castle: { words: /\b(burg|schloss|ruine|festung|castle|palace|ruin)\b/i,
     filters: ['nwr[historic~"^(castle|ruins|fort|palace)$"][name]', 'nwr[castle_type][name]'], label: 'Burg/Schloss' },
-  church: { words: /\b(kirche|kloster|dom|kapelle|church|monastery|cathedral|chapel)\b/i,
+  // Zusammengesetzte Woerter (Testflug 07.12.2026: „Kirchturm“ loeste keine Suche aus): Kirchturm, Kirchtuerme,
+  // Klosterkirche, Muenster, Kathedrale. „Kirch-“ nur mit Turm, damit Ortsnamen wie Kirchheim kein Kirchen-Treffer werden.
+  church: { words: /\b(\p{L}*kirche[n]?|kirchturm\p{L}*|kircht(ü|ue)rme?n?|kloster\p{L}*|dom|kapelle[n]?|m(ü|ue)nster|kathedrale[n]?|church\p{L}*|monastery|cathedral|chapel)\b/iu,
     filters: ['nwr[amenity=place_of_worship][name]', 'nwr[building~"^(church|cathedral|chapel)$"][name]'], label: 'Kirche' },
-  tower: { words: /\b(turm|sendemast|mast|windrad|windpark|tower|mast|wind ?turbine)\b/i,
+  // auch zusammengesetzt: Fernsehturm, Wasserturm, Aussichtsturm (Kirchturm zusaetzlich als Kirche).
+  tower: { words: /\b(\p{L}*turm|\p{L}*t(ü|ue)rme|sendemast|mast|windrad|windr(ä|ae)der|windpark|tower|wind ?turbine)\b/iu,
     filters: ['nwr[man_made~"^(tower|mast|communications_tower)$"][name]', 'nwr[power=generator]["generator:source"=wind][name]'], label: 'Turm/Mast' },
   mountain: { words: /\b(berg|h(ü|ue)gel|gipfel|kuppe|mountain|hill|peak)\b/i,
     filters: ['node[natural=peak][name]'], label: 'Berg' },

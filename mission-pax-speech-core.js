@@ -60,28 +60,26 @@ function match(transcript, view = {}) {
 // bekommt nur eine Wortliste aus dem Flug - Name des Pax, Plaetze, Ladung, Orte und Fliegerwoerter.
 // Bewusst keine ganzen Saetze (Anlass, letzter Pax-Satz): Damit erfand 3 Flash Preview im Vergleich
 // ganze Funksprueche und Absaetze aus den Flugdaten (analysis/intercom-model-compare-20261207).
-// voice: Voice-Kontext der Mission (passenger, departure, dest, cargo).
+// Testflug 07.12.2026 (Testprotokoll): Auch die Wortliste war zu viel - 3 Flash Preview dichtete aus Ladung
+// („Rucksack mit warmer Kleidung“), Sehenswuerdigkeiten, Konzerttitel und Fliegerwoertern (Tower, Headset,
+// Intercom) ganze Absaetze weiter. Darum nur noch das Noetigste: Name des Pax, Start, Ziel, Zielort -
+// einzelne Namen, keine Wortgruppen. Sicherheitsnetz: Laengenpruefung in tracker-voice-service.js.
+// voice: Voice-Kontext der Mission (passenger, departure, dest).
 const HINT_GENERIC = /^(wichtige fracht|startplatz|zielflugplatz|frachtkontakt am ziel|0 pax|am geplanten empfangspunkt)$/i;
-const HINT_AVIATION = Object.freeze({
-  de: ['Tower', 'Funk', 'Verkehr', 'Piste', 'Platzrunde', 'Endanflug', 'Querwind', 'Headset', 'Intercom'],
-  en: ['tower', 'traffic', 'runway', 'final', 'circuit', 'crosswind', 'headset', 'intercom']
-});
-function hintWord(value, max = 60) {
-  // Lange Titel nur bis zum Gedankenstrich („Oh, ihr Chöre - Ein Chorkonzert …“ -> „Oh, ihr Chöre“).
+const HINT_MAX_WORDS = 3;
+function hintWord(value, max = 40) {
   const text = String(value == null ? '' : value).replace(/\s+/g, ' ').split(/\s[-–]\s/)[0].trim();
-  return text.length <= max ? text : '';
+  return text.length <= max && text.split(' ').length <= HINT_MAX_WORDS ? text : '';
 }
 function transcriptionHints(voice = {}, language = 'de') {
   const en = language === 'en';
   const v = voice && typeof voice === 'object' ? voice : {};
   const pax = v.passenger && typeof v.passenger === 'object' ? v.passenger : {};
-  const facts = Array.isArray(pax.knowledgeContext?.facts) ? pax.knowledgeContext.facts : [];
-  const target = hintWord(pax.targetName).replace(/\s+(airport|flugplatz|airfield|aerodrome)$/i, '');
-  const words = [pax.name, pax.start || v.departure?.icao, pax.dest || v.dest, target,
-    pax.privateOuting?.cargoVisual?.sourceLabel, v.cargo?.cargoText, ...facts.slice(0, 3).map(fact => fact?.name)]
+  const target = String(pax.targetName || '').replace(/\s+(airport|flugplatz|airfield|aerodrome)$/i, '');
+  const words = [pax.name, pax.start || v.departure?.icao, pax.dest || v.dest, target]
     .map(item => hintWord(item)).filter(item => item && !HINT_GENERIC.test(item));
-  const list = [...new Set(words.concat(HINT_AVIATION[en ? 'en' : 'de']))];
-  return `${en ? 'Words that may occur' : 'Woerter, die vorkommen koennen'}: ${list.join(', ')}`;
+  const list = [...new Set(words)];
+  return list.length ? `${en ? 'Names that may occur' : 'Namen, die vorkommen koennen'}: ${list.join(', ')}` : '';
 }
 
 module.exports = { RULES, MAX_CATALOG_WORDS, clean, match, transcriptionHints };

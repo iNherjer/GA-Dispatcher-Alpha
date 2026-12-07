@@ -228,14 +228,15 @@ test('desktop switches the Gemini plan live, only with its control token',async 
  assert.deepEqual(plans,['free']);
 });
 
-test('recognition gets a word list of the flight, never whole sentences (07.12.2026)',async()=>{
+test('recognition gets only the names it needs, never cargo, sights or aviation words (07.12.2026)',async()=>{
  const voice={passenger:{name:'Sophie',role:'Partnerin',start:'EDTW',dest:'EDTF',targetName:'Freiburg i. Br. Airport',
   missionTitle:'Vorweihnachtlicher Flug zum Mitsing-Konzert in Freiburg',privateOuting:{cargoVisual:{sourceLabel:'Rucksack mit warmer Kleidung'}},
   knowledgeContext:{facts:[{name:'Oh, ihr Chöre - Ein Chorkonzert zum Mitmachen'},{name:'Schlachtenkreuz'}]}},cargo:{cargoText:'wichtige Fracht'}};
  const hints=speechCore.transcriptionHints(voice,'de');
- assert.equal(hints,'Woerter, die vorkommen koennen: Sophie, EDTW, EDTF, Freiburg i. Br., Rucksack mit warmer Kleidung, Oh, ihr Chöre, Schlachtenkreuz, Tower, Funk, Verkehr, Piste, Platzrunde, Endanflug, Querwind, Headset, Intercom');
- assert.doesNotMatch(hints,/Mitsing|wichtige Fracht/,'no sentences, no generic placeholders');
- assert.match(speechCore.transcriptionHints({},'en'),/^Words that may occur: tower,/,'without a mission only the aviation words');
+ assert.equal(hints,'Namen, die vorkommen koennen: Sophie, EDTW, EDTF, Freiburg i. Br.');
+ // Testflug 07.12.2026: daraus dichtete Preview weiter.
+ assert.doesNotMatch(hints,/Mitsing|wichtige Fracht|Rucksack|Chöre|Schlachtenkreuz|Tower|Headset|Intercom/);
+ assert.equal(speechCore.transcriptionHints({},'en'),'','without a mission no hints at all');
  // the hints reach the recognition, also when they come late or fail
  const seen=[];
  const make=getTranscriptionHints=>createPaxSpeech({voiceService:{transcribe:async input=>{seen.push(input.hints);return {ok:true,text:'Wie geht es dir?'};}},
@@ -272,4 +273,23 @@ test('the log shows how the recording looked: length, lead-in, level, microphone
  await speech.handle(wav(1000));
  assert.match(logs[1],/ audioMs=1000 leadMs=- peakDb=-96$/,'silence: no lead-in, lowest level, no desktop values');
  assert.doesNotMatch(logs.join('\n'),/Wie geht/);
+});
+
+test('a transcription far too long for the recording is discarded and the next model asked (Testflug 07.12.2026)',async()=>{
+ const calls=[],logs=[];
+ const invented='Siehst du da vorne links den Kirchturm? Das ist das Freiburger Muenster. Wir fliegen jetzt direkt ueber die Universitaet, Sophie, hast du deinen Rucksack mit warmer Kleidung dabei? Es koennte spaeter kuehler werden.';
+ const service=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,log:line=>logs.push(line),
+  fetchRemote:async(url)=>{const model=url.match(/models\/([^:]+):/)[1];calls.push(model);
+   const text=model==='gemini-3-flash-preview'?invented:'Siehst du da vorne links den Kirchturm?';
+   return {ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text}]}}]})};}});
+ const result=await service.transcribe({audio:wav(2800),language:'de'});
+ assert.equal(result.text,'Siehst du da vorne links den Kirchturm?');
+ assert.deepEqual(calls,['gemini-3-flash-preview','gemini-3.5-flash-lite']);
+ assert.ok(logs.some(line=>/^PAX_STT model=gemini-3-flash-preview status=implausible chars=\d+ audioMs=2800 ms=\d+$/.test(line)));
+ assert.ok(!logs.some(line=>line.startsWith('VOICE_MODEL_FALLBACK')),'one invented answer does not switch the model for the flight');
+ // 15 s Dauerreden (~16 Zeichen/s) bleibt erlaubt.
+ const long='Also wir fliegen jetzt erst mal ueber den Schwarzwald, dann am Feldberg vorbei, und wenn das Wetter haelt, sehen wir bald den Rhein und dahinter die Vogesen, das wird richtig schoen heute, und danach gehen wir noch ins Konzert und essen vorher etwas Warmes.';
+ const ok=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,
+  fetchRemote:async()=>({ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text:long}]}}]})})});
+ assert.equal((await ok.transcribe({audio:wav(15000),language:'de'})).text,long);
 });

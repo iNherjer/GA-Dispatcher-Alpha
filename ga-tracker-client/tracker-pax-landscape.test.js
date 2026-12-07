@@ -140,3 +140,13 @@ test('below: over a large lake the lake counts, a town counts up to 5 km from it
  assert.match(core.buildQuery(49,8.4,{direction:'below',kinds:['place','road']}),/around:5000/);
  assert.match(core.buildQuery(49,8.4,{direction:'below',kinds:['road']}),/around:1800/);
 });
+
+test('compound words trigger the landscape search, place names do not (Testflug 07.12.2026)',()=>{
+ const core=require('../mission-pax-landscape-core.js');
+ assert.deepEqual(core.detect('Siehst du da vorne links den Kirchturm?'),{direction:'left',kinds:['church','tower']});
+ assert.deepEqual(core.detect('Ist das da vorne das Freiburger Münster?').kinds,['church']);
+ assert.deepEqual(core.detect('Was ist das für ein Fernsehturm rechts?').kinds,['tower']);
+ assert.deepEqual(core.detect('Siehst du die Klosterkirche?').kinds,['church']);
+ assert.equal(core.detect('Sind wir schon über Kirchheim?'),null);
+ assert.equal(core.detect('Wann sollten wir ungefähr da sein?'),null);
+});

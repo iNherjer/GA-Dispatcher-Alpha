@@ -27,7 +27,9 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-(keine)
+### 2026-12-07 · Intercom: keine erfundenen Erkennungstexte, Schreibhilfe nur Namen, Kirchturm-Suche – Tracker v687 Alpha
+- Längenprüfung (>25 Zeichen/s Aufnahme → nächstes Modell), Schreibhilfe nur Pax-Name/Start/Ziel/Zielort,
+  Landschaftssuche mit zusammengesetzten Wörtern. Doku `docs/Tracker-v687-Release.md`. Build nur nach OK.
 
 ## Ausgeliefert
 
