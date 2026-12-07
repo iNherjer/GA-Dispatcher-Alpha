@@ -23,9 +23,13 @@ Nur Tracker; Desktop 1.7.14 bleibt.
   Hinschau-Fragen 36/36 erkannt, Rucksack/Pläne/Ankunftszeit 0/36 Fehlauslöser; „Links vom Weihnachtsmarkt steht
   übrigens die Kirche …“ mit Lite 3/6 hingeschaut (harmlos), mit 3.8 0/6.
 - Verworfene Erkennungstexte (Längenprüfung v687) werden nie zur Frage und lösen damit auch keine Suche aus.
-- EFB-Assets 68801 (nur Revision), Web v2638. Details: `docs/Pax Conversation Plan.md`, „Umsetzung Tracker v688“.
+- EFB-Assets 68801 (nur Revision), Web v2638/v2639. Details: `docs/Pax Conversation Plan.md`, „Umsetzung Tracker v688“.
 
 ## Artefakt
 
-- Noch nicht gebaut (wartet auf Freigabe).
-- Tracker-Tests 1748 bestanden, 0 fehlgeschlagen.
+- `VFR-Multitool-Tracker.exe` aus Commit `a101de187` (Tag `v688`), PE32+ x86-64, 177384685 Bytes,
+  SHA-256 `a1de91b0599c849b0eb603fa9abed1113a44fe75f12f1256a9ce0d6e592fed3f`. Im Binary: v688, Assets 68801,
+  Umgebungsspeicher, Kachel-Decoder, `look_outside`, `paxTextReady`, Wartesperre ohne Audio. Gebaut mit
+  `--no-bytecode --public`.
+- Tracker-Tests 1748 bestanden, 2 übersprungen. Öffentlicher Download bytegenau geprüft, Alpha-Kanal aktiv
+  (Web v2639). Im MSFS/EFB noch nicht geprüft.

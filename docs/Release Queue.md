@@ -31,6 +31,11 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-07 · Intercom: der Pax schaut nach (Such-Aktion über die KI), Umgebungsspeicher statt Overpass – Tracker v688 Alpha
+- KI entscheidet über `look_outside`, Füllsatz, zweite Antwort mit Kartentreffern schon ab fertigem Füllsatz-Text,
+  OpenFreeMap-Vektorkacheln im Hintergrund. Doku `docs/Tracker-v688-Release.md`.
+- Ausgeliefert: Tracker v688 Alpha (07.12.2026), Web v2639.
+
 ### 2026-12-07 · Intercom: keine erfundenen Erkennungstexte, Schreibhilfe nur Namen, Kirchturm-Suche – Tracker v687 Alpha
 - Längenprüfung (>25 Zeichen/s Aufnahme → nächstes Modell), Schreibhilfe nur Pax-Name/Start/Ziel/Zielort,
   Landschaftssuche mit zusammengesetzten Wörtern. Doku `docs/Tracker-v687-Release.md`.

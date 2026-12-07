@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "publishedAt": "2026-12-07T12:56:10.000Z",
-  "version": "v687",
-  "versionCode": 687,
-  "releaseTag": "v687",
+  "publishedAt": "2026-12-07T14:15:04.000Z",
+  "version": "v688",
+  "versionCode": 688,
+  "releaseTag": "v688",
   "asset": {
     "name": "VFR-Multitool-Tracker.exe",
-    "url": "https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/v687/VFR-Multitool-Tracker.exe",
-    "size": 177353717,
-    "sha256": "185d2246fd75984a8617a681b1a906313db2e417bdccb2d5a38f1be3c66ab34d"
+    "url": "https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/v688/VFR-Multitool-Tracker.exe",
+    "size": 177384685,
+    "sha256": "a1de91b0599c849b0eb603fa9abed1113a44fe75f12f1256a9ce0d6e592fed3f"
   }
 }
