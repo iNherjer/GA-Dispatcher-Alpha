@@ -127,6 +127,11 @@ async function createTrackerMissionProcess(options) {
   const runtime = {
     enabled: options.enabled, executionAuthority: options.enabled ? 'tracker' : 'web',
     publicState: () => ({ ...clone(state.runtime), ...(state.runtime?.startReadiness ? { startReadiness: projectStartReadiness({}, state.runtime.startReadiness).startReadiness } : {}), simulatorAttached: !disconnected && Boolean(simulator) && state.runtime?.simulatorAttached === true, processId: initialized.pid, processAvailable: !disconnected, telemetry: { inFlight: Number(telemetrySending), pending: Number(Boolean(pendingSample)), motionPending: pendingMotion.length, coalesced, motionOverflow } }),
+    paxTextReady(info) {
+      if (disconnected) return { ok: false, status: 'disconnected' };
+      background(ipc.request('paxTextReady', info));
+      return { ok: true, status: 'sent' };
+    },
     async executeIntent(request) {
       const started = Date.now();
       try { return await ipc.request('intent', request, context()); }

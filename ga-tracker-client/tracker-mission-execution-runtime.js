@@ -48,6 +48,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       detachSimulator: () => false,
       flush: () => ({ ok: true, status: 'ignored', sideEffect: false }),
       observeTelemetry: () => ({ ok: false, status: 'blocked', error: 'mission_execution_runtime_disabled', sideEffect: false }),
+      paxTextReady: () => ({ ok: false, status: 'ignored' }),
       observeStartReadiness: () => null,
       publicState: () => ({ enabled: false, executionAuthority: 'web', simulatorAttached: false })
     });
@@ -60,6 +61,8 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     log,
     ...(typeof options.landscapeLookup === 'function' ? { landscapeLookup: options.landscapeLookup } : {}),
     ...(options.surroundings ? { surroundings: options.surroundings } : {}),
+    // Such-Aktion (v688): zweite Antwort sofort abarbeiten, nicht erst beim naechsten Telemetrie-Takt.
+    onPaxSpeechQueued: () => { if (effectRunner) effectRunner.drain().catch(error => log(`MISSION_PAX_LOOK_ERROR error=${error?.message || error}`)); },
     now: options.now,
     random: options.random,
     syncInitialPayload: options.syncInitialPayload === true,
@@ -292,7 +295,8 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const backgroundVoice = handler => request => {
     const id = request.effect.effectId;
     if (!voiceOperations.has(id)) {
-      const operation = voiceLane.then(() => {
+      const parallel = Boolean(request.effect?.payload?.afterEffectId);
+      const operation = (parallel ? Promise.resolve() : voiceLane).then(() => {
         const run=authorityManager.getActiveRun();
         if(run?.runId!==request.runId||run?.missionId!==request.missionId)return {ok:true,status:'completed'};
         return handler(request);
@@ -300,7 +304,8 @@ function createTrackerMissionExecutionRuntime(options = {}) {
         ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', status: 'warning',
           kind: request.effect.type.replace('voice.', ''), playback: 'failed', error: error?.message || 'voice_effect_failed' }
       }));
-      voiceLane = operation.then(() => undefined, () => undefined);
+      voiceLane = parallel ? Promise.all([voiceLane, operation]).then(() => undefined, () => undefined)
+        : operation.then(() => undefined, () => undefined);
       voiceOperations.set(id, operation);
       operation.then(async result => {
         const current = authorityManager.getExecutionSnapshot?.();
@@ -1182,6 +1187,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       const recorder = adapter.flushRuntimeContext();
       return !task.ok ? task : !recorder.ok ? recorder : task;
     },
+    paxTextReady: info => adapter.paxTextReady(info),
     observeMotionTelemetry: sample => {
       motionInputConnected = true;
       if (interruption.record() || clockNow() < motionGraceUntil) return;

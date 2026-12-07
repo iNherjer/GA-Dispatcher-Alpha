@@ -970,6 +970,10 @@ function createTrackerVoiceService(options = {}) {
       // Spoken text in the log (shortened), so passenger remarks can be checked against
       // SIM_WEATHER lines of the same minute (diagnostics, 26.11.2026).
       if (record.text) log(`VOICE_TEXT effectId=${record.effectId} kind=${request.kind || '-'} chars=${String(record.text).length} text="${String(record.text).replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, 300)}"`);
+      // Such-Aktion (v688): Text steht, Sprachausgabe folgt - die Mission darf schon weiterarbeiten.
+      if (typeof request.onTextReady === 'function' && record.text) {
+        try { request.onTextReady({ text: record.text, actions: Array.isArray(record.paxActions) ? record.paxActions.slice() : [] }); } catch (_) {}
+      }
       if (request.kind === 'poi' && typeof request.confirmTextReady === 'function') {
         // The mission owns this durable text checkpoint, before any audio work.
         // A failed commit retains the exact generated text for a later retry.
@@ -1100,6 +1104,7 @@ function createTrackerVoiceService(options = {}) {
     };
     // Process-local authority hooks and already committed recovery text do not
     // alter the immutable prompt fingerprint. Only the POI dispatcher uses them.
+    if (typeof rawRequest.onTextReady === 'function') request.onTextReady = rawRequest.onTextReady;
     if (request.kind === 'poi' && typeof rawRequest.confirmTextReady === 'function') {
       request.confirmTextReady = rawRequest.confirmTextReady;
       request.resolvedText = String(rawRequest.resolvedText || '').trim().slice(0, 4000);

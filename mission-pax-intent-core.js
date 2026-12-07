@@ -287,7 +287,7 @@ LAGE (nur diese Fakten gelten, alles andere ist dir unbekannt):
 ${situation(context, facts, state)}${landscapeBlock}${poolBlock}
 
 ${insult ? 'Der Pilot hat gerade etwas Beleidigendes zu dir gesagt (der Wortlaut wird nicht wiedergegeben). Reagiere knapp in deiner Rolle, gekraenkt oder irritiert, ohne zu belehren und ohne zurueckzubeleidigen.'
-  : lookFiller ? `Der Pilot hat dich gefragt: „${question}“\nDu hast eben geantwortet: „${lookFiller}“ und schaust jetzt hinaus. Sag jetzt, was du siehst, und knuepf direkt an deinen Satz an (nicht noch einmal „Moment“ oder „ich schau mal“).`
+  : lookFiller ? `Der Pilot hat dich gefragt: „${question}“\nDu hast eben geantwortet: „${lookFiller}“ und schaust jetzt hinaus. Sag jetzt, was du siehst, und knuepf direkt an deinen Satz an (nicht noch einmal „Moment“ oder „ich schau mal“). Sprich, als saehst du es selbst aus dem Fenster: erwaehne keine Karte, kein Navi und keine Daten.`
   : `Der Pilot sagt zu dir: „${question}“${spoken ? `\n${SPOKEN_HINT}` : ''}`}
 
 Antworte als diese Figur, natuerlich und kurz (oft reicht ein Satz, hoechstens 2). Geh zuerst auf das ein, was der Pilot sagt; deine Rolle und Persoenlichkeit praegen den Ton. Dein Anliegen darf ab und zu anklingen, wenn es zur Aeusserung passt.${hasTalk ? ' Knuepf an das bisherige Gespraech an, bleib bei dem, was du schon gesagt hast, und wiederhol dich nicht.' : ''}

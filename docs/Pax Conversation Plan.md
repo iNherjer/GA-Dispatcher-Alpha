@@ -640,8 +640,15 @@ Abweichungen vom Plan oben, nach Bau und Probe:
   Frage mit Position sofort im Speicher (ohne Netz, falls das Areal steht), die KI entscheidet, ob sie genutzt
   wird. Ohne Speicher (Altpfad) erst nach `look_outside`. `detect` steuert keinen Prompt mehr.
 - `requestFor(text)` (landscape-core): Richtung/Uhrzeit und genannte Arten aus dem Satz, sonst alle Arten.
-- Stufe 2 startet, wenn die Fuellsatz-Zeile im Gespraechsverlauf steht (nach dem Abspielen), Schluessel
-  `${runId}:look:${effectId}`. Verworfen bei neuerer Frage (Fragezaehler, auch Abwehr-Antworten) oder wenn die
+- Stufe 2 startet, sobald der Fuellsatz-Text fertig ist (User 07.12.2026: nicht erst nach dem Abspielen):
+  Die Stimme meldet Text + Aktionen (`onTextReady` im Voice-Service → `onPaxTextReady` → Missions-Worker
+  `paxTextReady` → Adapter), Suche + Text + Sprachausgabe der zweiten Antwort laufen waehrend der Fuellsatz
+  erzeugt und gesprochen wird. Abgespielt wird sie erst nach dem Fuellsatz (`afterEffectId`, Boarding-Voice wartet
+  auf dessen Ende); sie wartet nicht in der Sprachspur hinter dem Fuellsatz, spaetere Ansagen warten auf beide.
+  Rueckfall, falls die Meldung fehlt: Start aus der Gespraechszeile nach dem Abspielen; jede Frage hoechstens
+  einmal (`from=text|played` im Log). Schluessel `${runId}:look:${effectId}`. Gemessen 07.12. (Lite, echte
+  Abrufe): Pause zwischen Fuellsatz-Ende und zweiter Antwort 0–2,7 s statt 4,0–6,3 s.
+- Stufe 2 spricht, als saehe der Pax es selbst (Probe: ohne Regel sagte er „laut Karte“). Verworfen bei neuerer Frage (Fragezaehler, auch Abwehr-Antworten) oder wenn die
   Frage aelter als 30 s ist. Log `PAX_LANDSCAPE by=ai dir= kinds= status= hits= ms=` bzw. `status=dropped reason=`.
 - Prompt-Regel (geschaerft nach Probe): nur bei einer Frage nach etwas jetzt Sichtbarem oder der Bitte, jetzt
   hinauszuschauen; Erzaehlungen, Plaene, Kabine/Gepaeck ohne Aktion.
@@ -652,12 +659,12 @@ Abweichungen vom Plan oben, nach Bau und Probe:
   Gluemerhoehe sein.“). Lite je Stufe ~0,5–0,6 s.
 - Verworfene Erkennungstexte (Laengenpruefung v687) ergeben leeren Text → `nothing_heard`, nie eine Frage.
 
-**Spaeter:**
-- Stufe 2 schon starten, wenn der Fuellsatz-Text fertig ist statt nach dem Abspielen (spart ~TTS-Zeit; braucht
-  Rueckmeldung ueber Prozessgrenze).
-- Orientierung am Platz aus demselben Speicher: Ebene `aeroway` (Rollwege mit `ref`, Vorfeld-Flaechen, Pisten)
-  → „Wir sind auf Rollweg A“ (Taxi-Hinweise, Pax-Fragen am Boden).
-- Andere Nutzer des Speichers: Pax-Ausguck „schau mal, die Burg“, Ueberflug-Hinweise.
+**Liste fuer nachher (User 07.12.2026, nach v688 abarbeiten):**
+1. Taxiway-Orientierung am Platz aus demselben Speicher: Ebene `aeroway` (Rollwege mit `ref`, Vorfeld-Flaechen,
+   Pisten) → „Wir sind auf Rollweg A“ (Taxi-Hinweise, Pax-Fragen am Boden).
+2. Kacheln/Umgebungsspeicher fuer andere Funktionen, die im Flug heute Overpass nutzen (pruefen, welche).
+3. Pax-Ausrufe bei tollen Sachen am Boden: der Pax meldet sich von selbst („schau mal, die Burg!“), aus dem
+   Speicher, sparsam getaktet.
 
 ## Weitere Sprach-Aktionen (Ideen, noch zu besprechen)
 

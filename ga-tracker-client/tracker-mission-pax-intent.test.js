@@ -138,5 +138,6 @@ test('look_outside (v688): offered action text, split from the answer, second an
  assert.equal(second.paxActions,undefined);
  assert.match(second.prompt,/Du hast eben geantwortet: „Moment, ich schau mal\.“/);
  assert.match(second.prompt,/KARTE: vorne, ca\. 1 NM: Muenster/);
+ assert.match(second.prompt,/erwaehne keine Karte/);
  assert.doesNotMatch(second.prompt,/Gesprochen und per Spracherkennung/);
 });

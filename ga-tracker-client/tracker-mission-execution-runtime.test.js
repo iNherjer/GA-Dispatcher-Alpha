@@ -1694,6 +1694,57 @@ test('look_outside (v688): a newer question drops the pending second answer', as
   runtime.detachSimulator();
 });
 
+test('look_outside (v688): second answer starts while the filler still plays and comes once', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [], played = [];
+  let runtime = null, releaseFiller = null;
+  runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
+    landscapeLookup: async () => ({ status: 'ok', features: [{ kind: 'water', label: 'Fluss', name: 'Dreisam', distanceNm: 0.2, side: 'unter uns' }] }),
+    playBoardingVoice: async request => { const payload = request.effect.payload;
+      if (payload.action === 'pax_free_question') played.push({ id: request.effect.effectId, after: payload.afterEffectId || null });
+      const look = (payload.paxActions || []).includes('look_outside');
+      if (look) {
+        // Stimme meldet den fertigen Text, dann "spielt" der Fuellsatz, bis der Test ihn freigibt.
+        runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: 'Moment, ich schau mal.', actions: ['look_outside'] });
+        await new Promise(resolve => { releaseFiller = resolve; });
+      }
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
+        text: look ? 'Moment, ich schau mal.' : payload.afterEffectId ? 'Muesste die Dreisam sein.' : 'Ok.', status: 'ok', playback: 'completed', ...(look ? { paxActions: ['look_outside'] } : {}) } }; } });
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `early-${++seq}`, intent })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  const tick = offset => runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, hdg: 0, onGround: false, altFt: 3000, gsKts: 90, aglFt: 2000,
+    gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 30 });
+  tick(100000);
+  for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.paxFreeQuestion; i++) await new Promise(resolve => setImmediate(resolve));
+  const run = manager.getActiveRun();
+  assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: 'early-q',
+    intent: 'pax_free_question', payload: { text: 'Was ist das für ein Fluss unter uns?' } })).ok, true);
+  // Ohne Telemetrie-Takt: die zweite Antwort laeuft schon, waehrend der Fuellsatz noch spielt.
+  for (let i = 0; i < 40 && played.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 2));
+  assert.equal(played.length, 2, JSON.stringify(played) + logs.filter(l => /PAX_/.test(l)).join('\n'));
+  assert.equal(played[1].after, played[0].id);
+  assert.ok(logs.some(line => /PAX_LANDSCAPE by=ai from=text .*status=ok hits=1/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
+  releaseFiller();
+  for (let i = 0; i < 10; i++) { tick(101000 + i * 1000); await new Promise(resolve => setTimeout(resolve, 2)); }
+  assert.equal(played.length, 2, 'the played filler row does not trigger a second search');
+  const talk = manager.getExecutionSnapshot().state.voice.paxConversation;
+  assert.ok(talk.some(row => row.answer === 'Muesste die Dreisam sein.'));
+  runtime.detachSimulator();
+});
+
 test('accepted reset survives revision advance during simulator cleanup', async t => {
   const manager = committedManager(t);
   const run = manager.getActiveRun();

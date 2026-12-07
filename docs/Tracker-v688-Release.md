@@ -7,7 +7,10 @@ Nur Tracker; Desktop 1.7.14 bleibt.
   raus“), die Karte liefert die Treffer und eine zweite Antwort nennt sie („Müsste die Dreisam sein“). Die Wortliste
   löst keine Suche mehr aus – Fehlauslöser wie „Schau mal nach dem Rucksack, nicht dass der nach vorne rutscht“ oder
   „Nachher auf dem Weihnachtsmarkt will ich den Kirchturm anschauen“ entfallen. Eine neuere Frage verwirft die
-  zweite Antwort. Log `PAX_LANDSCAPE by=ai …`.
+  zweite Antwort. Log `PAX_LANDSCAPE by=ai from=text|played …`.
+- **Zweite Antwort ohne lange Pause:** Sie wird schon erzeugt, sobald der Füllsatz-Text steht, und spielt direkt
+  nach dem Füllsatz (nie davor, nie doppelt). Gemessen mit echten Abrufen: Pause nach dem Füllsatz 0–2,7 s statt
+  4,0–6,3 s. Der Pax spricht dabei, als sähe er es selbst (keine „laut Karte“-Sätze).
 - **Umgebungsspeicher statt Overpass** (`tracker-surroundings.js`, `tracker-vector-tile.js`): Overpass war im Feld
   nie erfolgreich (Zeitüberschreitung/502). Jetzt OpenFreeMap-Vektorkacheln (dieselbe Quelle wie „VFR Vektor
   (OSM)“), im Hintergrund rund ums Flugzeug geladen, solange ein Passagier an Bord ist: 4 km Nahbereich (Kirchen,
@@ -17,9 +20,9 @@ Nur Tracker; Desktop 1.7.14 bleibt.
   Hinschau-Fragen 36/36 erkannt, Rucksack/Pläne/Ankunftszeit 0/36 Fehlauslöser; „Links vom Weihnachtsmarkt steht
   übrigens die Kirche …“ mit Lite 3/6 hingeschaut (harmlos), mit 3.8 0/6.
 - Verworfene Erkennungstexte (Längenprüfung v687) werden nie zur Frage und lösen damit auch keine Suche aus.
-- EFB-Assets 68801 (nur Revision), Web v2637. Details: `docs/Pax Conversation Plan.md`, „Umsetzung Tracker v688“.
+- EFB-Assets 68801 (nur Revision), Web v2638. Details: `docs/Pax Conversation Plan.md`, „Umsetzung Tracker v688“.
 
 ## Artefakt
 
 - Noch nicht gebaut (wartet auf Freigabe).
-- Tracker-Tests 1746 bestanden, 0 fehlgeschlagen.
+- Tracker-Tests 1748 bestanden, 0 fehlgeschlagen.

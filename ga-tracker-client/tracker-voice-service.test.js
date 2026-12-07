@@ -859,9 +859,12 @@ test('intercom Variante B: the action line is never spoken and only permitted ac
       return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Klar, ich schau mit.\n[AKTION: watch_airspace]' }] } }] }) };
     }
   });
+  const early = [];
   service.request({ effectId: 'run-9:free', kind: 'direct', paxMenuRequest: true, paxActions: ['watch_airspace', 'poi_report_found'],
-    prompt: 'Frage', speaker: { gender: 'female' } });
+    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: info => early.push({ ...info, spokenSoFar: spoken.length }) });
   const ready = await service.wait('run-9:free');
+  // v688: Text und Aktionen gehen vor der Sprachausgabe an die Mission.
+  assert.deepEqual(early, [{ text: 'Klar, ich schau mit.', actions: ['watch_airspace'], spokenSoFar: 0 }]);
   assert.equal(ready.text, 'Klar, ich schau mit.');
   assert.deepEqual(ready.paxActions, ['watch_airspace']);
   assert.ok(spoken.length && spoken.every(text => !/AKTION/.test(text)), spoken.join('|'));

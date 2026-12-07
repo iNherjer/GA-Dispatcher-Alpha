@@ -59,6 +59,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
     ? options.getAudioPlaybackCandidates
     : () => 0;
   const log = typeof options.log === 'function' ? options.log : () => {};
+  const onPaxTextReady = typeof options.onPaxTextReady === 'function' ? options.onPaxTextReady : null;
   const paxAnswerTable = options.paxAnswerTable !== undefined ? options.paxAnswerTable
     : (typeof voiceService?.generateText === 'function' ? createPaxAnswerTable({ voiceService, log }) : null);
   const playbackClaimTimeoutMs = Math.max(250, Math.min(30000, Number(options.playbackClaimTimeoutMs) || 15000));
@@ -288,6 +289,10 @@ function createTrackerMissionBoardingVoice(options = {}) {
         kind: recipe.kind || 'boarding',
         ...(recipe.paxMenuRequest === true ? { paxMenuRequest: true } : {}),
         ...(Array.isArray(recipe.paxActions) && recipe.paxActions.length ? { paxActions: recipe.paxActions } : {}),
+        // Such-Aktion (v688): Fuellsatz-Text fertig -> Mission bereitet die zweite Antwort schon waehrend der Sprachausgabe vor.
+        ...(onPaxTextReady && request.effect?.payload?.kind === 'pax_query' && Array.isArray(recipe.paxActions) && recipe.paxActions.length ? {
+          onTextReady: ({ text, actions }) => { if (actions.length) onPaxTextReady({ missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId, text, actions }); }
+        } : {}),
         prompt: recipe.prompt,
         fallbackText: recipe.fallbackText,
         taskDomain: recipe.taskDomain,
@@ -365,6 +370,17 @@ function createTrackerMissionBoardingVoice(options = {}) {
           // Playback stays deferred. Keep the effect pending so the same durable
           // VoiceService job can retry its text commit without regenerating it.
           return { ok: false, status: 'pending', error: recorded.error, sideEffect: false };
+        }
+      }
+      // Zweite Antwort der Such-Aktion: fertig erzeugt, aber erst nach dem Fuellsatz abspielen.
+      const afterEffectId = cleanString(request.effect?.payload?.afterEffectId, 220);
+      if (afterEffectId && typeof voiceService.waitForPlayback === 'function') {
+        const waitedAt = Date.now();
+        const before = await voiceService.waitForPlayback(afterEffectId, { timeoutMs: 60000 });
+        log(`MISSION_BOARDING_VOICE_AFTER effect=${effectId} after=${afterEffectId} status=${before?.status || '-'} waitMs=${Date.now() - waitedAt}`);
+        if (!isPlaybackAllowed()) {
+          voiceService.cancel?.(effectId, 'mission_end');
+          return completed(request, { voiceStatus: 'mission_end' });
         }
       }
       voiceService.activatePlayback?.(effectId);

@@ -5255,6 +5255,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     getAudioSettings: () => trackerAudioControl?.snapshot().settings || null,
     getAudioPlaybackCandidates: (request = {}) => trackerAudioControl ? (trackerAudioControl.snapshot().settings.enabled && (trackerAudioControl.snapshot().settings.paxEnabled || (request.effects && trackerAudioControl.snapshot().settings.effectsEnabled)) ? 1 : 0) : Math.max(trackerCockpitControl?.publicState?.().audioPlaybackCandidates || 0,
       trackerVoiceService.publicState().audioPlaybackCandidates || 0),
+    // Such-Aktion (v688): fertiger Fuellsatz-Text geht sofort an die Mission (auch im Missions-Worker).
+    onPaxTextReady: info => { try { missionExecutionRuntime?.paxTextReady?.(info); } catch (_) {} },
     log: debugLog
   });
   const missionFarewellVoice = createTrackerMissionFarewellVoice({
