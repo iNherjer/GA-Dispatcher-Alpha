@@ -29,6 +29,10 @@ test('pax talk is wired from window to main process, microphone stays audio-only
   for (const channel of ['pax-talk:learn', 'pax-talk:remove', 'settings:set-pax-talk', 'pax-talk:submit', 'pax-talk:test']) assert.match(main, new RegExp(`ipcMain\\.handle\\('${channel}'`));
   assert.match(main, /permission === 'media' && audioOnly\(details\)/);
   assert.match(main, /paxTalkInput\.close\(\)/);
+  assert.match(html, /pax-talk-queue\.js"><\/script>\s*<script src="\.\/pax-talk-capture\.js"><\/script>\s*<script src="\.\/pax-talk\.js">/);
+  assert.match(script, /MIC_IDLE_MS = 10 \* 60 \* 1000/);
+  assert.doesNotMatch(script.slice(script.indexOf('async function start()'), script.indexOf('async function stop()')), /talkSound\.open/,
+    'the hiss is not played on the key press, only once the microphone delivers sound');
 });
 
 test('tracker process sends the recording with the desktop control token', async t => {
@@ -37,7 +41,7 @@ test('tracker process sends the recording with the desktop control token', async
     const chunks = [];
     request.on('data', chunk => chunks.push(chunk));
     request.on('end', () => {
-      seen.push({ path: request.url, token: request.headers['x-ga-tracker-desktop-control'], bytes: Buffer.concat(chunks).length });
+      seen.push({ path: request.url, token: request.headers['x-ga-tracker-desktop-control'], bytes: Buffer.concat(chunks).length, ...(request.headers['x-ga-pax-mic'] ? { mic: request.headers['x-ga-pax-mic'] } : {}) });
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify({ message: { payload: { ok: true, intent: 'pax_eta', transcript: 'Wie lange noch?' } } }));
     });
@@ -52,6 +56,8 @@ test('tracker process sends the recording with the desktop control token', async
   assert.equal((await tracker.paxSpeech(new Uint8Array(700 * 1024))).error, 'audio_too_long');
   await tracker.paxSpeech(new Uint8Array(2000), { test: true });
   assert.equal(seen[1].path, '/api/v1/pax/speech-test');
+  await tracker.paxSpeech(new Uint8Array(2000), { mic: { waitMs: 912.4, cold: true } });
+  assert.equal(seen[2].mic, 'wait=912;cold=1', 'only the microphone measurements, as plain numbers');
   tracker.child = null;
   assert.equal((await tracker.paxSpeech(new Uint8Array(10))).error, 'tracker_not_running');
 });

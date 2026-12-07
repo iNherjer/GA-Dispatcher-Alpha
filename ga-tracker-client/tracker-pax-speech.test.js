@@ -22,7 +22,7 @@ test('with the free question everything goes to the passenger freely, only repea
  for(const text of ['Wie lange noch?','Alles gut bei dir?','Ist die Ladung noch okay?','Was sagst du zum Wetter?','Halt bitte das Gepäck im Blick',
    'Beobachte mal den Luftraum','Meinst du, wir kommen unter den Wolken durch?','Warst du schon mal in Freiburg?']) {
   assert.equal(match(text).intent,'pax_free_question',text);
-  assert.deepEqual(match(text).payload,{text},text);
+  assert.deepEqual(match(text).payload,{text,spoken:true},text);
  }
  assert.equal(match('Kannst du das nochmal wiederholen?').intent,'training_repeat_instruction');
  assert.equal(match('Was ist das für eine Autobahn links, wie lange noch?').matchedBy,'landscape');
@@ -80,7 +80,7 @@ test('pax speech transcribes, maps and submits like a button press',async()=>{
  assert.doesNotMatch(logs.join('\n'),/Wie lange/,'the log never contains what the pilot said');
  heardText='Warst du schon mal hier?';
  assert.equal((await speech.handle(wav(1200))).intent,'pax_free_question');
- assert.deepEqual(submitted[2].payload,{text:'Warst du schon mal hier?'});
+ assert.deepEqual(submitted[2].payload,{text:'Warst du schon mal hier?',spoken:true});
  heardText='';
  assert.equal((await speech.handle(wav(1200))).error,'nothing_heard');
  assert.equal((await speech.handle(wav(100))).error,'audio_too_short');
@@ -226,4 +226,50 @@ test('desktop switches the Gemini plan live, only with its control token',async 
  assert.equal(ok.statusCode,200);
  assert.deepEqual(JSON.parse(ok.body).message.payload,{ok:true,plan:'free'});
  assert.deepEqual(plans,['free']);
+});
+
+test('recognition gets a word list of the flight, never whole sentences (07.12.2026)',async()=>{
+ const voice={passenger:{name:'Sophie',role:'Partnerin',start:'EDTW',dest:'EDTF',targetName:'Freiburg i. Br. Airport',
+  missionTitle:'Vorweihnachtlicher Flug zum Mitsing-Konzert in Freiburg',privateOuting:{cargoVisual:{sourceLabel:'Rucksack mit warmer Kleidung'}},
+  knowledgeContext:{facts:[{name:'Oh, ihr Chöre - Ein Chorkonzert zum Mitmachen'},{name:'Schlachtenkreuz'}]}},cargo:{cargoText:'wichtige Fracht'}};
+ const hints=speechCore.transcriptionHints(voice,'de');
+ assert.equal(hints,'Woerter, die vorkommen koennen: Sophie, EDTW, EDTF, Freiburg i. Br., Rucksack mit warmer Kleidung, Oh, ihr Chöre, Schlachtenkreuz, Tower, Funk, Verkehr, Piste, Platzrunde, Endanflug, Querwind, Headset, Intercom');
+ assert.doesNotMatch(hints,/Mitsing|wichtige Fracht/,'no sentences, no generic placeholders');
+ assert.match(speechCore.transcriptionHints({},'en'),/^Words that may occur: tower,/,'without a mission only the aviation words');
+ // the hints reach the recognition, also when they come late or fail
+ const seen=[];
+ const make=getTranscriptionHints=>createPaxSpeech({voiceService:{transcribe:async input=>{seen.push(input.hints);return {ok:true,text:'Wie geht es dir?'};}},
+  getActiveRun:()=>({missionId:'m1',runId:'r1',revision:1}),getExecutionView:()=>({allowedActions:[],paxFreeQuestion:true}),
+  getTranscriptionHints,submitIntent:async()=>({ok:true})});
+ await make(async()=>'Passagier: Sophie').handle(wav(1200));
+ await make(()=>{throw new Error('x');}).handle(wav(1200));
+ await make(()=>new Promise(()=>{})).handle(wav(1200));
+ assert.deepEqual(seen,['Passagier: Sophie','','']);
+});
+test('voice service puts the hints into the Gemini prompt and the OpenAI prompt field',async()=>{
+ const calls=[];
+ const gemini=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,fetchRemote:async(url,init)=>{calls.push(JSON.parse(init.body));
+  return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'Hallo Sophie'}]}}]})};}});
+ await gemini.transcribe({audio:wav(1000),language:'de',hints:'Passagier: Sophie'});
+ assert.match(calls[0].contents[0].parts[0].text,/SCHREIBHILFE[^]*Passagier: Sophie\n/);
+ await gemini.transcribe({audio:wav(1000),language:'de'});
+ assert.doesNotMatch(calls[1].contents[0].parts[0].text,/SCHREIBHILFE/);
+ const forms=[];
+ const openai=createTrackerVoiceService({provider:'openai',apiKey:'k',audioCueDirectory:false,fetchRemote:async(url,init)=>{forms.push(init.body);
+  return {ok:true,json:async()=>({text:'Hi'})};}});
+ await openai.transcribe({audio:wav(1000),language:'en',hints:'Passenger: Sophie'});
+ assert.equal(forms[0].get('prompt'),'Passenger: Sophie');
+});
+test('the log shows how the recording looked: length, lead-in, level, microphone wait, never the words (07.12.2026)',async()=>{
+ const logs=[];
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Wie geht es dir?'})},
+  getActiveRun:()=>({missionId:'m1',runId:'r1',revision:1}),getExecutionView:()=>({allowedActions:[],paxFreeQuestion:true}),
+  submitIntent:async()=>({ok:true}),log:line=>logs.push(line)});
+ const audio=wav(1000);
+ for(let i=8000;i<12000;i++) audio.writeInt16LE(i%2?16000:-16000,44+i*2); // Ton ab 500 ms, -6 dBFS
+ await speech.handle(audio,{mic:{waitMs:912,cold:true}});
+ assert.match(logs[0],/ audioMs=1000 leadMs=500 peakDb=-6 micWaitMs=912 cold=1$/);
+ await speech.handle(wav(1000));
+ assert.match(logs[1],/ audioMs=1000 leadMs=- peakDb=-96$/,'silence: no lead-in, lowest level, no desktop values');
+ assert.doesNotMatch(logs.join('\n'),/Wie geht/);
 });

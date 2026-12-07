@@ -281,7 +281,7 @@ class TrackerProcess extends EventEmitter {
   }
 
   // Intercom (Pax-Gespraech E4): WAV an den Tracker, Antwort { ok, transcript, intent, error }.
-  paxSpeech(audio, { test = false } = {}) {
+  paxSpeech(audio, { test = false, mic = null } = {}) {
     if (!this.child || !this.desktopControlToken) return Promise.resolve({ ok: false, error: 'tracker_not_running' });
     const body = Buffer.isBuffer(audio) ? audio : audio instanceof Uint8Array ? Buffer.from(audio) : null;
     if (!body || !body.length) return Promise.resolve({ ok: false, error: 'audio_empty' });
@@ -289,7 +289,9 @@ class TrackerProcess extends EventEmitter {
     return new Promise((resolve) => {
       const request = http.request({ host: '127.0.0.1', port: this.localControlPort || DEFAULT_EFB_HTTP_PORT,
         path: test ? '/api/v1/pax/speech-test' : '/api/v1/pax/speech', method: 'POST', headers: {
-          'Content-Type': 'audio/wav', 'Content-Length': body.length, 'X-GA-Tracker-Desktop-Control': this.desktopControlToken
+          'Content-Type': 'audio/wav', 'Content-Length': body.length, 'X-GA-Tracker-Desktop-Control': this.desktopControlToken,
+          // Nur Messwerte der Aufnahme fuers Tracker-Log; aeltere Tracker ignorieren den Kopf.
+          ...(mic && Number.isFinite(mic.waitMs) ? { 'X-GA-Pax-Mic': `wait=${Math.round(mic.waitMs)};cold=${mic.cold ? 1 : 0}` } : {})
         } }, response => {
         const chunks = []; let length = 0;
         response.on('data', chunk => { length += chunk.length; if (length <= 64 * 1024) chunks.push(chunk); });

@@ -520,6 +520,32 @@ mit Flash-Lite zuerst; 429/5xx/Zeitueberschreitung schiebt das Modell fuer die S
 Intercom-/Menueantwort 10 s je Versuch, Antworttabelle 25 s. Boarding/Geschichten behalten ihre Reihenfolge
 (nutzen 3 Flash Preview zuerst, Flash-Lite als Rueckfall), profitieren aber vom gemerkten Ausfall.
 
+## Erkennungshilfe + Testschalter (User 2026-12-07, fuer den naechsten Tracker)
+
+**Befund:** Testflug 07.12. mit „Standard“: Flash-Lite erkannte mehrfach nur 2–7 Zeichen, 3 Flash Preview (bei
+„Qualitaet“) erkannte besser. Erkennung und Antwort wussten bisher nichts vom Flug.
+
+- **Wortliste fuer die Erkennung** (`mission-pax-speech-core.transcriptionHints`, Daten ueber
+  `getExecutionPaxSpeechContext`): Pax-Name, Plaetze, Zielname, Ladung, bis 3 Orte/Events aus dem Wissenskontext,
+  feste Fliegerwoerter. Der Erkennungsprompt sagt „nur Schreibkraft, nie antworten“.
+  **Bewusst keine ganzen Saetze** (Anlass, letzter Pax-Satz): Im Vergleich erfand 3 Flash Preview damit in 4 von
+  20 Aufnahmen ganze Funksprueche und Absaetze aus den Flugdaten, Flash-Lite antwortete mit schwachem Prompt
+  sogar („Mach ich.“). Mit Wortliste: 0 von 80 erfunden, Wortfehler Flash-Lite 3,2 % → 1,8 %, Preview 3,0 % → 1,8 %
+  (kuenstliche Pilotensaetze per TTS + Motorgeraeusch, `analysis/intercom-model-compare-20261207/stt-vergleich.md`).
+  OpenAI bekommt dieselbe Liste als `prompt`.
+- **Antwort rechnet mit Verhoerern:** Sprachfragen tragen `payload.spoken = true`; `renderFreeQuestion` sagt dem
+  Pax dann, dass einzelne Woerter falsch sein koennen, er versteht sie aus dem Zusammenhang oder fragt kurz nach.
+  Getippte Fragen (EFB) bleiben unveraendert.
+- **Testschalter:** Umgebungsvariable `VFR_MULTITOOL_PAX_STT_MODEL=lite` → Erkennung immer zuerst mit Flash-Lite,
+  unabhaengig vom Intercom-Modell und auch nach einem Ausfall; Log beim Start `VOICE_STT_PIN model=lite source=env`.
+  Windows: `setx VFR_MULTITOOL_PAX_STT_MODEL lite`, Desktop-App ganz beenden und neu starten; entfernen mit
+  `reg delete HKCU\Environment /v VFR_MULTITOOL_PAX_STT_MODEL /f`.
+- Die kuenstlichen Saetze erkennt auch Flash-Lite ohne Hilfe fast fehlerfrei; die schwachen Ergebnisse vom
+  07.12. (2–7 Zeichen) erklaert das nicht. Wahrscheinliche Ursache war die Aufnahme: Rauschen beim Druecken,
+  Mikrofon erst danach geoeffnet, nach 60 s wieder zu. Behoben in Desktop 1.7.11
+  (`docs/Tracker-Desktop-1.7.11-Release.md`): Rauschen erst mit echtem Mikrofonton, 10 min offen, 300 ms
+  Vorlauf; Log `PAX_SPEECH … audioMs leadMs peakDb micWaitMs cold` (nur Zahlen).
+
 ## Spaeter: freies Sprechen mit dem Charakter (E6)
 
 Ziel: Gespraech jenseits der Absichten, Pax antwortet frei in seiner Rolle

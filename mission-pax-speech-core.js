@@ -46,7 +46,8 @@ function match(transcript, view = {}) {
     return { intent: repeatIntent, payload: {}, matchedBy: 'catalog' };
   }
   // Landschaftsfragen brauchen Karte und Lagezettel; die Kennung dient nur dem Log.
-  if (free) return { intent: intentCore.FREE_QUESTION, payload: { text }, matchedBy: landscapeCore.detect(text) ? 'landscape' : 'free' };
+  // spoken: Herkunft Spracherkennung; der Antwort-Prompt rechnet dann mit Verhoerern.
+  if (free) return { intent: intentCore.FREE_QUESTION, payload: { text, spoken: true }, matchedBy: landscapeCore.detect(text) ? 'landscape' : 'free' };
   if (words(text) <= MAX_CATALOG_WORDS) {
     for (const [intent, pattern] of RULES) {
       if (allowed.has(intent) && pattern.test(text)) return { intent, payload: {}, matchedBy: 'catalog' };
@@ -55,4 +56,32 @@ function match(transcript, view = {}) {
   return { intent: null, reason: allowed.size ? 'no_match' : 'no_pax_menu' };
 }
 
-module.exports = { RULES, MAX_CATALOG_WORDS, clean, match };
+// Erkennungshilfe (Testerbefund 07.12.2026: Flash-Lite verschluckte Saetze und Namen): Die Erkennung
+// bekommt nur eine Wortliste aus dem Flug - Name des Pax, Plaetze, Ladung, Orte und Fliegerwoerter.
+// Bewusst keine ganzen Saetze (Anlass, letzter Pax-Satz): Damit erfand 3 Flash Preview im Vergleich
+// ganze Funksprueche und Absaetze aus den Flugdaten (analysis/intercom-model-compare-20261207).
+// voice: Voice-Kontext der Mission (passenger, departure, dest, cargo).
+const HINT_GENERIC = /^(wichtige fracht|startplatz|zielflugplatz|frachtkontakt am ziel|0 pax|am geplanten empfangspunkt)$/i;
+const HINT_AVIATION = Object.freeze({
+  de: ['Tower', 'Funk', 'Verkehr', 'Piste', 'Platzrunde', 'Endanflug', 'Querwind', 'Headset', 'Intercom'],
+  en: ['tower', 'traffic', 'runway', 'final', 'circuit', 'crosswind', 'headset', 'intercom']
+});
+function hintWord(value, max = 60) {
+  // Lange Titel nur bis zum Gedankenstrich („Oh, ihr Chöre - Ein Chorkonzert …“ -> „Oh, ihr Chöre“).
+  const text = String(value == null ? '' : value).replace(/\s+/g, ' ').split(/\s[-–]\s/)[0].trim();
+  return text.length <= max ? text : '';
+}
+function transcriptionHints(voice = {}, language = 'de') {
+  const en = language === 'en';
+  const v = voice && typeof voice === 'object' ? voice : {};
+  const pax = v.passenger && typeof v.passenger === 'object' ? v.passenger : {};
+  const facts = Array.isArray(pax.knowledgeContext?.facts) ? pax.knowledgeContext.facts : [];
+  const target = hintWord(pax.targetName).replace(/\s+(airport|flugplatz|airfield|aerodrome)$/i, '');
+  const words = [pax.name, pax.start || v.departure?.icao, pax.dest || v.dest, target,
+    pax.privateOuting?.cargoVisual?.sourceLabel, v.cargo?.cargoText, ...facts.slice(0, 3).map(fact => fact?.name)]
+    .map(item => hintWord(item)).filter(item => item && !HINT_GENERIC.test(item));
+  const list = [...new Set(words.concat(HINT_AVIATION[en ? 'en' : 'de']))];
+  return `${en ? 'Words that may occur' : 'Woerter, die vorkommen koennen'}: ${list.join(', ')}`;
+}
+
+module.exports = { RULES, MAX_CATALOG_WORDS, clean, match, transcriptionHints };

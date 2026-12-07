@@ -269,9 +269,22 @@ const TRANSCRIBE_MAX_BYTES = 640 * 1024;
 // Je Versuch hoechstens 7 s, alle zusammen hoechstens 20 s: bleibt unter dem 25-s-Limit des Desktops.
 const TRANSCRIBE_ATTEMPT_MS = 7000;
 const TRANSCRIBE_BUDGET_MS = 20000;
-function transcribePrompt(language) {
-  return language === 'en'
-    ? 'Transcribe this short recording word for word in English. A pilot is talking to a passenger in a small aircraft. Output only the spoken words, no quotes, no comments. If nothing intelligible is said, output nothing.'
+// hints: kurzer Flugkontext (mission-pax-speech-core.transcriptionHints), damit auch Flash-Lite Namen,
+// Orte und Begriffe des Fluges richtig schreibt (Testerbefund 07.12.2026). Nur Schreibhilfe: die
+// Erkennung soll nichts ergaenzen, was nicht zu hoeren ist.
+function transcribePrompt(language, hints = '') {
+  const context = String(hints || '').trim().slice(0, 900);
+  if (language === 'en') {
+    return context
+      ? 'You are only a transcriber, not a conversation partner. Transcribe the recording word for word in English: a pilot talking to a passenger in a small aircraft. Never answer, continue or comment on what is said.\n'
+        + `SPELLING AID (flight data, only to spell names and terms correctly; not part of the recording, do not answer it, never add words that are not spoken):\n${context}\n`
+        + 'Output only the words actually spoken in the recording, no quotes, no comments. If nothing intelligible is said, output nothing.'
+      : 'Transcribe this short recording word for word in English. A pilot is talking to a passenger in a small aircraft. Output only the spoken words, no quotes, no comments. If nothing intelligible is said, output nothing.';
+  }
+  return context
+    ? 'Du bist nur Schreibkraft, kein Gespraechspartner. Schreib die Aufnahme woertlich auf Deutsch ab: Ein Pilot spricht im Kleinflugzeug mit seinem Passagier. Antworte nie darauf, fuehre nichts fort und kommentiere nichts.\n'
+      + `SCHREIBHILFE (Flugdaten, nur damit du Namen und Begriffe richtig schreibst; nicht Teil der Aufnahme, nicht beantworten, ergaenze nie Worte, die nicht gesagt werden):\n${context}\n`
+      + 'Gib nur die Worte aus, die in der Aufnahme wirklich gesprochen werden, ohne Anfuehrungszeichen und ohne Kommentar. Ist nichts Verstaendliches zu hoeren, gib nichts aus.'
     : 'Transkribiere diese kurze Aufnahme woertlich auf Deutsch. Ein Pilot spricht im Kleinflugzeug mit seinem Passagier. Gib nur die gesprochenen Worte aus, ohne Anfuehrungszeichen und ohne Kommentar. Ist nichts Verstaendliches zu hoeren, gib nichts aus.';
 }
 function cleanTranscript(value) {
@@ -291,7 +304,7 @@ async function timedAttempt(timeoutMs, run) {
 function attemptBudget(startedAt, now, limits = {}) {
   return Math.min(limits.attemptMs || TRANSCRIBE_ATTEMPT_MS, (limits.budgetMs || TRANSCRIBE_BUDGET_MS) - (now() - startedAt));
 }
-async function transcribeOpenAi({ apiKey, audio, language, fetchRemote, log = () => {}, now = Date.now, limits }) {
+async function transcribeOpenAi({ apiKey, audio, language, hints = '', fetchRemote, log = () => {}, now = Date.now, limits }) {
   const startedAt = now();
   for (const model of OPENAI_TRANSCRIBE_MODELS) {
     const budget = attemptBudget(startedAt, now, limits);
@@ -305,6 +318,8 @@ async function transcribeOpenAi({ apiKey, audio, language, fetchRemote, log = ()
         form.append('model', model);
         form.append('language', language === 'en' ? 'en' : 'de');
         form.append('response_format', 'json');
+        // Whisper/gpt-4o-transcribe: Prompt als Schreibhilfe fuer Namen und Begriffe.
+        if (String(hints || '').trim()) form.append('prompt', String(hints).trim().slice(0, 600));
         const response = await fetchRemote('https://api.openai.com/v1/audio/transcriptions', {
           method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal });
         status = String(response?.status || (response?.ok ? 200 : 'error'));
@@ -319,7 +334,7 @@ async function transcribeOpenAi({ apiKey, audio, language, fetchRemote, log = ()
   }
   return { text: '', model: '' };
 }
-async function transcribeGemini({ apiKey, audio, language, models = GEMINI_TRANSCRIBE_MODELS, fetchRemote, log = () => {}, now = Date.now, limits, router = null }) {
+async function transcribeGemini({ apiKey, audio, language, hints = '', models = GEMINI_TRANSCRIBE_MODELS, fetchRemote, log = () => {}, now = Date.now, limits, router = null }) {
   const startedAt = now();
   const ordered = router ? router.order(models, 'stt', entry => entry.model) : models;
   const report = (model, status, ms) => (router ? router.report(model, status, ms, 'stt') : log(`PAX_STT model=${model} status=${status} ms=${ms}`));
@@ -337,7 +352,7 @@ async function transcribeGemini({ apiKey, audio, language, models = GEMINI_TRANS
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: transcribePrompt(language) }, { inline_data: { mime_type: 'audio/wav', data: Buffer.from(audio).toString('base64') } }] }],
+            contents: [{ parts: [{ text: transcribePrompt(language, hints) }, { inline_data: { mime_type: 'audio/wav', data: Buffer.from(audio).toString('base64') } }] }],
             generationConfig
           }),
           signal
@@ -559,7 +574,7 @@ function createTrackerVoiceService(options = {}) {
   // Nur fuer Tests kuerzer; im Betrieb gelten TRANSCRIBE_ATTEMPT_MS / TRANSCRIBE_BUDGET_MS.
   const transcribeLimits = { attemptMs: Number(options.transcribeAttemptMs) || 0, budgetMs: Number(options.transcribeBudgetMs) || 0 };
   // Tarif (Desktop: Gemini-Tarif) und fuer den Rest der Sitzung gemerkte Ausfaelle je Modell.
-  const modelRouter = options.modelRouter || createGeminiModelRouter({ log, now, plan: options.geminiPlan });
+  const modelRouter = options.modelRouter || createGeminiModelRouter({ log, now, plan: options.geminiPlan, sttPin: options.sttPin });
   const maxEntries = Math.max(4, Math.min(256, Number(options.maxEntries) || DEFAULT_MAX_ENTRIES));
   const maxAudioBytes = Math.max(1024 * 1024, Number(options.maxAudioBytes) || DEFAULT_MAX_AUDIO_BYTES);
   const maxPendingJobs = Math.max(1, Math.min(64, Number(options.maxPendingJobs) || DEFAULT_MAX_PENDING_JOBS));
@@ -1452,9 +1467,10 @@ function createTrackerVoiceService(options = {}) {
     if (!audio || audio.length < 1000) return { ok: false, error: 'audio_empty', text: '' };
     if (audio.length > TRANSCRIBE_MAX_BYTES) return { ok: false, error: 'audio_too_large', text: '' };
     const language = input.language === 'en' ? 'en' : 'de';
+    const hints = typeof input.hints === 'string' ? input.hints : '';
     const result = provider === 'openai'
-      ? await transcribeOpenAi({ apiKey, audio, language, fetchRemote, log, now, limits: transcribeLimits })
-      : await transcribeGemini({ apiKey, audio, language, fetchRemote, log, now, limits: transcribeLimits, router: modelRouter });
+      ? await transcribeOpenAi({ apiKey, audio, language, hints, fetchRemote, log, now, limits: transcribeLimits })
+      : await transcribeGemini({ apiKey, audio, language, hints, fetchRemote, log, now, limits: transcribeLimits, router: modelRouter });
     if (!result.model) return { ok: false, error: 'transcription_failed', text: '' };
     return { ok: true, text: result.text, model: result.model, provider };
   }
@@ -1464,6 +1480,7 @@ function createTrackerVoiceService(options = {}) {
     generateText,
     setGeminiPlan: plan => modelRouter.setPlan(plan),
     geminiPlan: () => modelRouter.plan(),
+    sttPin: () => (typeof modelRouter.sttPin === 'function' ? modelRouter.sttPin() : ''),
     transcribe,
     activatePlayback,
     cancel,

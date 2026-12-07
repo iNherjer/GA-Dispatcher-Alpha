@@ -922,7 +922,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const paxActions = paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : [];
       const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
         comfortSummary: observations.comfort?.summary || null, recentQuestions: recent, landscape, landscapeFeatures,
-        conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions }, flightState);
+        conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions,
+        spoken: safeObject(request.payload).spoken === true }, flightState);
       if (glance) log(`PAX_TRAFFIC glance=${glance.status} seen=${glance.seen.map(item => `${item.clock}h/${item.relation}/${item.distNm}`).join(',') || '-'}`);
       if (!cue) return errorResult('pax_query_not_available');
       const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);

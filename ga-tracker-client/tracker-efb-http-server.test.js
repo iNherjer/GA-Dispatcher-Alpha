@@ -914,3 +914,21 @@ test('foreign websites cannot read mission, position or sessions from the loopba
   assert.equal(isAllowedRequestOrigin({ headers: { origin: 'coui://html_ui' } }), true, 'sim panels keep working');
   assert.equal(isAllowedRequestOrigin({ headers: { origin: 'file://' } }), true);
 });
+
+test('intercom recording passes only the desktop microphone measurements on to the tracker (07.12.2026)', async (t) => {
+  const hello = createTrackerEfbHttpHello({ trackerVersion: 'v685', trackerVersionCode: 685 });
+  const calls = [];
+  const server = createTrackerEfbHttpServer({ host: '127.0.0.1', port: 0, hello, desktopControlToken: 'desktop-control-test-token',
+    paxSpeech: async (audio, options) => { calls.push({ bytes: audio.length, options }); return { ok: true }; } });
+  t.after(() => server.stop());
+  const address = await server.start();
+  const send = mic => request(address, '/api/v1/pax/speech', { method: 'POST',
+    headers: { 'Content-Type': 'audio/wav', 'X-GA-Tracker-Desktop-Control': 'desktop-control-test-token', ...(mic ? { 'X-GA-Pax-Mic': mic } : {}) },
+    body: Buffer.alloc(2000) });
+  assert.equal((await send('wait=840;cold=1')).statusCode, 200);
+  assert.deepEqual(calls[0].options, { test: false, mic: { waitMs: 840, cold: true } });
+  await send('wait=abc;cold=1');
+  await send(null);
+  assert.deepEqual(calls[1].options, { test: false }, 'anything but plain numbers is ignored');
+  assert.deepEqual(calls[2].options, { test: false }, 'older desktop apps send nothing');
+});

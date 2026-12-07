@@ -21,6 +21,13 @@ function normalizeGeminiPlan(value) {
   return GEMINI_PLANS.includes(plan) ? plan : 'paid';
 }
 
+// Testschalter (User 07.12.2026): Erkennung unabhaengig vom Intercom-Modell immer zuerst mit
+// Flash-Lite, auch wenn es in dieser Sitzung schon einmal ausgefallen ist. Nur zum Vergleichen;
+// gesetzt ueber die Umgebungsvariable VFR_MULTITOOL_PAX_STT_MODEL=lite (tracker.js).
+function normalizeSttPin(value) {
+  return String(value || '').trim().toLowerCase() === 'lite' ? 'lite' : '';
+}
+
 function liteFirst(list, keyOf) {
   const index = list.findIndex(entry => keyOf(entry) === LITE_MODEL);
   return index > 0 ? [list[index], ...list.slice(0, index), ...list.slice(index + 1)] : list.slice();
@@ -30,6 +37,7 @@ function createGeminiModelRouter(options = {}) {
   const log = typeof options.log === 'function' ? options.log : () => {};
   const now = typeof options.now === 'function' ? options.now : Date.now;
   let plan = normalizeGeminiPlan(options.plan);
+  const sttPin = normalizeSttPin(options.sttPin);
   const paxAttemptMs = Number(options.paxAttemptMs) > 0 ? Number(options.paxAttemptMs) : PAX_TEXT_ATTEMPT_MS; // kuerzer nur in Tests
   const otherAttemptMs = Number(options.otherAttemptMs) > 0 ? Number(options.otherAttemptMs) : OTHER_TEXT_ATTEMPT_MS; // kuerzer nur in Tests
   const fallenBack = new Map();
@@ -45,6 +53,12 @@ function createGeminiModelRouter(options = {}) {
   function order(list, purpose = 'other', keyOf = entry => entry) {
     let models = Array.isArray(list) ? list.slice() : [];
     if (purpose === 'pax' && plan !== 'paid') models = liteFirst(models, keyOf);
+    if (purpose === 'stt' && sttPin === 'lite') {
+      models = liteFirst(models, keyOf);
+      const lite = models.filter(entry => keyOf(entry) === LITE_MODEL);
+      const rest = models.filter(entry => keyOf(entry) !== LITE_MODEL);
+      return lite.concat(rest.filter(entry => !isFallenBack(keyOf(entry))), rest.filter(entry => isFallenBack(keyOf(entry))));
+    }
     if (purpose === 'stt' && plan === 'free') models = liteFirst(models, keyOf);
     const healthy = models.filter(entry => !isFallenBack(keyOf(entry)));
     return healthy.concat(models.filter(entry => isFallenBack(keyOf(entry))));
@@ -72,8 +86,8 @@ function createGeminiModelRouter(options = {}) {
     return plan;
   }
 
-  return Object.freeze({ order, attemptTimeoutMs, report, setPlan, plan: () => plan,
+  return Object.freeze({ order, attemptTimeoutMs, report, setPlan, plan: () => plan, sttPin: () => sttPin,
     fallenBack: () => [...fallenBack.keys()].filter(isFallenBack) });
 }
 
-module.exports = { createGeminiModelRouter, normalizeGeminiPlan, GEMINI_PLANS, LITE_MODEL, PAX_TEXT_ATTEMPT_MS, OTHER_TEXT_ATTEMPT_MS, FALLBACK_HOLD_MS };
+module.exports = { createGeminiModelRouter, normalizeGeminiPlan, normalizeSttPin, GEMINI_PLANS, LITE_MODEL, PAX_TEXT_ATTEMPT_MS, OTHER_TEXT_ATTEMPT_MS, FALLBACK_HOLD_MS };

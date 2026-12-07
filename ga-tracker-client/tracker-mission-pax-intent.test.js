@@ -111,3 +111,14 @@ test('pax lookout: watch request is acknowledged, sightings name the clock in ro
  assert.equal(core.renderTrafficSighting({clock:2},ctx,{},'landed'),null,'only in flight');
  assert.equal(core.renderTrafficSighting({clock:2},{...ctx,hasPassenger:false},{},'enroute'),null,'needs a passenger');
 });
+
+test('a spoken free question tells the passenger it may contain misheard words, typed ones do not (07.12.2026)',()=>{
+ const context={hasPassenger:true,baseContext:'Rolle: Sophie.',missionData:{dest:'EDTF'}};
+ const spoken=core.renderFreeQuestion('Wie war das mit dem Konzert?',context,{flightData:{},destination:{},spoken:true},'enroute');
+ assert.match(spoken.prompt,/Der Pilot sagt zu dir: „Wie war das mit dem Konzert\?“\n\(Der Satz kommt aus einer Spracherkennung/);
+ assert.match(spoken.prompt,/frag kurz und natuerlich nach/);
+ const typed=core.renderFreeQuestion('Wie war das mit dem Konzert?',context,{flightData:{},destination:{}},'enroute');
+ assert.doesNotMatch(typed.prompt,/Spracherkennung/);
+ const insult=core.renderFreeQuestion('egal',context,{flightData:{},destination:{},spoken:true,guard:'insult'},'enroute');
+ assert.doesNotMatch(insult.prompt,/Spracherkennung/);
+});

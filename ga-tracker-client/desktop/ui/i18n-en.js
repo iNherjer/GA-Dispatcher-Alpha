@@ -408,6 +408,8 @@
       "Bereit: Intercom-Taste halten und sprechen.": "Ready: hold the intercom key and speak.",
       "Bitte zuerst eine Intercom-Taste hinzufügen.": "Please add an intercom key first.",
       "Höre zu …": "Listening …",
+      "Mikrofon wird geöffnet …": "Opening microphone …",
+      "Das Mikrofon war noch nicht bereit – erst nach dem Rauschen sprechen.": "The microphone was not ready yet – start speaking after the hiss.",
       "Erkenne …": "Recognising …",
       "Erkenne … (nächste Frage wartet)": "Recognising … (next question waiting)",
       "Gehört: ": "Heard: ",

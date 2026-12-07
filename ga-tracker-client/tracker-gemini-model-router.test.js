@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {createGeminiModelRouter,normalizeGeminiPlan,FALLBACK_HOLD_MS}=require('./tracker-gemini-model-router.js');
+const {createGeminiModelRouter,normalizeGeminiPlan,normalizeSttPin,FALLBACK_HOLD_MS}=require('./tracker-gemini-model-router.js');
 const {createTrackerVoiceService}=require('./tracker-voice-service.js');
 
 const PAX=['gemini-3.8-flash','gemini-3-flash-preview','gemini-3.6-flash','gemini-3.5-flash-lite'];
@@ -84,4 +84,16 @@ test('boarding and flight remarks get a time limit too, a silent model moves to 
  assert.equal(job.text,'Schoener Blick hier oben.');
  assert.equal(asked.length,2);
  assert.ok(logs.some(l=>l.includes(`VOICE_MODEL_FALLBACK model=${asked[0]} reason=timeout`)),logs.join('\n'));
+});
+
+test('test switch pins recognition to Flash-Lite whatever the intercom model, even after a failure (07.12.2026)',()=>{
+ const stt=[{model:'gemini-3-flash-preview'},{model:'gemini-3.5-flash-lite'},{model:'gemini-3.8-flash'}];
+ assert.equal(normalizeSttPin(' LITE '),'lite');assert.equal(normalizeSttPin('preview'),'');assert.equal(normalizeSttPin(undefined),'');
+ const router=createGeminiModelRouter({plan:'paid',sttPin:'lite'});
+ assert.equal(router.sttPin(),'lite');
+ assert.deepEqual(router.order(stt,'stt',e=>e.model).map(e=>e.model),['gemini-3.5-flash-lite','gemini-3-flash-preview','gemini-3.8-flash']);
+ router.report('gemini-3.5-flash-lite','503',100,'stt');
+ assert.equal(router.order(stt,'stt',e=>e.model)[0].model,'gemini-3.5-flash-lite','stays first for the comparison');
+ assert.deepEqual(router.order(PAX,'pax'),PAX,'answers keep following the intercom model');
+ assert.equal(createGeminiModelRouter({plan:'paid'}).order(stt,'stt',e=>e.model)[0].model,'gemini-3-flash-preview','without the switch nothing changes');
 });

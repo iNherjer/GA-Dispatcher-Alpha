@@ -639,7 +639,10 @@ function createTrackerEfbHttpServer(options = {}) {
       }
       try {
         const audio = await readRawBody(request, MAX_PAX_SPEECH_BYTES);
-        const result = await paxSpeech(audio, { test: pathname === TRACKER_PAX_SPEECH_TEST_PATH });
+        // Desktop: Messwerte der Aufnahme (Wartezeit bis Mikrofonton, Kaltstart), nur Zahlen.
+        const micHeader = /^wait=(\d{1,5});cold=([01])$/.exec(String(request.headers['x-ga-pax-mic'] || ''));
+        const mic = micHeader ? { waitMs: Number(micHeader[1]), cold: micHeader[2] === '1' } : null;
+        const result = await paxSpeech(audio, { test: pathname === TRACKER_PAX_SPEECH_TEST_PATH, ...(mic ? { mic } : {}) });
         jsonResponse(response, 200, { hello, message: createMessage('tracker.pax.speech', result) });
       } catch (error) {
         log(`PAX_SPEECH_ERROR error=${sanitizeLogField(error?.message || error, 120)}`);

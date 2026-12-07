@@ -2436,6 +2436,18 @@ function createMissionAuthorityManager(options = {}) {
       return executionComfortContext(state.activeRun);
     },
     getExecutionPaxQueryContext() { return jsonClone(executionPaxQueryContext(state.activeRun)); },
+    // Intercom: Schreibhilfe fuer die Spracherkennung (mission-pax-speech-core.transcriptionHints).
+    getExecutionPaxSpeechContext() {
+      const bundle = safeObject(state.activeRun?.resumeBundle);
+      const effects = safeObject(bundle.executionEffectPlan?.effects);
+      const voice = bundle.executionPoiRecipe?.voiceContext || effects['voice.approach']?.context || effects['voice.farewell']?.context || {};
+      const pax = safeObject(voice.passenger);
+      const facts = Array.isArray(pax.knowledgeContext?.facts) ? pax.knowledgeContext.facts.slice(0, 3).map(fact => ({ name: fact?.name })) : [];
+      return jsonClone({ voice: { dest: voice.dest || null, departure: voice.departure ? { icao: voice.departure.icao } : null,
+        cargo: voice.cargo ? { cargoText: voice.cargo.cargoText } : null,
+        passenger: { name: pax.name, start: pax.start, dest: pax.dest, targetName: pax.targetName,
+          privateOuting: { cargoVisual: { sourceLabel: pax.privateOuting?.cargoVisual?.sourceLabel } }, knowledgeContext: { facts } } } });
+    },
     getExecutionMissionEndpoints() {
       const missionState = safeObject(state.activeRun?.resumeBundle?.missionState);
       const mission = safeObject(missionState.currentMissionData || missionState);

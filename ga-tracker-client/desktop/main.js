@@ -545,11 +545,14 @@ function registerIpc() {
   });
   ipcMain.handle('pax-talk:state', () => ({ input: paxTalkInput.publicState() }));
   // Aufnahme aus dem Fenster: nur rohe Bytes, Groesse begrenzt; der Inhalt wird nie geloggt.
-  ipcMain.handle('pax-talk:submit', async (_event, bytes) => {
+  // mic: nur Messwerte der Aufnahme (Wartezeit bis zum ersten Mikrofonton, Kaltstart), fuers Log.
+  ipcMain.handle('pax-talk:submit', async (_event, bytes, mic) => {
     if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_PAX_SPEECH_BYTES) return { ok: false, error: 'audio_invalid' };
     if (!trackerProcess) return { ok: false, error: 'tracker_not_running' };
-    const result = await trackerProcess.paxSpeech(Buffer.from(bytes));
-    radioHoldLog(`INTERCOM SPEECH status=${result?.ok ? 'ok' : (result?.error || 'failed')} intent=${result?.intent || '-'} bytes=${bytes.length}`);
+    const waitMs = Number.isFinite(mic?.waitMs) && mic.waitMs >= 0 ? Math.min(60000, Math.round(mic.waitMs)) : null;
+    const micInfo = { waitMs, cold: mic?.cold === true };
+    const result = await trackerProcess.paxSpeech(Buffer.from(bytes), { mic: micInfo });
+    radioHoldLog(`INTERCOM SPEECH status=${result?.ok ? 'ok' : (result?.error || 'failed')} intent=${result?.intent || '-'} bytes=${bytes.length} micWaitMs=${waitMs == null ? '-' : waitMs} cold=${micInfo.cold ? 1 : 0}`);
     return result;
   });
   ipcMain.handle('radio-hold:remove', (_event, index) => {

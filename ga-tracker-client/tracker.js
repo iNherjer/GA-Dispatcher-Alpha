@@ -5237,11 +5237,14 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     provider: voiceCredentials?.provider,
     apiKey: voiceCredentials?.apiKey,
     geminiPlan: voiceCredentials?.geminiPlan,
+    // Testschalter: Erkennung fest auf Flash-Lite (VFR_MULTITOOL_PAX_STT_MODEL=lite), siehe tracker-gemini-model-router.js.
+    sttPin: process.env.VFR_MULTITOOL_PAX_STT_MODEL,
     storageFile: TRACKER_VOICE_CACHE_FILE,
     log: debugLog
   });
   const trackerVoiceState = trackerVoiceService.publicState();
   if (trackerVoiceState.provider === 'gemini') debugLog(`VOICE_GEMINI_PLAN plan=${trackerVoiceService.geminiPlan()} source=start`);
+  if (trackerVoiceState.provider === 'gemini' && trackerVoiceService.sttPin()) debugLog(`VOICE_STT_PIN model=${trackerVoiceService.sttPin()} source=env`);
   trackerLog(trackerVoiceState.configured
     ? `🔊 Zentrale Voice-Ausgabe bereit (${trackerVoiceState.provider}).`
     : '🔇 Zentrale Voice-Ausgabe nicht konfiguriert; Browser-Fallback bleibt aktiv.');
@@ -6058,6 +6061,10 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
             return { allowedActions: execution.allowedActions, paxFreeQuestion: execution.paxFreeQuestion === true };
           },
           getLanguage: createMissionVoiceLanguage(missionAuthorityManager),
+          getTranscriptionHints: async language => {
+            const speech = await missionAuthorityManager.getExecutionPaxSpeechContext?.();
+            return speech ? require('../mission-pax-speech-core.js').transcriptionHints(speech.voice, language) : '';
+          },
           submitIntent: request => (TRACKER_APT_EXECUTION_ENABLED && typeof trackerCockpitControl?.submitTrustedIntent === 'function'
             ? trackerCockpitControl.submitTrustedIntent({ ...request, deferEffects: true }, {
                 clientId: 'desktop-pax-speech', role: 'web', appVersion: 'desktop', capabilities: ['mission.intent.v1'] })

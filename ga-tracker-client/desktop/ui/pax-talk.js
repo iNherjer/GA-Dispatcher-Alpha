@@ -3,8 +3,9 @@
   // Intercom (docs/Pax Conversation Plan.md, E4): Intercom-Taste halten, sprechen,
   // loslassen. Aufgenommen wird nur, solange die Taste gedrueckt ist; die Aufnahme
   // geht als WAV (16 kHz mono) an den Tracker, der erkennt und die Frage stellt.
-  // Das Mikrofon bleibt nach der letzten Frage eine Minute offen, damit der
-  // Anfang der naechsten Frage nicht verloren geht, und wird dann geschlossen.
+  // Das Mikrofon bleibt nach der letzten Frage zehn Minuten offen (vorher eine; im Flug liegen
+  // Fragen meist weiter auseinander, jedes Oeffnen kostete den Satzanfang, Testflug 07.12.2026).
+  // Das Rauschen kommt erst, wenn das Mikrofon wirklich Ton liefert (pax-talk-capture.js).
   // Mikrofon-Test: 4 s aufnehmen, vorspielen, Erkennung zeigen (ohne Frage an den Pax).
   const _dT = text => (window.gaDesktopT ? window.gaDesktopT(text) : window.GAI18n ? window.GAI18n.phrase(text) : text);
   const api = window.trackerDesktop;
@@ -13,13 +14,17 @@
 
   const talkSound = window.GAPaxTalkSound ? window.GAPaxTalkSound.createPaxTalkSound({
     getOutputDeviceId: () => (window.GADesktopAudioOutputId ? window.GADesktopAudioOutputId() : '') }) : null;
-  const TARGET_RATE = 16000, MAX_SECONDS = 15, MIN_MS = 400, MIC_IDLE_MS = 60000, TEST_MS = 4000;
+  const TARGET_RATE = 16000, MAX_SECONDS = 15, MIN_MS = 400, MIC_IDLE_MS = 10 * 60 * 1000, TEST_MS = 4000;
   let settings = null, learning = false, message = '', busy = false, testing = false, testMessage = '';
   let stream = null, context = null, source = null, processor = null, idleTimer = null, openedFor = null;
-  let recording = false, startedAt = 0, chunks = [], frames = 0, level = 0, meterTimer = null;
+  let recording = false, chunks = [], frames = 0, level = 0, meterTimer = null;
+  // Aufnahme ueber die Taste: Vorlauf, Bereitsignal und Messwerte (Mikro-Wartezeit, Kaltstart).
+  const capture = window.GAPaxTalkCapture.createPaxTalkCapture({
+    onReady: () => { try { talkSound && talkSound.open(); } catch (_) {} render(); }
+  });
   // Fragen nacheinander an den Tracker; die Taste bleibt waehrenddessen bereit.
   const queue = window.GAPaxTalkQueue.createPaxTalkQueue({
-    submit: wav => api.submitPaxSpeech(wav),
+    submit: item => api.submitPaxSpeech(item.wav, item.mic),
     onResult: (result, info) => {
       if (result && result.thrown) message = errorText('');
       else message = result && result.ok
@@ -45,6 +50,7 @@
     tracker_too_old: 'Der Tracker kennt das Intercom noch nicht (Update nötig).',
     mission_intent_not_allowed: 'Diese Frage ist gerade nicht möglich.',
     mic_denied: 'Kein Zugriff aufs Mikrofon.',
+    mic_not_ready: 'Das Mikrofon war noch nicht bereit – erst nach dem Rauschen sprechen.',
     mic_missing: 'Das gewählte Mikrofon wurde nicht gefunden. Windows-Standardmikrofon wird verwendet.'
   };
   const errorText = code => _dT(ERRORS[code] || 'Frage konnte nicht gestellt werden.');
@@ -92,7 +98,7 @@
     $('paxTalkTest').disabled = testing || recording || busy;
     $('paxTalkTest').textContent = _dT(testing ? 'Test läuft – bitte sprechen …' : 'Mikrofon testen');
     if (testMessage) $('paxTalkTestStatus').textContent = testMessage;
-    $('paxTalkStatus').textContent = message || _dT(recording ? 'Höre zu …' : busy ? (queue.waiting ? 'Erkenne … (nächste Frage wartet)' : 'Erkenne …')
+    $('paxTalkStatus').textContent = message || _dT(recording ? (capture.ready ? 'Höre zu …' : 'Mikrofon wird geöffnet …') : busy ? (queue.waiting ? 'Erkenne … (nächste Frage wartet)' : 'Erkenne …')
       : !settings || !settings.enabled ? 'Intercom ist aus.' : settings.bindings.length ? 'Bereit: Intercom-Taste halten und sprechen.' : 'Bitte zuerst eine Intercom-Taste hinzufügen.');
     $('paxTalkStatus').classList.toggle('active', recording);
     renderMeter();
@@ -123,6 +129,7 @@
     clearTimeout(idleTimer); idleTimer = null;
     try { processor && processor.disconnect(); source && source.disconnect(); } catch (_) {}
     if (stream) stream.getTracks().forEach(track => track.stop());
+    capture.reset();
     if (context) context.close().catch(() => {});
     stream = context = source = processor = null; openedFor = null; level = 0;
   }
@@ -149,13 +156,15 @@
     source = context.createMediaStreamSource(stream);
     processor = context.createScriptProcessor(4096, 1, 1);
     processor.onaudioprocess = event => {
-      if (!recording && !testing) return;
       const data = event.inputBuffer.getChannelData(0);
+      // Taste: Vorlauf und Aufnahme in capture; Mikrofon-Test sammelt selbst.
+      if (!testing) capture.feed(data, context.sampleRate);
+      if (!recording && !testing) return;
       let peak = 0;
       for (let i = 0; i < data.length; i++) { const value = Math.abs(data[i]); if (value > peak) peak = value; }
       level = Math.max(peak, level * 0.6);
-      chunks.push(new Float32Array(data)); frames += data.length;
-      if (recording && frames > context.sampleRate * MAX_SECONDS) stop();
+      if (testing) { chunks.push(new Float32Array(data)); frames += data.length; }
+      if (recording && capture.frames > context.sampleRate * MAX_SECONDS) stop();
     };
     source.connect(processor); processor.connect(context.destination);
   }
@@ -187,9 +196,11 @@
 
   async function start() {
     if (!settings || !settings.enabled || recording || testing) return;
-    message = ''; chunks = []; frames = 0; startedAt = Date.now(); recording = true; startMeter(); render();
-    // Hoerbare Rueckmeldung: die Taste kam an, das Mikro ist offen.
-    try { talkSound && talkSound.open(); } catch (_) {}
+    const wanted = (settings && settings.micDeviceId) || '';
+    message = ''; recording = true;
+    // Hoerbare Rueckmeldung erst mit dem ersten Mikrofonton (capture onReady), nicht schon beim Druecken.
+    capture.start(Boolean(stream) && openedFor === wanted);
+    startMeter(); render();
     try { await openMic(); }
     catch (_) { recording = false; stopMeter(); try { talkSound && talkSound.close(); } catch (__) {} message = errorText('mic_denied'); closeMic(); render(); }
   }
@@ -197,12 +208,14 @@
     if (!recording) return;
     recording = false; stopMeter();
     try { talkSound && talkSound.close(); } catch (_) {}
-    const heldMs = Date.now() - startedAt, rate = context ? context.sampleRate : 48000;
+    const rate = context ? context.sampleRate : 48000;
+    const shot = capture.stop();
     clearTimeout(idleTimer); idleTimer = setTimeout(closeMic, MIC_IDLE_MS);
-    if (heldMs < MIN_MS || frames < rate * MIN_MS / 1000) { message = errorText('audio_too_short'); chunks = []; frames = 0; render(); return; }
-    const wav = encodeWav(collect(), rate);
+    if (!shot.ready) { message = errorText('mic_not_ready'); render(); return; }
+    if (shot.heldMs < MIN_MS || shot.frames < rate * MIN_MS / 1000) { message = errorText('audio_too_short'); render(); return; }
+    const wav = encodeWav(shot.input, rate);
     message = '';
-    queue.push(wav);
+    queue.push({ wav, mic: { waitMs: shot.micWaitMs, cold: shot.cold } });
   }
 
   // Probe abspielen ueber das Standard-Ausgabegeraet (AudioContext, keine Blob-URL wegen CSP).

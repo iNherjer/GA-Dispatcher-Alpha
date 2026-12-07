@@ -10,6 +10,7 @@ const MIN_WAV_BYTES = 44 + 16000 * 2 * 0.3; // 0,3 s bei 16 kHz mono
 const MAX_WAV_BYTES = 44 + 16000 * 2 * 15;  // 15 s
 // Knapp unter dem 25-s-Limit des Desktops (desktop/lib/tracker-process.js).
 const LATE_AFTER_MS = 23000;
+const HINTS_WAIT_MS = 300;
 
 // Nur PCM-WAV, wie es die Desktop-App schreibt; liefert Dauer in ms oder null.
 function wavInfo(buffer) {
@@ -28,10 +29,35 @@ function wavInfo(buffer) {
   return { ...format, durationMs: Math.round(dataBytes / (format.sampleRate * format.channels * format.bits / 8) * 1000) };
 }
 
+// Messwerte der Aufnahme fuers Log, nie Inhalte (Testflug 07.12.2026: abgeschnittene Anfaenge?):
+// leadMs = Zeit bis zum ersten deutlichen Ton (nahe 0 = Satzanfang vermutlich abgeschnitten),
+// peakDb = lautester Wert in dBFS (sehr leise = falsches/stummes Mikrofon).
+function audioStats(buffer, info) {
+  if (!info || info.bits !== 16 || !info.channels) return null;
+  let offset = 12, start = -1, size = 0;
+  while (offset + 8 <= buffer.length) {
+    const id = buffer.toString('ascii', offset, offset + 4), chunk = buffer.readUInt32LE(offset + 4);
+    if (id === 'data') { start = offset + 8; size = Math.min(chunk, buffer.length - start); break; }
+    offset += 8 + chunk + (chunk % 2);
+  }
+  if (start < 0) return null;
+  const step = 2 * info.channels, samples = Math.floor(size / step), threshold = 0.05 * 32768;
+  let peak = 0, first = -1;
+  for (let i = 0; i < samples; i++) {
+    const value = Math.abs(buffer.readInt16LE(start + i * step));
+    if (value > peak) peak = value;
+    if (first < 0 && value >= threshold) first = i;
+  }
+  return { leadMs: first < 0 ? null : Math.round(first / info.sampleRate * 1000),
+    peakDb: peak ? Math.round(20 * Math.log10(peak / 32768)) : -96 };
+}
+
 function createPaxSpeech(options = {}) {
   const voiceService = options.voiceService || null;
   const getActiveRun = typeof options.getActiveRun === 'function' ? options.getActiveRun : () => null;
   const getExecutionView = typeof options.getExecutionView === 'function' ? options.getExecutionView : () => null;
+  // Schreibhilfe fuer die Erkennung (Flugkontext als kurzer Text); Fehler duerfen nie die Erkennung kosten.
+  const getTranscriptionHints = typeof options.getTranscriptionHints === 'function' ? options.getTranscriptionHints : () => '';
   const getLanguage = typeof options.getLanguage === 'function' ? options.getLanguage : () => 'de';
   const submitIntent = typeof options.submitIntent === 'function' ? options.submitIntent : null;
   const log = typeof options.log === 'function' ? options.log : () => {};
@@ -43,13 +69,18 @@ function createPaxSpeech(options = {}) {
     const test = options.test === true;
     const startedAt = now();
     const buffer = Buffer.isBuffer(audio) ? audio : audio instanceof Uint8Array ? Buffer.from(audio) : null;
+    const mic = options.mic && Number.isFinite(options.mic.waitMs) ? options.mic : null;
+    let stats = '';
     const done = (result) => {
-      log(`PAX_SPEECH${test ? '_TEST' : ''} status=${result.ok ? 'ok' : result.error}${result.late ? ' late=1' : ''} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}`);
+      log(`PAX_SPEECH${test ? '_TEST' : ''} status=${result.ok ? 'ok' : result.error}${result.late ? ' late=1' : ''} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}${stats}`);
       return result;
     };
     if (!submitIntent || typeof voiceService?.transcribe !== 'function') return done({ ok: false, error: 'pax_speech_unavailable' });
     const info = wavInfo(buffer);
     if (!info) return done({ ok: false, error: 'audio_invalid' });
+    const measured = audioStats(buffer, info);
+    stats = ` audioMs=${info.durationMs}${measured ? ` leadMs=${measured.leadMs == null ? '-' : measured.leadMs} peakDb=${measured.peakDb}` : ''}`
+      + (mic ? ` micWaitMs=${Math.round(mic.waitMs)} cold=${mic.cold ? 1 : 0}` : '');
     if (buffer.length < MIN_WAV_BYTES || info.durationMs < 300) return done({ ok: false, error: 'audio_too_short' });
     if (buffer.length > MAX_WAV_BYTES) return done({ ok: false, error: 'audio_too_long' });
     const run = getActiveRun();
@@ -62,7 +93,15 @@ function createPaxSpeech(options = {}) {
     busy = true;
     try {
       const language = getLanguage() === 'en' ? 'en' : 'de';
-      const heard = await voiceService.transcribe({ audio: buffer, language });
+      // Im Missionsprozess kommt der Kontext per IPC (Promise); hoechstens HINTS_WAIT_MS darauf warten.
+      let hints = '';
+      try {
+        let timer = null;
+        const value = await Promise.race([Promise.resolve(getTranscriptionHints(language)),
+          new Promise(resolve => { timer = setTimeout(() => resolve(''), HINTS_WAIT_MS); })]).finally(() => clearTimeout(timer));
+        hints = typeof value === 'string' ? value : '';
+      } catch (_) { hints = ''; }
+      const heard = await voiceService.transcribe({ audio: buffer, language, hints });
       // Der Desktop wartet 25 s; ein spaeteres Ergebnis kaeme ohne Bezug zur Frage an (Testerbefund
       // 06.12.2026: Antwort zwei Minuten spaeter). Dann nichts einreichen.
       if (!test && now() - startedAt > LATE_AFTER_MS) return done({ ok: false, error: 'transcription_failed', late: true });
@@ -100,4 +139,4 @@ function createPaxSpeech(options = {}) {
   return Object.freeze({ handle });
 }
 
-module.exports = { createPaxSpeech, wavInfo, MIN_WAV_BYTES, MAX_WAV_BYTES, LATE_AFTER_MS };
+module.exports = { createPaxSpeech, wavInfo, audioStats, MIN_WAV_BYTES, MAX_WAV_BYTES, LATE_AFTER_MS };
