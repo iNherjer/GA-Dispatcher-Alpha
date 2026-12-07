@@ -67,3 +67,21 @@ test('voice service: a hanging 3.8 Flash costs one attempt limit once, later ans
  assert.equal(second.textModel,'gemini-3-flash-preview');
  assert.deepEqual(calls,['gemini-3-flash-preview'],'the remembered fallback is asked first, 3.8 Flash is not waited on again');
 });
+
+test('boarding and flight remarks get a time limit too, a silent model moves to the end',async()=>{
+ const {OTHER_TEXT_ATTEMPT_MS,PAX_TEXT_ATTEMPT_MS}=require('./tracker-gemini-model-router.js');
+ assert.equal(createGeminiModelRouter().attemptTimeoutMs('other'),OTHER_TEXT_ATTEMPT_MS);
+ assert.equal(createGeminiModelRouter().attemptTimeoutMs('pax'),PAX_TEXT_ATTEMPT_MS);
+ assert.equal(createGeminiModelRouter().attemptTimeoutMs('stt'),0);
+ const logs=[];const router=createGeminiModelRouter({otherAttemptMs:40,log:l=>logs.push(l)});
+ const asked=[];
+ const service=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,modelRouter:router,
+  fetchRemote:async(url,options)=>{const model=url.split('/models/')[1].split(':')[0];asked.push(model);
+   if(asked.length===1)return new Promise((_r,reject)=>options.signal?.addEventListener?.('abort',()=>reject(Object.assign(new Error('a'),{name:'AbortError'}))));
+   return {ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text:'Schoener Blick hier oben.'}]}}]})};}});
+ service.request({effectId:'run-o:remark',kind:'direct',prompt:'Bemerkung',synthesizeAudio:false,speaker:{gender:'female'}});
+ const job=await service.wait('run-o:remark');
+ assert.equal(job.text,'Schoener Blick hier oben.');
+ assert.equal(asked.length,2);
+ assert.ok(logs.some(l=>l.includes(`VOICE_MODEL_FALLBACK model=${asked[0]} reason=timeout`)),logs.join('\n'));
+});

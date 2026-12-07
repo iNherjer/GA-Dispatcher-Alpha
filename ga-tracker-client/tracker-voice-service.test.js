@@ -871,3 +871,79 @@ test('intercom Variante B: the action line is never spoken and only permitted ac
   assert.equal(other.text, 'Klar, ich schau mit.', 'a stray line is removed even without permitted actions');
   assert.equal(other.paxActions, undefined);
 });
+
+// Testerbefund 06.12.2026 (v681): eine TTS-Anfrage ohne Antwort hielt einen der zwei Plaetze
+// dauerhaft, danach blieb jede Passagierstimme stumm.
+const geminiAudioResponse = () => ({ ok: true, status: 200, json: async () => ({
+  candidates: [{ content: { parts: [{ inlineData: { data: Buffer.from([1, 2]).toString('base64'), mimeType: 'audio/L16;rate=24000' } }] } }] }) });
+const neverAnswers = (options) => new Promise((_resolve, reject) => {
+  options?.signal?.addEventListener?.('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+});
+
+test('a silent TTS request times out and frees its slot for the next passenger line', async () => {
+  const service = createTrackerVoiceService({
+    provider: 'gemini', apiKey: 'k', audioCueDirectory: false, maxProviderConcurrency: 1, ttsAttemptMs: 60,
+    fetchRemote: async (_url, options) => JSON.stringify(JSON.parse(options.body).contents).includes('Haenger')
+      ? neverAnswers(options) : geminiAudioResponse()
+  });
+  service.request({ effectId: 'run-h:stuck', text: 'Haenger', speaker: { gender: 'female' } });
+  service.request({ effectId: 'run-h:next', text: 'Naechste Zeile', speaker: { gender: 'female' } });
+  const stuck = await service.wait('run-h:stuck');
+  assert.equal(stuck.status, 'failed');
+  assert.equal(stuck.error, 'voice_provider_timeout');
+  const next = await service.wait('run-h:next');
+  assert.equal(next.status, 'ready');
+});
+
+test('hedged Gemini TTS gives up when both models stay silent', async () => {
+  const service = createTrackerVoiceService({
+    provider: 'gemini', apiKey: 'k', audioCueDirectory: false, ttsAttemptMs: 60,
+    fetchRemote: async (_url, options) => neverAnswers(options)
+  });
+  service.request({ effectId: 'run-h:hedge', text: 'Hallo', speaker: { gender: 'male' },
+    ttsModels: ['tts-a', 'tts-b'], ttsHedgeEnabled: true, ttsHedgeDelayMs: 20 });
+  const job = await service.wait('run-h:hedge');
+  assert.equal(job.status, 'failed');
+  assert.equal(job.error, 'voice_provider_timeout');
+});
+
+test('the job deadline frees a slot even when the provider ignores the abort signal', async () => {
+  const logs = [];
+  let calls = 0;
+  const service = createTrackerVoiceService({
+    provider: 'openai', apiKey: 'k', audioCueDirectory: false, maxProviderConcurrency: 1,
+    ttsAttemptMs: 100000, jobSlotMaxMs: 80, log: line => logs.push(line),
+    fetchRemote: async () => {
+      calls += 1;
+      return calls === 1 ? new Promise(() => {}) : { ok: true, status: 200, arrayBuffer: async () => Buffer.from('mp3') };
+    }
+  });
+  service.request({ effectId: 'run-d:stuck', text: 'Eins.' });
+  service.request({ effectId: 'run-d:next', text: 'Zwei.' });
+  const stuck = await service.wait('run-d:stuck');
+  assert.equal(stuck.status, 'failed');
+  assert.equal(stuck.error, 'voice_generation_timeout');
+  assert.ok(logs.some(line => line.startsWith('VOICE_SLOT_RELEASED effectId=run-d:stuck')), logs.join('\n'));
+  assert.equal((await service.wait('run-d:next')).status, 'ready');
+});
+
+test('a job cancelled while queued never starts its provider work', async () => {
+  let release;
+  const urls = [];
+  const service = createTrackerVoiceService({
+    provider: 'openai', apiKey: 'k', audioCueDirectory: false, maxProviderConcurrency: 1,
+    fetchRemote: async (_url, options) => {
+      urls.push(JSON.parse(options.body).input);
+      if (urls.length === 1) await new Promise(resolve => { release = resolve; });
+      return { ok: true, status: 200, arrayBuffer: async () => Buffer.from('mp3') };
+    }
+  });
+  service.request({ effectId: 'run-c:first', text: 'Erste.' });
+  service.request({ effectId: 'run-c:late', text: 'Spaete.' });
+  await new Promise(resolve => setImmediate(resolve));
+  service.cancel('run-c:late', 'boarding_voice_timeout');
+  release();
+  await service.wait('run-c:first');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(urls, ['Erste.']);
+});

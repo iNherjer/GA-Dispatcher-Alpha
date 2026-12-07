@@ -2185,3 +2185,43 @@ test('rolling away during boarding calls the pilot back by dispatcher radio, the
   stand();
   assert.equal(runtime.publicState().startReadiness.prematureTaxi, undefined);
 });
+
+// Testerbefund 06.12.2026 (v681): AIRBORNE kam nie im Missionszustand an, ohne jede Logzeile.
+test('a rejected AIRBORNE decision is named in the log instead of staying silent', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest = { version: 6, key: 'airborne-diagnostic',
+    items: [{ id: 'medical-box', itemType: 'cargo', required: true, status: 'pending', deliverAtDestination: true }] };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const authority = { ...manager, applyExecutionEvent: request => request?.event?.type === 'AIRBORNE'
+    ? { ok: false, status: 'blocked', error: 'mission_execution_transition_blocked' } : manager.applyExecutionEvent(request) };
+  const logs = [];
+  const runtime = createTrackerMissionExecutionRuntime({
+    authorityManager: authority, enabled: true, log: line => logs.push(line),
+    payloadSyncBeforeStart: () => ({ ok: true, status: 'completed', sideEffect: false }),
+    playBoardingVoice: request => ({ ok: true, status: 'completed', sideEffect: false, commandId: request.commandId })
+  });
+  runtime.attachSimulator({
+    getLivePosition: () => ({ lat: 48.1, lon: 8.2, alt: 500, hdg: 90 }),
+    dispatchCommand: () => ({ ok: true, status: 'completed', sideEffect: false }),
+    syncPayloadManifestState: () => ({ ok: true, status: 'completed', sideEffect: false })
+  });
+  for (const [intent, payload] of [['prepare_mission'], ['start_boarding'], ['set_manifest_item', { itemId: 'medical-box', action: 'load' }],
+    ['sign_manifest'], ['confirm_load'], ['start_mission']]) {
+    const run = manager.getActiveRun();
+    const result = await runtime.executeIntent({ commandId: `diag-${intent}`, intent, missionId: run.missionId, runId: run.runId,
+      expectedRevision: run.revision, ...(payload ? { payload } : {}) });
+    assert.equal(result.ok, true, `${intent}: ${JSON.stringify(result.error || result.status)}`);
+  }
+  for (let at = 10000; at <= 40000; at += 1000) {
+    runtime.observeTelemetry({ observedAt: at, lat: 48.1 + at / 1e7, lon: 8.2, altFt: 1500, aglFt: 1000, onGround: false, gsKts: 90, vsFpm: 500 });
+  }
+  assert.equal(manager.getExecutionSnapshot().state.progress.airborneSeen, false);
+  const rejected = logs.filter(line => line.startsWith('MISSION_EXECUTION_TELEMETRY_REJECTED'));
+  assert.equal(rejected.length, 1, logs.join('\n'));
+  assert.match(rejected[0], /error=mission_execution_transition_blocked status=blocked onGround=0 gsKts=90\.0/);
+  const mismatch = logs.filter(line => line.startsWith('MISSION_AIRBORNE_MISMATCH'));
+  assert.equal(mismatch.length, 1, logs.join('\n'));
+  assert.match(mismatch[0], /phase=active .*flagOnGround=1 .*lastReject=mission_execution_transition_blocked .*unseenMs=30000/);
+});

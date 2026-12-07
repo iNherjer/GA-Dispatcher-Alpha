@@ -102,6 +102,12 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   let narrativeRouteCache = { key: '', points: [] };
   let lastTelemetryDiagnosticKey = '';
   let lastTelemetryDiagnosticAt = 0;
+  // Testerbefund 06.12.2026: AIRBORNE kam nie an, abgelehnte Telemetrie-Ergebnisse waren stumm.
+  let lastTelemetryRejectKey = '';
+  let lastTelemetryRejectAt = 0;
+  let lastTelemetryRejectError = '';
+  let lastAirborneMismatchAt = null;
+  let airborneUnseenSince = null;
   let lastFinalizationRetryAt = 0;
   let poiPaused = false;
   let trainingGateDiagnostic = { runId: null, signature: '', loggedAt: 0 };
@@ -1619,6 +1625,59 @@ function createTrackerMissionExecutionRuntime(options = {}) {
             `pauseFlags=${Math.max(0, Math.round(Number(sample.pauseFlags) || 0))}`,
             `menu=${sample.inMenuOrMap === true ? 1 : 0}`,
             `dialog=${Number(sample.dialogMode) === 1 ? 1 : 0}`
+          ].join(' '));
+        }
+      } else if (result && result.ok === false
+          && !['no_active_run', 'mission_execution_authority_web'].includes(String(result.error || ''))) {
+        // Rejected telemetry decisions (revision/event conflicts, blocked transitions) were silent.
+        const snapshot = snapshotForObservation();
+        const error = String(result.error || result.status || 'unknown').replace(/\s+/g, '_').slice(0, 80);
+        const key = `${snapshot?.runId || ''}:${snapshot?.state?.phase || ''}:${error}`;
+        lastTelemetryRejectError = error;
+        const at = Number(sample?.observedAt) || Date.now();
+        if (key !== lastTelemetryRejectKey || at - lastTelemetryRejectAt >= 30000) {
+          lastTelemetryRejectKey = key;
+          lastTelemetryRejectAt = at;
+          log([
+            'MISSION_EXECUTION_TELEMETRY_REJECTED',
+            `mission=${snapshot?.missionId || 'none'}`,
+            `run=${snapshot?.runId || 'none'}`,
+            `phase=${snapshot?.state?.phase || 'unknown'}`,
+            `error=${error}`,
+            `status=${String(result.status || '').slice(0, 40) || 'none'}`,
+            `onGround=${sample?.onGround === true ? 1 : sample?.onGround === false ? 0 : 'n/a'}`,
+            `gsKts=${Number.isFinite(Number(sample?.gsKts)) ? Number(sample.gsKts).toFixed(1) : 'n/a'}`
+          ].join(' '));
+        }
+      }
+      // Off the ground for 30 s, yet the mission state never saw AIRBORNE: name what the
+      // telemetry decision returned instead (once a minute while it lasts).
+      {
+        const snapshot = sample?.onGround === false && !isPoi && sample.simPaused !== true && sample.inMenuOrMap !== true
+          ? snapshotForObservation() : null;
+        const at = Number(sample?.observedAt) || Date.now();
+        const unseen = Boolean(snapshot?.state?.flags?.started && !snapshot.state.flags.closed
+          && snapshot.state.progress?.airborneSeen !== true);
+        if (!unseen) airborneUnseenSince = null;
+        else if (airborneUnseenSince == null || at < airborneUnseenSince) airborneUnseenSince = at;
+        if (unseen && at - airborneUnseenSince >= 30000
+            && (lastAirborneMismatchAt == null || at - lastAirborneMismatchAt >= 60000)) {
+          lastAirborneMismatchAt = at;
+          log([
+            'MISSION_AIRBORNE_MISMATCH',
+            `run=${snapshot.runId || 'none'}`,
+            `phase=${snapshot.state.phase || 'unknown'}`,
+            `rev=${snapshot.executionRevision ?? 'n/a'}`,
+            `flagOnGround=${snapshot.state.flags.onGround === true ? 1 : snapshot.state.flags.onGround === false ? 0 : 'n/a'}`,
+            `groundStill=${snapshot.state.flags.groundStill === true ? 1 : 0}`,
+            `ok=${result?.ok === true ? 1 : 0}`,
+            `status=${String(result?.status || 'none').slice(0, 40)}`,
+            `reason=${String(result?.reason || result?.error || 'none').replace(/\s+/g, '_').slice(0, 80)}`,
+            `event=${result?.acceptedEvent?.type || 'none'}`,
+            `lastReject=${lastTelemetryRejectError || 'none'}`,
+            `recorderAirborne=${adapter.hasRecordedAirbornePhase?.() === true ? 1 : 0}`,
+            `unseenMs=${at - airborneUnseenSince}`,
+            `gsKts=${Number.isFinite(Number(sample.gsKts)) ? Number(sample.gsKts).toFixed(1) : 'n/a'}`
           ].join(' '));
         }
       }

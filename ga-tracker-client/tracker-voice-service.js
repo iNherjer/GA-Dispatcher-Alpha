@@ -21,6 +21,12 @@ const DEFAULT_PLAYBACK_LEASE_MS = 30000;
 const DEFAULT_PLAYBACK_JOB_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_MAX_PENDING_JOBS = 16;
 const DEFAULT_MAX_PROVIDER_CONCURRENCY = 2;
+// Testerbefund 06.12.2026 (Tracker v681): ein TTS-Abruf ohne Antwort hielt einen der zwei
+// Erzeugungsplaetze fuer den Rest der Sitzung, danach blieb jede Passagierstimme stumm.
+// Jeder TTS-Versuch hat darum ein Zeitlimit, und kein Auftrag haelt einen Platz laenger als
+// DEFAULT_JOB_SLOT_MAX_MS (Sicherheitsnetz auch fuer OpenAI, Uebersetzung und statische Clips).
+const TTS_ATTEMPT_MS = 40000;
+const DEFAULT_JOB_SLOT_MAX_MS = 150000;
 const DEFAULT_MAX_NEW_JOBS_PER_MINUTE = 60;
 const STATIC_SURVEY_CLIP_KEYS = new Set(['scan_survey_area_entered', 'orbit_survey_area_entered',
   'line_complete', 'orbit_turn_complete', 'scan_survey_complete', 'orbit_survey_complete']);
@@ -402,22 +408,29 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
   return { text, textModel: generated.textModel, ...(paxActions.length ? { paxActions } : {}) };
 }
 
-async function synthesizeOpenAi({ apiKey, request, fetchRemote }) {
+async function synthesizeOpenAi({ apiKey, request, fetchRemote, attemptMs = TTS_ATTEMPT_MS }) {
   const model = 'gpt-4o-mini-tts';
   let lastStatus = 0;
+  let timedOut = false;
   for (const voiceName of boardingVoiceCore.voiceCandidates('openai', request.speaker, request.voiceName)) {
     try {
-      const response = await fetchRemote('https://api.openai.com/v1/audio/speech', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, voice: voiceName, input: request.text, ...(boardingVoiceCore.conversationalTtsStyle(request.speaker, request.ttsStyle, request.language) ? { instructions: boardingVoiceCore.conversationalTtsStyle(request.speaker, request.ttsStyle, request.language) } : {}), response_format: 'mp3' })
+      const result = await timedAttempt(attemptMs, async signal => {
+        const response = await fetchRemote('https://api.openai.com/v1/audio/speech', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model, voice: voiceName, input: request.text, ...(boardingVoiceCore.conversationalTtsStyle(request.speaker, request.ttsStyle, request.language) ? { instructions: boardingVoiceCore.conversationalTtsStyle(request.speaker, request.ttsStyle, request.language) } : {}), response_format: 'mp3' }),
+          ...(signal ? { signal } : {})
+        });
+        lastStatus = Number(response?.status) || 0;
+        if (!response?.ok) return null;
+        const audio = Buffer.from(await response.arrayBuffer());
+        return audio.length ? { audio, contentType: 'audio/mpeg', model, voiceName } : null;
       });
-      lastStatus = Number(response?.status) || 0;
-      if (!response?.ok) continue;
-      const audio = Buffer.from(await response.arrayBuffer());
-      if (audio.length) return { audio, contentType: 'audio/mpeg', model, voiceName };
+      if (result?.timedOut) { timedOut = true; continue; }
+      if (result) return result;
     } catch (error) { if (error?.code === 'voice_generation_disabled') throw error; }
   }
+  if (timedOut && !lastStatus) throw voiceError('voice_provider_timeout', 504, 'OpenAI TTS antwortete nicht rechtzeitig.');
   throw voiceError('voice_provider_error', 502, `OpenAI TTS antwortete ohne Audio${lastStatus ? ` (HTTP ${lastStatus})` : ''}.`);
 }
 
@@ -451,13 +464,18 @@ async function synthesizeGeminiModel({ apiKey, request, fetchRemote, model, sign
   throw voiceError('voice_provider_error', 502, `Gemini TTS ${model} antwortete ohne Audio${lastStatus ? ` (HTTP ${lastStatus})` : ''}.`);
 }
 
-async function synthesizeGemini({ apiKey, request, fetchRemote }) {
+async function synthesizeGemini({ apiKey, request, fetchRemote, attemptMs = TTS_ATTEMPT_MS }) {
   const models = request.ttsModels.length ? request.ttsModels : boardingVoiceCore.GEMINI_TTS_MODELS;
   if (request.ttsHedgeEnabled !== true || models.length < 2) {
     let lastError = null;
     for (const model of models) {
       try {
-        return await synthesizeGeminiModel({ apiKey, request, fetchRemote, model });
+        const result = await timedAttempt(attemptMs, signal => synthesizeGeminiModel({ apiKey, request, fetchRemote, model, signal }));
+        if (result?.timedOut) {
+          lastError = voiceError('voice_provider_timeout', 504, `Gemini TTS ${model} antwortete nicht rechtzeitig.`);
+          continue;
+        }
+        return result;
       } catch (error) {
         if (error?.code === 'voice_generation_disabled') throw error;
         lastError = error;
@@ -475,10 +493,12 @@ async function synthesizeGemini({ apiKey, request, fetchRemote }) {
     let fallbackDone = false;
     let lastError = null;
     let timer = null;
+    let deadline = null;
     const finish = (result, source) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(deadline);
       try {
         if (source === 'primary') fallbackController?.abort();
         else primaryController?.abort();
@@ -488,6 +508,8 @@ async function synthesizeGemini({ apiKey, request, fetchRemote }) {
     const maybeReject = () => {
       if (!settled && primaryDone && fallbackDone) {
         settled = true;
+        clearTimeout(timer);
+        clearTimeout(deadline);
         reject(lastError || voiceError('voice_provider_error', 502, 'Gemini TTS antwortete ohne Audio.'));
       }
     };
@@ -507,6 +529,14 @@ async function synthesizeGemini({ apiKey, request, fetchRemote }) {
       })
       .finally(() => { primaryDone = true; maybeReject(); });
     timer = setTimeout(startFallback, request.ttsHedgeDelayMs);
+    // Both models silent: abort both instead of holding the generation slot forever.
+    deadline = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { primaryController?.abort(); fallbackController?.abort(); } catch (_) {}
+      reject(voiceError('voice_provider_timeout', 504, 'Gemini TTS antwortete nicht rechtzeitig.'));
+    }, Math.max(0, Number(request.ttsHedgeDelayMs) || 0) + attemptMs);
   });
 }
 
@@ -534,6 +564,9 @@ function createTrackerVoiceService(options = {}) {
   const maxAudioBytes = Math.max(1024 * 1024, Number(options.maxAudioBytes) || DEFAULT_MAX_AUDIO_BYTES);
   const maxPendingJobs = Math.max(1, Math.min(64, Number(options.maxPendingJobs) || DEFAULT_MAX_PENDING_JOBS));
   const maxProviderConcurrency = Math.max(1, Math.min(4, Number(options.maxProviderConcurrency) || DEFAULT_MAX_PROVIDER_CONCURRENCY));
+  // Kuerzer nur in Tests.
+  const ttsAttemptMs = Number(options.ttsAttemptMs) > 0 ? Number(options.ttsAttemptMs) : TTS_ATTEMPT_MS;
+  const jobSlotMaxMs = Number(options.jobSlotMaxMs) > 0 ? Number(options.jobSlotMaxMs) : DEFAULT_JOB_SLOT_MAX_MS;
   const playbackJobTtlMs = Math.max(60000, Math.min(24 * 60 * 60 * 1000,
     Number(options.playbackJobTtlMs) || DEFAULT_PLAYBACK_JOB_TTL_MS));
   const storageFile = String(options.storageFile || '').trim();
@@ -924,8 +957,8 @@ function createTrackerVoiceService(options = {}) {
         return publicRecord(record);
       }
       const result = provider === 'openai'
-        ? await synthesizeOpenAi({ apiKey, request, fetchRemote: fetchSpeech })
-        : await synthesizeGemini({ apiKey, request, fetchRemote: fetchSpeech });
+        ? await synthesizeOpenAi({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs })
+        : await synthesizeGemini({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs });
       if (record.cancelled === true) return publicRecord(record);
       record.audio = result.audio;
       record.contentType = result.contentType;
@@ -958,13 +991,39 @@ function createTrackerVoiceService(options = {}) {
   function drainProviderQueue() {
     while (activeProviderJobs < maxProviderConcurrency && providerQueue.length) {
       const queued = providerQueue.shift();
+      // Already cancelled while waiting (e.g. the 75-s boarding limit ran out): never
+      // start its provider work late, that would only hold a slot for nothing.
+      if (queued.record.cancelled === true) { queued.resolve(publicRecord(queued.record)); continue; }
       activeProviderJobs += 1;
+      const startedAt = now();
+      let released = false;
+      let guard = null;
+      const release = () => {
+        if (released) return;
+        released = true;
+        clearTimeout(guard);
+        activeProviderJobs -= 1;
+        drainProviderQueue();
+      };
+      guard = setTimeout(() => {
+        const record = queued.record;
+        log(`VOICE_SLOT_RELEASED effectId=${record.effectId} reason=job_deadline status=${record.status} ms=${now() - startedAt}`);
+        if (record.status === 'pending') {
+          record.cancelled = true;
+          record.status = 'failed';
+          record.error = 'voice_generation_timeout';
+          record.updatedAt = now();
+          settlePlaybackWaiters(record.effectId, { status: 'failed', completed: false, job: publicRecord(record) });
+          settlePlaybackClaimWaiters(record.effectId, { status: 'failed', claimed: false, job: publicRecord(record) });
+          persist();
+        }
+        queued.resolve(publicRecord(record));
+        release();
+      }, jobSlotMaxMs);
+      guard.unref?.();
       produce(queued.record, queued.request)
         .then(queued.resolve)
-        .finally(() => {
-          activeProviderJobs -= 1;
-          drainProviderQueue();
-        });
+        .finally(release);
     }
   }
 

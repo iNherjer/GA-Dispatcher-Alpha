@@ -50,6 +50,17 @@ let trackerCrewLive = null;
 let trackerAircraftIcons = null;
 let trackerCrewAuthority = null; // mission authority, for the own crew icon (aircraft of the mission)
 let trackerCrewFleetWatch = null;
+// Navigation warnings live in startTracker(); the SimConnect loop is a separate
+// function and reads them only through this reference (pax lookout, 06.12.2026:
+// a direct name there threw in flight and dropped every airborne mission sample).
+let trackerNavigationWarnings = null;
+// Ack type for a Homebase control command; used by startTracker() and the
+// SimConnect loop (connectSimConnect), so it lives at module level.
+const controlAckTypeFor = (type) => String(type || '') === 'homebase_v1.object.control.set'
+  ? 'homebase_v1.object.control.set_ack'
+  : String(type || '') === 'homebase_v1.door_automation.set'
+    ? 'homebase_v1.door_automation.set_ack'
+    : 'homebase_v1.hangar.animation.set_ack';
 let trackerShutdownFlush = async () => {};
 let trackerShuttingDown = null;
 // Orderly end (desktop "stop", Ctrl+C, SIGTERM): crew fleet aircraft left, crew status offline,
@@ -5789,6 +5800,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       return warningRoute;
     }, log: debugLog
   }) : null;
+  trackerNavigationWarnings = navigationWarnings;
   const audioSnapshot = () => trackerAudioControl ? { ...trackerAudioControl.snapshot(), playback: trackerVoiceService.publicState(),
     ...(navigationWarnings ? { warnings: navigationWarnings.snapshot() } : {}) } : null;
   const updateEfbState = (patch = {}) => {
@@ -6081,11 +6093,6 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     'homebase_v1.object.control.set',
     'homebase_v1.door_automation.set'
   ].includes(String(type || '').trim());
-  const controlAckTypeFor = (type) => String(type || '') === 'homebase_v1.object.control.set'
-    ? 'homebase_v1.object.control.set_ack'
-    : String(type || '') === 'homebase_v1.door_automation.set'
-      ? 'homebase_v1.door_automation.set_ack'
-      : 'homebase_v1.hangar.animation.set_ack';
 
   const relayFanout = createRelayFanout(
     () => _relayStates.values(),
@@ -7338,6 +7345,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       const telemetryConnectedAt = Date.now();
       let lastTelemetrySourceAt = 0;
       let lastTelemetryProcessingMs = 0;
+      let lastTelemetryReadErrorKey = '', lastTelemetryReadErrorAt = 0;
       let telemetryDiagnosticAt = Date.now();
       let telemetryDiagnosticLoggedAt = 0;
       const telemetryDiagnosticTimer = simTimer(() => {
@@ -7800,7 +7808,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     onGround: Boolean(onGround),
                     onRunway: Number.isFinite(raw.onAnyRunway) ? raw.onAnyRunway > 0.5 : null,
                     paxTraffic: onGround ? null : paxTrafficSample(withCrewTraffic(latestEfbTrafficSnapshot, latestEfbTrafficAt || now),
-                      latestEfbTrafficAt, lat, lon, now, navigationWarnings ? navigationWarnings.trafficAlerting() : []),
+                      latestEfbTrafficAt, lat, lon, now, trackerNavigationWarnings ? trackerNavigationWarnings.trafficAlerting() : []),
                     gsKts: Number.isFinite(groundSpeedKts) ? groundSpeedKts : null,
                     altFt: Number.isFinite(alt) ? Math.round(alt) : null,
                     aglFt: Number.isFinite(agl) ? Math.round(agl) : null,
@@ -7954,7 +7962,15 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 if (consoleMode === 'full') process.stdout.write(".");
                 else trackerStatus("GPS wartet auf plausible Sim-Position ...");
               }
-            } catch (e) { trackerError("❌ Lesefehler:", e.message); }
+            } catch (e) {
+              trackerError("❌ Lesefehler:", e.message);
+              // Never silent: one debug line per distinct error and minute.
+              const readErrorKey = String(e?.message || e);
+              if (readErrorKey !== lastTelemetryReadErrorKey || now - lastTelemetryReadErrorAt >= 60000) {
+                lastTelemetryReadErrorKey = readErrorKey; lastTelemetryReadErrorAt = now;
+                debugLog(`TRACKER_TELEMETRY_READ_ERROR error=${readErrorKey.replace(/\s+/g, ' ').slice(0, 200)} stack=${String(e?.stack || '').split('\n')[1]?.trim().slice(0, 160) || ''}`);
+              }
+            }
             finally { lastTelemetryProcessingMs = Math.round(Number(process.hrtime.bigint() - telemetryProcessingStarted) / 1e6); }
           }
         }
