@@ -31,4 +31,7 @@ Der Tracker liefert EFB-Webassets mit Revision 68401. Keine Web- oder Desktop-Ä
 
 ## Artefakt
 
-- (folgt nach Build und Download-Prüfung)
+- [Tracker v684 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v684) aus Commit `3bfbf8479`.
+  Windows-x64-EXE mit 177339316 Bytes, SHA-256 `03fd605138544de3b3e5c2846aedcade00c61cdc29a6494b4cc029034b2dc867`.
+- Öffentlicher Download bytegenau geprüft. Aktivierung im Tracker-Alpha-Kanal. Tests: 1730 bestanden, 2 übersprungen.
+  Im MSFS noch nicht geprüft.
