@@ -924,7 +924,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const paxActions = (paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : []);
       const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
         comfortSummary: observations.comfort?.summary || null, recentQuestions: recent,
-        conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions,
+        now: now(), conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions,
         // Anliegen im Takt (v691): bei der 1., 4., 7. … freien Frage des Laufs darf es anklingen.
         concernAllowed: concernTurn % 3 === 0,
         spoken: safeObject(request.payload).spoken === true }, flightState);
@@ -1295,7 +1295,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if (!sighting) return;
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
       const cue = paxIntentCore.renderTrafficSighting(sighting, context, { flightData: telemetry, destination: observations.latestDestination || {},
-        comfortSummary: observations.comfort?.summary || null, conversation: snapshot.state?.voice?.paxConversation || [] }, flightState);
+        comfortSummary: observations.comfort?.summary || null, now: now(), conversation: snapshot.state?.voice?.paxConversation || [] }, flightState);
       if (!cue) return;
       const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:pax-traffic:${sighting.id}:${Math.round(observedAt)}`, 'telemetry:pax_traffic_sighting');
       if (result?.ok) paxTrafficSpeechPending = true;
@@ -1332,22 +1332,20 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if (pending.seq !== observations.paxQuestionSeq) { log('PAX_LANDSCAPE by=ai status=dropped reason=newer_question'); return; }
       const telemetry = observations.latestTelemetry || {};
       const position = { lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg };
-      const allFeatures = Array.isArray(found.features) ? found.features : [];
-      // Am Boden (Testflug 07.12.2026: „von hier oben … Aichhalden“ bei 0 kt) sieht der Pax nur, was nah ist,
-      // und nichts liegt „unter uns“.
+      const features = Array.isArray(found.features) ? found.features : [];
+      // Am Boden (Testflug 07./08.12.2026: „von hier oben …“ bei 0 kt) sieht der Pax nur, was nah ist; weiter
+      // Entferntes nennt die Beschreibung als „hinter dem Flugplatz, von hier unten nicht zu sehen“.
       const onGround = telemetry.onGround === true;
-      const features = onGround
-        ? allFeatures.filter(f => !(Number(f?.distanceNm) > GROUND_VIEW_NM)).map(f => (f?.side === 'fast unter uns' ? { ...f, side: 'ganz nah' } : f))
-        : allFeatures;
+      const nearCount = features.filter(f => !(Number(f?.distanceNm) > GROUND_VIEW_NM)).length;
       // partial: einige Kacheln fehlen noch, die vorhandenen Treffer zaehlen trotzdem.
       const status = found.status === 'ok' || (found.status === 'partial' && features.length) ? 'ok' : 'failed';
-      const landscape = paxLandscapeCore.describe(request, features, status, position);
-      log(`PAX_LANDSCAPE by=ai from=${source} dir=${request.direction || '-'}${request.clock || ''} kinds=${request.kinds.length} status=${found.status} hits=${features.length}${onGround ? ` ground=${allFeatures.length}` : ''} ms=${ms}`);
+      const landscape = paxLandscapeCore.describe(request, features, status, position, onGround ? { groundViewNm: GROUND_VIEW_NM } : {});
+      log(`PAX_LANDSCAPE by=ai from=${source} dir=${request.direction || '-'}${request.clock || ''} kinds=${request.kinds.length} status=${found.status} hits=${features.length}${onGround ? ` near=${nearCount}` : ''} ms=${ms}`);
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
       const flightState = paxIntentCore.flightState(current.state, telemetry, observations.latestDestination || {});
       const cue = paxIntentCore.renderFreeQuestion(row.question, context, { flightData: telemetry, destination: observations.latestDestination || {},
         comfortSummary: observations.comfort?.summary || null, landscape, landscapeFeatures: features,
-        conversation: current.state?.voice?.paxConversation || [], lookFollowUp: true, spoken: pending.spoken === true }, flightState);
+        now: now(), conversation: current.state?.voice?.paxConversation || [], lookFollowUp: true, spoken: pending.spoken === true }, flightState);
       if (!cue) { log('PAX_LANDSCAPE by=ai status=dropped reason=not_available'); return; }
       const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:look:${row.effectId}`, 'intent:pax_look_outside');
       if (result?.ok) {

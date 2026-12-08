@@ -121,7 +121,9 @@ test('free question prompt keeps role, sticks to facts and quotes the pilot',()=
  // Anliegen im Takt (v691): ohne Angabe erlaubt, sonst der deutliche Hinweis.
  assert.match(cue.prompt,/Dein Anliegen darf ab und zu anklingen/);
  const held=core.renderFreeQuestion('Wie geht es dir?',{hasPassenger:true,baseContext:'Rolle: Monteurin.'},{flightData:{},destination:{},concernAllowed:false},'enroute');
- assert.match(held.prompt,/Euren Anlass und deine Vorfreude darauf hast du schon erwaehnt: lass beides diesmal ganz weg/);
+ // v693 (Testflug 08.12.2026: Ton zu nuechtern): Pause nur inhaltlich, Vorfreude bleibt hoerbar.
+ assert.match(held.prompt,/Euren Anlass hast du schon erzaehlt: inhaltlich bleibst du diesmal bei seiner Frage/);
+ assert.match(held.prompt,/Deine Stimmung und Vorfreude darf man dir dabei ruhig anhoeren\./);
  assert.doesNotMatch(held.prompt,/Dein Anliegen darf/);
  assert.equal(core.renderFreeQuestion('Hallo',{hasPassenger:true},{},'enroute').prompt,null,'no role context: fallback only');
 });
@@ -196,4 +198,31 @@ test('look_outside (v690): the decision is only the action line, the answer repl
  assert.match(answer.prompt,/dein Anliegen gehoert hier nicht hinein/);
  assert.doesNotMatch(answer.prompt,/Dein Anliegen darf|Du hast eben geantwortet|schau mal/);
  assert.match(answer.fallbackText,/Muenster/);
+});
+
+test('conversation rows older than 30 minutes drop out (v693, answer from the day before)',()=>{
+ const t=Date.parse('2026-12-08T07:05:00Z');
+ const facts={now:t,conversation:[{question:'a',answer:'gestern: gleich in Freiburg aussteigen',at:t-14*3600e3},{question:'b',answer:'eben: ich hoere dich',at:t-60e3}]};
+ const sheet=core.situation({},facts,'taxi_out');
+ assert.doesNotMatch(sheet,/gestern/);assert.match(sheet,/eben: ich hoere dich/);
+ const old=core.renderFreeQuestion('Hallo',{hasPassenger:true,baseContext:'x'},{now:t,conversation:[facts.conversation[0]]},'taxi_out');
+ assert.doesNotMatch(old.prompt,/Bisheriges Gespraech|Knuepf an/);
+ assert.match(core.situation({},{conversation:facts.conversation},'taxi_out'),/gestern/,'without now nothing is dropped');
+});
+
+test('look-outside on the ground names far hits as behind the airfield, never seen from above (v693)',()=>{
+ const landscape=require('../mission-pax-landscape-core.js');
+ const features=[{kind:'village',name:'Aichhalden',label:'Dorf',distanceNm:3.4,side:'rechts',unique:true},{kind:'tower',name:'Wasserturm',label:'Turm',distanceNm:0.3,side:'fast unter uns',unique:true}];
+ const ground=landscape.describe({direction:'right',kinds:['village']},features,'ok',null,{groundViewNm:2});
+ assert.equal(ground.ground,true);
+ assert.match(ground.text,/ihr steht am Boden/);
+ assert.match(ground.text,/Aichhalden \(Dorf, einziger dieser Art dort: eindeutig, liegt in dieser Richtung hinter dem Flugplatz, von hier unten nicht zu sehen\)/);
+ assert.match(ground.text,/- ganz nah, ca\. unter 0,5 NM: Wasserturm \(Turm, einziger dieser Art dort: eindeutig\)$/m);
+ const air=landscape.describe({direction:'right',kinds:['village']},features,'ok',null);
+ assert.equal(air.ground,false);assert.doesNotMatch(air.text,/Boden|hinter dem Flugplatz/);assert.match(air.text,/fast unter uns/);
+ const cue=core.renderFreeQuestion('Was ist das fuer ein Dorf rechts?',{hasPassenger:true,baseContext:'x'},{flightData:{onGround:true,gsKts:0},landscape:ground,lookFollowUp:true},'taxi_out');
+ assert.match(cue.prompt,/nennst du als das, was in dieser Richtung hinter dem Flugplatz liegt/);
+ assert.match(cue.prompt,/Sprich aus deiner Sicht am Boden: erwaehne keine Karte/);
+ const none=core.renderFreeQuestion('Was ist das fuer ein Dorf rechts?',{hasPassenger:true,baseContext:'x'},{flightData:{onGround:true},landscape:{ok:false,text:'UMGEBUNG: nichts'},lookFollowUp:true},'taxi_out');
+ assert.match(none.prompt,/Ihr steht am Boden: sag dazu, dass man es von hier unten nicht richtig sieht\./);
 });

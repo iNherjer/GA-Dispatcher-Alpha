@@ -730,6 +730,19 @@ Gespraechszeile gelten nicht mehr).
   Lite alt 5/16 → neu 0/16, 3.8 alt 0/16 → neu 1/16 (Fehlzaehlung, Antwort korrekt). In Wolken: keine
   Landschaft, nur Grau (beide Modelle).
 
+### Tracker v693 (08.12.2026): Boden-Hinausschauen, Vorfreude hoerbar, alter Verlauf faellt weg
+
+- Testflug v692 (Log-Abgleich der Debug-Sitzung): Jetzt-Satz wirkt, Muetzen/Weihnachtsmarkt-Schleife weg.
+  Ausrutscher: Dorf-Frage am Boden → „von hier oben sieht jedes Doerfchen gleich aus“. Ursache: die 2-NM-Grenze
+  am Boden warf alle 5 Treffer weg (`hits=0 ground=5`), der Pax sollte raten.
+- Hinausschauen am Boden: `describe(…, { groundViewNm: 2 })` behaelt entfernte Treffer, markiert als „liegt in
+  dieser Richtung hinter dem Flugplatz, von hier unten nicht zu sehen“; ohne Treffer: „sag dazu, dass man es von
+  hier unten nicht richtig sieht“. Log `PAX_LANDSCAPE … near=`. Probe am Boden (Sicht 2 km): beide Modelle 0/6 „von oben“.
+- Ton (User: Vorfreude zu nuechtern): Pause-Regel nur noch inhaltlich, „Deine Stimmung und Vorfreude darf man dir
+  dabei ruhig anhoeren“; Takt bleibt (ohne Takt nennt Lite den Anlass in 10/12 Antworten).
+- Gespraechszeilen aelter als 30 min fallen weg (Antwort vom Vortag stand im Verlauf, gleicher Lauf ueber Nacht).
+- Stand: freigegeben nach Durchsicht der Probetexte (User 08.12.2026), ausgeliefert als Tracker v693 Alpha.
+
 ## Weitere Sprach-Aktionen (Ideen, noch zu besprechen)
 
 - POI-/Arbeitsmissionen: Fragen zur laufenden Mission im Arbeitsbereich („Hast du das Objekt schon gesehen?“,

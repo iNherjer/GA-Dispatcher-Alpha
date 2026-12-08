@@ -286,14 +286,20 @@ function roughLocation(position) {
 // Zeilen fuer den Lagezettel; ok=false heisst: Pax soll hoerbar vermuten.
 // Gibt es von einer Art genau einen Treffer im Sektor, ist er eindeutig und
 // darf klar benannt werden; sonst bleibt die Antwort grob.
-function describe(request, features, status = 'ok', position = null) {
+// options.groundViewNm (Tracker v693, Testflug 08.12.2026): Am Boden sieht der Pax nur Nahes. Weiter
+// entfernte Treffer bleiben als „liegt in dieser Richtung, von hier unten nicht zu sehen“ (statt wegzufallen
+// und den Pax raten zu lassen: „von hier oben sieht jedes Dorf gleich aus“).
+function describe(request, features, status = 'ok', position = null, options = {}) {
   const where = request?.direction === 'clock' ? `auf ${request.clock} Uhr`
     : request?.direction ? DIRECTION_TEXT[request.direction] : 'in der Umgebung';
+  const groundNm = finite(options?.groundViewNm);
   if (status === 'ok' && features.length) {
     const perKind = features.reduce((acc, f) => ({ ...acc, [f.kind]: (acc[f.kind] || 0) + 1 }), {});
     const isUnique = f => (typeof f.unique === 'boolean' ? f.unique : perKind[f.kind] === 1);
-    return { ok: true, text: `UMGEBUNG laut Karte (${where} gefragt):\n` + features.map(f =>
-      `- ${f.side ? `${f.side}, ` : ''}ca. ${f.distanceNm < 0.5 ? 'unter 0,5' : String(f.distanceNm).replace('.', ',')} NM: ${f.name} (${f.label}${isUnique(f) ? ', einziger dieser Art dort: eindeutig' : ''})`).join('\n') };
+    const hidden = f => groundNm != null && Number(f.distanceNm) > groundNm;
+    const side = f => (groundNm != null && f.side === 'fast unter uns' ? 'ganz nah' : f.side);
+    return { ok: true, ground: groundNm != null, text: `UMGEBUNG laut Karte (${where} gefragt${groundNm != null ? '; ihr steht am Boden' : ''}):\n` + features.map(f =>
+      `- ${side(f) ? `${side(f)}, ` : ''}ca. ${f.distanceNm < 0.5 ? 'unter 0,5' : String(f.distanceNm).replace('.', ',')} NM: ${f.name} (${f.label}${isUnique(f) ? ', einziger dieser Art dort: eindeutig' : ''}${hidden(f) ? ', liegt in dieser Richtung hinter dem Flugplatz, von hier unten nicht zu sehen' : ''})`).join('\n') };
   }
   const rough = roughLocation(position);
   return { ok: false, text: `UMGEBUNG: Die Karte lieferte fuer ${where} nichts Brauchbares${status === 'ok' ? '' : ' (Abfrage fehlgeschlagen)'}.${rough ? `\n${rough}` : ''}` };
