@@ -743,6 +743,16 @@ Gespraechszeile gelten nicht mehr).
 - Gespraechszeilen aelter als 30 min fallen weg (Antwort vom Vortag stand im Verlauf, gleicher Lauf ueber Nacht).
 - Stand: freigegeben nach Durchsicht der Probetexte (User 08.12.2026), ausgeliefert als Tracker v693 Alpha.
 
+### Tracker v694 (08.12.2026): Stimmung statt Vorfreude
+
+- User: Vorfreude passt nicht zu jeder Rolle (Techniker auf dem Weg zu einem laestigen Auftrag ist nuechtern,
+  vielleicht genervt). Die Stimmung legt die Missionserstellung schon fest: Persoenlichkeit, STIL, SPRACH-PERSONA,
+  DRINGLICHKEIT (passenger-voice.js), kein eigenes Stimmungsfeld.
+- Pause-Regel verweist jetzt darauf: „Deine Stimmung, so wie sie zu deiner Rolle, Persoenlichkeit und eurem Auftrag
+  oben passt, darf man dir dabei ruhig anhoeren.“
+- Probe (Funktechniker, dritte Stoermeldung am Samstag): beide Modelle 0/12 euphorisch, trocken bis leicht genervt
+  („nicht mein geplanter Samstagnachmittag“). Gegenprobe Sophie (Privatausflug): Vorfreude bleibt (Lite 8/12, 3.8 7/12).
+
 ## Weitere Sprach-Aktionen (Ideen, noch zu besprechen)
 
 - POI-/Arbeitsmissionen: Fragen zur laufenden Mission im Arbeitsbereich („Hast du das Objekt schon gesehen?“,

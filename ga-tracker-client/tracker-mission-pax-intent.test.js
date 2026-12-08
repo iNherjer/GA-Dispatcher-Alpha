@@ -121,9 +121,11 @@ test('free question prompt keeps role, sticks to facts and quotes the pilot',()=
  // Anliegen im Takt (v691): ohne Angabe erlaubt, sonst der deutliche Hinweis.
  assert.match(cue.prompt,/Dein Anliegen darf ab und zu anklingen/);
  const held=core.renderFreeQuestion('Wie geht es dir?',{hasPassenger:true,baseContext:'Rolle: Monteurin.'},{flightData:{},destination:{},concernAllowed:false},'enroute');
- // v693 (Testflug 08.12.2026: Ton zu nuechtern): Pause nur inhaltlich, Vorfreude bleibt hoerbar.
+ // v693 (Testflug 08.12.2026: Ton zu nuechtern): Pause nur inhaltlich, die Stimmung bleibt hoerbar.
  assert.match(held.prompt,/Euren Anlass hast du schon erzaehlt: inhaltlich bleibst du diesmal bei seiner Frage/);
- assert.match(held.prompt,/Deine Stimmung und Vorfreude darf man dir dabei ruhig anhoeren\./);
+ // Stimmung statt Vorfreude (User 08.12.2026): kommt aus Rolle/Persoenlichkeit/Auftrag, ein genervter Techniker bleibt nuechtern.
+ assert.match(held.prompt,/Deine Stimmung, so wie sie zu deiner Rolle, Persoenlichkeit und eurem Auftrag oben passt, darf man dir dabei ruhig anhoeren\./);
+ assert.doesNotMatch(held.prompt,/Vorfreude/);
  assert.doesNotMatch(held.prompt,/Dein Anliegen darf/);
  assert.equal(core.renderFreeQuestion('Hallo',{hasPassenger:true},{},'enroute').prompt,null,'no role context: fallback only');
 });

@@ -346,7 +346,7 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   // Anliegen im Takt (Testflug 07.12.2026: Mitsing-Konzert/Weihnachtsmarkt in jeder Antwort; „ab und zu“ kann
   // die KI je Einzelabruf nicht einhalten). Der Adapter zaehlt die Fragen; ohne Angabe wie bisher erlaubt.
   const concernLine = facts.concernAllowed === false
-    ? 'Euren Anlass hast du schon erzaehlt: inhaltlich bleibst du diesmal bei seiner Frage, ausser er fragt selbst danach. Deine Stimmung und Vorfreude darf man dir dabei ruhig anhoeren.'
+    ? 'Euren Anlass hast du schon erzaehlt: inhaltlich bleibst du diesmal bei seiner Frage, ausser er fragt selbst danach. Deine Stimmung, so wie sie zu deiner Rolle, Persoenlichkeit und eurem Auftrag oben passt, darf man dir dabei ruhig anhoeren.'
     : 'Dein Anliegen darf ab und zu anklingen, wenn es zur Aeusserung passt.';
   const prompt = base ? `${base}
 
