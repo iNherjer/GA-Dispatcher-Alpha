@@ -66,6 +66,29 @@ Ergebnis: Liste mit Vorschlag je Stelle → User-Freigabe (zentrale Datenverarbe
   statt pauschal „ruhig“.
 - Automatischer Test mit den drei Fällen plus „keine Daten“, ohne MSFS-Flug.
 
+## Zusatz – Intercom ab dem echten Einsteigen (User 08.12.2026)
+
+- Befund (Feldtest v694): Sprechen mit dem Pax ging erst nach dem kompletten Missionsstart, nicht ab dem Einsteigen.
+- Ursache (Code gelesen, noch nicht im Log bestätigt): v691 öffnet freie Fragen in Phase `boarded`
+  (`boardedTalkOpen`). Diese Phase gibt es aber erst, wenn alles startbereit ist (`applyStartReadiness`:
+  Beladung bestätigt, Dispatch unterschrieben, Einstiegsszene bestätigt, Begrüßung fertig). Sitzt der Pax schon
+  im Flugzeug, solange Beladung oder Unterschrift noch offen sind, bleibt die Phase `boarding`, und die Frage ist zu.
+- Vorschlag: Freigabe am tatsächlichen Einsteigen festmachen, also nach `BOARDING_SCENE_CONFIRMED` und fertiger
+  Begrüßung (`flags.boardingSceneConfirmed && flags.boardingVoiceComplete`). Dann unterbricht keine Frage die
+  Begrüßung. Kern-Ausnahme in `mission-execution-core.js` und `boardedTalkOpen` entsprechend anpassen, Jetzt-Satz
+  für „eingestiegen, Beladung/Unterschrift läuft noch“ prüfen. Vorher im Log bestätigen (Phase/Subphase zum
+  Zeitpunkt `free=closed`).
+
+## Zusatz – Pax weiß, welches Gepäck geladen ist (für den späteren Einbau, User 08.12.2026)
+
+- Der Pax soll wissen, welche Gepäck-/Ladungsstücke geladen sind und welche nicht (z. B. „Hast du meinen Rucksack?“).
+- Heute: Die Zusatzdaten der freien Frage (`cargoPool` in `mission-pax-data-pools-core.js`) nennen schon den
+  Zustand je Gegenstand und fehlende Pflichtstücke (`missingRequired`: Status nicht loaded/unloaded/dropped),
+  aber nur außerhalb von POI und nur als Hintergrund.
+- Zu prüfen: Lade-Status je Stück ausdrücklich nennen (geladen / noch nicht geladen / ausgeladen), auch vor dem
+  Start (zusammen mit dem Intercom ab Einsteigen), positiv und nur belegte Werte; Bezug zum Manifest
+  (`mission-cargo-core.js`, Erfolg über den Cargo-Kern, nicht als UI-Sonderfall).
+
 ## Offen / später (Pax-Liste)
 
 - Taxiway-Orientierung (aeroway), Kacheln statt Overpass, Pax-Ausrufe am Boden, Wetter aus SimVars
