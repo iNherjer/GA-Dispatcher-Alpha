@@ -31,6 +31,11 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-08 · Pax: Hinausschauen am Boden, Vorfreude hörbar, alter Verlauf fällt weg – Tracker v693 Alpha
+- Entfernte Kartentreffer am Boden als „hinter dem Flugplatz, nicht zu sehen“; Pause-Regel nur inhaltlich;
+  Gesprächszeilen älter als 30 min fallen weg. Doku `docs/Tracker-v693-Release.md`.
+- Ausgeliefert: Tracker v693 Alpha (08.12.2026), Web v2649.
+
 ### 2026-12-07 · Pax: Lagesatz „Jetzt“ aus echten Werten – Tracker v692 Alpha
 - Flugplatz, steht/rollt, Piste, Motor, Höhe, Wolken, nächster Schritt für freie Fragen und alle Pax-Knöpfe;
   Hinausschauen am Boden nur bis 2 NM. Doku `docs/Tracker-v692-Release.md`.
