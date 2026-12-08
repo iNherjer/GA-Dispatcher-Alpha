@@ -46,6 +46,26 @@ Ergebnis: Liste mit Vorschlag je Stelle → User-Freigabe (zentrale Datenverarbe
   gleicher Prompt für beide; Probetexte dem User zeigen, bevor ausgerollt wird.
 - Web- und Tracker-Teil getrennt ausrollen, Release nur nach User-OK.
 
+## Zusatz – Wetterantworten ohne vollständige Daten (Fund 08.12.2026, nach dem Limit-Reset prüfen)
+
+- Meldung (Dot, Code-Test): Die Pax-Wetterantwort klingt teils beruhigend, obwohl die Daten das nicht hergeben:
+  - 1 km Sicht am Boden → „Das Wetter sieht ganz ordentlich aus“;
+  - 18 kt Wind mit Böen bis 30 kt → „Ruhige Luft“;
+  - nur ein Temperaturwert → ebenfalls beruhigend.
+  - Ganz ohne Wetterdaten sagt die Pax korrekt, dass sie es nicht beurteilen kann.
+- Stelle: `mission-pax-query-core.js` (`paxWeatherReactionReport`, ca. Z. 145–164). Die zitierten Sätze sind die
+  Rückfallsätze ohne KI. `wx` (`weatherReactionLine`) ist dort leer, `liveWeather` aber gesetzt, dann folgt pauschal
+  „ordentlich“/„ruhige Luft“. Die Datei ist generiert, die Quelle ist `passenger-voice.js` +
+  `tools/generate-mission-pax-query-core.mjs`.
+- Prüfen:
+  1. Warum liefert `weatherReactionLine` bei Böen 30 kt / Sicht 1 km nichts (Schwellen, Feldnamen)?
+  2. Neigt auch der KI-Prompt bei Teildaten zum Beschönigen? (Echte Probe beider Modelle.)
+  3. Fallen die Pax-Wetterzeile der freien Frage und die Zusatzdaten (`weatherPool`) genauso aus?
+- Lösungsrichtung (Dot, passt zu den Grundsätzen): erst die bekannten Wetterfakten nennen (nur belegte Werte,
+  Fehlendes bleibt unbekannt), dann den Ton an Rolle und Stimmung anpassen. Rückfallsätze aus den Fakten bauen
+  statt pauschal „ruhig“.
+- Automatischer Test mit den drei Fällen plus „keine Daten“, ohne MSFS-Flug.
+
 ## Offen / später (Pax-Liste)
 
 - Taxiway-Orientierung (aeroway), Kacheln statt Overpass, Pax-Ausrufe am Boden, Wetter aus SimVars
