@@ -15,4 +15,7 @@
 
 ## Artefakt
 
-- Noch nicht gebaut.
+- `VFR-Multitool-Tracker.exe` aus Commit `c1c66c332` (Tag `v694`), 177396196 Bytes,
+  SHA-256 `89e64520d0317d372dc28d69e8f2e03913a5b3cd85eae0cb9d318f7d8498b543`; enthält v694, 69401 und die neue Pause-Regel.
+- Tracker-Tests 1759 (1757 bestanden, 2 übersprungen, 0 Fehler).
+- Öffentlicher Download bytegenau geprüft; Alpha-Kanal aktiv seit Web v2651 (08.12.2026). Kein Windows-Test.

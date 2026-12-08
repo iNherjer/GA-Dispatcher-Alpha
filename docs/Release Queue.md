@@ -31,6 +31,10 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-08 · Pax: Stimmung aus Rolle und Auftrag statt pauschaler Vorfreude – Tracker v694 Alpha
+- Pause-Regel verweist auf Persönlichkeit, STIL und Auftrag aus der Missionserstellung. Doku `docs/Tracker-v694-Release.md`.
+- Ausgeliefert: Tracker v694 Alpha (08.12.2026), Web v2651.
+
 ### 2026-12-08 · Pax: Hinausschauen am Boden, Vorfreude hörbar, alter Verlauf fällt weg – Tracker v693 Alpha
 - Entfernte Kartentreffer am Boden als „hinter dem Flugplatz, nicht zu sehen“; Pause-Regel nur inhaltlich;
   Gesprächszeilen älter als 30 min fallen weg. Doku `docs/Tracker-v693-Release.md`.
