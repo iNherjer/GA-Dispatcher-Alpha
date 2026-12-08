@@ -89,6 +89,27 @@ Ergebnis: Liste mit Vorschlag je Stelle → User-Freigabe (zentrale Datenverarbe
   Start (zusammen mit dem Intercom ab Einsteigen), positiv und nur belegte Werte; Bezug zum Manifest
   (`mission-cargo-core.js`, Erfolg über den Cargo-Kern, nicht als UI-Sonderfall).
 
+## Zusatz – Textabbrüche mitten im Satz (Testerbefund 08.12.2026, Gemini kostenlos)
+
+- Befund: Der Tracker las den ersten Teil vor, dann hörte der Text mitten im Satz auf. Zu klären: Haben wir
+  selbst gekürzt, oder hat Gemini unvollständig geliefert?
+- Erste Sichtung im Code (`tracker-voice-service.js`):
+  - Es wird kein `maxOutputTokens` gesetzt.
+  - `finishReason` der Gemini-Antwort wird weder ausgewertet noch geloggt. Eine Antwort mit `MAX_TOKENS`,
+    `SAFETY` oder `OTHER` (bei Flash-Lite kann Denkzeit das Budget aufbrauchen) wäre heute nicht erkennbar.
+  - `VOICE_TEXT` loggt `chars=` (volle Länge) und höchstens 300 Zeichen `text=`. Ein Log-Text, der nach 300 Zeichen
+    endet, ist also kein Beweis für einen Abbruch, `chars=` aber schon.
+- Prüfen:
+  1. Tester-Log: `VOICE_TEXT chars=` gegen den letzten Satz (endet er ohne Satzzeichen?), Modell/Tarif, Zeitpunkt.
+  2. Eigene Kürzungen im Weg Text → Sprache: `splitPaxActions` (Aktionszeile abtrennen), Längenkappungen,
+     Satz-/Abschnittsteilung für die Sprachausgabe (TTS-Teilstücke), Abbruch der Wiedergabe durch die
+     nächste Ansage oder Funk-Pause.
+  3. Gemini: `finishReason` und Token-Zahlen (`usageMetadata`) loggen (ohne Inhalt); bei unvollständigem Ende
+     (kein Satzschluss, `MAX_TOKENS`) einmal neu anfragen oder auf den letzten vollständigen Satz kürzen.
+  4. Prüfen, ob die TTS-Antwort (Audio) selbst kürzer ist als der Text (Audio-Dauer gegen Textlänge loggen).
+- Test: Gemini-Antwort mit `finishReason: MAX_TOKENS` und abgeschnittenem Text simulieren → kein halber Satz
+  wird gesprochen.
+
 ## Offen / später (Pax-Liste)
 
 - Taxiway-Orientierung (aeroway), Kacheln statt Overpass, Pax-Ausrufe am Boden, Wetter aus SimVars
