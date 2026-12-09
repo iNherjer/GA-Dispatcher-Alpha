@@ -26,4 +26,7 @@
 
 ## Artefakt
 
-- (folgt nach Build)
+- `VFR-Multitool-Tracker.exe` aus Commit `42ef259f9` (Tag `v695`), 177426867 Bytes,
+  SHA-256 `51bc08d29e604f65eb5e8a448ba618715e5a7b2fbecce713e7e513e90e7ff41e`; enthält v695, 69501, Übelkeitskern, compactTalk, Sim-Ende-Abschluss.
+- Tracker-Tests 1778 (1776 bestanden, 2 übersprungen, 0 Fehler); Root-Tests 225/225.
+- Öffentlicher Download bytegenau geprüft; Alpha-Kanal aktiv seit Web v2653 (09.12.2026). Kein Windows-Test.
