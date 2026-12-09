@@ -1063,4 +1063,8 @@ test('nausea stage colours the voice without words; own directions (distress) st
   gemini.request({ effectId: 'run-4:fine', kind: 'approach', text: 'Schön hier.', ttsModels: ['gemini-3.8-flash-tts'], speaker: { gender: 'female' } });
   await gemini.wait('run-4:fine');
   assert.equal(bodies[2].contents[0].parts[0].speech_metadata, undefined);
+  // Wiederholter Auftrag mit inzwischen anderer Stufe: derselbe Inhalt, kein effect_id_conflict, kein neuer Abruf.
+  const again = gemini.request({ effectId: 'run-4:approach', kind: 'approach', text: 'Ich freu mich aufs Singen.', nauseaStage: 'leicht', ttsModels: ['gemini-3.8-flash-tts'], speaker: { gender: 'female' } });
+  assert.equal(again.status, 'ready');
+  assert.equal(bodies.length, 3);
 });

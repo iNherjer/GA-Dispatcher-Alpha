@@ -585,7 +585,9 @@ function publicExecutionSnapshot(run) {
     manifest: jsonClone(state.manifest),
     flightEvents: jsonClone(view.flightEvents),
     payload: jsonClone(view.payload),
-    voice: jsonClone(view.voice),
+    // Intercom-Verlauf (Worte des Piloten, bis 24 Zeilen) bleibt im Tracker: Web/EFB lesen ihn nicht, der Stand
+    // geht aber alle 5 s ueber das Relay (Durchsicht 09.12.2026).
+    voice: (({ paxConversation, ...voice }) => jsonClone(voice))(view.voice || {}),
     workflows: jsonClone(view.workflows),
     authoritySanction: jsonClone(
       [...state.effects].reverse().find(effect => effect.type === 'crewboard.authority_sanction')?.payload?.record || null

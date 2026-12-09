@@ -1857,6 +1857,8 @@ test('intercom (v691): free questions from boarding on, before the start; the co
   }
   for (let i = 0; i < 40 && (manager.getExecutionSnapshot().state.voice.paxConversation || []).length < 4; i++) await new Promise(resolve => setImmediate(resolve));
   assert.equal(manager.getExecutionSnapshot().state.voice.paxConversation.at(-1).answer, 'Ja, ich hoere dich.');
+  assert.equal(manager.getPublicSnapshot().execution.voice.paxConversation, undefined, 'pilot words stay in the tracker');
+  assert.ok(manager.getPublicSnapshot().execution.voice.boarding, 'other voice outcomes stay public');
   // Der Start bleibt moeglich, und danach gilt das normale Tor.
   const run = manager.getActiveRun();
   assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: 'start', intent: 'start_mission' })).ok, true);

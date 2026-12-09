@@ -167,3 +167,5 @@ Ergebnis: Liste mit Vorschlag je Stelle → User-Freigabe (zentrale Datenverarbe
 - **Übelkeits-Ansage** hängt am neuen Wert (queasy ≥ 50, sick ≥ 80), Komfortzahl nicht mehr im Prompt; nach voller Erholung von ≥ „deutlich“ neue Episode → darf wiederkommen (eventId mit `:episode`).
 - Probe (simulierter Verlauf, 10 Fragen, Flash-Lite und 3.8): Andeutung beim Anstieg und bei der Erholung je genau einmal, ehrliche Antwort mit Richtung auf „Wie geht es dir?“, sonst höchstens ein Nachklang direkt nach dem Anstieg.
 - Nebenbefund: Das Befindens-Datenpaket mit Pilot-Events lädt den Pax schon heute ein, den Flugstil zu bemängeln, sobald harte Manöver gezählt sind (gewollt laut v691-Regel „harte G-Last … darfst du ansprechen“), in der Probe auch ungefragt. Beobachten.
+
+**Korrekturen 09.12.2026 abends (Tracker v696 Alpha, Code-Durchsicht):** Übelkeitswert ungerundet (Rundung hielt das Abklingen bei ~30 % an), Turbulenz höchstens 10 s je Messschritt (kein Sprung nach Pause), Übelkeitston nicht im Fingerabdruck des Sprachauftrags, Intercom-Verlauf nicht mehr im öffentlichen Stand. Nebenbefund ungefragte Flugstil-Kritik: vom User als ok bestätigt.

@@ -39,9 +39,15 @@ test('sensitivity comes from the passenger tolerances of the mission', () => {
 });
 
 test('lasting turbulence adds up in the air, not on the ground', () => {
-  const air = run([{ now: MIN, summary: summary() }, { now: 6 * MIN, summary: summary(), turbulencePct: 55 }]);
-  assert.ok(air.value > 15 && air.value < 20, String(air.value));
-  const ground = run([{ now: MIN, summary: summary() }, { now: 6 * MIN, summary: summary(), turbulencePct: 55, onGround: true }]);
+  // Messung jede Sekunde, 5 min Turbulenz 55 %: steigt und klingt zugleich ab (~12).
+  const steps = [{ now: MIN, summary: summary() }];
+  for (let i = 1; i <= 300; i++) steps.push({ now: MIN + i * 1000, summary: summary(), turbulencePct: 55 });
+  const air = run(steps);
+  assert.ok(air.value > 10 && air.value < 14, String(air.value));
+  // Lange Luecke ohne Messung (Pause, Menue): Turbulenz zaehlt nur fuer einen Messschritt, nicht 20 min auf einmal.
+  const gap = run([{ now: MIN, summary: summary() }, { now: 21 * MIN, summary: summary(), turbulencePct: 55 }]);
+  assert.ok(gap.value < 1, String(gap.value));
+  const ground = run(steps.map(step => ({ ...step, onGround: true })));
   assert.equal(ground.value, 0);
 });
 
@@ -101,4 +107,17 @@ test('tts direction per stage joins the role style and keeps the end marker once
   assert.match(role, /^Sprich auf Deutsch wie ein neugieriger Mitreisender\. Klinge elend und schwach/);
   assert.equal(role.match(/Wortlaut beibehalten/g).length, 1);
   assert.match(core.ttsStyle('deutlich', 'en'), /^Speak in English.*Sound clearly unwell.*Keep the wording exactly; do not speak this direction\.$/);
+});
+
+test('real sampling (every 0.5 s): decay goes all the way down, turbulence builds up (Durchsicht 09.12.2026)', () => {
+  let state = run([{ now: MIN, summary: summary() }, { now: MIN + 500, summary: summary(3, 3) }]);
+  assert.equal(state.stage, 'deutlich');
+  const start = MIN + 500;
+  for (let t = start + 500; t <= start + 20 * MIN; t += 500) state = core.observe(state, { now: t, summary: summary(3, 3), onGround: false });
+  assert.ok(state.value < 3, String(state.value));
+  assert.equal(state.stage, '');
+  assert.equal(state.episode, 1);
+  let turb = run([{ now: MIN, summary: summary() }]);
+  for (let t = MIN + 500; t <= 11 * MIN; t += 500) turb = core.observe(turb, { now: t, summary: summary(), turbulencePct: 75, onGround: false });
+  assert.ok(turb.value > 25 && turb.value < 40, String(turb.value));
 });

@@ -31,6 +31,11 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-09 · Korrekturen zu v695: Übelkeit klingt wieder ab, kein Sprung nach Pause, Wiederholungen ohne Konflikt, Verlauf bleibt im Tracker – Tracker v696 Alpha
+- `tracker-pax-nausea-core.js` (ungerundet, Turbulenz-Schritt 10 s), `tracker-voice-service.js` (Ton nach dem Fingerabdruck),
+  `mission-authority-core.js` (öffentlicher Stand ohne `paxConversation`). Doku `docs/Tracker-v696-Release.md`.
+- Ausgeliefert: Tracker v696 Alpha (09.12.2026), Web v2654.
+
 ### 2026-12-09 · Pax: Stimmung in allen Voices, Übelkeit hörbar im Ton, Gedächtnis je Modell, Sim-Ende nach dem Ausladen, Textabbrüche, Wetter, Intercom ab Einsteigen – Tracker v695 Alpha
 - Stimmung aus Rolle/Auftrag in allen Pax-Ansagen (STIMMUNG-Zeile, keine feste Vorfreude, Anflug/Abschied ohne Frohton-Vorgabe); Befinden in Anflug/Abschied als Halbsatz, im Intercom nur auf Nachfrage.
 - Übelkeitswert mit Abklingen (~15 min), Empfindlichkeit aus Pax-Toleranzen, Ton-Stufen 30/50/80, getaktete Andeutung, Übelkeits-Ansage am neuen Wert mit Episoden (`ga-tracker-client/tracker-pax-nausea-core.js`).

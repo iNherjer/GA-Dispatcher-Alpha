@@ -1176,10 +1176,11 @@ function createTrackerVoiceService(options = {}) {
     }
     // Uebelkeit hoerbar im Ton, ohne Worte (User 09.12.2026): Stufe aus tracker-pax-nausea-core, verbunden mit dem
     // Sprechstil der Rolle. Eigene Regie (Uebelkeits-Ansage, Losroll-Ruf) geht vor; feste Clips bleiben, wie sie sind.
-    if (!request.ttsStyle && nauseaCore.STAGE_STYLE[rawRequest.nauseaStage]) {
-      request.ttsStyle = nauseaCore.ttsStyle(rawRequest.nauseaStage, request.language,
-        boardingVoiceCore.conversationalTtsStyle(request.speaker, '', request.language)).slice(0, 800);
-    }
+    // Erst nach dem Fingerabdruck gesetzt: die Stufe aendert sich laufend, ein wiederholter Auftrag (POI-Textsicherung,
+    // Neustart, Vorbereitung) bleibt derselbe Inhalt und nutzt den schon erzeugten Ton (Durchsicht 09.12.2026).
+    const nauseaTtsStyle = !request.ttsStyle && nauseaCore.STAGE_STYLE[rawRequest.nauseaStage]
+      ? nauseaCore.ttsStyle(rawRequest.nauseaStage, request.language,
+        boardingVoiceCore.conversationalTtsStyle(request.speaker, '', request.language)).slice(0, 800) : '';
     if (rawRequest.missionScope != null && !missionScope) throw voiceError('invalid_mission_voice_scope', 400, 'Ungueltige Missionszuordnung fuer Voice.');
     const bindScope = record => {
       if (record.missionScope && (!missionScope || record.missionScope.missionId !== missionScope.missionId || record.missionScope.runId !== missionScope.runId))
@@ -1220,6 +1221,7 @@ function createTrackerVoiceService(options = {}) {
         ttsHedgeDelayMs: request.ttsHedgeDelayMs
       }))
       .digest('hex');
+    if (nauseaTtsStyle) request.ttsStyle = nauseaTtsStyle;
     const existing = records.get(request.effectId);
     if (existing) {
       if (existing.fingerprint !== fingerprint) {

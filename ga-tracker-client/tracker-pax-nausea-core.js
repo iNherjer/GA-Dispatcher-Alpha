@@ -9,6 +9,9 @@
 const DECAY_TAU_MS = 5 * 60 * 1000; // 3 tau ~ 15 min: 95 % abgeklungen
 const TURB_START_PCT = 30;
 const TURB_RATE_PER_MIN = 0.15; // je Prozentpunkt ueber 30: Turbulenz 55 % ~ 3,8 pro Minute
+// Turbulenz zaehlt nur zwischen zwei Messungen; nach Pause, Menue oder Teleport (keine Messung) nicht die
+// ganze Luecke auf einmal (Durchsicht 09.12.2026: sonst sofort „elend“ nach dem Fortsetzen).
+const TURB_MAX_STEP_MS = 10 * 1000;
 const STAGES = Object.freeze([
   Object.freeze({ id: 'elend', at: 80 }),
   Object.freeze({ id: 'deutlich', at: 50 }),
@@ -83,9 +86,10 @@ function observe(previous, facts = {}) {
   let value = state.value * Math.exp(-dt / DECAY_TAU_MS);
   let rise = Math.max(0, penalty - state.lastPenalty) * factor;
   const turb = finite(facts.turbulencePct);
-  if (facts.onGround === false && turb != null && turb > TURB_START_PCT) rise += (turb - TURB_START_PCT) * TURB_RATE_PER_MIN * factor * (dt / 60000);
+  if (facts.onGround === false && turb != null && turb > TURB_START_PCT) rise += (turb - TURB_START_PCT) * TURB_RATE_PER_MIN * factor * (Math.min(dt, TURB_MAX_STEP_MS) / 60000);
   value = Math.min(100, value + rise);
-  const next = { ...state, value: Math.round(value * 10) / 10, at: now, lastPenalty: penalty };
+  // Ungerundet: bei ~2 Messungen pro Sekunde wuerde Runden das Abklingen bei ~30 anhalten (Durchsicht 09.12.2026).
+  const next = { ...state, value, at: now, lastPenalty: penalty };
   if (rise >= 0.5) next.lastRiseAt = now;
   const stage = stageFor(next.value, state.stage);
   if (stage !== state.stage) {
