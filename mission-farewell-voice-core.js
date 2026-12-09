@@ -297,7 +297,7 @@
             ? 'Verabschiede dich kurz beim Piloten und gib ein biologisches Abschlussfazit: welcher Habitat-, Arten-, Vegetations-, Ufer- oder Stoerfaktor fuer die Auswertung haengen bleibt und was mit Fotos/Notizen als naechstes passiert. Danke fuer den Flug ist okay, aber kein Sightseeing-Fazit und keine Formulierung wie "schoener Blick", "Blickmoment" oder "den Ort mitnehmen".'
             : (context.taskDomain === 'science_geo'
                 ? 'Verabschiede dich kurz beim Piloten und gib ein geologisches Abschlussfazit: welche Relief-, Erosions-, Sediment-, Ufer- oder Hangbeobachtung fuer die Auswertung haengen bleibt und was mit Fotos/Notizen als naechstes passiert. Danke fuer den Flug ist okay, aber kein Sightseeing-Fazit und keine Formulierung wie "schoener Blick", "Blickmoment" oder "den Ort mitnehmen".'
-                : 'Verabschiede dich persönlich beim Piloten und gib dein Fazit zum Flug — aus deiner Sicht als ' + context.passenger.role + '. Danke dem Piloten explizit für den Flug (bevorzuge alltagsnah: "danke fürs Mitnehmen" statt "danke für das Mitnehmen"). Auch wenn etwas nicht perfekt war, schließ positiv ab.');
+                : 'Verabschiede dich persönlich beim Piloten und gib dein Fazit zum Flug — aus deiner Sicht als ' + context.passenger.role + '. Danke dem Piloten explizit für den Flug (bevorzuge alltagsnah: "danke fürs Mitnehmen" statt "danke für das Mitnehmen"). Dein Fazit gilt dem Flug und fällt fair aus; deine Stimmung zum Auftrag darf mitklingen.');
         var facts = context.motionProtectionEnabled
             ? 'Bewegungs-, Komfort- und Landebewertung deaktiviert (Debug-Slew-Schutz).'
             : (minutes != null && record.distanceNm != null && record.maxAltFt != null
@@ -471,6 +471,7 @@
         normalizeRecipe: normalizeRecipe,
         normalizeSpeaker: normalizeSpeaker,
         weatherMismatchHint: weatherMismatchHint,
-        weatherContext: weatherContext
+        weatherContext: weatherContext,
+        normalizeWeather: normalizeWeather
     });
 }));

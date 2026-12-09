@@ -16,7 +16,7 @@ function buildApproachPrompt(context, flightData = {}) {
   return `${context.baseContext}
 
 Moment: Wir nähern uns ${context.dest || 'dem Flughafen'} — Landung gleich.${notes}
-Reagiere spontan auf diesen Augenblick — was siehst du, was geht dir durch den Kopf? Wenn Wetter oder Bedingungen nicht ideal sind, erwähne es kurz aber bleib positiv.${context.aptArrivalApproachHint || ''}${context.inspectionLiveHint || ''}${context.professionalProgressHint || ''}${context.bushContinuityHint || ''}${context.driftGuard || ''} Max 2-3 Sätze.${context.toneHint || ''}`;
+Reagiere spontan auf diesen Augenblick — was siehst du, was geht dir durch den Kopf? Wenn Wetter oder Bedingungen nicht ideal sind, erwähne es kurz, so wie es zu deiner Stimmung passt; dem Piloten machst du daraus keinen Vorwurf.${context.aptArrivalApproachHint || ''}${context.inspectionLiveHint || ''}${context.professionalProgressHint || ''}${context.bushContinuityHint || ''}${context.driftGuard || ''} Max 2-3 Sätze.${context.toneHint || ''}`;
 }
 
 module.exports = { buildApproachPrompt };

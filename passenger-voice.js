@@ -7876,6 +7876,8 @@ ${urgencyLine}`
     }
     if (clubIdea?.schema === 'club-idea.v1') lines.push(`VEREINSANLASS: ${JSON.stringify({ occasion: clubIdea.occasion, pilotIntent: clubIdea.pilotIntent, passengerIntent: clubIdea.passengerIntent, groundPlan: clubIdea.groundPlan })}. Du bist der mitfliegende Vereinskollege und gemeinsam mit dem Piloten als Team beteiligt. Begleite das gemeinsame Vorhaben im Gespräch; Initiative und Hauptinteresse dürfen beim Piloten liegen. Du brauchst keinen eigenen Auftrag oder Nebenanlass. Knüpfe an den konkreten Anlass und bereits Gesagtes an, entwickle das Gespräch weiter statt das Briefing oder allgemeinen Vereinszusammenhalt zu wiederholen. Sprich passend zur aktuellen Flugphase; geplante Erlebnisse am Ziel sind noch nicht geschehen. Kontakte am Ziel sind andere Personen. Keine erfundene Übergabe ohne Lieferauftrag.`);
     lines.push(`SPRACH-PERSONA: ${personaSpeechSignature}`);
+    // Persona-Fahrplan 09.12.2026: Stimmung aus Rolle/Auftrag gilt fuer jede Ansage (wie seit v694 im Intercom).
+    lines.push('STIMMUNG: Deine Stimmung ergibt sich aus Rolle, Persönlichkeit, Auftrag und Dringlichkeit oben und darf in jeder Ansage hörbar sein, ob vorfreudig, gelassen, sachlich oder angespannt. Dem Piloten gegenüber bleibst du fair.');
     if (personaCue && !pickupPaxActive) lines.push(`PERSÖNLICHER FADEN: ${personaCue}`);
     lines.push('PERSONA-GRENZE: Persönlichkeit verändert nur Wortwahl, Rhythmus und persönliche Reaktion. Keine neuen Fakten, Ziele, Rollen, Gefahren oder Missionsergebnisse erfinden; Story, TaskDomain und Mission-Lage bleiben bindend.');
     if (trainingDiscipline) lines.push(trainingDiscipline);
@@ -8249,7 +8251,7 @@ function _personaSpeechSignature(pax = null) {
     const taskDomain = _activeTaskDomain();
     const byDomain = {
         animal_transport: 'Sprich fürsorglich und praktisch aus Sicht der Begleitperson; das Tier und die ruhige Übergabe stehen persönlich im Mittelpunkt.',
-        private_outing: 'Sprich alltagsnah und persönlich über den gemeinsamen Plan; kleine Vorfreude ist wichtiger als Missionssprache.',
+        private_outing: 'Sprich alltagsnah und persönlich über den gemeinsamen Plan; deine persönliche Stimmung zum Plan ist wichtiger als Missionssprache.',
         bush_pickup_return: 'Sprich bodenständig aus der eigenen Zeit draußen; Erleichterung und ein konkretes Erlebnis dürfen hörbar werden.'
     };
     const byProfile = {
@@ -8257,7 +8259,7 @@ function _personaSpeechSignature(pax = null) {
         medical_sensitive_v1: 'Sprich ruhig und menschlich; Verantwortung zeigt sich in kleinen, konkreten Sorgen statt in dramatischen Formulierungen.',
         news_reporter_professional_v1: 'Sprich neugierig und wach, mit einem greifbaren Detail, das dir als Reporter gerade auffällt.',
         media_observer_v1: 'Sprich visuell und konkret; ein Motiv, Licht, Perspektive oder verwertbarer Bildmoment darf deine Wortwahl prägen.',
-        tour_guide_relaxed_v1: 'Sprich warm und spontan wie ein echter Mitflieger; kleine Vorfreude oder eine persönliche Reaktion ist erwünscht.',
+        tour_guide_relaxed_v1: 'Sprich warm und spontan wie ein echter Mitflieger; eine persönliche Reaktion in deiner eigenen Stimmung ist erwünscht.',
         tour_guide_learning_v1: 'Erkläre anschaulich und gesprächig, aber nicht dozierend; ein guter Fakt soll wie eine interessante Beobachtung klingen.',
         historian_storyteller_v1: 'Erzähle anschaulich und ruhig; verbinde einen gesicherten historischen Punkt mit dem sichtbaren Ort, ohne etwas hinzuzuerfinden.',
         science_field_v1: 'Sprich wie bei einer Feldbeobachtung mit einem Kollegen: neugierig, konkret und fachlich, aber nicht wie ein Paper.',
@@ -8269,15 +8271,15 @@ function _personaSpeechSignature(pax = null) {
         charter_professional_neutral_v1: 'Sprich gepflegt, aber nicht steif; der persönliche Anlass darf zwischen den professionellen Sätzen sichtbar werden.',
         general_passenger_v1: 'Sprich wie eine echte Privatperson mit eigener Vorfreude, Sorge oder kleinen Alltagsbeobachtung.',
         bush_charter_guest_v1: 'Sprich direkt und draußen-erfahren; konkrete Dinge am Strip oder nach der Landung sind besser als allgemeine Wildnisromantik.',
-        bush_adventure_guest_v1: 'Sprich naturverbunden und leicht gespannt; ein kleines sinnliches Detail darf die Vorfreude tragen.',
+        bush_adventure_guest_v1: 'Sprich naturverbunden; ein kleines sinnliches Detail darf deine Stimmung zum Vorhaben tragen.',
         bush_pickup_guest_v1: 'Sprich aus eigener Erfahrung am abgelegenen Ort; erleichtert, glaubwürdig und mit einem konkreten Detail von draußen.',
         instructor_calm_precise_v1: 'Sprich ruhig, präzise und motivierend; Persönlichkeit zeigt sich nur in knapper, fairer Rückmeldung.'
     };
     const domainFallback = {
         medical_transfer: 'Ruhig, empathisch und konkret sprechen.',
         cargo_fragile: 'Persönlichen Verantwortungsbezug zur Sendung zeigen.',
-        sightseeing_tour: 'Spontan, warm und mit echter Vorfreude reagieren.',
-        bush_adventure: 'Naturverbunden und mit echter Vorfreude auf den Aufenthalt sprechen.'
+        sightseeing_tour: 'Spontan und warm reagieren, mit deiner eigenen Stimmung zum Anlass.',
+        bush_adventure: 'Naturverbunden sprechen, mit deiner eigenen Stimmung zum Aufenthalt.'
     };
     const signature = byDomain[taskDomain] || byProfile[roleProfile] || domainFallback[taskDomain] || 'Sprich als eigenständige Person und nicht als austauschbare Missionsstimme.';
     return `${signature} Persönlichkeitsfarbe: ${_personaPersonalityLabel(pax)}.`;
@@ -9230,7 +9232,7 @@ function _atTargetPrompt(flightData) {
     return `${ctx}
 
 Moment: ${situation}${notes}
-Reagiere spontan auf diesen Augenblick — was siehst du, was geht dir durch den Kopf? Wenn Wetter oder Bedingungen nicht ideal sind, erwähne es kurz aber bleib positiv.${aptArrivalApproachHint}${inspectionLiveHint}${professionalProgressHint}${landingInstructorHint}${bushContinuityHint}${driftGuard} Max 2-3 Sätze.${_toneHint()}`;
+Reagiere spontan auf diesen Augenblick — was siehst du, was geht dir durch den Kopf? Wenn Wetter oder Bedingungen nicht ideal sind, erwähne es kurz, so wie es zu deiner Stimmung passt; dem Piloten machst du daraus keinen Vorwurf.${aptArrivalApproachHint}${inspectionLiveHint}${professionalProgressHint}${landingInstructorHint}${bushContinuityHint}${driftGuard} Max 2-3 Sätze.${_toneHint()}`;
 }
 
 function _aptTrainingPrompt(flightData, distNm, progressRatio) {
@@ -9807,7 +9809,7 @@ function _farewellPrompt(record) {
             : '');
     const farewellTask = isMissionFailed
         ? `Verabschiede dich persönlich beim Piloten aus deiner Sicht als ${pax.role}. Danke dem Piloten explizit für den Flug (bevorzuge alltagsnah: "danke fürs Mitnehmen" statt "danke für das Mitnehmen"). Bleib freundlich, aber nenne den Fehlschlag klar und ohne ihn schönzureden.${missionFailureTask}`
-        : (sarHeliFarewellTask || scienceFarewellTask || `Verabschiede dich persönlich beim Piloten und gib dein Fazit zum Flug — aus deiner Sicht als ${pax.role}. Danke dem Piloten explizit für den Flug (bevorzuge alltagsnah: "danke fürs Mitnehmen" statt "danke für das Mitnehmen"). Auch wenn etwas nicht perfekt war, schließ positiv ab.${trnTask}`);
+        : (sarHeliFarewellTask || scienceFarewellTask || `Verabschiede dich persönlich beim Piloten und gib dein Fazit zum Flug — aus deiner Sicht als ${pax.role}. Danke dem Piloten explizit für den Flug (bevorzuge alltagsnah: "danke fürs Mitnehmen" statt "danke für das Mitnehmen"). Dein Fazit gilt dem Flug und fällt fair aus; deine Stimmung zum Auftrag darf mitklingen.${trnTask}`);
     const facts = motionProtectionEnabled
         ? 'Bewegungs-, Komfort- und Landebewertung deaktiviert (Debug-Slew-Schutz).'
         : (min != null && distanceNm != null && maxAltFt != null)

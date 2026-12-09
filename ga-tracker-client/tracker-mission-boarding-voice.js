@@ -12,6 +12,9 @@ const { createTrackerMissionCargoAudio } = require('./tracker-mission-cargo-audi
 const prematureTaxiCore = require('./tracker-mission-premature-taxi-core.js');
 const { buildApproachPrompt } = require('./tracker-mission-approach-voice.js');
 const { recordGeneratedText } = require('./tracker-mission-poi-voice.js');
+const paxIntentCore = require('../mission-pax-intent-core.js');
+const nauseaCore = require('./tracker-pax-nausea-core.js');
+const COMFORT_SKIP_PROFILES = new Set(['instructor_calm_precise_v1']);
 
 function cleanString(value, maxLength = 180) {
   return String(value || '').trim().slice(0, maxLength);
@@ -225,6 +228,14 @@ function createTrackerMissionBoardingVoice(options = {}) {
       recipe = { ...recipe, prompt: routeVoiceCore.conversationPrompt(recipe.prompt,
         authorityManager.getExecutionSnapshot?.()?.state?.voice?.privateReturnHistory) };
     }
+    // Befinden aus den Flugbewegungen im Anflug (User 09.12.2026): einmal pro Flug, wie beim Abschied. Ansagen
+    // unterwegs bleiben ohne, sonst redet der Pax staendig vom Magen; Fluglehrer sprechen sachlich.
+    if (recipe.prompt && request.prepareOnly !== true && request.effect?.type === 'voice.approach'
+        && !COMFORT_SKIP_PROFILES.has(String(recipe.speaker?.roleProfile || '').toLowerCase())) {
+      const comfort = authorityManager.getExecutionRuntimeContext?.({ missionId: run.missionId, runId: run.runId })?.comfort?.summary;
+      const prompt = paxIntentCore.withComfort(recipe.prompt, comfort, 'moment');
+      if (prompt !== recipe.prompt) recipe = { ...recipe, prompt };
+    }
     if ((request.effect?.type === 'voice.boarding' || (request.effect?.type === 'voice.bush' && request.effect.payload.stage === 'pickup_boarding')) && request.prepareOnly !== true && recipe && !recipe.wrongStartActive) {
       const telemetry = authorityManager.getExecutionRuntimeContext?.({ missionId: run.missionId, runId: run.runId })?.latestTelemetry || request.livePosition;
       const reaction = boardingVoiceCore.boardingWeatherReaction(recipe.boardingWeather, telemetry);
@@ -255,6 +266,11 @@ function createTrackerMissionBoardingVoice(options = {}) {
     const scope = missionVoiceScope(request, request.prepareOnly || prematureTaxi ? 'run'
       : request.effect?.type === 'voice.poi' ? 'poi' : request.effect?.type === 'voice.bush' ? 'bush'
         : ['voice.flight', 'voice.approach'].includes(request.effect?.type) ? 'flight' : 'run');
+    // Uebelkeit im Ton (User 09.12.2026): nur der Pax unterwegs, nicht der Dispatcher, nicht beim Vorbereiten.
+    const nauseaStage = request.prepareOnly !== true && !prematureTaxi
+      && ['voice.flight', 'voice.approach', 'voice.poi', 'voice.bush'].includes(request.effect?.type)
+      && !COMFORT_SKIP_PROFILES.has(String(recipe.speaker?.roleProfile || '').toLowerCase())
+      ? nauseaCore.voiceStage(authorityManager.getExecutionRuntimeContext?.({ missionId: run.missionId, runId: run.runId })?.comfort?.nausea) : '';
     const isPlaybackAllowed = () => {
       if (!scopeAllowed(scope)) return false;
       if (request.prepareOnly === true || request.effect?.payload?.kind !== 'bush_story') return true;
@@ -299,6 +315,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
         staticClipKey: recipe.staticClipKey,
         speaker: recipe.speaker,
         ...(recipe.ttsStyle ? { ttsStyle: recipe.ttsStyle } : {}),
+        ...(nauseaStage ? { nauseaStage } : {}),
         cue: recipe.playCue === true ? recipe.cue : null,
         cueSequence: recipe.playCue === true ? recipe.cueSequence : null,
         textModels: recipe.textModels,

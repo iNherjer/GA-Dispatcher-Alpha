@@ -10,9 +10,11 @@ const queryCore = require('./mission-pax-query-core.js');
 const text = (value, max = 400) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
 const decimal = value => (Number.isFinite(Number(value)) ? String(Math.round(Number(value) * 100) / 100).replace('.', ',') : '?');
 
-function wellbeingPool(comfortState, context = {}) {
+function wellbeingPool(comfortState, context = {}, feeling = '') {
   const summary = comfortCore.evaluate(comfortState || null, null, context).summary || {};
-  return `Befinden bisher: Stimmung ${summary.mood || 'unbekannt'}; Pilot-Events ${summary.pilotEvents ?? 0}, davon schwer ${summary.pilotSevere ?? 0}; `
+  // Uebelkeit jetzt (tracker-pax-nausea-core, erholt sich) neben der Flugbewertung, die nie heilt.
+  const now = text(feeling, 120);
+  return `Befinden bisher: Stimmung ${summary.mood || 'unbekannt'}${now ? `; jetzt: ${now}` : ''}; Pilot-Events ${summary.pilotEvents ?? 0}, davon schwer ${summary.pilotSevere ?? 0}; `
     + `Wetter-Events ${summary.weatherEvents ?? 0}, davon schwer ${summary.weatherSevere ?? 0}; max G ${decimal(summary.maxG)}, `
     + `max Querlage ${Math.round(Number(summary.maxBankDeg) || 0)} Grad, max Sinken ${Math.round(Number(summary.maxDescentFpm) || 0)} ft/min. Turbulenzen, Boeen und Regen nicht dem Piloten anlasten; harte G-Last, steile Kurven oder starker Sinkflug darfst du humorvoll bewerten.`;
 }
@@ -55,7 +57,7 @@ function build(input = {}) {
   const flightData = input.flightData || {};
   const weatherLine = text(queryCore.weatherReactionLine(flightData), 200);
   const pools = [
-    context.hasPassenger === true && context.isPoi !== true ? wellbeingPool(input.comfortState, context) : '',
+    context.hasPassenger === true && context.isPoi !== true ? wellbeingPool(input.comfortState, context, input.feeling) : '',
     cargoPool(context, input.manifestItems, input.missingRequired, input.comfortState),
     weatherPool(weatherLine),
     trafficPool(input.glance)

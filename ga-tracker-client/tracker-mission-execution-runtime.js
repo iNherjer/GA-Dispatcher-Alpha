@@ -100,6 +100,9 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   let effectRunner = null;
   let bushDeparturePending = null;
   let autoClosePromise = null;
+  // Sim beendet nach dem Ausladen (User-Entscheidung 09.12.2026): zaehlt wie „Mission beenden“.
+  // Gesetzt nur fuer den Lauf, der beim Trennen schon ausgeladen am Ziel stand.
+  let simulatorEndedRunId = '';
   const executionEffectPlan = () => typeof authorityManager.getExecutionEffectPlan === 'function'
     ? authorityManager.getExecutionEffectPlan()
     : authorityManager.getActiveRun({ includeBundle: true })?.resumeBundle?.executionEffectPlan;
@@ -121,6 +124,11 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const clockNow = typeof options.now === 'function' ? options.now : () => Date.now();
   let motionInputConnected = false;
   const dispatchSimulatorEffect = request => {
+    if (!simulatorEffects && simulatorEndedRunId && request?.runId === simulatorEndedRunId) {
+      // Der Sim ist zu: es gibt keine Szene mehr aufzuraeumen oder zu zeigen.
+      log(`MISSION_SIM_END_EFFECT effect=${request.effect?.effectId || request.commandId || ''} type=${request.effect?.type || ''} status=completed_without_simulator`);
+      return completeLocalEffect(request);
+    }
     if (!simulatorEffects) {
       return { ok: false, status: 'blocked', error: 'mission_simulator_not_connected', sideEffect: false };
     }
@@ -835,6 +843,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   interruption.begin('tracker_restart', 'tracker-start', { requirePosition: true });
 
   const attachSimulator = (simulator = {}) => {
+    simulatorEndedRunId = '';
     startReadiness?.reset();
     taxiAutoStart?.reset();
     prematureTaxi?.reset();
@@ -937,11 +946,50 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     return bridge;
   };
 
+  // Ausgeladen am Ziel (oder schon beim Abschied): Sim-Ende schliesst die Mission wie „Mission beenden“.
+  // Noch nicht ausgeladen oder Kontrolle offen: Unterbrechung wie bisher.
+  const SIM_END_CLOSE_INTENTS = Object.freeze(['sign_manifest', 'confirm_unload', 'request_close']);
+  const simulatorEndCloseReady = snapshot => {
+    const state = snapshot?.state;
+    if (snapshot?.executionAuthority !== 'tracker' || !snapshot.runId || !state || state.flags?.closed) return false;
+    if (state.phase === 'closing') return true;
+    const compliance = state.workflows?.complianceInspection || {};
+    return ['end_unloading', 'end_ready'].includes(state.phase) && state.flags?.groundStill === true
+      && Number(state.cargo?.summary?.destinationRemaining || 0) === 0
+      && !(compliance.selected === true && compliance.released !== true);
+  };
+  const closeAfterSimulatorEnd = async runId => {
+    for (const intent of SIM_END_CLOSE_INTENTS) {
+      const snapshot = authorityManager.getExecutionSnapshot?.();
+      if (snapshot?.runId !== runId || simulatorEndedRunId !== runId || !['end_unloading', 'end_ready'].includes(snapshot.state.phase)) break;
+      if (!snapshot.view?.allowedActions?.includes(intent)) continue;
+      const result = await runIntent({ commandId: `${runId}:sim-end:${intent}`, intent, missionId: snapshot.missionId,
+        runId, expectedRevision: snapshot.authorityRevision, reason: 'simulator-ended' }, { simulatorEnded: true });
+      log(`MISSION_SIM_END_CLOSE intent=${intent} status=${result?.ok ? (result.status || 'ok') : 'error'}${result?.ok ? '' : ` error=${result?.error || 'unknown'}`}`);
+      if (!result?.ok) break;
+    }
+    const after = authorityManager.getExecutionSnapshot?.();
+    if (after?.runId !== runId || simulatorEndedRunId !== runId) return;
+    if (!['closing', 'closed'].includes(after.state.phase)) {
+      // Abschluss nicht moeglich: wie bisher auf die Entscheidung des Piloten warten.
+      simulatorEndedRunId = '';
+      log(`MISSION_SIM_END_CLOSE status=fallback phase=${after.state.phase}`);
+      interruption.begin('simulator_disconnected', 'simulator-detached');
+      return;
+    }
+    await settleEffects('sim-end-close', `${runId}:sim-end`);
+  };
+
   const detachSimulator = (bridge = null) => {
     motionBuffer.clear();
     poiPaused = false;
     if (bridge && simulatorEffects !== bridge) return false;
-    interruption.begin('simulator_disconnected', 'simulator-detached');
+    const endedRun = authorityManager.getExecutionSnapshot?.();
+    const closeAfterEnd = simulatorEndCloseReady(endedRun);
+    if (closeAfterEnd) {
+      simulatorEndedRunId = endedRun.runId;
+      log(`MISSION_SIM_END_CLOSE status=start run=${endedRun.runId} phase=${endedRun.state.phase}`);
+    } else interruption.begin('simulator_disconnected', 'simulator-detached');
     reportPoiCheckpoint(trainingDriver.disconnect(), 'training-disconnect');
     const disconnected = poiDriver.disconnect();
     reportPoiCheckpoint(disconnected, 'disconnect');
@@ -966,6 +1014,9 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     cancelSimulatorPayloadSync = null;
     effectRunner.releasePending();
     cleanupExecutionRun = null;
+    if (closeAfterEnd) closeAfterSimulatorEnd(endedRun.runId).catch(error => {
+      log(`MISSION_SIM_END_CLOSE status=error error=${error?.message || error}`);
+    });
     return true;
   };
 
@@ -1434,9 +1485,13 @@ function createTrackerMissionExecutionRuntime(options = {}) {
             const paxItems = fresh.state.manifest.items.filter(item => item.itemType === 'passenger');
             const aboard = fresh.state.flags.boardingConfirmed && (!paxItems.length || paxItems.some(item => item.status === 'loaded'));
             const committed = fresh.state.effects.filter(e => e.type === 'voice.flight' && ['pax_distress', 'cargo_distress'].includes(e.payload.kind))
-              .map(e => ({ kind: e.payload.kind, stage: e.payload.stage }));
+              .map(e => ({ kind: e.payload.kind, stage: e.payload.stage, episode: e.payload.episode || 0 }));
+            // Uebelkeit seit 09.12.2026 am abklingenden Wert; ohne ihn (Debug-Slew, kein Pax) wie bisher die Flugbewertung.
+            const nausea = inputs?.nausea || null;
+            const episode = nausea?.episode || 0;
             const observed = distressVoiceCore.observe(previous.distress, {
               now: triggerAt, committed, comfortScore: inputs?.comfort?.comfortScore, cargo: inputs?.cargo,
+              ...(nausea ? { nauseaPct: nausea.value, episode } : {}),
               airborne: sample.onGround === false && !fresh.state.voice.approach && !fresh.state.effects.some(e => e.type === 'voice.approach'),
               speakerReady: !!inputs && aboard && paxVoiceOn && fresh.state.flags.active && !context.motionProtectionEnabled
                 && !fresh.state.flags.closingPending && !fresh.state.flags.farewellStarted && !fresh.state.flags.unloadConfirmed
@@ -1445,12 +1500,13 @@ function createTrackerMissionExecutionRuntime(options = {}) {
                 && !fresh.state.effects.some(e => e.type.startsWith('voice.') && e.status === 'requested')
             });
             detected.state.distress = observed.state;
-            const payload = distressVoiceCore.effectPayload(context, observed.event, inputs?.comfort, inputs?.cargo);
+            const built = distressVoiceCore.effectPayload(context, observed.event, inputs?.comfort, inputs?.cargo);
+            const payload = built && built.kind === 'pax_distress' && episode ? { ...built, episode } : built;
             if (payload) {
               const accepted = adapter.applySystemEvent({ missionId: fresh.missionId, runId: fresh.runId, type: 'APT_FLIGHT_VOICE_REQUESTED',
-                eventId: `distress:${fresh.runId}:${payload.kind}:${payload.stage}`, payload: { ...payload, triggerAt } });
+                eventId: `distress:${fresh.runId}:${payload.kind}:${payload.stage}${payload.episode ? `:${payload.episode}` : ''}`, payload: { ...payload, triggerAt } });
               log(`MISSION_DISTRESS_VOICE data=${JSON.stringify({ missionId: fresh.missionId, kind: payload.kind, stage: payload.stage,
-                comfortScore: inputs?.comfort?.comfortScore ?? null, cargoPct: inputs?.cargo?.conditionPct ?? null, accepted: accepted?.ok === true })}`);
+                comfortScore: inputs?.comfort?.comfortScore ?? null, nausea: nausea ? Math.round(nausea.value) : null, episode, cargoPct: inputs?.cargo?.conditionPct ?? null, accepted: accepted?.ok === true })}`);
               if (accepted?.ok) { distressTriggered = true; observationSnapshot = undefined; }
               else detected.state.distress = previous.distress;
             }

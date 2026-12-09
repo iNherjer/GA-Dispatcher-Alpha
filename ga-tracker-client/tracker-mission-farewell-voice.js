@@ -1,6 +1,8 @@
 'use strict';
 
 const bushNarrativeCore = require('../mission-bush-narrative-core.js');
+const paxIntentCore = require('../mission-pax-intent-core.js');
+const nauseaCore = require('./tracker-pax-nausea-core.js');
 const routeVoiceCore = require('../mission-route-voice-core.js');
 const { missionVoiceScope, createMissionVoiceScopeGuard } = require('./tracker-mission-voice-scope.js');
 const farewellVoiceCore = require('../mission-farewell-voice-core.js');
@@ -136,6 +138,14 @@ function createTrackerMissionFarewellVoice(options = {}) {
       ...recipe, prompt: routeVoiceCore.conversationPrompt(recipe.prompt,
         authorityManager.getExecutionSnapshot?.()?.state?.voice?.privateReturnHistory)
     };
+    // Befinden aus den Flugbewegungen (User 09.12.2026): beim Abschied klingt durch, wie der Flug sich angefuehlt hat.
+    if (recipe?.prompt && String(recipe.speaker?.roleProfile || '').toLowerCase() !== 'instructor_calm_precise_v1') {
+      const comfort = authorityManager.getExecutionRuntimeContext?.({ missionId: run?.missionId, runId: run?.runId })?.comfort?.summary;
+      const prompt = paxIntentCore.withComfort(recipe.prompt, comfort, 'moment');
+      if (prompt !== recipe.prompt) recipe = { ...recipe, prompt };
+      const nauseaStage = nauseaCore.voiceStage(authorityManager.getExecutionRuntimeContext?.({ missionId: run?.missionId, runId: run?.runId })?.comfort?.nausea);
+      if (nauseaStage) recipe = { ...recipe, nauseaStage };
+    }
     return recipe && settings ? { ...recipe, audioEnabled: settings.enabled && settings.paxEnabled, playCue: recipe.playCue && settings.effectsEnabled } : recipe;
   };
 
@@ -150,6 +160,7 @@ function createTrackerMissionFarewellVoice(options = {}) {
     fallbackText: recipe.fallbackText,
     taskDomain: recipe.taskDomain,
     speaker: recipe.speaker,
+    ...(recipe.nauseaStage ? { nauseaStage: recipe.nauseaStage } : {}),
     cue: recipe.playCue === true ? recipe.cue : null,
     textModels: recipe.textModels,
     ttsModels: recipe.ttsModels,

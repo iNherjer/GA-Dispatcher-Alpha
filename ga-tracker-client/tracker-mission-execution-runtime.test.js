@@ -264,6 +264,16 @@ async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
     return;
   }
 
+  if (restart === 'sim-end-loaded') {
+    // Noch nicht ausgeladen: Sim-Ende bleibt eine Unterbrechung, die Mission laeuft weiter.
+    runtime.detachSimulator();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(manager.getExecutionInterruption()?.status, 'awaiting_decision');
+    assert.equal(manager.getExecutionSnapshot().state.phase, 'end_unloading');
+    assert.equal(farewellCalls.length, 0);
+    assert.equal(manager.getLogbookOutbox().length, 0);
+    return;
+  }
   run = manager.getActiveRun();
   assert.equal((await runtime.executeIntent({
     commandId: 'unload-arrival-runtime',
@@ -274,13 +284,26 @@ async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
     payload: { itemId: 'medical-box', action: 'unload' }
   })).ok, true);
   run = manager.getActiveRun();
-  assert.equal((await runtime.executeIntent({
+  if (restart !== 'sim-end-unsigned') assert.equal((await runtime.executeIntent({
     commandId: 'sign-arrival-runtime',
     intent: 'sign_manifest',
     missionId: run.missionId,
     runId: run.runId,
     expectedRevision: run.revision
   })).ok, true);
+  if (restart === 'sim-end-unloaded' || restart === 'sim-end-unsigned') {
+    // Ausgeladen, dann Sim beendet: zaehlt wie „Mission beenden“ (Unterschrift/Bestaetigung holt der Tracker nach).
+    assert.equal(await waitUntil(() => runtime.publicState().effects.pendingEffects.length === 0), true);
+    runtime.detachSimulator();
+    assert.equal(await waitUntil(() => manager.getActiveRun() === null), true, JSON.stringify(manager.getExecutionSnapshot()?.state?.phase));
+    assert.equal(manager.getExecutionInterruption(), null);
+    const closedRun = manager.getPublicSnapshot().lastExecution;
+    assert.equal(closedRun.phase, 'closed');
+    assert.equal(closedRun.flags.unloadConfirmed, true);
+    assert.equal(farewellCalls.length, 1);
+    assert.deepEqual(manager.getLogbookOutbox().map(entry => entry.status), ['completed']);
+    return;
+  }
   run = manager.getActiveRun();
   const confirmUnload = () => ({
     commandId: 'confirm-arrival-runtime',
@@ -295,7 +318,9 @@ async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
       assert.equal((await runtime.executeIntent(confirmUnload())).ok, true);
       assert.equal(await waitUntil(() => manager.getExecutionSnapshot()?.state.phase === 'closed'), true);
     }
-    runtime.detachSimulator();
+    // Tracker-Neustart bei laufendem Sim: der alte Prozess endet ohne SimConnect-Trennung. Ein Sim-Ende
+    // nach dem Ausladen wuerde die Mission abschliessen (eigene Tests 'sim-end-*').
+    if (restart === 'after-close-ack') runtime.detachSimulator();
     if (restart === 'after-confirm') {
       // Crash window: the intent is durable, but the runtime has not yet run
       // its continuation or acknowledged the unload bookkeeping effect.
@@ -356,6 +381,15 @@ test('restart before unload confirmation still waits for the user', async t => {
 });
 test('restart after the final close ACK finalizes without replaying Farewell', async t => {
   await exerciseUnloadCompletion(t, 'after-close-ack');
+});
+test('closing the simulator after unloading counts as mission end and writes the logbook entry', async t => {
+  await exerciseUnloadCompletion(t, 'sim-end-unloaded');
+});
+test('closing the simulator after unloading without a signature still ends the mission', async t => {
+  await exerciseUnloadCompletion(t, 'sim-end-unsigned');
+});
+test('closing the simulator before unloading keeps the interruption decision', async t => {
+  await exerciseUnloadCompletion(t, 'sim-end-loaded');
 });
 
 async function waitUntil(predicate, attempts = 40) {
@@ -1777,13 +1811,27 @@ test('intercom (v691): free questions from boarding on, before the start; the co
   const ask = async (id, text) => { const run = manager.getActiveRun();
     return runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: id, intent: 'pax_free_question', payload: { text, spoken: true } }); };
   let seq = 0;
-  for (const intent of ['prepare_mission', 'start_boarding']) {
+  {
     const run = manager.getActiveRun();
-    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `board-${++seq}`, intent })).ok, true);
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `board-${++seq}`, intent: 'prepare_mission' })).ok, true);
     await new Promise(resolve => setImmediate(resolve));
   }
   assert.equal(manager.getPublicSnapshot().execution.paxFreeQuestion, false, 'not before the pax is aboard');
   assert.equal((await ask('too-early', 'Hoerst du mich?')).ok, false);
+  {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `board-${++seq}`, intent: 'start_boarding' })).ok, true);
+  }
+  // Seit 09.12.2026: offen, sobald der Pax eingestiegen ist und begruesst hat, noch vor Laden und Unterschrift.
+  for (let i = 0; i < 40 && !(manager.getExecutionSnapshot().state.flags.boardingSceneConfirmed && manager.getExecutionSnapshot().state.flags.boardingVoiceComplete); i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(manager.getExecutionSnapshot().state.phase, 'boarding');
+  for (let i = 0; i < 40 && !manager.getPublicSnapshot().execution.paxFreeQuestion; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(manager.getPublicSnapshot().execution.paxFreeQuestion, true, 'open once the pax sits and has greeted');
+  const seated = await ask('seated', 'Sitzt du gut?');
+  assert.equal(seated.ok, true, JSON.stringify(seated).slice(0, 300));
+  for (let i = 0; i < 40 && prompts.length < 1; i++) await new Promise(resolve => setImmediate(resolve));
+  prompts.length = 0;
+  for (let i = 0; i < 40 && (manager.getExecutionSnapshot().state.voice.paxConversation || []).length < 1; i++) await new Promise(resolve => setImmediate(resolve));
   for (const intent of ['sign_manifest', 'confirm_load']) {
     const run = manager.getActiveRun();
     assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `board-${++seq}`, intent })).ok, true);
@@ -1804,7 +1852,8 @@ test('intercom (v691): free questions from boarding on, before the start; the co
   assert.equal(prompts.length, 4);
   if (prompts[0]) {
     assert.match(prompts[0], /Jetzt: Ihr sitzt zusammen im Flugzeug[^\n]*Ihr seid eingestiegen;/);
-    assert.deepEqual(prompts.map(p => /Dein Anliegen darf ab und zu anklingen/.test(p)), [true, false, false, true], 'concern on the 1st and 4th question');
+    // Die Frage beim Einsteigen war die 1.; hier folgen die 2. bis 5.: Anliegen wieder bei der 4.
+    assert.deepEqual(prompts.map(p => /Dein Anliegen darf ab und zu anklingen/.test(p)), [false, false, true, false], 'concern on the 1st and 4th question');
   }
   for (let i = 0; i < 40 && (manager.getExecutionSnapshot().state.voice.paxConversation || []).length < 4; i++) await new Promise(resolve => setImmediate(resolve));
   assert.equal(manager.getExecutionSnapshot().state.voice.paxConversation.at(-1).answer, 'Ja, ich hoere dich.');

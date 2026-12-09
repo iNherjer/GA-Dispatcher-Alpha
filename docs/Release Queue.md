@@ -31,6 +31,34 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-09 · Pax: Stimmung in allen Voices, Übelkeit hörbar im Ton, Gedächtnis je Modell, Sim-Ende nach dem Ausladen, Textabbrüche, Wetter, Intercom ab Einsteigen – Tracker v695 Alpha
+- Stimmung aus Rolle/Auftrag in allen Pax-Ansagen (STIMMUNG-Zeile, keine feste Vorfreude, Anflug/Abschied ohne Frohton-Vorgabe); Befinden in Anflug/Abschied als Halbsatz, im Intercom nur auf Nachfrage.
+- Übelkeitswert mit Abklingen (~15 min), Empfindlichkeit aus Pax-Toleranzen, Ton-Stufen 30/50/80, getaktete Andeutung, Übelkeits-Ansage am neuen Wert mit Episoden (`ga-tracker-client/tracker-pax-nausea-core.js`).
+- Intercom-Gedächtnis ganzer Flug: Flash-Lite 12 Wechsel wörtlich, stärkere Modelle kompakt (`compactTalk` je Versuch).
+- Sim-Ende nach dem Ausladen schließt die Mission ab (Flugbuch); Textabbrüche gehärtet (alle Teile, finishReason); Wetter nur aus belegten Werten; Intercom ab Einsteigen.
+- Web v2652, EFB-Assets 69501. Doku `docs/Pax Persona Roadmap.md`, `docs/Tracker-v695-Release.md`.
+- Ausgeliefert: Tracker v695 Alpha (09.12.2026), Web v2652.
+
+### 2026-12-09 · Pax: Textabbrüche härten, Wetter nur aus belegten Werten, Intercom ab Einsteigen
+- Voice: alle Gemini-Text-/Audioteile, `finishReason` im Log, Kürzung auf ganze Sätze (`tracker-voice-service.js`).
+- Wetter-Button: volle Sim-Werte + Rückfallsätze aus den Werten (`mission-pax-query-core.js`,
+  `mission-farewell-voice-core.js` exportiert `normalizeWeather`).
+- Intercom: freie Frage ab Einsteigen + Begrüßung (`mission-execution-core.js`, `mission-pax-intent-core.js`).
+- Web-Dateien betroffen (sw.js erhöhen, EFB-Assets synchronisieren). Doku: `docs/Pax Persona Roadmap.md` (Stände 09.12.).
+- Feldtest: Log `VOICE_TEXT … finish=`, `VOICE_TTS_READY … parts=`; Intercom-Frage nach dem Einsteigen vor dem Laden.
+- Ausgeliefert: Tracker v695 Alpha (09.12.2026), Web v2652.
+
+### 2026-12-09 · Sim-Ende nach dem Ausladen schließt die Mission ab (Flugbuch)
+- Testerbefund 08.12.2026: Mission blieb nach der Landung offen (Sim beendet), kein Flugbucheintrag.
+- Steht der Lauf ausgeladen am Ziel oder schon im Abschied, zählt das Trennen des Sims wie „Mission beenden“:
+  Unterschrift/Entladebestätigung/Abschluss holt der Tracker nach, Abschied über Tracker-Audio, Flugbuch „completed“.
+  Noch nicht ausgeladen: Unterbrechung wie bisher.
+- Dateien: `ga-tracker-client/tracker-mission-execution-runtime.js`, `ga-tracker-client/tracker-mission-execution-adapter.js`,
+  Tests in `tracker-mission-execution-runtime.test.js` (`sim-end-*`).
+- Doku: Abschnitt in `docs/Mission Runtime Authority Contract.md`; Release-Doku `docs/Tracker-v695-Release.md`.
+- Feldtest: nach dem Ausladen Sim beenden → Log `MISSION_SIM_END_CLOSE`, `MISSION_EXECUTION_FINALIZED`, Eintrag im Flugbuch.
+- Ausgeliefert: Tracker v695 Alpha (09.12.2026), Web v2652.
+
 ### 2026-12-08 · Pax: Stimmung aus Rolle und Auftrag statt pauschaler Vorfreude – Tracker v694 Alpha
 - Pause-Regel verweist auf Persönlichkeit, STIL und Auftrag aus der Missionserstellung. Doku `docs/Tracker-v694-Release.md`.
 - Ausgeliefert: Tracker v694 Alpha (08.12.2026), Web v2651.

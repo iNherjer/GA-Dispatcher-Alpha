@@ -51,6 +51,14 @@ function cargoCondition(manifest, record, options = {}) {
   };
 }
 
+// Seit 09.12.2026 am abklingenden Uebelkeitswert (tracker-pax-nausea-core): queasy ab 50, sick ab 80.
+const NAUSEA_STAGES = [{ id: 'sick', atLeast: 80 }, { id: 'queasy', atLeast: 50 }];
+function paxNauseaStage(nauseaPct) {
+  const value = finite(nauseaPct);
+  if (value == null) return null;
+  return NAUSEA_STAGES.find(stage => value >= stage.atLeast)?.id || null;
+}
+
 function paxStage(score) {
   const value = finite(score);
   if (value == null) return null;
@@ -66,6 +74,7 @@ function cargoStage(condition) {
 function normalizeState(previous) {
   const source = previous && typeof previous === 'object' ? previous : {};
   return {
+    paxEpisode: Math.max(0, Math.round(finite(source.paxEpisode) || 0)),
     pax: { queasy: source.pax?.queasy === true, sick: source.pax?.sick === true },
     cargo: { damaged: source.cargo?.damaged === true, broken: source.cargo?.broken === true },
     lastAt: Math.max(0, finite(source.lastAt) || 0)
@@ -83,14 +92,18 @@ function markDone(state, group, stage) {
  */
 function observe(previous, facts = {}) {
   const state = normalizeState(previous);
+  // Nach voller Erholung (neue Episode) duerfen die Uebelkeits-Ansagen bei neuen Manoevern wieder kommen.
+  const episode = Math.max(0, Math.round(finite(facts.episode) || 0));
+  if (episode !== state.paxEpisode) { state.paxEpisode = episode; state.pax = { queasy: false, sick: false }; }
   for (const entry of Array.isArray(facts.committed) ? facts.committed : []) {
+    if (entry?.kind === 'pax_distress' && Math.max(0, Math.round(finite(entry.episode) || 0)) !== episode) continue;
     if (entry?.kind === 'pax_distress' && ['queasy', 'sick'].includes(entry.stage)) markDone(state, 'pax', entry.stage);
     if (entry?.kind === 'cargo_distress' && ['damaged', 'broken'].includes(entry.stage)) markDone(state, 'cargo', entry.stage);
   }
   const now = Math.max(0, finite(facts.now) || 0);
   if (facts.speakerReady !== true || now - state.lastAt < MIN_SPACING_MS) return { state, event: null };
   const candidates = [];
-  const pax = facts.airborne === true ? paxStage(facts.comfortScore) : null;
+  const pax = facts.airborne === true ? (facts.nauseaPct !== undefined ? paxNauseaStage(facts.nauseaPct) : paxStage(facts.comfortScore)) : null;
   if (pax && !state.pax[pax]) candidates.push({ kind: 'pax_distress', group: 'pax', stage: pax });
   const cargo = cargoStage(facts.cargo);
   if (cargo && !state.cargo[cargo]) candidates.push({ kind: 'cargo_distress', group: 'cargo', stage: cargo });
@@ -124,8 +137,8 @@ const TTS_STYLE_EN = {
 function paxPrompt(context, stage, summary) {
   const base = String(context?.baseContext || '').trim();
   if (!base || !TTS_STYLE[stage]) return null;
-  const score = Math.round(Number(summary?.comfortScore));
-  const scoreText = Number.isFinite(score) ? ` (Komfortwert nur noch ${score} %)` : '';
+  // Ausgeloest vom Uebelkeitswert (09.12.2026); der Komfortwert der Flugbewertung passt dazu nicht mehr als Zahl.
+  const scoreText = '';
   const moment = stage === 'sick'
     ? `Moment: Der Flug hat dich komplett fertig gemacht${scoreText}. Dir ist so übel, dass du dich gleich übergeben musst. Du brauchst jetzt sofort eine Spucktüte und möchtest, dass der Pilot so bald wie möglich landet.`
     : `Moment: Der Flug ist dir inzwischen zu unruhig geworden${scoreText}. Dir ist flau im Magen, dir wird langsam richtig übel.`;
@@ -186,4 +199,4 @@ function ttsStyleForLanguage(style, language) {
   return stage ? TTS_STYLE_EN[stage] : style;
 }
 
-module.exports = { observe, cargoCondition, stressRecord, effectPayload, feedbackRows, paxStage, cargoStage, TTS_STYLE, TTS_STYLE_EN, ttsStyleForLanguage, MIN_SPACING_MS };
+module.exports = { observe, cargoCondition, stressRecord, effectPayload, feedbackRows, paxStage, paxNauseaStage, cargoStage, TTS_STYLE, TTS_STYLE_EN, ttsStyleForLanguage, MIN_SPACING_MS };

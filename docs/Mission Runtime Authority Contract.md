@@ -262,6 +262,19 @@ Ablauf:
   `planned/closing/closed`. Position = letztes gueltiges Sample (kein
   Pause/Menue/Slew), sonst gespeicherte `latestTelemetry`. Ohne bekannte
   Position entsteht keine Unterbrechung (bisheriges Reconnect-Verhalten).
+- Sim-Ende nach dem Ausladen (User-Entscheidung 09.12.2026): Trennt sich der
+  Sim, waehrend der Lauf still am Ziel steht (`end_unloading`/`end_ready`,
+  `groundStill`) und nichts mehr auszuladen ist (`destinationRemaining = 0`,
+  keine offene Kontrolle), oder schon in `closing`, zaehlt das wie
+  „Mission beenden“: keine Unterbrechung, der Tracker holt fehlende Schritte
+  `sign_manifest` → `confirm_unload` → `request_close` selbst nach (interne
+  Intents mit `simulatorEnded`, ohne Frische-Pruefung der Telemetrie), der
+  Abschied laeuft ueber Tracker-Audio, Sim-Effekte dieses Laufs gelten ohne
+  Sim als erledigt (`MISSION_SIM_END_EFFECT`). Abschluss mit
+  Flugbucheintrag „completed“. Klappt ein Schritt nicht, faellt der Lauf in
+  die normale Unterbrechung zurueck (`MISSION_SIM_END_CLOSE status=fallback`).
+  Noch nicht ausgeladen: Unterbrechung wie bisher. Nur die SimConnect-Trennung
+  loest das aus, nicht das Beenden des Trackers.
 - Waehrend der Unterbrechung: Telemetrie, Motion/Komfort, Effekte
   (`canDispatchEffect`), Cargo-Checkpoint-Abgleich und alle uebrigen Intents
   (`mission_interrupted`) pausieren. Erlaubt: Abbruch, Fortsetzen, Versetzen,

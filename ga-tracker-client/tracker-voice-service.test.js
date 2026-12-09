@@ -987,3 +987,80 @@ test('a job cancelled while queued never starts its provider work', async () => 
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(urls, ['Erste.']);
 });
+
+test('Gemini text and TTS answers split into several parts are read completely; a cut answer keeps whole sentences', async () => {
+  const logs = [];
+  const requests = [];
+  const service = createTrackerVoiceService({
+    provider: 'gemini',
+    apiKey: 'secret',
+    log: line => logs.push(line),
+    fetchRemote: async (url, options) => {
+      requests.push({ url, body: JSON.parse(options.body) });
+      if (!url.includes('tts')) {
+        return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [
+          { text: 'nachdenken', thought: true }, { text: 'Schau mal, da vorn ist schon der Platz. ' }, { text: 'Gleich geht es rein in d' }] } }] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [
+        { inlineData: { data: Buffer.from([1, 2]).toString('base64'), mimeType: 'audio/L16;rate=24000' } },
+        { inlineData: { data: Buffer.from([3, 4]).toString('base64'), mimeType: 'audio/L16;rate=24000' } }] } }] }) };
+    }
+  });
+  service.request({ effectId: 'run-7:approach', kind: 'approach', prompt: 'Approach prompt', fallbackText: 'Gleich da.', speaker: { name: 'Mara', gender: 'female' } });
+  const ready = await service.wait('run-7:approach');
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.text, 'Schau mal, da vorn ist schon der Platz.');
+  const wav = service.getAudio('run-7:approach').body;
+  assert.deepEqual([...wav.subarray(44)], [1, 2, 3, 4], 'both audio parts are played');
+  assert.ok(logs.some(line => /VOICE_TEXT .*finish=MAX_TOKENS trimmedFrom=64/.test(line)), logs.join('\n'));
+  assert.ok(logs.some(line => /VOICE_TTS_READY .*parts=2/.test(line)), logs.join('\n'));
+});
+
+test('voice log keeps the end of long texts visible', () => {
+  const { logText, completeSentences } = require('./tracker-voice-service');
+  const text = 'A'.repeat(350) + ' Ende des Satzes.';
+  const logged = logText(text);
+  assert.ok(logged.length <= 300);
+  assert.ok(logged.endsWith('Ende des Satzes.'));
+  assert.equal(completeSentences('Erster Satz. Zweiter ohne Ende'), 'Erster Satz.');
+  assert.equal(completeSentences('Nur ein halber'), '');
+  assert.equal(completeSentences('Fertig!'), 'Fertig!');
+});
+
+test('intercom memory per model: Flash-Lite sees the long talk, 3.8 Flash the compact one (User 09.12.2026)', async () => {
+  const { createTrackerVoiceService: create } = require('./tracker-voice-service.js');
+  const core = require('../mission-pax-intent-core.js');
+  const now = Date.now();
+  const conversation = Array.from({ length: 8 }, (_, i) => ({ question: `F${i + 1}`, answer: `A${i + 1}`, at: now - 60e3 * (8 - i) }));
+  const prompt = `KONTEXT\n${core.situation({}, { now, conversation }, 'enroute')}\nFrage?`;
+  const seen = [];
+  const service = create({ provider: 'gemini', apiKey: 'test', audioCueDirectory: false, log: () => {}, geminiPlan: 'paid',
+    fetchRemote: async (url, init) => { const model = url.match(/models\/([^:]+):/)[1]; seen.push({ model, text: JSON.parse(init.body).contents[0].parts[0].text });
+      if (!/flash-lite/.test(model)) return { ok: false, status: 503, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Klar.' }] } }] }) }; } });
+  service.request({ effectId: 'mem', kind: 'direct', paxMenuRequest: true, prompt, fallbackText: '-', speaker: { gender: 'female' }, synthesizeAudio: false });
+  await service.wait('mem');
+  const strong = seen.find(entry => entry.model === 'gemini-3.8-flash');
+  const lite = seen.find(entry => /flash-lite/.test(entry.model));
+  assert.ok(strong && lite, JSON.stringify(seen.map(entry => entry.model)));
+  assert.doesNotMatch(strong.text, /\(frueher\)/);
+  assert.match(strong.text, /gefragt: „F1“;.*„F5“\./);
+  assert.match(lite.text, /- \(frueher\) Pilot: „F1“ \/ Du: „A1“/);
+});
+
+test('nausea stage colours the voice without words; own directions (distress) stay first (User 09.12.2026)', async () => {
+  const { createTrackerVoiceService: create } = require('./tracker-voice-service.js');
+  const bodies = [];
+  const gemini = create({ provider: 'gemini', apiKey: 'k', ttsModels: ['gemini-3.8-flash-tts'], audioCueDirectory: false,
+    fetchRemote: async (_url, options) => { bodies.push(JSON.parse(options.body)); return { ok: true, status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { data: Buffer.from([1, 2, 3, 4]).toString('base64'), mimeType: 'audio/L16;codec=pcm;rate=24000' } }] } }] }) }; } });
+  gemini.request({ effectId: 'run-4:approach', kind: 'approach', text: 'Ich freu mich aufs Singen.', nauseaStage: 'deutlich', ttsModels: ['gemini-3.8-flash-tts'], speaker: { gender: 'female' } });
+  await gemini.wait('run-4:approach');
+  assert.match(bodies[0].contents[0].parts[0].speech_metadata.style, /Klinge deutlich angeschlagen.*Worte dürfen fröhlich/);
+  gemini.request({ effectId: 'run-4:sick', kind: 'pax_distress', text: 'Tüte!', ttsStyle: 'Eigene Regie.', nauseaStage: 'elend', ttsModels: ['gemini-3.8-flash-tts'], speaker: { gender: 'female' } });
+  await gemini.wait('run-4:sick');
+  assert.equal(bodies[1].contents[0].parts[0].speech_metadata.style, 'Eigene Regie.');
+  gemini.request({ effectId: 'run-4:fine', kind: 'approach', text: 'Schön hier.', ttsModels: ['gemini-3.8-flash-tts'], speaker: { gender: 'female' } });
+  await gemini.wait('run-4:fine');
+  assert.equal(bodies[2].contents[0].parts[0].speech_metadata, undefined);
+});

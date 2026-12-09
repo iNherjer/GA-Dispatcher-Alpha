@@ -480,7 +480,9 @@ function executionComfortContext(run) {
         taskDomain: voice.taskDomain || contract.taskDomain || md.taskDomain,
         cargoText: contract.cargoText || md.cargoText, paxText: contract.paxText || md.paxText,
         motionProtectionEnabled: voice.motionProtectionEnabled === true,
-        hasPassenger: voice.mode === 'passenger' || !!voice.passenger?.name });
+        hasPassenger: voice.mode === 'passenger' || !!voice.passenger?.name,
+        // Empfindlichkeit fuer den Uebelkeitswert (tracker-pax-nausea-core.js), aus der Mission mitgebracht.
+        paxTolerance: { g: voice.passenger?.gTolerance || '', bank: voice.passenger?.bankTolerance || '' } });
 }
 function executionPaxQueryContext(run) {
  const bundle=safeObject(run?.resumeBundle);

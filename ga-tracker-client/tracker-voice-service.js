@@ -7,6 +7,7 @@ const boardingVoiceCore = require('../mission-boarding-voice-core.js');
 const { createGeminiModelRouter } = require('./tracker-gemini-model-router.js');
 const ANSWER_TABLE_ATTEMPT_MS = 25000;
 const paxIntentCore = require('../mission-pax-intent-core.js');
+const nauseaCore = require('./tracker-pax-nausea-core.js');
 const warningCore = require('../navigation-warning-core.js');
 const { normalizeMissionVoiceScope } = require('./tracker-mission-voice-scope.js');
 const outputLanguage = require('../mission-output-language.js');
@@ -188,9 +189,40 @@ function normalizeGeminiAudio(buffer, mimeType) {
   return { audio: Buffer.from(buffer), contentType: String(mimeType || 'application/octet-stream') };
 }
 
+// Textabbrueche (Testerbefund 08.12.2026): Gemini kann eine Antwort auf mehrere Teile verteilen; frueher
+// galt nur der erste. Alle Textteile ohne Denk-Teile werden zusammengesetzt. Endet die Antwort nicht regulaer
+// (finishReason ausser STOP, z. B. MAX_TOKENS/SAFETY), bleibt nur bis zum letzten ganzen Satz stehen.
+function geminiCandidateText(data) {
+  const candidate = data?.candidates?.[0] || {};
+  const parts = Array.isArray(candidate.content?.parts) ? candidate.content.parts : [];
+  const text = parts.filter(part => part && !part.thought && typeof part.text === 'string').map(part => part.text).join('').trim();
+  return { text, finishReason: String(candidate.finishReason || '').trim().toUpperCase() };
+}
+function completeSentences(value) {
+  const text = String(value || '').trim();
+  if (!text || /[.!?…]["'“”»«)]*$/.test(text)) return text;
+  let cut = -1;
+  const pattern = /[.!?…]["'“”»«)]*(?=\s)/g;
+  let match;
+  while ((match = pattern.exec(text))) cut = match.index + match[0].length;
+  return cut > 0 ? text.slice(0, cut).trim() : '';
+}
+function settleGeminiText({ text, finishReason }) {
+  if (!text || !finishReason || finishReason === 'STOP') return { text, finishReason, trimmed: false };
+  const complete = completeSentences(text);
+  return { text: complete, finishReason, trimmed: complete !== text, originalChars: text.length };
+}
+// Log: lange Texte mit Anfang und Ende, damit ein Abbruch am Satzende sichtbar bleibt.
+function logText(value, max = 300) {
+  const text = String(value || '').replace(/\s+/g, ' ').replace(/"/g, "'");
+  return text.length <= max ? text : `${text.slice(0, max - 80)} … ${text.slice(-70)}`;
+}
+
 // English mission: the German prompt gets the English output directive; German stays unchanged.
-function voicePrompt(request) {
-  return request.language === 'en' ? request.prompt + outputLanguage.DIRECTIVE : request.prompt;
+function voicePrompt(request, model = '') {
+  // Intercom-Gedaechtnis je Modell: Flash-Lite bekommt den langen Verlauf, staerkere Modelle die kurze Fassung.
+  const prompt = request.paxMenuRequest === true && model && !/flash-lite/.test(model) ? paxIntentCore.compactTalk(request.prompt) : request.prompt;
+  return request.language === 'en' ? prompt + outputLanguage.DIRECTIVE : prompt;
 }
 
 async function generateOpenAiText({ apiKey, request, fetchRemote }) {
@@ -205,7 +237,7 @@ async function generateOpenAiText({ apiKey, request, fetchRemote }) {
             { role: 'system', content: request.language === 'en'
               ? 'Write short, natural English passenger voice lines. No Markdown formatting.'
               : 'Schreibe kurze, natuerliche deutsche Passenger-Voice-Zeilen. Keine Markdown-Formatierung.' },
-            { role: 'user', content: voicePrompt(request) }
+            { role: 'user', content: voicePrompt(request, model) }
           ]
         })
       });
@@ -233,7 +265,7 @@ async function generateGeminiText({ apiKey, request, fetchRemote, router = null,
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: voicePrompt(request) }] }],
+            contents: [{ parts: [{ text: voicePrompt(request, model) }] }],
             generationConfig: boardingVoiceCore.geminiTextGenerationConfig(model, request.paxMenuRequest)
           }),
           ...(signal ? { signal } : {})
@@ -241,9 +273,12 @@ async function generateGeminiText({ apiKey, request, fetchRemote, router = null,
         status = String(response?.status || (response?.ok ? 200 : 'error'));
         if (!response?.ok) return null;
         const data = await response.json();
-        const generatedText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        const settled = settleGeminiText(geminiCandidateText(data));
+        const generatedText = settled.text;
         if (!generatedText) status = 'empty';
-        return generatedText ? { generatedText, textModel: model } : null;
+        return generatedText ? { generatedText, textModel: model,
+          ...(settled.finishReason && settled.finishReason !== 'STOP' ? { finishReason: settled.finishReason } : {}),
+          ...(settled.trimmed ? { trimmedFromChars: settled.originalChars } : {}) } : null;
       };
       const result = timeoutMs > 0 ? await timedAttempt(timeoutMs, run) : await run(null);
       if (result?.timedOut) status = 'timeout';
@@ -474,7 +509,9 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
     const translated = await translateFixedLine({ provider, apiKey, request, fetchRemote, line: text, router });
     if (translated) return translated;
   }
-  return { text, textModel: generated.textModel, ...(paxActions.length ? { paxActions } : {}) };
+  return { text, textModel: generated.textModel, ...(paxActions.length ? { paxActions } : {}),
+    ...(generated.finishReason ? { finishReason: generated.finishReason } : {}),
+    ...(generated.trimmedFromChars ? { trimmedFromChars: generated.trimmedFromChars } : {}) };
 }
 
 async function synthesizeOpenAi({ apiKey, request, fetchRemote, attemptMs = TTS_ATTEMPT_MS }) {
@@ -522,10 +559,16 @@ async function synthesizeGeminiModel({ apiKey, request, fetchRemote, model, sign
       lastStatus = Number(response?.status) || 0;
       if (!response?.ok) continue;
       const data = await response.json();
-      const inlineData = data?.candidates?.[0]?.content?.parts?.find?.((part) => part?.inlineData?.data)?.inlineData
-        || data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      const audio = Buffer.from(String(inlineData?.data || ''), 'base64');
-      if (audio.length) return { ...normalizeGeminiAudio(audio, inlineData?.mimeType), model, voiceName };
+      // Alle Audioteile gleichen Formats hintereinander (frueher nur das erste Stueck: Ansage brach ab).
+      const audioParts = (Array.isArray(data?.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : [])
+        .map(part => part?.inlineData || part?.inline_data).filter(inline => inline?.data);
+      const mimeType = audioParts[0]?.mimeType || audioParts[0]?.mime_type;
+      const audio = Buffer.concat(audioParts.filter(inline => (inline.mimeType || inline.mime_type) === mimeType)
+        .map(inline => Buffer.from(String(inline.data), 'base64')));
+      const finishReason = String(data?.candidates?.[0]?.finishReason || '').trim().toUpperCase();
+      if (audio.length) return { ...normalizeGeminiAudio(audio, mimeType), model, voiceName,
+        ...(audioParts.length > 1 ? { audioParts: audioParts.length } : {}),
+        ...(finishReason && finishReason !== 'STOP' ? { finishReason } : {}) };
     } catch (error) {
       if (error?.name === 'AbortError' || error?.code === 'voice_generation_disabled') throw error;
     }
@@ -1007,7 +1050,7 @@ function createTrackerVoiceService(options = {}) {
       if (Array.isArray(resolvedText.paxActions) && resolvedText.paxActions.length) record.paxActions = resolvedText.paxActions;
       // Spoken text in the log (shortened), so passenger remarks can be checked against
       // SIM_WEATHER lines of the same minute (diagnostics, 26.11.2026).
-      if (record.text) log(`VOICE_TEXT effectId=${record.effectId} kind=${request.kind || '-'} chars=${String(record.text).length} text="${String(record.text).replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, 300)}"`);
+      if (record.text) log(`VOICE_TEXT effectId=${record.effectId} kind=${request.kind || '-'} chars=${String(record.text).length}${resolvedText.finishReason ? ` finish=${resolvedText.finishReason}` : ''}${resolvedText.trimmedFromChars ? ` trimmedFrom=${resolvedText.trimmedFromChars}` : ''} text="${logText(record.text)}"`);
       // Aktionen ohne eigene Antwort (z. B. watch_airspace): Text steht, Sprachausgabe folgt.
       if (typeof request.onTextReady === 'function' && record.text) {
         try { request.onTextReady({ text: record.text, actions: Array.isArray(record.paxActions) ? record.paxActions.slice() : [] }); } catch (_) {}
@@ -1055,7 +1098,7 @@ function createTrackerVoiceService(options = {}) {
       record.status = 'ready';
       record.updatedAt = now();
       totalAudioBytes += result.audio.length;
-      log(`VOICE_TTS_READY effectId=${record.effectId} provider=${provider} model=${result.model} bytes=${result.audio.length}`);
+      log(`VOICE_TTS_READY effectId=${record.effectId} provider=${provider} model=${result.model} bytes=${result.audio.length}${result.audioParts ? ` parts=${result.audioParts}` : ''}${result.finishReason ? ` finish=${result.finishReason}` : ''}`);
       evict();
       persist();
       return publicRecord(record);
@@ -1130,6 +1173,12 @@ function createTrackerVoiceService(options = {}) {
       // Prerecorded clips are German: an English line is spoken live instead.
       request.staticClipKey = '';
       request.ttsStyle = prematureTaxiCore.ttsStyleForLanguage(distressVoiceCore.ttsStyleForLanguage(request.ttsStyle, 'en'), 'en');
+    }
+    // Uebelkeit hoerbar im Ton, ohne Worte (User 09.12.2026): Stufe aus tracker-pax-nausea-core, verbunden mit dem
+    // Sprechstil der Rolle. Eigene Regie (Uebelkeits-Ansage, Losroll-Ruf) geht vor; feste Clips bleiben, wie sie sind.
+    if (!request.ttsStyle && nauseaCore.STAGE_STYLE[rawRequest.nauseaStage]) {
+      request.ttsStyle = nauseaCore.ttsStyle(rawRequest.nauseaStage, request.language,
+        boardingVoiceCore.conversationalTtsStyle(request.speaker, '', request.language)).slice(0, 800);
     }
     if (rawRequest.missionScope != null && !missionScope) throw voiceError('invalid_mission_voice_scope', 400, 'Ungueltige Missionszuordnung fuer Voice.');
     const bindScope = record => {
@@ -1592,5 +1641,9 @@ module.exports = {
   createTrackerVoiceService,
   normalizeVoiceProvider,
   normalizeVoiceRequest,
-  pcmToWav
+  pcmToWav,
+  geminiCandidateText,
+  completeSentences,
+  settleGeminiText,
+  logText
 };

@@ -228,3 +228,45 @@ test('look-outside on the ground names far hits as behind the airfield, never se
  const none=core.renderFreeQuestion('Was ist das fuer ein Dorf rechts?',{hasPassenger:true,baseContext:'x'},{flightData:{onGround:true},landscape:{ok:false,text:'UMGEBUNG: nichts'},lookFollowUp:true},'taxi_out');
  assert.match(none.prompt,/Ihr steht am Boden: sag dazu, dass man es von hier unten nicht richtig sieht\./);
 });
+
+test('spontaneous voices carry the comfort mood before the moment, once, never without a rating (User 09.12.2026)', () => {
+  const core = require('../mission-pax-intent-core.js');
+  const prompt = 'KONTEXT\n\nMoment: Wir naehern uns EDTW.\nReagiere spontan.';
+  const sick = core.withComfort(prompt, { mood: 'ziemlich durchgeschuettelt', comfortScore: 30 });
+  assert.match(sick, /KONTEXT\n\nDein Befinden bisher \(aus den Flugbewegungen\): ziemlich durchgeschuettelt\. Es faerbt deinen Ton und darf hier in einem kurzen Halbsatz anklingen\.\n\nMoment:/);
+  assert.equal(core.withComfort(sick, { mood: 'zufrieden' }), sick, 'no second line');
+  assert.equal(core.withComfort(prompt, { mood: 'nicht bewertet', debugMotionProtection: true }), prompt);
+  assert.equal(core.withComfort(prompt, null), prompt);
+  assert.match(core.withComfort('ohne Moment', { mood: 'zufrieden' }), /ohne Moment\nDein Befinden bisher/);
+  assert.equal(core.comfortLine({ mood: 'unzufrieden' }, 'talk'), 'Wenn er nach deinem Befinden fragt: unzufrieden (aus den Flugbewegungen); sonst bleibst du bei seiner Frage.');
+});
+
+test('intercom memory: whole flight, Flash-Lite gets 12 verbatim, stronger models the compact form (User 09.12.2026)', () => {
+  const core = require('../mission-pax-intent-core.js');
+  const now = Date.parse('2026-12-09T20:00:00Z');
+  const conversation = Array.from({ length: 16 }, (_, i) => ({ question: `Frage ${i + 1}`, answer: `Antwort ${i + 1}`, at: now - 90 * 60e3 + i * 60e3 }));
+  const sheet = core.situation({}, { now, conversation }, 'enroute');
+  assert.match(sheet, /Frueher im Flug hat der Pilot schon gefragt: „Frage 1“; „Frage 2“; „Frage 3“; „Frage 4“\./);
+  assert.match(sheet, /- \(frueher\) Pilot: „Frage 5“ \/ Du: „Antwort 5“/, 'older than 30 min still remembered');
+  assert.match(sheet, /\n- Pilot: „Frage 14“ \/ Du: „Antwort 14“/);
+  assert.doesNotMatch(sheet, /Antwort 4“/);
+  const compact = core.compactTalk(sheet);
+  assert.match(compact, /gefragt: „Frage 1“;.*„Frage 13“\.\n/);
+  assert.doesNotMatch(compact, /\(frueher\)|Antwort 13/);
+  assert.match(compact, /- Pilot: „Frage 16“ \/ Du: „Antwort 16“/);
+  assert.equal(core.compactTalk('ohne Verlauf'), 'ohne Verlauf');
+});
+
+test('intercom nausea: feeling only on request, one nod after a stage change, shorter answers from 50 % (User 09.12.2026)', () => {
+  const core = require('../mission-pax-intent-core.js');
+  const ctx = { hasPassenger: true, baseContext: 'KONTEXT' };
+  const base = { comfortSummary: { mood: 'zufrieden' } };
+  const plain = core.renderFreeQuestion('Siehst du den See?', ctx, base, 'enroute').prompt;
+  assert.match(plain, /Wenn er nach deinem Befinden fragt: zufrieden \(aus den Flugbewegungen\)/);
+  assert.match(plain, /oft reicht ein Satz, hoechstens 2/);
+  const sick = core.renderFreeQuestion('Siehst du den See?', ctx, { ...base, nauseaFeeling: 'dir ist deutlich flau im Magen', nauseaStage: 'deutlich',
+    nauseaNod: 'Dir ist gerade etwas flau geworden: in dieser Antwort darf ein kurzer Nebensatz das andeuten.' }, 'enroute').prompt;
+  assert.match(sick, /Wenn er nach deinem Befinden fragt: dir ist deutlich flau im Magen \(aus den Flugbewegungen\); sonst bleibst du bei seiner Frage\.\nDir ist gerade etwas flau geworden/);
+  assert.match(sick, /natuerlich und kurz \(ein kurzer Satz\)/);
+  assert.doesNotMatch(sick, /Befinden fragt: zufrieden/);
+});

@@ -144,10 +144,31 @@ Wichtig: Turbulenzen/Regen nicht dem Piloten anlasten. Max 2 Saetze.${_toneHint(
             : `Die Ladung hat etwas gearbeitet: ${cargo} ist noch dabei, aber ich wuerde nach der Landung Gurte und Verpackung pruefen. Wetter zaehlt nicht gegen dich, die haerteren Manoever schon eher.`);
     _missionActionSpeak(prompt, 'Ladung', fallback);
 }
+// Rueckfallsatz ohne KI nur aus belegten Werten; „ruhig/gut“ nur, wenn die Werte es hergeben (Fund 08.12.2026).
+function _spokenWeatherFallback(flightData, onGround) {
+    const fd = weatherCore.normalizeWeather(flightData);
+    const parts = [];
+    if (fd.windKts != null) parts.push(fd.windKts > 20 ? 'kraeftiger Wind' : (fd.windKts > 10 ? 'etwas Wind' : 'kaum Wind'));
+    const gusty = fd.windGustKts != null && fd.windKts != null && fd.windGustKts - fd.windKts >= 8;
+    if (gusty) parts.push('boeig');
+    if (fd.visKm != null) parts.push(fd.visKm < 3 ? 'kaum Sicht' : (fd.visKm < 8 ? 'eher diesig' : 'gute Sicht'));
+    if (fd.precipActive === true) parts.push(fd.precipLabel || 'Niederschlag');
+    if (fd.inCloud === true) parts.push('wir stecken in den Wolken');
+    const bumpy = !onGround && fd.turbulencePct != null && fd.turbulencePct >= 35;
+    if (bumpy) parts.push('etwas unruhig');
+    if (!parts.length) return 'So richtig einschaetzen kann ich das Wetter gerade nicht.';
+    const calm = (fd.windKts == null || fd.windKts <= 10) && !gusty && (fd.visKm == null || fd.visKm >= 8)
+        && fd.precipActive !== true && fd.inCloud !== true && !bumpy;
+    const sentence = parts.join(', ');
+    return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}${calm ? (onGround ? ', da kann es gut losgehen.' : ', so laesst es sich gut fliegen.') : '.'}`;
+}
 function paxWeatherReactionReport() {
     const ctx = _missionActionContext();
     const wx = _missionWeatherReactionLine(ctx.fd);
-    const liveWeather = wx || _weatherContext(ctx.fd);
+    // Fund 08.12.2026 (Dot): Die auffaellige Zeile ersetzte frueher die vollen Werte (Sicht/Temperatur fehlten dann),
+    // ohne sie galt pauschal „ruhig“. Jetzt immer alle belegten Sim-Werte, das Auffaellige zusaetzlich.
+    const facts = _weatherContext(ctx.fd);
+    const liveWeather = facts ? `${facts}${wx ? ` Auffaellig: ${wx}.` : ''}` : wx;
     const onGround = ctx.fd?.onGround === true;
     const base = _baseContext();
     const prompt = base ? `${base}
@@ -159,7 +180,7 @@ Datenregel: Nutze nur die uebergebenen Wetterwerte; fehlende Einzelwerte bleiben
 Reagiere aus Passagier-/Rollenperspektive auf das aktuelle Wetter. Ist es ruhig und klar, darfst du es geniessen und loben, etwa Sonne, Sicht oder ruhige Luft, soweit die Werte das hergeben. Bei Regen, Wind, Boeen, Wolken oder Turbulenz keine Schuldzuweisung an den Piloten, nur Lagegefuehl und ggf. pragmatischer Wunsch nach ruhiger Fluglage. Keine Prozentwerte vorlesen. Max 2 Saetze.${_toneHint()}` : null;
     const fallback = wx
         ? `Das Wetter ist spuerbar: ${wx}. Das laste ich dir nicht an, aber ruhig und sauber geflogen bleibt jetzt Gold wert.`
-        : (liveWeather ? (onGround ? 'Von hier unten sieht das Wetter ganz ordentlich aus.' : 'Ruhige Luft da draussen, so laesst es sich gut fliegen.') : 'Mir fehlen gerade aktuelle Wetterdaten fuer eine belastbare Rueckmeldung.');
+        : (liveWeather ? _spokenWeatherFallback(ctx.fd, onGround) : 'Mir fehlen gerade aktuelle Wetterdaten fuer eine belastbare Rueckmeldung.');
     _missionActionSpeak(prompt, 'Wetter', fallback);
 }
  ({pax_wellbeing:paxAptWellbeingReport,pax_cargo:paxCargoConditionReport,pax_weather:paxWeatherReactionReport})[action]();

@@ -49,3 +49,23 @@ test('queries use measured comfort history and original weather attribution',()=
  assert.match(result.prompt,/nicht dem Piloten/);
  assert.match(result.prompt,/Niederschlag/);
 });
+
+test('weather button: full sim values always reach the prompt, fallbacks only praise calm weather the values support (Fund 08.12.2026)', () => {
+  const core = require('../mission-pax-query-core.js');
+  const ctx = { hasPassenger: true, baseContext: 'BASE', toneHint: '' };
+  const ask = fd => core.render('pax_weather', ctx, { flightData: fd });
+  const fog = ask({ onGround: true, visKm: 1, windKts: 4, windDeg: 250, tempC: 3 });
+  assert.match(fog.prompt, /Sicht 1 km \(sehr schlecht\)/);
+  assert.doesNotMatch(fog.fallbackText, /ordentlich|ruhig|gut/i);
+  const gusts = ask({ onGround: false, windKts: 18, windDeg: 240, windGustKts: 30, visKm: 30, tempC: 5 });
+  assert.match(gusts.prompt, /Böen bis 30 kts/);
+  assert.match(gusts.fallbackText, /boeig/);
+  assert.doesNotMatch(gusts.fallbackText, /Ruhige Luft|gut fliegen/);
+  const strong = ask({ onGround: false, windKts: 28, windDeg: 240, visKm: 3, tempC: 2 });
+  assert.match(strong.prompt, /Live-Wetter: Wetter: Wind 28 kts.*Sicht 3 km.* Auffaellig: Wind 28 kt\./, 'notable line no longer replaces the full values');
+  const tempOnly = ask({ onGround: false, tempC: 12 });
+  assert.match(tempOnly.prompt, /Live-Wetter: Wetter: 12°C\./);
+  assert.doesNotMatch(tempOnly.fallbackText, /ruhig|gut/i);
+  assert.match(ask({}).fallbackText, /fehlen gerade aktuelle Wetterdaten/);
+  assert.match(ask({ onGround: true, windKts: 3, windDeg: 90, visKm: 40, tempC: 9 }).fallbackText, /gut losgehen/);
+});

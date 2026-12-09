@@ -3,6 +3,7 @@ const bushTaskCore = require('../mission-bush-task-core.js');
 const paxQueryCore = require('../mission-pax-query-core.js');
 const paxDataPoolsCore = require('../mission-pax-data-pools-core.js');
 const paxIntentCore = require('../mission-pax-intent-core.js');
+const nauseaCore = require('./tracker-pax-nausea-core.js');
 const paxLandscapeCore = require('../mission-pax-landscape-core.js');
 const { createPaxGuard } = require('./tracker-pax-guard-core.js');
 const { createPaxTrafficSpotter } = require('./tracker-pax-traffic-spotter-core.js');
@@ -271,6 +272,17 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     ].filter(Boolean));
   };
 
+  // Uebelkeit fuers Intercom: Zustand in Worten (nur auf Nachfrage), Stufe (kuerzere Antworten) und die
+  // einmalige Andeutung nach einem Stufenwechsel; takeNod verbraucht sie (getaktet im Code, Probe 09.12.2026).
+  const nauseaFacts = (takeNod = false) => {
+    const state = observations.comfort?.nausea || null;
+    if (!state) return {};
+    const at = now();
+    const nod = takeNod ? nauseaCore.pendingNod(state, at) : null;
+    if (nod) { observations.comfort.nausea = nauseaCore.markNodUsed(state); log(`PAX_NAUSEA nod=${nod.direction} stage=${nod.stage || 'ok'}`); }
+    return { nauseaFeeling: nauseaCore.feelingText(state, at), nauseaStage: nauseaCore.voiceStage(state), nauseaNod: nauseaCore.nodLine(nod) };
+  };
+
   const persistRuntimeContext = (snapshot, force = false) => {
     if (typeof authorityManager.recordExecutionRuntimeContext !== 'function') return { ok: true, status: 'unavailable' };
     const observedAt = Math.max(0, Math.round(Number(observations.latestTelemetry?.observedAt || now()) || 0));
@@ -409,7 +421,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     const validated = validateSnapshot(request);
     if (!validated.ok) return validated;
     resetObservationIfNeeded(validated.snapshot);
-    if (!validated.snapshot.bushRecipe && ['set_manifest_item', 'set_manifest_items', 'request_pax_interaction', 'submit_compliance_evidence',
+    // Sim beendet nach dem Ausladen: nur der Tracker selbst, nur die Abschlussschritte; der Lauf stand
+    // beim Trennen still am Ziel, frische Telemetrie gibt es dann nicht mehr.
+    const simulatorEnded = internal?.simulatorEnded === true && ['sign_manifest', 'confirm_unload', 'request_close'].includes(intent)
+      && ['end_unloading', 'end_ready'].includes(validated.snapshot.state.phase) && validated.snapshot.state.flags.groundStill === true;
+    if (!simulatorEnded && !validated.snapshot.bushRecipe && ['set_manifest_item', 'set_manifest_items', 'request_pax_interaction', 'submit_compliance_evidence',
         'replace_equipment', 'confirm_unload', 'confirm_pickup', 'confirm_load'].includes(intent)) {
       const sample = observations.groundTelemetry;
       const airborneDrop = ['set_manifest_item', 'set_manifest_items'].includes(intent)
@@ -422,7 +438,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         return errorResult('manifest_ground_handling_required');
       }
     }
-    if (validated.snapshot.bushRecipe && ['prepare_mission','start_boarding','confirm_load','start_mission','set_manifest_item','set_manifest_items','request_pax_interaction','sign_manifest','confirm_pickup','confirm_unload','request_close','replace_equipment','submit_compliance_evidence'].includes(intent)) {
+    if (!simulatorEnded && validated.snapshot.bushRecipe && ['prepare_mission','start_boarding','confirm_load','start_mission','set_manifest_item','set_manifest_items','request_pax_interaction','sign_manifest','confirm_pickup','confirm_unload','request_close','replace_equipment','submit_compliance_evidence'].includes(intent)) {
       const sample=observations.bushTelemetry;
       if (!sample || !sample.valid || sample.simPaused || sample.inMenuOrMap
           || now()-sample.observedAt<0 || now()-sample.observedAt>5000) return errorResult('bush_fresh_telemetry_required');
@@ -917,13 +933,14 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       let pools = [];
       try {
         pools = paxDataPoolsCore.build({ context, flightData: telemetry, comfortState: observations.comfort?.state, manifestItems, glance,
+          feeling: nauseaCore.feelingText(observations.comfort?.nausea, now()),
           missingRequired: manifestItems.filter(item => item.required && !['loaded', 'unloaded', 'dropped'].includes(item.status)).map(item => item.storyName || item.label || item.id) });
       } catch (error) { log(`PAX_POOLS error=${cleanString(error?.message, 120)}`); }
       const concernTurn = observations.paxConcernTurn?.runId === snapshot.runId ? observations.paxConcernTurn.count : 0;
       observations.paxConcernTurn = { runId: snapshot.runId, count: concernTurn + 1 };
       const paxActions = (paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : []);
       const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
-        comfortSummary: observations.comfort?.summary || null, recentQuestions: recent,
+        comfortSummary: observations.comfort?.summary || null, recentQuestions: recent, ...nauseaFacts(true),
         now: now(), conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions,
         // Anliegen im Takt (v691): bei der 1., 4., 7. … freien Frage des Laufs darf es anklingen.
         concernAllowed: concernTurn % 3 === 0,
@@ -1295,7 +1312,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if (!sighting) return;
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
       const cue = paxIntentCore.renderTrafficSighting(sighting, context, { flightData: telemetry, destination: observations.latestDestination || {},
-        comfortSummary: observations.comfort?.summary || null, now: now(), conversation: snapshot.state?.voice?.paxConversation || [] }, flightState);
+        comfortSummary: observations.comfort?.summary || null, ...nauseaFacts(false), now: now(), conversation: snapshot.state?.voice?.paxConversation || [] }, flightState);
       if (!cue) return;
       const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:pax-traffic:${sighting.id}:${Math.round(observedAt)}`, 'telemetry:pax_traffic_sighting');
       if (result?.ok) paxTrafficSpeechPending = true;
@@ -1344,7 +1361,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
       const flightState = paxIntentCore.flightState(current.state, telemetry, observations.latestDestination || {});
       const cue = paxIntentCore.renderFreeQuestion(row.question, context, { flightData: telemetry, destination: observations.latestDestination || {},
-        comfortSummary: observations.comfort?.summary || null, landscape, landscapeFeatures: features,
+        comfortSummary: observations.comfort?.summary || null, ...nauseaFacts(false), landscape, landscapeFeatures: features,
         now: now(), conversation: current.state?.voice?.paxConversation || [], lookFollowUp: true, spoken: pending.spoken === true }, flightState);
       if (!cue) { log('PAX_LANDSCAPE by=ai status=dropped reason=not_available'); return; }
       const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:look:${row.effectId}`, 'intent:pax_look_outside');
@@ -1491,8 +1508,19 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const context = observations.comfortContext;
       const hasPassenger = context.hasPassenger || snapshot.state.manifest.items.some(item => item.itemType === 'passenger');
       const cargoOnly = comfortCore.evaluate(null, null, context, observedAt).cargoFocus;
-      if (hasPassenger || cargoOnly) observations.comfort = { ...comfortCore.evaluate(
-        observations.comfort?.state, { ...sample, vsFpm: smoothedVsFpm }, context, observedAt), observedAt };
+      if (hasPassenger || cargoOnly) {
+        const previousNausea = observations.comfort?.nausea || null;
+        observations.comfort = { ...comfortCore.evaluate(
+          observations.comfort?.state, { ...sample, vsFpm: smoothedVsFpm }, context, observedAt), observedAt };
+        // Uebelkeit (User 09.12.2026): eigener, abklingender Wert neben der Flugbewertung; nur mit Pax an Bord.
+        if (hasPassenger) {
+          const nausea = nauseaCore.observe(previousNausea, { now: observedAt, summary: observations.comfort.summary,
+            turbulencePct: sample.turbulencePct, onGround: sample.onGround, tolerance: context.paxTolerance,
+            motionProtectionEnabled: context.motionProtectionEnabled === true });
+          if (nausea) observations.comfort.nausea = nausea;
+          if (nausea && nausea.stage !== (previousNausea?.stage || '')) log(`PAX_NAUSEA stage=${nausea.stage || 'ok'} value=${Math.round(nausea.value)} episode=${nausea.episode}`);
+        }
+      }
     }
     const recorderBefore = observations.flightRecorder;
     const recorded = flightRecorderCore.observe(recorderBefore, {
@@ -1814,6 +1842,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const observedAt = Number(observations.latestTelemetry?.observedAt) || now();
       return {
         comfort: observations.comfort?.summary || null,
+        nausea: observations.comfort?.nausea || null,
         cargo: distressVoiceCore.cargoCondition(snapshot.state.manifest,
           distressVoiceCore.stressRecord(observations.flightRecorder, observations.arrivalFlightRecord, observedAt),
           { motionProtectionEnabled: observations.comfortContext?.motionProtectionEnabled === true })

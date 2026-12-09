@@ -1,0 +1,104 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const core = require('./tracker-pax-nausea-core.js');
+const distress = require('./tracker-mission-distress-voice-core.js');
+
+const MIN = 60 * 1000;
+const summary = (pilotEvents = 0, pilotSevere = 0, weatherEvents = 0, weatherSevere = 0) => ({ pilotEvents, pilotSevere, weatherEvents, weatherSevere, comfortScore: 80 });
+const run = (steps, tolerance = {}) => {
+  let state = null;
+  for (const step of steps) state = core.observe(state, { tolerance, onGround: false, ...step });
+  return state;
+};
+
+test('first look starts at zero: earlier events do not count after an update mid-flight', () => {
+  const state = core.observe(null, { now: 1000, summary: summary(4, 4), onGround: false });
+  assert.equal(state.value, 0);
+  assert.equal(state.lastPenalty, 76);
+});
+
+test('hard manoeuvres raise it, about 15 minutes later it is almost gone (User 09.12.2026)', () => {
+  const t = 10 * MIN;
+  const rough = run([{ now: t, summary: summary() }, { now: t + 1000, summary: summary(3, 0) }]);
+  assert.equal(rough.value, 27);
+  const peak = run([{ now: t, summary: summary() }, { now: t + 1000, summary: summary(3, 3) }]);
+  assert.equal(peak.value, 57);
+  assert.equal(peak.stage, 'deutlich');
+  const later = core.observe(peak, { now: t + 1000 + 15 * MIN, summary: summary(3, 3), onGround: false });
+  assert.ok(later.value < 3, String(later.value));
+  assert.equal(later.stage, '');
+});
+
+test('sensitivity comes from the passenger tolerances of the mission', () => {
+  assert.equal(core.sensitivity({ g: 'niedrig', bank: 'niedrig' }), 1.35);
+  assert.equal(core.sensitivity({ g: 'hoch', bank: 'hoch' }), 0.75);
+  assert.equal(core.sensitivity({}), 1);
+  const steps = [{ now: MIN, summary: summary() }, { now: MIN + 1000, summary: summary(3, 3) }];
+  assert.ok(run(steps, { g: 'niedrig', bank: 'niedrig' }).value > run(steps, { g: 'hoch', bank: 'hoch' }).value + 25);
+});
+
+test('lasting turbulence adds up in the air, not on the ground', () => {
+  const air = run([{ now: MIN, summary: summary() }, { now: 6 * MIN, summary: summary(), turbulencePct: 55 }]);
+  assert.ok(air.value > 15 && air.value < 20, String(air.value));
+  const ground = run([{ now: MIN, summary: summary() }, { now: 6 * MIN, summary: summary(), turbulencePct: 55, onGround: true }]);
+  assert.equal(ground.value, 0);
+});
+
+test('stages 30/50/80 with hysteresis; a stage change leaves one nod, up and down', () => {
+  assert.equal(core.stageFor(29), '');
+  assert.equal(core.stageFor(30), 'leicht');
+  assert.equal(core.stageFor(50), 'deutlich');
+  assert.equal(core.stageFor(80), 'elend');
+  assert.equal(core.stageFor(45, 'deutlich'), 'deutlich', 'drops only 8 below the threshold');
+  assert.equal(core.stageFor(41, 'deutlich'), 'leicht');
+  const peak = run([{ now: MIN, summary: summary() }, { now: MIN + 1000, summary: summary(3, 3) }]);
+  assert.deepEqual(peak.nod, { direction: 'up', stage: 'deutlich', at: MIN + 1000, used: false });
+  assert.match(core.nodLine(core.pendingNod(peak, MIN + 2000)), /etwas flau geworden: in dieser Antwort darf ein kurzer Nebensatz/);
+  assert.equal(core.pendingNod(core.markNodUsed(peak), MIN + 2000), null, 'once');
+  assert.equal(core.pendingNod(peak, MIN + 1000 + core.NOD_MAX_AGE_MS + 1), null, 'stale');
+  const better = core.observe(peak, { now: MIN + 4 * MIN, summary: summary(3, 3), onGround: false });
+  assert.equal(better.stage, 'leicht');
+  assert.equal(better.nod.direction, 'down');
+  assert.match(core.nodLine(core.pendingNod(better, MIN + 4 * MIN)), /langsam wieder besser/);
+  const fine = core.observe(core.markNodUsed(better), { now: MIN + 12 * MIN, summary: summary(3, 3), onGround: false });
+  assert.equal(fine.stage, '');
+  assert.equal(core.pendingNod(fine, MIN + 12 * MIN), null, 'recovery is hinted only once');
+});
+
+test('feeling text for the ask-only line carries the direction', () => {
+  const peak = run([{ now: MIN, summary: summary() }, { now: MIN + 1000, summary: summary(3, 3) }]);
+  assert.equal(core.feelingText(peak, MIN + 1000), 'dir ist deutlich flau im Magen');
+  assert.equal(core.feelingText(peak, MIN + 1000 + 3 * MIN), 'dir ist deutlich flau im Magen, es wird langsam besser');
+  assert.equal(core.feelingText(run([{ now: MIN, summary: summary() }]), MIN), '');
+  assert.equal(core.observe(null, { now: MIN, summary: { ...summary(), debugMotionProtection: true } }), null);
+});
+
+test('full recovery after strong nausea opens a new episode; distress may speak again then', () => {
+  const peak = run([{ now: MIN, summary: summary() }, { now: MIN + 1000, summary: summary(3, 3) }]);
+  const healed = core.observe(peak, { now: MIN + 20 * MIN, summary: summary(3, 3), onGround: false });
+  assert.equal(healed.episode, 1);
+  assert.equal(core.feelingText(healed, MIN + 20 * MIN), 'dir geht es wieder gut');
+  const first = distress.observe(null, { now: 30000, speakerReady: true, airborne: true, nauseaPct: 57, episode: 0, committed: [] });
+  assert.deepEqual(first.event, { kind: 'pax_distress', stage: 'queasy' });
+  const again = distress.observe(first.state, { now: 60000, speakerReady: true, airborne: true, nauseaPct: 57, episode: 0,
+    committed: [{ kind: 'pax_distress', stage: 'queasy', episode: 0 }] });
+  assert.equal(again.event, null, 'once per episode');
+  const next = distress.observe(again.state, { now: 120000, speakerReady: true, airborne: true, nauseaPct: 57, episode: 1,
+    committed: [{ kind: 'pax_distress', stage: 'queasy', episode: 0 }] });
+  assert.deepEqual(next.event, { kind: 'pax_distress', stage: 'queasy' });
+  assert.deepEqual(distress.observe(null, { now: 30000, speakerReady: true, airborne: true, nauseaPct: 85, committed: [] }).event, { kind: 'pax_distress', stage: 'sick' });
+  assert.equal(distress.observe(null, { now: 30000, speakerReady: true, airborne: true, nauseaPct: 45, comfortScore: 20, committed: [] }).event, null, 'nausea wins over the old comfort line');
+});
+
+test('tts direction per stage joins the role style and keeps the end marker once', () => {
+  assert.equal(core.ttsStyle('', 'de'), '');
+  const plain = core.ttsStyle('leicht', 'de');
+  assert.match(plain, /^Sprich auf Deutsch natürlich wie im Gespräch im Cockpit\. Klinge hörbar leicht angeschlagen/);
+  assert.match(plain, /Worte dürfen fröhlich oder sachlich sein/);
+  assert.equal(plain.match(/Wortlaut beibehalten/g).length, 1);
+  const role = core.ttsStyle('elend', 'de', 'Sprich auf Deutsch wie ein neugieriger Mitreisender. Wortlaut beibehalten; diese Regieanweisung nicht mitsprechen.');
+  assert.match(role, /^Sprich auf Deutsch wie ein neugieriger Mitreisender\. Klinge elend und schwach/);
+  assert.equal(role.match(/Wortlaut beibehalten/g).length, 1);
+  assert.match(core.ttsStyle('deutlich', 'en'), /^Speak in English.*Sound clearly unwell.*Keep the wording exactly; do not speak this direction\.$/);
+});

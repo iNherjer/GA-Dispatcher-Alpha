@@ -394,7 +394,7 @@
 
     function normalizePaxConversation(rows) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) { return row && typeof row === 'object' && row.answer; })
-            .slice(-4).map(function (row) {
+            .slice(-24).map(function (row) {
                 var actions = (Array.isArray(row.actions) ? row.actions : []).map(function (id) { return text(id, 40); })
                     .filter(function (id) { return /^[a-z_]+$/.test(id); }).slice(0, 4);
                 var normalized = { effectId: text(row.effectId, 220), question: text(row.question, 240), answer: text(row.answer, 600),
@@ -1139,9 +1139,11 @@
         if (event.type === 'APT_FLIGHT_VOICE_REQUESTED' && object(event.payload).kind === 'premature_taxi') {
             return (phase === 'prepare' || phase === 'boarding') && !state.flags.active && !state.flags.closingPending;
         }
-        // Freie Intercom-Frage nach dem Einsteigen (Tracker v691): nur die freie Frage, nur in boarded, vor dem Start.
+        // Freie Intercom-Frage ab dem echten Einsteigen (v691 boarded; seit 09.12.2026 schon in boarding, sobald
+        // der Pax sitzt und begruesst hat): nur die freie Frage, vor dem Start.
         if (event.type === 'APT_FLIGHT_VOICE_REQUESTED' && object(event.payload).kind === 'pax_query'
-            && object(event.payload).action === 'pax_free_question' && phase === 'boarded' && !state.flags.active) {
+            && object(event.payload).action === 'pax_free_question' && !state.flags.active
+            && (phase === 'boarded' || (phase === 'boarding' && state.flags.boardingSceneConfirmed && state.flags.boardingVoiceComplete))) {
             return !state.flags.closingPending && !state.flags.farewellStarted && !state.flags.farewellCompleted;
         }
         if (event.type === 'APT_FLIGHT_VOICE_REQUESTED') return state.flags.active && !state.flags.closingPending
