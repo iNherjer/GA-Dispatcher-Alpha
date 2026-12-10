@@ -443,6 +443,7 @@
       "Zu kurz – Intercom-Taste beim Sprechen gedrückt halten.": "Too short – keep the intercom key held while speaking.",
       "Zu lang – bitte höchstens 15 Sekunden.": "Too long – 15 seconds at most.",
       "Die letzte Frage wird noch erkannt.": "The last question is still being recognised.",
+      "Der Pax antwortet noch. Frag gleich nochmal.": "The passenger is still answering. Ask again in a moment.",
       "Der Passagier schweigt gerade und will eine Weile nicht reden.": "The passenger has gone quiet and does not want to talk for a while.",
       "Der Tracker kennt das Intercom noch nicht (Update nötig).": "The tracker doesn't know the intercom yet (update needed).",
       "Diese Frage ist gerade nicht möglich.": "This question isn't possible right now.",

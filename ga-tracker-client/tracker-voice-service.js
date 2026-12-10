@@ -1108,20 +1108,22 @@ function createTrackerVoiceService(options = {}) {
   }
   // Beim Einsteigen (User 10.12.2026): Hat die Stimme noch keinen gespeicherten Fuellsatz, entsteht einer im
   // Hintergrund, damit schon der erste Blick ohne Wartezeit klingt.
-  const fillerPreparing = new Set();
+  const fillerPreparing = new Map();
+  const fillerKnown = new Set();
   function prepareFiller(request) {
     if (!fillerDirectory || request.synthesizeAudio === false || !canGenerateVoice()) return;
     let tools;
     try { tools = fillerTools(request); } catch (_) { return; }
     const { language, phrases, text, voice, readStored, synthesize } = tools;
     const id = `${voice}|${language}`;
-    if (fillerPreparing.has(id) || phrases.some(phrase => readStored(phrase))) return;
-    fillerPreparing.add(id);
+    if (fillerKnown.has(id) || fillerPreparing.has(id)) return;
+    if (phrases.some(phrase => readStored(phrase))) { fillerKnown.add(id); return; }
     const startedAt = now();
-    synthesize(text)
-      .then(result => log(`VOICE_FILLER_PREPARED voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} bytes=${result.audio.length}`))
+    const job = synthesize(text)
+      .then(result => { fillerKnown.add(id); log(`VOICE_FILLER_PREPARED voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} bytes=${result.audio.length}`); })
       .catch(error => log(`VOICE_FILLER_ERROR prepare=1 code=${error?.code || error?.message || error}`))
       .finally(() => fillerPreparing.delete(id));
+    fillerPreparing.set(id, job);
   }
   async function fillerAudio(request) {
     const { language, phrases, text, voice, startedAt, readStored, synthesize } = fillerTools(request);
@@ -1135,7 +1137,11 @@ function createTrackerVoiceService(options = {}) {
       return stored;
     }
     // Erstes Mal fuer diese Stimme: hoechstens kurz warten, sonst ohne Fuellsatz (die Antwort soll nicht warten).
-    const pending = synthesize(text);
+    // Laeuft die Vorbereitung schon, auf sie warten statt denselben Satz doppelt zu erzeugen.
+    const preparing = fillerPreparing.get(`${voice}|${language}`);
+    const pending = preparing
+      ? preparing.then(() => phrases.map(readStored).find(Boolean) || Promise.reject(new Error('filler_prepare_failed')))
+      : synthesize(text);
     let timer = null;
     const result = await Promise.race([pending, new Promise(resolve => { timer = setTimeout(() => resolve(null), fillerFirstWaitMs); timer.unref?.(); })])
       .finally(() => clearTimeout(timer));
@@ -1367,6 +1373,8 @@ function createTrackerVoiceService(options = {}) {
         throw voiceError('effect_id_conflict', 409, 'Diese Voice-Effekt-ID gehoert bereits zu einem anderen Inhalt.');
       }
       bindScope(existing);
+      // Begruessung aus dem Speicher (Feldtest v703: kein VOICE_FILLER_PREPARED): Fuellsatz trotzdem vorbereiten.
+      if (existing.kind === 'boarding' && existing.status === 'ready' && Buffer.isBuffer(existing.audio)) prepareFiller(request);
       if (existing.status === 'text_blocked' && !existing.promise && request.confirmTextReady) {
         existing.status = 'pending';
         schedule(existing, request);
@@ -1408,6 +1416,9 @@ function createTrackerVoiceService(options = {}) {
     bindScope(record);
     records.set(record.effectId, record);
     schedule(record, request);
+    // Erste Intercom-Frage ohne vorbereiteten Fuellsatz (z. B. Begruessung vor einem Tracker-Neustart): jetzt im
+    // Hintergrund nachholen, damit spaetestens der naechste Blick ihn hat.
+    if (request.kind === 'direct' && request.paxMenuRequest === true) prepareFiller(request);
     evict();
     return publicRecord(record);
   }

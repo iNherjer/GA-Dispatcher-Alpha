@@ -6140,7 +6140,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
           getActiveRun: () => missionAuthorityManager.getActiveRun(),
           getExecutionView: () => {
             const execution = missionAuthorityManager.getPublicSnapshot()?.execution || {};
-            return { allowedActions: execution.allowedActions, paxFreeQuestion: execution.paxFreeQuestion === true };
+            return { allowedActions: execution.allowedActions, paxFreeQuestion: execution.paxFreeQuestion === true, paxAnswering: execution.paxAnswering === true };
           },
           getLanguage: createMissionVoiceLanguage(missionAuthorityManager),
           getTranscriptionHints: async language => {

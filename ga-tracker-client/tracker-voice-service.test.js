@@ -910,7 +910,7 @@ test('look_outside (v702): the decision speaks only a fixed filler, stored per v
     assert.deepEqual(ready.paxActions, ['look_outside']);
     assert.equal(calls.length - before, 2, `one text call plus the filler TTS, no translation (${language})`);
   }
-  assert.ok(logs.some(line => /VOICE_FILLER hit=0 .*lang=de/.test(line)), logs.join('\n'));
+  assert.ok(logs.some(line => /VOICE_FILLER(_PREPARED| hit=0) .*lang=de/.test(line)), logs.join('\n'));
   // Dieselbe Stimme spaeter (auch nach Neustart): Fuellsatz vom PC, kein TTS-Abruf.
   const again = createTrackerVoiceService(options);
   answers.push('[AKTION: look_outside]');

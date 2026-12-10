@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync, spawn } = require('child_process');
+const { execFile, execFileSync, spawn } = require('child_process');
 const catalog = require('./homebase-asset-catalog.js');
 const { compareVersions, createHomebaseAssetUpdater } = require('./homebase-asset-updater.js');
 
@@ -349,6 +349,18 @@ function isSimulatorRunning() {
   }
 }
 
+// Statusabfragen (Feldtest 10.12.2026): tasklist blockierte den Tracker unter Last bis zu 17,6 s. Hier laeuft es
+// im Hintergrund mit Zeitlimit; Bau und Installation pruefen weiter synchron.
+function isSimulatorRunningAsync(timeoutMs = 4000) {
+  if (process.platform !== 'win32') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    try {
+      execFile('tasklist.exe', ['/FI', 'IMAGENAME eq FlightSimulator2024.exe', '/FO', 'CSV', '/NH'],
+        { encoding: 'utf8', windowsHide: true, timeout: timeoutMs }, (error, output) => resolve(error ? null : tasklistHasSimulatorProcess(output)));
+    } catch (_) { resolve(null); }
+  });
+}
+
 function validateLayoutPackage(root) {
   const manifestPath = path.join(root, 'manifest.json');
   const layoutPath = path.join(root, 'layout.json');
@@ -401,6 +413,15 @@ function createHomebasePackageService(options = {}) {
   const sendAck = typeof options.sendAck === 'function' ? options.sendAck : () => {};
   const log = typeof options.log === 'function' ? options.log : () => {};
   const simulatorRunning = typeof options.isSimulatorRunning === 'function' ? options.isSimulatorRunning : isSimulatorRunning;
+  // Fuer Statusabfragen: eigene Pruefung (Tests) direkt, sonst im Hintergrund; bei Zeitueberschreitung der letzte Wert.
+  let lastSimulatorRunning = false;
+  const simulatorRunningForStatus = async () => {
+    if (typeof options.isSimulatorRunning === 'function') return options.isSimulatorRunning();
+    const value = await isSimulatorRunningAsync();
+    if (value === null) { log('HOMEBASE_SIM_STATUS_SLOW fallback=last'); return lastSimulatorRunning; }
+    lastSimulatorRunning = value;
+    return value;
+  };
   const appData = options.appData || process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
   const localAppData = options.localAppData || process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const communityDiscovery = () => discoverCommunityFolders({
@@ -608,13 +629,13 @@ function createHomebasePackageService(options = {}) {
     return state;
   };
 
-  const status = () => {
+  const status = (running = simulatorRunning()) => {
     const discovery = communityDiscovery();
     return {
       installed: fs.existsSync(packageTool),
       sdkInstalled: fs.existsSync(packageTool),
       sdkPath: packageTool,
-      simulatorRunning: simulatorRunning(),
+      simulatorRunning: running,
       built: fs.existsSync(path.join(outputPackage, 'manifest.json')) && fs.existsSync(path.join(outputPackage, 'layout.json')),
       outputPath: outputPackage,
       communityPaths: discovery.entries.map((entry) => entry.path),
@@ -1070,11 +1091,11 @@ function createHomebasePackageService(options = {}) {
       return;
     }
     if (type === 'homebase_v1.package.status') {
-      ack(command, 'package.status', { status: 'ok', ...status() });
+      ack(command, 'package.status', { status: 'ok', ...status(await simulatorRunningForStatus()) });
       return;
     }
     if (type === 'homebase_v1.simulator.status') {
-      ack(command, 'simulator.status', { status: 'ok', running: simulatorRunning() });
+      ack(command, 'simulator.status', { status: 'ok', running: await simulatorRunningForStatus() });
       return;
     }
     if (type === 'homebase_v1.simulator.stop') {

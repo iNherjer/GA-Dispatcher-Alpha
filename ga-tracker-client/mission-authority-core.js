@@ -622,7 +622,10 @@ function publicExecutionSnapshot(run) {
         && (action === 'poi_tell_more'
         ? poiVoiceAvailability.knowledgeAvailable(run.resumeBundle?.executionPoiRecipe?.voiceContext, state.voice?.poiMemory, state.flags.active)
         : !action.startsWith('pax_') || paxQueryCore.available(executionPaxQueryContext(run), runtime?.latestTelemetry || {}).includes(action))), interruption), run, state, runtime);
-      return { allowedActions: pax.allowedActions, paxFlightState: pax.flightState, paxFreeQuestion: pax.freeQuestion,
+      // Feldtest 10.12.2026: Solange eine Pax-Antwort offen ist, bleibt die freie Frage zu; das Intercom wartet dann kurz.
+      const paxAnswering = (Array.isArray(state.effects) ? state.effects : []).some(effect => effect && effect.type === 'voice.flight'
+        && effect.status === 'requested' && effect.payload && effect.payload.kind === 'pax_query');
+      return { allowedActions: pax.allowedActions, paxFlightState: pax.flightState, paxFreeQuestion: pax.freeQuestion, paxAnswering,
         paxMenu: paxIntentCore.menu(pax.allowedActions, pax.flightState, { sarSearch: !!(state.poiTask && poiRuntime.project(state.poiTask)?.sarSearch) }) };
     })(),
     blockingReasons: view.blockingReasons.slice(),

@@ -363,3 +363,25 @@ test('pax speech resubmits once with the fresh revision after a revision conflic
  assert.deepEqual(submitted.map(item=>item.expectedRevision),[4,5]);
  assert.match(submitted[1].commandId,/-r$/);
 });
+
+test('a question while the pax is still answering is held until the answer is done, then asked with the fresh revision (field test 10.12.2026, v704)',async()=>{
+ let clock=1000,checks=0,revision=7;const submitted=[],logs=[];
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Welche Frequenz hat unser Startplatz?'})},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision}),
+  getExecutionView:()=>{checks++;return checks<5?{allowedActions:[],paxFreeQuestion:false,paxAnswering:true}:{allowedActions:['pax_wellbeing','pax_weather'],paxFreeQuestion:true,paxAnswering:false};},
+  submitIntent:async request=>{submitted.push(request);return {ok:true};},now:()=>clock,wait:async ms=>{clock+=ms;if(checks===3)revision=9;},log:line=>logs.push(line)});
+ const result=await speech.handle(wav(1200));
+ assert.equal(result.ok,true);assert.equal(result.intent,'pax_free_question');
+ assert.equal(submitted.length,1);assert.equal(submitted[0].expectedRevision,9);
+ assert.ok(result.answeringWaitMs>0);assert.match(logs.at(-1),/answeringWaitMs=\d+/);
+});
+
+test('a question while the pax keeps answering reports pax_answering before the desktop gives up (v704)',async()=>{
+ let clock=1000;const submitted=[];
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Wie geht es dir?'})},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:[],paxFreeQuestion:false,paxAnswering:true}),
+  submitIntent:async request=>{submitted.push(request);return {ok:true};},now:()=>clock,wait:async ms=>{clock+=ms;}});
+ const result=await speech.handle(wav(1200));
+ assert.equal(result.error,'pax_answering');assert.equal(submitted.length,0);
+ assert.ok(clock-1000<LATE_AFTER_MS);
+});
