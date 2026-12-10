@@ -2999,6 +2999,24 @@ function syncGPSWithTheme(newMode, wasNavcom) {
     }
 }
 
+// Leistungsanzeigen tragen ihre Zeichenzahl als data-len, damit die Designs
+// lange Werte (FL410 = 41000, 3-stellige GPH beim Jet) kleiner setzen können.
+// Ein Beobachter statt Aufrufen an jeder Setzstelle (Knopf, Schieber, Profil).
+function initPerfReadoutLengthMarks() {
+    const ids = ['altRadioDisplay', 'gphRadioDisplay', 'tasRadioDisplay', 'altMapInput', 'rateMapInput'];
+    const mark = el => {
+        const len = String((el.textContent || '').trim().length);
+        if (el.dataset.len !== len) el.dataset.len = len;
+    };
+    ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el || el.dataset.lenObserved === '1') return;
+        el.dataset.lenObserved = '1';
+        mark(el);
+        new MutationObserver(() => mark(el)).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+}
+
 function syncToNavCom(radioId, value) {
     const el = document.getElementById(radioId);
     if (!el) return;
@@ -7752,6 +7770,7 @@ function bootAppOnce() {
     syncToNavCom('gphRadioDisplay', document.getElementById('gphSlider').value.toString().padStart(2, '0'));
     syncToNavCom('maxSeatsRadio', document.getElementById('maxSeats').value);
 
+    initPerfReadoutLengthMarks();
     initDragKnob('tasDragKnob', 'tasRadioDisplay', 'tasSlider', 80, 300, 'tas');
     initDragKnob('gphDragKnob', 'gphRadioDisplay', 'gphSlider', 0, 80, 'gph');
     initDragKnob('altDragKnob', 'altRadioDisplay', 'altSlider', 1500, 13500, 'alt');

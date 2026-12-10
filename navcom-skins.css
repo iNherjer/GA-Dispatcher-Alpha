@@ -812,7 +812,9 @@ body.theme-navcom #navcomInputs.nc-layout-bendix.nc-wide::after { right: 6px; }
     letter-spacing: .02em;
 }
 #navcomInputs .ncx .wins .win .radio-disp-inner:has(.airport-type-radio-button)::before { font-size: calc(5.4cqw * var(--nc-fit, 1)); }
-#navcomInputs .ncx .cell .seg { align-items: center; }
+/* Raster statt Flex: Segmente und Ziffern liegen übereinander, sonst teilt sich der Wert
+   die Breite mit den Segmenten und die Einpassung schrumpft auf 0.4. */
+#navcomInputs .ncx .cell .seg { display: grid; align-items: center; justify-items: center; }
 #navcomInputs .ncx .cell .seg::before {
     justify-self: center;
     font: 400 calc(6.6cqw * var(--nc-fit, 1))/1.2 'NC DSEG14', 'Share Tech Mono', monospace;

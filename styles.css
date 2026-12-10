@@ -22907,3 +22907,24 @@ body.theme-retro .ga-briefing-weather-widget.is-paper .ga-briefing-model-weather
 body.device-gps-live .map-toolbar-help-btn {
     color: #00e5ff;
 }
+
+/* Lange Leistungswerte (Web v2666): FL410 = 41000 und 3-stellige GPH beim Jet.
+   data-len setzt initPerfReadoutLengthMarks in app.js. Bendix/KX passen selbst ein. */
+body.theme-navcom:not(.navcom-skin-bendix):not(.navcom-skin-kx) #altRadioDisplay[data-len="5"] {
+    font-size: 14px !important;
+    letter-spacing: 0 !important;
+}
+body.theme-navcom:not(.navcom-skin-bendix):not(.navcom-skin-kx) #gphRadioDisplay[data-len="3"] {
+    font-size: 16px !important;
+    letter-spacing: 0 !important;
+}
+.vp-ctrl-val[data-len="5"] {
+    letter-spacing: -0.5px;
+}
+@media (max-width: 480px) {
+    .vp-ctrl-val[data-len="5"] {
+        font-size: 12px;
+        padding: 0 1px;
+        flex-shrink: 0;
+    }
+}

@@ -332,6 +332,14 @@
         var ctx = fitCanvas.getContext('2d');
         if (!ctx) return;
         var els = fitTargets(stack);
+        // Transponder: Fächer nach Zeichenzahl breiter (ALT 41000 braucht mehr als PAX 4),
+        // sonst drückt die gemeinsame Ziffergröße alle vier Werte klein.
+        Array.prototype.forEach.call(stack.querySelectorAll('.nc-unit[data-unit="xpdr"] .seg > .lcd-input'), function (el) {
+            var cell = el.closest('.cell, .xcell');
+            if (!cell) return;
+            var grow = String(Math.max(2, displayText(el).trim().length));
+            if (cell.style.flexGrow !== grow) cell.style.flexGrow = grow;
+        });
         Array.prototype.forEach.call(els, function (el) {
             if (!el.offsetParent) return;
             var isKey = el.classList.contains('audio-btn');

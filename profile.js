@@ -9363,7 +9363,7 @@ function renderVerticalProfile(canvasId) {
     ctx.fillStyle = '#fff';
     ctx.font = vpCanvasFont(ctx, 'bold 10px Arial');
     ctx.textAlign = 'right';
-    const altStep = maxAlt > 6000 ? 2000 : (maxAlt > 3000 ? 1000 : 500);
+    const altStep = vpAltAxisStep(maxAlt, plotH);
     for (let alt = 0; alt <= maxAlt; alt += altStep) {
         const y = yOf(alt);
         if (y < padTop - 5 || y > padTop + plotH + 5) continue;
@@ -10193,7 +10193,7 @@ function renderMapProfileFrames(timeMs) {
         // damit Hindernisse/Linears dahinter liegen dürfen.
 
         bgCtx.textAlign = 'right';
-        const altStep = maxAlt > 6000 ? 2000 : (maxAlt > 3000 ? 1000 : 500);
+        const altStep = vpAltAxisStep(maxAlt, plotH);
         for (let alt = 0; alt <= maxAlt; alt += altStep) {
             const y = yOf(alt);
             if (y < padTop - 3 || y > padTop + plotH + 3) continue;
@@ -11836,6 +11836,22 @@ document.addEventListener('DOMContentLoaded', () => {
     updateTrafficProfileBtn();
     ensureWeatherRefreshTimer();
 });
+// Abstand der Höhenbeschriftung: bisherige Stufen, bei hohen Profilen (Jet,
+// FL410) oder flacher Zeichenfläche gröber, damit die Zahlen nicht übereinander
+// liegen (mindestens 14 px zwischen zwei Beschriftungen).
+function vpAltAxisStep(maxAlt, plotH) {
+    let step = maxAlt > 6000 ? 2000 : (maxAlt > 3000 ? 1000 : 500);
+    const steps = [500, 1000, 2000, 5000, 10000];
+    const h = Number(plotH) || 0;
+    if (h > 0 && maxAlt > 0) {
+        for (const s of steps) {
+            if (s < step) continue;
+            step = s;
+            if ((s / maxAlt) * h >= 14) break;
+        }
+    }
+    return step;
+}
 // Reiseflughöhe auf den Bereich des Höhenschiebers begrenzen; der folgt der
 // Gattung des aktiven Flugzeug-Presets (app.js applyMainPerfSliderRanges).
 // Bereich je Gattung des aktiven Presets: im Web vom Hoehenschieber, im EFB (ohne Schieber) aus dem
