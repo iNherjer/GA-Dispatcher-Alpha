@@ -56,6 +56,8 @@ Bekannt: Eine Notiz, die gleichzeitig mit einem Blick hinaus entschieden wird, g
 
 ## Artefakt
 
-- Web v2658, EFB-Assets 69801.
-- Tracker-Tests 1790 (1788 bestanden, 2 übersprungen, 0 Fehler).
-- EXE, Größe, SHA-256 und Download-Prüfung folgen beim Build.
+- Release-Commit `81789caad`, Tag `v698`, Web v2658 (Aktivierung v2659), EFB-Assets 69801.
+- `VFR-Multitool-Tracker.exe`: 177478367 Bytes,
+  SHA-256 `890c0b02856f2020448a124079165c85bb173a04095fdfcae1171cedd570617e`.
+- Öffentlicher Download geprüft (Größe und SHA-256 identisch), danach Alpha-Kanal aktiviert.
+- Tracker-Tests 1790 (1788 bestanden, 2 übersprungen, 0 Fehler). Im MSFS-EFB noch nicht geprüft.
