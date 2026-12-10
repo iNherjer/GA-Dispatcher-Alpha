@@ -66,4 +66,7 @@ Mit dem METAR entfallen: veraltete Entfernung, Preset-Name und deutsche Platzmel
 
 - Web v2656, EFB-Assets 69701.
 - Tracker-Tests 1784 (1781 bestanden, 2 übersprungen; 1 bekannter Zeit-Wackler SAR-Integration, einzeln grün).
-- EXE, Größe, SHA-256 und Download-Prüfung folgen beim Build.
+- `VFR-Multitool-Tracker.exe` aus Commit `651c32219` (Tag `v697`), 177452058 Bytes,
+  SHA-256 `21ccd00ca63e3b6d6cb013eecc1b295a5e504bf0e3a7a972943beff18ad9ec87`; enthält v697, 69701, Speicherliste,
+  Stimmen-Wiederholung und Schnee/Eis-Fakt, keine METAR-Pax-Logik.
+- Öffentlicher Download bytegenau geprüft; Alpha-Kanal aktiv seit Web v2657 (10.12.2026). Kein Windows-Test.
