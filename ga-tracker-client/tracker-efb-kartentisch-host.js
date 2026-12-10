@@ -796,8 +796,38 @@
   window.gaPersistProfileSetting = function(key, value) {
     if (key === 'profileAltitudeFt' || key === 'profileRateFpm') queueUiPreference(key, value);
   };
+  // Weather/Höhenband choices of the shared map and profile code live only in localStorage, which the
+  // simulator web view loses on restart. Changes are mirrored to the tracker (same list as
+  // tracker-efb-display-settings.js UI_STORAGE_KEYS); the tracker seeds them into the page on the next load.
+  var uiStorageKeys = ['ga_show_clouds','ga_weather_source','ga_weather_render_mode','ga_profile_faint_cloud_contours',
+    'ga_profile_weather_timeline','ga_profile_weather_markers','ga_show_isobars','ga_show_wind_components',
+    'ga_map_hint_weather','ga_map_hint_windBarbs','ga_map_hint_cloudFields','ga_map_hint_vfrIndex','ga_map_hint_metarAll',
+    'ga_radar_active','ga_satellite_clouds_enabled','ga_satellite_clouds_mode','ga_map_weather_sat_radar_linked',
+    'ga_map_weather_source','ga_vfr_index_model'];
+  var uiStorageSeen = null, uiStorageTimer = null;
+  function readUiStorage() {
+    var result = {};
+    uiStorageKeys.forEach(function(key) {
+      var value = null; try { value = localStorage.getItem(key); } catch (_) {}
+      if (typeof value === 'string' && /^[A-Za-z0-9_.-]{1,32}$/.test(value)) result[key] = value;
+    });
+    return result;
+  }
+  function watchUiStorage() {
+    var current = readUiStorage(), patch = null;
+    Object.keys(current).forEach(function(key) {
+      if (uiStorageSeen && uiStorageSeen[key] === current[key]) return;
+      if (!patch) patch = {};
+      patch[key] = current[key];
+    });
+    uiStorageSeen = current;
+    // Fresh object per change, so a change during a running save stays pending.
+    if (patch) queueUiPreference('storage', Object.assign({}, uiPending.storage, patch));
+  }
   function loadUiPreferences() {
     var seed = {profileVisible: preferences.profileVisible, toolbarCollapsed: preferences.toolbarCollapsed, profileMode: window.gaProfileModePreference || 'AUTO'};
+    var storageSeed = readUiStorage();
+    if (Object.keys(storageSeed).length) seed.storage = storageSeed;
     uiPreferenceKeys.forEach(function(key) { seed[key] = window.isMapHintEnabled(key); });
     var clockSettings = window.GADisplayClock.settings();
     seed.clockSource = clockSettings.source; seed.clockZone = clockSettings.zone;
@@ -809,6 +839,11 @@
     uiLoading = true;
     displaySettingsRequest({initializeUi: seed}).then(function(display) {
       applyUiPreferences(display); uiLoading = false; flushUiPreferences();
+      if (uiStorageTimer === null && !pollingClosed) {
+        uiStorageSeen = (display && display.ui && display.ui.storage) || {};
+        watchUiStorage();
+        uiStorageTimer = window.setInterval(watchUiStorage, 2000);
+      }
     }).catch(function() {
       uiLoading = false;
       if (!pollingClosed) window.setTimeout(loadUiPreferences, 4000);
@@ -5309,6 +5344,7 @@
   window.addEventListener('beforeunload', function () {
     Object.keys(flightPlanJobs).forEach(function(jobId) { flightPlanMessage('ga-flightplan-cancel', {jobId:jobId}); clearTimeout(flightPlanJobs[jobId].timer); });
     pollingClosed = true;
+    if (uiStorageTimer !== null) { window.clearInterval(uiStorageTimer); watchUiStorage(); }
     if (layoutDiagnosticTimer !== null) window.clearTimeout(layoutDiagnosticTimer);
     Object.keys(auxiliaryPollTimers).forEach(function (url) { window.clearTimeout(auxiliaryPollTimers[url]); });
     if (pollTimer) window.clearTimeout(pollTimer);

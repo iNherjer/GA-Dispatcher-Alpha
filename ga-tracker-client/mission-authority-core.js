@@ -266,6 +266,7 @@ function normalizeExecutionRuntimeContext(value) {
       ...precipitationCore.observe(latest),
       inCloud: latest.inCloud === true,
       turbulencePct: numberOrNull(latest.turbulencePct),
+      weatherFacts: cleanString(latest.weatherFacts, 200),
       simPaused: latest.simPaused === true,
       inMenuOrMap: latest.inMenuOrMap === true,
       parkingBrake: typeof latest.parkingBrake === 'boolean' ? latest.parkingBrake : null

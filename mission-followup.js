@@ -1069,6 +1069,7 @@
             name: cleanText(p.name || '', 80),
             role: cleanText(p.role || (String(sourceKind).toLowerCase() === 'apt_charter' ? 'Chartergast' : 'Bush-Teamgast'), 120),
             gender: cleanText(p.gender || '', 30),
+            ...(Number.isInteger(Number(p.age)) && Number(p.age) > 0 ? { age: Number(p.age) } : {}),
             roleProfile: profile.roleProfile,
             taskDomain: profile.taskDomain,
             gTolerance: p.gTolerance || 'mittel',

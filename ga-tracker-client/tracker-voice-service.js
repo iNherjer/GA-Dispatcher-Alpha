@@ -540,9 +540,26 @@ async function synthesizeOpenAi({ apiKey, request, fetchRemote, attemptMs = TTS_
   throw voiceError('voice_provider_error', 502, `OpenAI TTS antwortete ohne Audio${lastStatus ? ` (HTTP ${lastStatus})` : ''}.`);
 }
 
+const LIBRARY_RETRY_DELAY_MS = 2500;
+
+function waitMs(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener?.('abort', () => { clearTimeout(timer); const e = new Error('aborted'); e.name = 'AbortError'; reject(e); }, { once: true });
+  });
+}
+
+// Stimme stabil halten (Bibliotheksstimmen gibt es nur bei 3.8 Flash TTS): Ist die Stimme der Person eine
+// Bibliotheksstimme, versucht 3.8 nur diese (bei 429/5xx einmal nach kurzer Pause erneut) statt im selben
+// Modell auf eine Standardstimme zu springen. Erst wenn 3.8 ganz ausfaellt, spricht ein aelteres Modell mit
+// Standardstimme. Lehnt 3.8 die Stimme selbst ab (4xx ausser 429), gelten wie bisher die Standardstimmen.
 async function synthesizeGeminiModel({ apiKey, request, fetchRemote, model, signal = null }) {
   let lastStatus = 0;
-  for (const voiceName of boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName)) {
+  const candidates = boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName, { model, language: request.language });
+  const holdLibrary = boardingVoiceCore.isLibraryVoice(candidates[0]);
+  let retried = false;
+  for (let index = 0; index < candidates.length; index += 1) {
+    const voiceName = candidates[index];
     try {
       const response = await fetchRemote(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
@@ -557,7 +574,14 @@ async function synthesizeGeminiModel({ apiKey, request, fetchRemote, model, sign
         ...(signal ? { signal } : {})
       });
       lastStatus = Number(response?.status) || 0;
-      if (!response?.ok) continue;
+      if (!response?.ok) {
+        const transient = lastStatus === 429 || lastStatus >= 500;
+        if (holdLibrary && index === 0 && transient) {
+          if (!retried) { retried = true; await waitMs(LIBRARY_RETRY_DELAY_MS, signal); index -= 1; continue; }
+          break;
+        }
+        continue;
+      }
       const data = await response.json();
       // Alle Audioteile gleichen Formats hintereinander (frueher nur das erste Stueck: Ansage brach ab).
       const audioParts = (Array.isArray(data?.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : [])
@@ -578,7 +602,11 @@ async function synthesizeGeminiModel({ apiKey, request, fetchRemote, model, sign
 
 async function synthesizeGemini({ apiKey, request, fetchRemote, attemptMs = TTS_ATTEMPT_MS }) {
   const models = request.ttsModels.length ? request.ttsModels : boardingVoiceCore.GEMINI_TTS_MODELS;
-  if (request.ttsHedgeEnabled !== true || models.length < 2) {
+  // Kein Wettlauf, wenn die Person eine Bibliotheksstimme hat: das schnellere Ersatzmodell spraeche sonst
+  // mit einer anderen Stimme.
+  const libraryFirst = models[0] === boardingVoiceCore.LIBRARY_TTS_MODEL
+    && Boolean(boardingVoiceCore.libraryVoice(request.speaker, request.language));
+  if (request.ttsHedgeEnabled !== true || models.length < 2 || libraryFirst) {
     let lastError = null;
     for (const model of models) {
       try {
@@ -728,7 +756,7 @@ function createTrackerVoiceService(options = {}) {
     try {
       const catalog = JSON.parse(await (io.promises?.readFile || fs.promises.readFile)(catalogPath, 'utf8'));
       const takes = Array.isArray(catalog?.clips?.[request.staticClipKey]?.takes) ? catalog.clips[request.staticClipKey].takes : [];
-      const candidates = boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName);
+      const candidates = boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName, { language: request.language });
       const take = candidates.map(voice => takes.find(entry => String(entry?.voice || '').toLowerCase() === String(voice).toLowerCase()))
         .find(Boolean);
       const rel = String(take?.path || '').replace(/\\/g, '/');
@@ -1098,7 +1126,7 @@ function createTrackerVoiceService(options = {}) {
       record.status = 'ready';
       record.updatedAt = now();
       totalAudioBytes += result.audio.length;
-      log(`VOICE_TTS_READY effectId=${record.effectId} provider=${provider} model=${result.model} bytes=${result.audio.length}${result.audioParts ? ` parts=${result.audioParts}` : ''}${result.finishReason ? ` finish=${result.finishReason}` : ''}`);
+      log(`VOICE_TTS_READY effectId=${record.effectId} provider=${provider} model=${result.model} voice=${String(result.voiceName || '?').slice(0, 40)} age=${record.speaker?.age || '-'} kind=${record.kind || '?'} bytes=${result.audio.length}${result.audioParts ? ` parts=${result.audioParts}` : ''}${result.finishReason ? ` finish=${result.finishReason}` : ''}`);
       evict();
       persist();
       return publicRecord(record);

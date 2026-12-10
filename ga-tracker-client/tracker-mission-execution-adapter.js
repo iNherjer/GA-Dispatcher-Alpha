@@ -1600,6 +1600,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       ...precipitationCore.observe(sample),
       inCloud: sample.inCloud === true,
       turbulencePct: finite(sample.turbulencePct),
+      weatherFacts: typeof sample.weatherFacts === 'string' ? sample.weatherFacts.slice(0, 200) : '',
       simPaused: sample.simPaused === true,
       inMenuOrMap: sample.inMenuOrMap === true,
       parkingBrake: typeof sample.parkingBrake === 'boolean' ? sample.parkingBrake : (fullPoi && sample.parkingBrake === 1 ? true : null)

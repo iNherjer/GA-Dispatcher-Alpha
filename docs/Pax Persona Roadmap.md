@@ -55,8 +55,8 @@ Ergebnis: Liste mit Vorschlag je Stelle → User-Freigabe (zentrale Datenverarbe
   a9c223443 vom Generator ab, direkt pflegen, den Generator nicht ohne `--check` laufen lassen (er überschreibt).
 - Böen: MSFS liefert keine Böen-SimVar; der Tracker leitet Böen/Turbulenz in der Luft aus der Bewegung ab
   (v674). Am Boden bleiben Böen unbekannt (`SIM_WEATHER gust=?`), der Pax nennt dann keine. Wolkendecke/Untergrenze
-  gibt es aus SimConnect nicht, nur „in Wolken“. Ergänzung möglich: METAR des nächsten Platzes aus `ga-metar`
-  (Böen, Wolken) als belegte Zusatzzeile.
+  gibt es aus SimConnect nicht, nur „in Wolken“. METAR des nächsten Platzes als Zusatz probiert und am
+  10.12.2026 verworfen (siehe „Wetter aus dem Sim“).
 
 - Meldung (Dot, Code-Test): Die Pax-Wetterantwort klingt teils beruhigend, obwohl die Daten das nicht hergeben:
   - 1 km Sicht am Boden → „Das Wetter sieht ganz ordentlich aus“;
@@ -129,6 +129,90 @@ Ergebnis: Liste mit Vorschlag je Stelle → User-Freigabe (zentrale Datenverarbe
   4. Prüfen, ob die TTS-Antwort (Audio) selbst kürzer ist als der Text (Audio-Dauer gegen Textlänge loggen).
 - Test: Gemini-Antwort mit `finishReason: MAX_TOKENS` und abgeschnittenem Text simulieren → kein halber Satz
   wird gesprochen.
+
+## Wetter aus dem Sim: Schnee/Eis unter dem Flugzeug (gebaut 09./10.12.2026, Release v697 offen)
+
+- Neues Feld `weatherFacts` (Text, max. 200 Zeichen) aus `ga-tracker-client/tracker-pax-weather-facts.js`, nur dort,
+  wo der Pilot fragt (User 09.12.2026: Wetter soll kein Dauerthema an unpassenden Stellen werden): Wetter-Knopf
+  (`mission-pax-query-core.js` → `weatherContext(fd, { withFacts: true })` in `mission-farewell-voice-core.js`) und
+  „Wetter jetzt“ in der LAGE der freien Intercom-Frage (`mission-pax-intent-core.js`, Hintergrund wie bisher).
+  Spontane Ansagen (Flug, Anflug, Abschied, POI, Bush, Schulung) bleiben unverändert. Durchgereicht über
+  `latestTelemetry` (Adapter + Authority-Kern).
+- **Schnee/Eis:** MSFS hat keine Schneedecken-Variable. Neu in eigenen Abfragen (ids 236–239, Hauptpaket
+  unberührt): `SURFACE INFO VALID`, `SURFACE CONDITION` (1 nass, 2 vereist, 3 Schnee), `SURFACE TYPE` (8 Schnee,
+  9 Eis), `ENV CLOUD DENSITY` (nur Log). Nur am Boden und nur eine positive Meldung („Boden unter dem Flugzeug:
+  Schnee“); „normal“ wird nie zu „kein Schnee“, weil Tester berichten, dass der Wert bei Schnee oft „normal“ bleibt.
+- **Kein METAR für den Pax** (User-Entscheidung 10.12.2026): Gebaut war eine Platzmeldung mit Wolken/Böen, die nur
+  galt, wenn das METAR zum Sim-Wetter passt (Luftdruck ± 2,5 hPa, Voreinstellung, Sim-Uhrzeit, ≤ 60 NM, ≤ 90 min,
+  ersatzweise Temperatur/Wind). Die Code-Durchsicht fand dort drei von vier Wetterfehlern (veraltete Entfernung,
+  lokalisierter Preset-Name, deutsch in englischen Missionen); jeder Sonderfall hätte falsche Wolken erzeugt, der
+  Nutzen ist klein (der Pax sieht die Wolken im Sim). Deshalb ganz herausgenommen, samt Sim-Uhrzeit-Abfragen. Das
+  METAR im Wetter-Menü und auf der Karte bleibt. Erhalten: `SIM_WEATHER_METAR` meldet ohne Station `station=none`
+  statt `error=Unexpected end of JSON input` (AviationWeather antwortet dann leer).
+- Log: `PAX_WEATHER_FACTS ground=0|1 chars=…` bei jeder
+  Änderung; `SIM_WEATHER` zeigt zusätzlich `surfValid/surfCond/surfType/cloudDens`.
+- Test: `ga-tracker-client/tracker-pax-weather-facts.test.js`.
+- Offen: Feldtest, ob `SURFACE CONDITION`/`SURFACE TYPE` bei Schnee im Sim überhaupt anschlagen.
+
+## Stimmen-Abwechslung: Gemini-Stimmenbibliothek (Schritt 1 gebaut 10.12.2026, Release offen)
+
+- Heute nutzen wir 5 der 30 Gemini-Standardstimmen (Mann: Charon, Puck; Frau: Kore, Leda, Aoede;
+  `mission-boarding-voice-core.js` `GEMINI_VOICES`, `passenger-voice.js` `_PAX_TTS_VOICE_POOL`).
+- Google bietet eine Stimmenbibliothek (`GET /v1beta/voices`): 2150 Stimmen, davon 89 deutsch (87 de-DE, 2 de-CH;
+  40 Frauen, 47 Männer, 2 neutral; Alter laut Beschreibung 22–65), 334 en-US/GB. Jede Stimme hat id, Geschlecht,
+  Tonlage und eine Personenbeschreibung (Alter, Beruf, Ton).
+- Probe: Die ids (z. B. `de-de-storyteller-4`) funktionieren direkt als `prebuiltVoiceConfig.voiceName` mit
+  `gemini-3.8-flash-tts`, ohne Codeänderung am Abruf. Hörprobe: `analysis/gemini-voice-library-probe-20261209/`
+  (lokal, nicht committen).
+- User 09.12.2026: Stimmen gefallen; katalogisieren und passend zur Rolle wählen, Auswahl soll sich durch die ganze
+  Mission ziehen. Vorschlag (Freigabe offen): Katalog (id, Geschlecht, Altersgruppe, Charakter) als Datei; der Code
+  wählt einmal bei der Missionserstellung aus Geschlecht + Rolle (+ Alter, falls die KI es liefert) und speichert
+  `voiceName` an der Person; Boarding, Ansagen, Intercom, Abschied und Rückflug nutzen nur diese. Keine 89 Einträge
+  in die Erstellungsprompts (Tokens, Tempo, schlanke Prompts). Englisch mit en-Stimmen. Achtung: Ein größerer Pool ändert die Stimme bestehender Pax (Hash über den
+  Pool), auch beim Rückflug (`voiceIdentity`); bisherige Zuordnung dort festhalten.
+- User 10.12.2026: Alter von der KI mitgeben lassen; darauf achten, dass nicht immer dieselben 10 Stimmen kommen;
+  semantische Rollenprüfung ist bei den freien KI-Rollen ein Schwachpunkt. Entwurf:
+  - Auswahl nur über harte Merkmale: Sprache, Geschlecht, Altersgruppe (jung < 30, mittel 30–49, älter ≥ 50).
+    Keine Rollen-/Berufsdeutung. Verteilung deutsch: Frauen jung 9 / mittel 27 / älter 4, Männer jung 8 /
+    mittel 25 / älter 14.
+  - Altersgruppe zu klein (Frauen älter: 4) → Nachbargruppe dazunehmen.
+  - Innerhalb der Gruppe gleichmäßig streuen: lokaler Verlauf der zuletzt vergebenen Stimmen, die am längsten
+    unbenutzte zuerst; zwei Pax einer Mission nie dieselbe Stimme.
+  - Optional ausschließen, was nicht passt (Kinder-/Werbestimmen o. ä.), einmalig beim Katalogbau.
+- **Gebaut 10.12.2026, Schritt 1 (User-OK „so umsetzen“):**
+  - Katalog eingebettet in `mission-boarding-voice-core.js` (`VOICE_LIBRARY`): 78 de-DE- und 262 en-US/GB-Stimmen
+    (`id|Geschlecht|Alter`), ohne Werbe-/Theaterstimmen und ohne de-CH.
+  - `libraryVoice(speaker, language)`: Die Stimme ergibt sich fest aus Identität (Name|Rolle|Profil|Domäne bzw.
+    `voiceIdentity` beim Rückflug) und Geschlecht, mit Alter, sobald es geliefert wird (± 10 Jahre, mindestens
+    5 Kandidaten). Kein gespeichertes Feld: Web und Tracker wählen dieselbe, die ganze Mission lang.
+  - Gleichmäßige Streuung statt Verlauf: Ein Verlauf der zuletzt genutzten Stimmen bräuchte einen gemeinsamen
+    Speicher zwischen Web und Tracker. Der Hash verteilt gleichmäßig (Test: 400 Personen → nahezu alle Stimmen
+    genutzt).
+  - Nur `gemini-3.8-flash-tts` kennt die Bibliotheksstimmen. 3.1/2.5 antworten mit 400 („No matching speaker
+    voice“, Probe 10.12.2026) und bekommen weiter Charon/Puck/Kore/Leda/Aoede; `voiceCandidates(…, {model,
+    language})` filtert das.
+  - Angeschlossen: Tracker `tracker-voice-service.js` (Modell + Sprache) und Web `passenger-voice.js`.
+  - Folge: Laufende Missionen und bestehende Pax bekommen nach dem Update eine neue Stimme. Ein Rückflug, dessen
+    Hinflug noch auf dem alten Stand lief, ebenfalls.
+- **Schritt 2 gebaut 10.12.2026: Alter von der KI.**
+  - Alle Personen-Schemata fragen `age` (Alter in Jahren als Zahl) ab: Ideen-Kerne Charter, Sightseeing, Verein,
+    Tiertransport, Zerbrechliche Fracht, Krankentransport, APT-News; Briefings Bio, Geo, Infra, News, Mapping,
+    Fire, Chain, Wissen, POI-Foto, SAR; Privatausflug (v6 + alt); die drei Schemata in `app.js`.
+  - Die Prüfer übernehmen nur ganze Zahlen von 14 bis 95. Ein fehlendes oder ungültiges Alter verwirft die Idee
+    nie, die Person bekommt dann keins.
+  - Weitergabe: Wo Personen gespreizt werden, reist das Alter von selbst mit. Ergänzt in `_speakerSnapshotForActivePax`,
+    `_lastSpokenSpeaker` (`passenger-voice.js`), Folgemission (`mission-followup.js`), Rückflug
+    (`mission-private-return-core.js`: Alter des Hinflugs, damit die Stimme gleich bleibt), Privatausflug (`app.js`),
+    `normalizeVoiceOutcome`.
+  - Die Stimmenwahl normalisiert auf beiden Seiten mit `normalizeSpeaker`; ungültige Werte fallen dort überall
+    gleich weg.
+  - Log: `VOICE_TTS_READY … voice=<id> age=<Jahre|-> kind=…`. Im Feldtest prüfen, dass eine Person auf allen Wegen
+    (Boarding, Ansagen, Intercom, Abschied) dieselbe `voice` hat.
+  - Tests: `mission-boarding-voice-core.test.js`, `tools/mission-private-return.test.cjs` (Rückflug = Hinflug-Stimme),
+    `tools/mission-sar-briefing.test.cjs` (Alter übernommen/verworfen).
+- Bekannt: Bei Auslastung von 3.8 Flash TTS (Gratisschlüssel ~8 Abrufe/min) weicht der Tracker auf 3.1/2.5 aus.
+  Dieser eine Satz kommt dann mit einer der alten fünf Stimmen.
+
 
 ## Offen / später (Pax-Liste)
 

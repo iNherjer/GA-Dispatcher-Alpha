@@ -450,7 +450,7 @@ function createTrackerEfbHttpServer(options = {}) {
       try {
         if (request.method === 'GET') jsonResponse(response, 200, { display: displayControl.snapshot() });
         else if (request.method === 'POST') {
-          const result = displayControl.update(await readJsonBody(request, 1024));
+          const result = displayControl.update(await readJsonBody(request, 4096));
           jsonResponse(response, result.ok ? 200 : result.error === 'display_settings_write_failed' ? 500 : 400, result);
         } else { request.resume(); jsonResponse(response, 405, { error: 'method_not_allowed' }); }
       } catch (_) { jsonResponse(response, 400, { error: 'invalid_display_settings' }); }
@@ -961,7 +961,9 @@ function createTrackerEfbHttpServer(options = {}) {
     }
     if (pathname === EFB_WEB_CLIENT_PATH) {
       log(`EFB_HTTP_PAGE path=${pathname} channel=${sanitizeLogField(requestUrl?.searchParams?.get('channel'), 120)}`);
-      htmlResponse(response, 200, createTrackerEfbWebClientPage());
+      let storage = null;
+      try { storage = displayControl ? displayControl.snapshot().ui?.storage || null : null; } catch (_) {}
+      htmlResponse(response, 200, createTrackerEfbWebClientPage({ storage }));
       return;
     }
     if (pathname === EFB_WEB_CLIENT_PROBE_PATH) {

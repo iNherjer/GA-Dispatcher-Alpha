@@ -6,7 +6,7 @@ const { fontDeclarations, htmlFontDeclarations, clientFontSource } = require('./
 
 const EFB_WEB_CLIENT_PATH = '/efb/v1/';
 const EFB_WEB_CLIENT_PROBE_PATH = '/efb/v1/probe/';
-const EFB_WEB_ASSET_REVISION = '69601';
+const EFB_WEB_ASSET_REVISION = '69701';
 const fileCache = new Map();
 
 const STATIC_ASSETS = Object.freeze({
@@ -152,13 +152,22 @@ function getInlineBootstrapSource() {
     .replace(/<\/script/gi, '<\\/script');
 }
 
-function createTrackerEfbWebClientPage() {
+// Stored weather/Höhenband choices go into localStorage before any script reads them: the simulator
+// web view does not keep localStorage across restarts (tracker-efb-display-settings.js UI_STORAGE_KEYS).
+function storageSeedScript(storage) {
+  const entries = storage && typeof storage === 'object' && !Array.isArray(storage) ? storage : {};
+  const json = JSON.stringify(entries).replace(/</g, '\\u003c');
+  return `<script>(function(s){try{for(var k in s)if(Object.prototype.hasOwnProperty.call(s,k))localStorage.setItem(k,s[k]);}catch(_){}})(${json});</script>`;
+}
+
+function createTrackerEfbWebClientPage(options = {}) {
   return `<!doctype html>
 <html lang="de" class="map-is-fullscreen">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <title>VFR Multitool Kartentisch</title>
+  ${storageSeedScript(options.storage)}
   <script>${getInlineBootstrapSource()}</script>
   <script src="/efb/v1/assets/i18n-core.js?v=${EFB_WEB_ASSET_REVISION}"></script>
   <script src="/efb/v1/assets/i18n/de.js?v=${EFB_WEB_ASSET_REVISION}"></script>

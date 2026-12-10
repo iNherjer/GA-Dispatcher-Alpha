@@ -57,7 +57,8 @@ test('speaker voice rotation matches the App pools deterministically', () => {
   const speaker = { name: 'Mara', role: 'Fotografin', gender: 'female', roleProfile: 'reporter', taskDomain: 'reporter' };
   const gemini = core.voiceCandidates('gemini', speaker);
   const openai = core.voiceCandidates('openai', speaker);
-  assert.deepEqual(new Set(gemini), new Set(['Kore', 'Leda', 'Aoede']));
+  assert.ok(core.isLibraryVoice(gemini[0]));
+  assert.deepEqual(new Set(gemini.slice(1)), new Set(['Kore', 'Leda', 'Aoede']));
   assert.deepEqual(new Set(openai), new Set(['nova', 'shimmer', 'coral']));
   assert.deepEqual(core.voiceCandidates('gemini', speaker), gemini);
   assert.equal(core.voiceCandidates('openai', speaker, 'alloy')[0], 'alloy');
@@ -98,4 +99,38 @@ test('voice recipe round-trips without public credentials', () => {
   assert.equal(recipe.cue.id, 'boarding_pax');
   assert.deepEqual(core.normalizeRecipe(recipe), recipe);
   assert.doesNotMatch(JSON.stringify(recipe), /api.?key/i);
+});
+
+test('library voice: fixed per person, only for 3.8 Flash TTS, spread over the whole pool', () => {
+  const speaker = { name: 'Mara', role: 'Fotografin', gender: 'female', roleProfile: 'reporter', taskDomain: 'reporter' };
+  const first = core.libraryVoice(speaker);
+  assert.match(first, /^de-de-/);
+  assert.equal(core.libraryVoice({ ...speaker }), first);
+  // Rueckflug: gleiche Identitaet ergibt dieselbe Stimme.
+  const back = { name: 'Mara', role: 'Heimreise', gender: 'female', taskDomain: 'private_return', voiceIdentity: 'Mara|Fotografin|reporter|reporter' };
+  assert.equal(core.libraryVoice(back), first);
+  // Aeltere TTS-Modelle bekommen nur Standardstimmen, auch wenn die Bibliotheksstimme ausdruecklich kam.
+  const old = core.voiceCandidates('gemini', speaker, first, { model: 'gemini-3.1-flash-tts-preview' });
+  assert.ok(old.length && old.every(v => !core.isLibraryVoice(v)));
+  assert.equal(core.voiceCandidates('gemini', speaker, '', { model: core.LIBRARY_TTS_MODEL })[0], first);
+  assert.ok(core.voiceCandidates('openai', speaker).every(v => !core.isLibraryVoice(v)));
+  // Geschlecht und Sprache passen.
+  const maleEn = core.libraryVoice({ name: 'Tom', gender: 'male' }, 'en');
+  assert.ok(core.VOICE_LIBRARY.en.includes(`${maleEn}|m|${core.VOICE_LIBRARY.en.find(e => e.startsWith(maleEn + '|')).split('|')[2]}`));
+  // Alter (falls geliefert) grenzt auf aehnlich alte Stimmen ein.
+  const ageOf = id => Number(core.VOICE_LIBRARY.de.find(e => e.startsWith(id + '|')).split('|')[2]);
+  for (let i = 0; i < 40; i += 1) assert.ok(Math.abs(ageOf(core.libraryVoice({ name: 'P' + i, gender: 'female', age: 63 })) - 63) <= 25);
+  // Ohne Rollendeutung streut der Hash ueber viele Stimmen statt immer dieselben wenigen.
+  const used = new Set();
+  for (let i = 0; i < 400; i += 1) used.add(core.libraryVoice({ name: 'Person ' + i, role: 'Rolle ' + (i % 7), gender: i % 2 ? 'male' : 'female' }));
+  const deCount = core.VOICE_LIBRARY.de.length;
+  assert.ok(used.size >= deCount - 3, `${used.size} von ${deCount} Stimmen genutzt`);
+});
+
+test('missions with recorded clips (survey, training) keep the standard voices', () => {
+  for (const taskDomain of ['mapping_survey', 'training', 'club_training_basic']) {
+    const speaker = { name: 'Lena', role: 'Fluglehrerin', gender: 'female', taskDomain };
+    assert.equal(core.libraryVoice(speaker), '');
+    assert.ok(core.voiceCandidates('gemini', speaker).every(v => !core.isLibraryVoice(v)));
+  }
 });

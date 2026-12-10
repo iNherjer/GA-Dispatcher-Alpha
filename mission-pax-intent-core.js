@@ -279,7 +279,8 @@ function withComfort(prompt, summary, mode = 'moment') {
   return at >= 0 ? `${text.slice(0, at)}\n\n${line}${text.slice(at)}` : `${text}\n${line}`;
 }
 
-function situation(context = {}, facts = {}, state = 'enroute') {
+// options.withWeatherFacts: belegte Zusatzfakten nur, wenn der Pilot fragt (Intercom), nie in spontanen Ansagen.
+function situation(context = {}, facts = {}, state = 'enroute', options = {}) {
   const fd = facts.flightData || {};
   const lines = [`Jetzt: ${nowText(context, facts, state)}`];
   const weather = [];
@@ -295,6 +296,8 @@ function situation(context = {}, facts = {}, state = 'enroute') {
   if (turb != null && turb >= 30) weather.push(turb >= 55 ? 'deutlich unruhig' : 'leicht unruhig');
   const temp = finite(fd.tempC);
   if (temp != null) weather.push(`${Math.round(temp)} °C draussen`);
+  // Belegte Zusatzfakten aus dem Tracker: Schnee/Eis unter dem Flugzeug, Wolken/Boeen der passenden Platzmeldung.
+  if (options.withWeatherFacts === true && typeof fd.weatherFacts === 'string' && fd.weatherFacts.trim()) weather.push(fd.weatherFacts.trim().slice(0, 200));
   if (weather.length) lines.push(`Wetter jetzt: ${weather.join(', ')}.`);
   const comfort = facts.comfortSummary || {};
   // Uebelkeit (tracker-pax-nausea-core): Zustand jetzt mit Richtung, nur auf Nachfrage; sonst die Flugbewertung.
@@ -415,7 +418,7 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   const prompt = base ? `${base}
 
 LAGE (nur diese Fakten gelten, alles andere ist dir unbekannt):
-${situation(context, facts, state)}${landscapeBlock}${poolBlock}
+${situation(context, facts, state, { withWeatherFacts: true })}${landscapeBlock}${poolBlock}
 
 ${insult ? 'Der Pilot hat gerade etwas Beleidigendes zu dir gesagt (der Wortlaut wird nicht wiedergegeben). Reagiere knapp in deiner Rolle, gekraenkt oder irritiert, ohne zu belehren und ohne zurueckzubeleidigen.'
   : lookAnswer ? `Der Pilot hat dich gefragt: „${question}“${spoken ? `\n${SPOKEN_HINT}` : ''}\nDu hast eben kurz hinausgeschaut. Antworte ihm jetzt direkt auf seine Frage, als Antwort an ihn (nicht so, als haettest du es gerade selbst entdeckt). ${landscape?.ground ? 'Sprich aus deiner Sicht am Boden' : 'Sprich, als saehst du es selbst aus dem Fenster'}: erwaehne keine Karte, kein Navi und keine Daten.`

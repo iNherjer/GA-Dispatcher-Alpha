@@ -31,6 +31,15 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-10 · Pax-Wetterwissen: Schnee/Eis/nass unter dem Flugzeug (nur auf Nachfrage), Gemini-Stimmenbibliothek mit Alter, EFB merkt sich Wetter-/Höhenband-Auswahl – Tracker v697 Alpha
+- `tracker-pax-weather-facts.js` (neu), `tracker-weather-extra-telemetry.js` (ids 236–239), `tracker-weather-diagnostics.js`,
+  `tracker.js`; Wetter-Knopf/Intercom über `mission-farewell-voice-core.js`, `mission-pax-query-core.js`, `mission-pax-intent-core.js`.
+- Stimmen: `mission-boarding-voice-core.js` (Katalog, `libraryVoice`), `tracker-voice-service.js`, `passenger-voice.js`;
+  Alter in allen Generatoren und Übergaben.
+- EFB: `tracker-efb-display-settings.js` (`ui.storage`), `tracker-efb-web-client.js` (Vorbelegung), `tracker-efb-kartentisch-host.js`,
+  `tracker-efb-profile-bridge.js`. Doku `docs/Tracker-v697-Release.md`.
+- Ausgeliefert: Tracker v697 Alpha (10.12.2026), Web v2656.
+
 ### 2026-12-09 · Korrekturen zu v695: Übelkeit klingt wieder ab, kein Sprung nach Pause, Wiederholungen ohne Konflikt, Verlauf bleibt im Tracker – Tracker v696 Alpha
 - `tracker-pax-nausea-core.js` (ungerundet, Turbulenz-Schritt 10 s), `tracker-voice-service.js` (Ton nach dem Fingerabdruck),
   `mission-authority-core.js` (öffentlicher Stand ohne `paxConversation`). Doku `docs/Tracker-v696-Release.md`.

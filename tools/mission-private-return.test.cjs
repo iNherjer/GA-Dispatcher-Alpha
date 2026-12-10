@@ -236,3 +236,15 @@ test('Rückflug spiegelt Bodenbesetzung und Composer-Szenen (Abholer am Ziel bri
  assert.deepEqual(out.groundVisual.scenes.arrival.persons,[]);
  assert.equal(md.privateOuting.groundVisual.scenes.arrival.persons.length,1,'Hinflug-Plan bleibt unverändert');
 });
+test('return flight keeps age and therefore the same library voice as the outbound flight',()=>{
+ const voice=require('../mission-boarding-voice-core.js');
+ const {md,record}=fixture();md.passenger.age=58;
+ const req=core.request(md,record),a=core.acceptance(req,target);
+ const m=core.mission({...req,acceptance:a},{start:target,dest:home}).mission;
+ assert.equal(m.passenger.age,58);
+ const outbound=voice.libraryVoice(md.passenger);
+ const back=voice.libraryVoice({...m.passenger,voiceIdentity:m.privateReturn.voiceIdentity});
+ assert.equal(back,outbound);
+ // Ohne Alter auf dem Rueckweg waere es eine andere Auswahl: das Alter muss mitreisen.
+ assert.equal(voice.normalizeSpeaker(md.passenger).age,58);
+});

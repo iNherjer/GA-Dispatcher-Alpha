@@ -21,6 +21,26 @@ function normalizeMediaScales(value) {
   }
   return Object.keys(result).length ? result : null;
 }
+// Weather and Höhenband choices of the EFB (localStorage keys of the shared map/profile code). The simulator
+// web view loses localStorage on restart; the tracker keeps a copy and seeds it into the page before any
+// script reads it (tracker-efb-web-client.js). Values are the stored strings ('true', 'dwd', 'kontur', ...).
+const UI_STORAGE_KEYS = [
+  'ga_show_clouds', 'ga_weather_source', 'ga_weather_render_mode', 'ga_profile_faint_cloud_contours',
+  'ga_profile_weather_timeline', 'ga_profile_weather_markers', 'ga_show_isobars', 'ga_show_wind_components',
+  'ga_map_hint_weather', 'ga_map_hint_windBarbs', 'ga_map_hint_cloudFields', 'ga_map_hint_vfrIndex', 'ga_map_hint_metarAll',
+  'ga_radar_active', 'ga_satellite_clouds_enabled', 'ga_satellite_clouds_mode', 'ga_map_weather_sat_radar_linked',
+  'ga_map_weather_source', 'ga_vfr_index_model'
+];
+const UI_STORAGE_VALUE = /^[A-Za-z0-9_.-]{1,32}$/;
+function normalizeStorage(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const result = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (!UI_STORAGE_KEYS.includes(key) || typeof entry !== 'string' || !UI_STORAGE_VALUE.test(entry)) return null;
+    result[key] = entry;
+  }
+  return Object.keys(result).length ? result : null;
+}
 function normalizeUi(value) {
   const result = {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result;
@@ -35,6 +55,8 @@ function normalizeUi(value) {
   if (['de', 'en'].includes(value.language)) result.language = value.language;
   const mediaScales = normalizeMediaScales(value.mediaScales);
   if (mediaScales) result.mediaScales = mediaScales;
+  const storage = normalizeStorage(value.storage);
+  if (storage) result.storage = storage;
   return result;
 }
 function normalizeDisplaySettings(value) {
@@ -68,6 +90,10 @@ function createDisplaySettingsControl({ readConfig, writeConfig, initialLanguage
         for (const [instance, skins] of Object.entries(valid.mediaScales)) scales[instance] = command.initializeUi ? { ...skins, ...scales[instance] } : { ...scales[instance], ...skins };
         merged.mediaScales = scales;
       }
+      // Storage entries are merged per key: one changed switch keeps all other stored choices.
+      if (valid.storage && display.ui && display.ui.storage) {
+        merged.storage = command.initializeUi ? { ...valid.storage, ...display.ui.storage } : { ...display.ui.storage, ...valid.storage };
+      }
       const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       if (display.ui && Object.keys(merged).length === Object.keys(display.ui).length && Object.keys(merged).every(key => same(merged[key], display.ui[key]))) return { ok: true, display: snapshot() };
       display.ui = merged; display.uiRevision = (display.uiRevision || 0) + 1;
@@ -92,4 +118,4 @@ function createDisplaySettingsControl({ readConfig, writeConfig, initialLanguage
   return { snapshot, update, publicState: () => publicDisplay || snapshot() };
 }
 
-module.exports = { normalizeDisplaySettings, createDisplaySettingsControl };
+module.exports = { normalizeDisplaySettings, createDisplaySettingsControl, UI_STORAGE_KEYS };

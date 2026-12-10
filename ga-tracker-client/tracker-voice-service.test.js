@@ -1068,3 +1068,26 @@ test('nausea stage colours the voice without words; own directions (distress) st
   assert.equal(again.status, 'ready');
   assert.equal(bodies.length, 3);
 });
+
+test('library voice stays: 3.8 retries once on 429 instead of switching voice, older model only after that', async () => {
+  const calls = [];
+  const audio = { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: Buffer.from('pcm').toString('base64') } }] } }] };
+  let first = true;
+  const service = createTrackerVoiceService({
+    provider: 'gemini', apiKey: 'k', audioCueDirectory: false,
+    fetchRemote: async (url, options) => {
+      const voice = JSON.parse(options.body).generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName;
+      calls.push(`${url.split('/models/')[1].split(':')[0]}|${voice}`);
+      if (first) { first = false; return { ok: false, status: 429, json: async () => ({}) }; }
+      return { ok: true, status: 200, json: async () => audio };
+    }
+  });
+  const speaker = { name: 'Mara', role: 'Fotografin', gender: 'female', taskDomain: 'reporter' };
+  const library = boardingVoiceCore.libraryVoice(speaker);
+  service.request({ effectId: 'run-l:one', text: 'Hallo', speaker, ttsModels: ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'],
+    ttsHedgeEnabled: true, ttsHedgeDelayMs: 10 });
+  const job = await service.wait('run-l:one');
+  assert.equal(job.status, 'ready');
+  assert.equal(job.voiceName, library);
+  assert.deepEqual(calls, [`gemini-3.8-flash-tts|${library}`, `gemini-3.8-flash-tts|${library}`]);
+});

@@ -172,6 +172,13 @@ function formatAsLimit(lim) {
             return !!window.GA_DWD_WEATHER_URL;
         }, function() { return false; });
     };
+    // A stored DWD choice for the Höhenband shows as METAR until DWD is confirmed; the map only checks while
+    // it is visible. Check once early so the restored choice comes back without opening the map.
+    setTimeout(function() {
+        try {
+            if (!window.GA_DWD_WEATHER_URL && localStorage.getItem('ga_weather_source') === 'dwd') window.gaCheckDwdWeather();
+        } catch (_) {}
+    }, 1500);
     window.fetchRouteAirspaces = function(points) {
         return request('airspaces', {points: points.map(function(p,i) {return {lat:p.lat,lon:p.lon == null ? p.lng : p.lon,distNM:i};})})
             .then(function(value) {activeAirspaces=Array.isArray(value)?value:[];window._activeAirspacesVersion=(window._activeAirspacesVersion||0)+1;window._vpAsCache=null;});

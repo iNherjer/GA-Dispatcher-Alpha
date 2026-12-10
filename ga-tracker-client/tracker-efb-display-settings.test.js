@@ -164,3 +164,29 @@ test('UI language is a display setting: de/en only, start value from the desktop
   control = createDisplaySettingsControl({ ...options, initialLanguage: 'xx' });
   assert.equal(control.snapshot().ui.language, 'de', 'invalid start value is ignored');
 });
+
+test('weather and Höhenband choices are kept per key and seeded into the EFB page', () => {
+  const fs = require('node:fs');
+  const { UI_STORAGE_KEYS } = require('./tracker-efb-display-settings');
+  const { createTrackerEfbWebClientPage } = require('./tracker-efb-web-client');
+  let config = {};
+  const control = createDisplaySettingsControl({ readConfig: () => structuredClone(config), writeConfig: next => { config = next; return true; } });
+  assert.equal(control.update({ initializeUi: { telemetry: true, storage: { ga_weather_source: 'metar', ga_show_clouds: 'true' } } }).ok, true);
+  // Changing one switch keeps the others; a later initializeUi never overwrites stored choices.
+  assert.equal(control.update({ ui: { storage: { ga_weather_source: 'dwd' } } }).ok, true);
+  assert.equal(control.update({ initializeUi: { storage: { ga_weather_source: 'metar', ga_radar_active: 'true' } } }).ok, true);
+  assert.deepEqual(control.snapshot().ui.storage, { ga_weather_source: 'dwd', ga_show_clouds: 'true', ga_radar_active: 'true' });
+  // Unknown keys and odd values are rejected.
+  assert.equal(control.update({ ui: { storage: { ga_sync_id: 'x' } } }).ok, false);
+  assert.equal(control.update({ ui: { storage: { ga_weather_source: '<script>' } } }).ok, false);
+  // The page writes them into localStorage before any other script.
+  const page = createTrackerEfbWebClientPage({ storage: control.snapshot().ui.storage });
+  const seed = page.indexOf('localStorage.setItem(k,s[k])');
+  assert.ok(seed > 0 && seed < page.indexOf('<script src='));
+  assert.match(page, /"ga_weather_source":"dwd"/);
+  assert.doesNotMatch(createTrackerEfbWebClientPage({ storage: { x: '</script><b>' } }), /<\/script><b>/);
+  // The EFB host mirrors exactly the same keys.
+  const host = fs.readFileSync(require.resolve('./tracker-efb-kartentisch-host.js'), 'utf8');
+  const hostKeys = JSON.parse(host.match(/var uiStorageKeys = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
+  assert.deepEqual(hostKeys, UI_STORAGE_KEYS);
+});

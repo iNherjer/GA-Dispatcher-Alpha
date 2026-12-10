@@ -96,6 +96,9 @@
         Object.assign(passenger, {name: idea.companion.name, role: idea.companion.relationship,
             gender: idea.companion.gender, personality: idea.companion.personality,
             roleProfile: 'general_passenger_v1', taskDomain: PROFILE});
+        // Gleiche Stimme wie auf dem Hinflug: die Stimmenwahl nutzt auch das Alter.
+        const originalAge = Number(original.age);
+        if (Number.isInteger(originalAge) && originalAge >= 14 && originalAge <= 95) passenger.age = originalAge;
         const continuity = {schema: SCHEMA, phase: 'return', sourceMissionId: md.missionId,
             sourceCompletionId: record.completionId, completedAt: record.endedAt || now,
             home, visited: target, outing, experienceRecap: null,

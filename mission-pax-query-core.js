@@ -167,7 +167,7 @@ function paxWeatherReactionReport() {
     const wx = _missionWeatherReactionLine(ctx.fd);
     // Fund 08.12.2026 (Dot): Die auffaellige Zeile ersetzte frueher die vollen Werte (Sicht/Temperatur fehlten dann),
     // ohne sie galt pauschal „ruhig“. Jetzt immer alle belegten Sim-Werte, das Auffaellige zusaetzlich.
-    const facts = _weatherContext(ctx.fd);
+    const facts = _weatherContext(ctx.fd, { withFacts: true });
     const liveWeather = facts ? `${facts}${wx ? ` Auffaellig: ${wx}.` : ''}` : wx;
     const onGround = ctx.fd?.onGround === true;
     const base = _baseContext();

@@ -18,6 +18,7 @@ const { open, SimConnectDataType, SimConnectPeriod, InitPosition, RawBuffer, Way
 const { createCameraTelemetry } = require('./tracker-camera-telemetry');
 const { createClockTelemetry } = require('./tracker-clock-telemetry.js');
 const { createWeatherExtraTelemetry } = require('./tracker-weather-extra-telemetry.js');
+const { paxWeatherFacts } = require('./tracker-pax-weather-facts.js');
 const { createTurbulenceGustTracker } = require('./tracker-turbulence-gust-core.js');
 const { createSlewTelemetry } = require('./tracker-slew-telemetry.js');
 const { createStartReadinessSource } = require('./tracker-start-readiness-source.js');
@@ -202,8 +203,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v696';
-const TRACKER_VERSION_CODE = 696;
+const TRACKER_VERSION = 'v697';
+const TRACKER_VERSION_CODE = 697;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -7519,7 +7520,8 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
         requestId: 210, float64Type: SimConnectDataType.FLOAT64,
         period: SimConnectPeriod.VISUAL_FRAME, intervalFrames: GPS_SOURCE_INTERVAL_FRAMES,
         log: debugLog});
-      // Extra weather values for SIM_WEATHER, each in its own definition (ids 230-235).
+      // Extra weather values for SIM_WEATHER, each in its own definition (ids 230-239).
+      let lastPaxWeatherFactsKey = '';
       const weatherExtraTelemetry = createWeatherExtraTelemetry({ handle, firstId: 230,
         float64Type: SimConnectDataType.FLOAT64, period: SimConnectPeriod.SECOND, log: debugLog });
       teardown.push(() => weatherExtraTelemetry.dispose());
@@ -7725,6 +7727,19 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   inMenu: runtimeState.simRunning !== 1 || inMenuOrMap === true,
                   extra: weatherExtraTelemetry.snapshot(now) });
               } catch (_) {}
+              // Belegte Zusatzfakten fuer die Pax-Wetterzeile: Schnee/Eis/nass unter dem Flugzeug, nur aus
+              // Sim-Werten (User 09./10.12.2026). Leer, wenn nichts belegt ist.
+              let paxWeatherFactsText = '';
+              try {
+                const facts = paxWeatherFacts({ onGround: onGround === 1 || onGround === true,
+                  extra: weatherExtraTelemetry.snapshot(now) });
+                paxWeatherFactsText = facts.text;
+                const factsKey = String(facts.text);
+                if (factsKey !== lastPaxWeatherFactsKey) {
+                  lastPaxWeatherFactsKey = factsKey;
+                  debugLog(`PAX_WEATHER_FACTS ground=${facts.ground} chars=${facts.text.length}`);
+                }
+              } catch (_) {}
               // DialogMode also means an open cockpit EFB. Use explicit camera
               // menu/loading states alongside SimStop, never DialogMode alone.
               const cameraState = cameraTelemetry.snapshot();
@@ -7843,6 +7858,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     ...precipitation,
                     inCloud: Number.isFinite(inCloud) ? inCloud > 0.5 : null,
                     turbulencePct: Number.isFinite(turbulencePct) ? Math.round(turbulencePct) : null,
+                    weatherFacts: paxWeatherFactsText,
                     simPaused,
                     simPausedA: Number.isFinite(Number(simPausedA)) ? Number(simPausedA) : null,
                     simPausedB: Number.isFinite(Number(simPausedB)) ? Number(simPausedB) : null,
@@ -7897,6 +7913,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   ...precipitation,
                   inCloud: Number.isFinite(inCloud) ? (inCloud > 0.5) : null,
                   turbulencePct: Number.isFinite(turbulencePct) ? Math.round(turbulencePct) : null,
+                  weatherFacts: paxWeatherFactsText,
                   simPaused,
                   pauseFlags: runtimeState.pauseFlags || 0,
                   simRunning: runtimeState.simRunning,

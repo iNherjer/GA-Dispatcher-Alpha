@@ -2942,7 +2942,8 @@ function _fireSpeakText(text, eventLabel = 'Feuerwache') {
         role: pax.role || '',
         gender: pax.gender || '',
         roleProfile: pax.roleProfile || '',
-        taskDomain: pax.taskDomain || ''
+        taskDomain: pax.taskDomain || '',
+        ...(Number(pax.age) ? { age: Number(pax.age) } : {})
     } : null;
     _lastSpokenText = clean;
     _lastSpokenSpeaker = speakerSnapshot;
@@ -4960,6 +4961,12 @@ function _ttsVoiceCandidatesForSpeaker(pax) {
         dedup.push(n);
     }
     if (!dedup.includes(fallback)) dedup.push(fallback);
+    // Stimme aus der Gemini-Bibliothek vorn (nur 3.8 Flash TTS, siehe _requestTTSAudioForModel);
+    // dieselbe Wahl wie im Tracker (mission-boarding-voice-core.js libraryVoice).
+    const libraryPax = pax?.privateReturn?.schema === 'private-return.v1' && pax.privateReturn.voiceIdentity && !pax.voiceIdentity
+        ? { ...pax, voiceIdentity: pax.privateReturn.voiceIdentity } : pax;
+    const fromLibrary = window.GAMissionBoardingVoiceCore?.libraryVoice?.(libraryPax, 'de') || '';
+    if (fromLibrary && !dedup.includes(fromLibrary)) dedup.unshift(fromLibrary);
     return dedup;
 }
 
@@ -5473,6 +5480,7 @@ function _speakerSnapshotForActivePax() {
         gender: pax.gender || '',
         roleProfile: pax.roleProfile || '',
         taskDomain: pax.taskDomain || '',
+        ...(Number(pax.age) ? { age: Number(pax.age) } : {}),
         ...(['charter-idea.v1','sightseeing-idea.v1','apt-news-idea.v1'].includes(pax.narrativeSchema) ? {narrativeSchema:pax.narrativeSchema} : {}),
         ...(pax.privateReturn?.schema === 'private-return.v1' ? { voiceIdentity: pax.privateReturn.voiceIdentity } : {})
     } : null;
@@ -5723,7 +5731,10 @@ function _buildBoardingText() {
 
 async function _requestTTSAudioForModel(apiKey, model, text, pax, voiceCandidates, signal = null) {
     let lastErr = null;
-    for (const voiceName of voiceCandidates) {
+    const core = window.GAMissionBoardingVoiceCore;
+    // Bibliotheksstimmen kennt nur 3.8 Flash TTS; aeltere Modelle bekommen die Standardstimmen.
+    const usable = voiceCandidates.filter(v => model === core?.LIBRARY_TTS_MODEL || !core?.isLibraryVoice?.(v));
+    for (const voiceName of usable) {
         if (!_paxCanGenerateVoice()) return null;
         const ttsPayload = {
             contents: [{ role: 'user', parts: [window.GAMissionBoardingVoiceCore?.geminiTtsPart(model, text, pax) || { text }] }],

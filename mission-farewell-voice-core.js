@@ -38,7 +38,9 @@
             role: text(source.role, 160),
             gender: /^(male|m|mann|maennlich|männlich)$/i.test(text(source.gender, 30)) ? 'male' : 'female',
             roleProfile: text(source.roleProfile, 120),
-            taskDomain: text(source.taskDomain, 120).toLowerCase()
+            taskDomain: text(source.taskDomain, 120).toLowerCase(),
+            ...(Number.isInteger(Number(source.age)) && Number(source.age) >= 5 && Number(source.age) <= 95 ? { age: Number(source.age) } : {}),
+            ...(source.taskDomain === 'private_return' && text(source.voiceIdentity, 500) ? { voiceIdentity: text(source.voiceIdentity, 500) } : {})
         };
     }
 
@@ -93,7 +95,8 @@
             visKm: number('visKm'),
             ...precipitationCore.observe(source),
             inCloud: source.inCloud === true,
-            turbulencePct: number('turbulencePct')
+            turbulencePct: number('turbulencePct'),
+            weatherFacts: typeof source.weatherFacts === 'string' ? source.weatherFacts.trim().slice(0, 200) : ''
         };
     }
 
@@ -197,7 +200,9 @@
         return context;
     }
 
-    function weatherContext(value) {
+    // options.withFacts: belegte Zusatzfakten (Schnee/Eis, Platzmeldung) nur, wenn der Pilot nach dem Wetter
+    // fragt (Wetter-Knopf); spontane Ansagen bleiben bei den Grundwerten, damit Wetter kein Dauerthema wird.
+    function weatherContext(value, options) {
         var fd = normalizeWeather(value);
         var parts = [];
         if (fd.windKts != null) {
@@ -221,6 +226,7 @@
             if (fd.turbulencePct >= 60) parts.push('Turbulenz stark');
             else if (fd.turbulencePct >= 35) parts.push('Turbulenz spürbar');
         }
+        if (fd.weatherFacts && options && options.withFacts === true) parts.push(fd.weatherFacts);
         return parts.length ? 'Wetter: ' + parts.join(', ') + '.' : '';
     }
 

@@ -2,7 +2,8 @@
 // Extra simulator weather values for the weather diagnostics (SIM_WEATHER), 26.11.2026.
 // Each value has its OWN data definition and request (one FLOAT64, once per second):
 // a variable the simulator rejects only loses itself and never shifts the main aircraft
-// packet. Diagnostics only; nothing here feeds voice, missions or the UI.
+// packet. The surface values (ids 236-238) also feed the pax weather facts (tracker-pax-weather-facts.js);
+// everything else is diagnostics only.
 //
 // MSFS documents no fog, humidity or dew point variable. These are the documented
 // environment values that can still tell weather situations apart.
@@ -13,7 +14,11 @@ const EXTRA_WEATHER_VARS = Object.freeze([
   { key: 'densitySlugFt3', name: 'AMBIENT DENSITY', units: 'slugs per cubic feet' },
   { key: 'tatC', name: 'TOTAL AIR TEMPERATURE', units: 'celsius' },
   { key: 'icePct', name: 'STRUCTURAL ICE PCT', units: 'percent over 100' },
-  { key: 'windVertMs', name: 'AMBIENT WIND Y', units: 'meters per second' }
+  { key: 'windVertMs', name: 'AMBIENT WIND Y', units: 'meters per second' },
+  { key: 'surfaceInfoValid', name: 'SURFACE INFO VALID', units: 'Bool' },
+  { key: 'surfaceCondition', name: 'SURFACE CONDITION', units: 'Enum' },
+  { key: 'surfaceType', name: 'SURFACE TYPE', units: 'Enum' },
+  { key: 'cloudDensity', name: 'ENV CLOUD DENSITY', units: 'percent over 100' }
 ]);
 
 function createWeatherExtraTelemetry({ handle, firstId = 230, float64Type, period, now = Date.now,

@@ -46,7 +46,9 @@ function extraFields(extra) {
   if (!extra || typeof extra !== 'object') return '';
   const v = (key, digits) => round(extra[key], digits) ?? '?';
   return ` qnh=${v('qnhHpa', 1)} pressInHg=${v('pressInHg', 2)} density=${v('densitySlugFt3', 6)}`
-    + ` tat=${v('tatC', 1)} ice=${v('icePct', 2)} windVert=${v('windVertMs', 1)}`;
+    + ` tat=${v('tatC', 1)} ice=${v('icePct', 2)} windVert=${v('windVertMs', 1)}`
+    + ` surfValid=${v('surfaceInfoValid', 0)} surfCond=${v('surfaceCondition', 0)} surfType=${v('surfaceType', 0)}`
+    + ` cloudDens=${v('cloudDensity', 2)}`;
 }
 
 function distanceNm(a, b) {
@@ -96,7 +98,11 @@ function createWeatherDiagnostics(options = {}) {
       if (!rows) {
         const response = await fetchImpl(METAR_URL + bbox, { headers: { 'User-Agent': 'VFR-Multitool-Tracker' } });
         if (!response?.ok) { log(`SIM_WEATHER_METAR status=${response?.status ?? '?'}`); return; }
-        rows = await response.json();
+        // No station in the box: AviationWeather answers with an empty body, not with [].
+        if (typeof response.text === 'function') {
+          const body = await response.text();
+          rows = body.trim() ? JSON.parse(body) : [];
+        } else rows = await response.json();
       }
       const best = nearestMetar(rows, pos);
       log(best ? `${metarLine(best)} src=${stored ? 'store' : 'direct'}` : 'SIM_WEATHER_METAR station=none');

@@ -24,7 +24,7 @@ test('logs raw simulator weather with the passenger visibility hint and the near
   ]);
   h.diag.observe(fog); await h.flush();
   assert.match(h.logs[0], /^SIM_WEATHER reason=interval visM=138600 visKm=138\.6 cloud=0 precip=2\(kein Niederschlag\)/);
-  assert.match(h.logs[0], / qnh=1031\.2 pressInHg=29\.71 density=0\.00241 tat=-3\.2 ice=0 windVert=\? voiceHint/);
+  assert.match(h.logs[0], / qnh=1031\.2 pressInHg=29\.71 density=0\.00241 tat=-3\.2 ice=0 windVert=\? surfValid=\? surfCond=\? surfType=\? cloudDens=\? voiceHint/);
   assert.match(h.logs[0], /preset=0:"Live" mission=1 qnh=.* voiceHint="Sicht 138\.6 km \(ausgezeichnet\)"$/);
   assert.match(h.urls[0], /^https:\/\/ga-metar\.einherjer\.workers\.dev\/metar\?bbox=49\.03%2C1\.71%2C50\.23%2C3\.51$/);
   assert.match(h.urls[1], /bbox=49\.03,1\.71,50\.23,3\.51$/);

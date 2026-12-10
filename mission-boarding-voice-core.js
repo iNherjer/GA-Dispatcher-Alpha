@@ -25,6 +25,74 @@
         male: Object.freeze(['Charon', 'Puck']),
         female: Object.freeze(['Kore', 'Leda', 'Aoede'])
     });
+    // Gemini-Stimmenbibliothek (GET /v1beta/voices, Stand 09.12.2026): id|Geschlecht|Alter laut Beschreibung.
+    // Nur de-DE bzw. en-US/en-GB, ohne Werbe- und Theaterstimmen. Funktioniert nur mit gemini-3.8-flash-tts;
+    // aeltere TTS-Modelle lehnen diese ids ab und bekommen die bisherigen Standardstimmen.
+    var LIBRARY_TTS_MODEL = "gemini-3.8-flash-tts";
+    var VOICE_LIBRARY = Object.freeze({
+        de: Object.freeze([
+            "de-de-advisor-1|f|41","de-de-advisor-10|m|46","de-de-advisor-11|m|50","de-de-advisor-2|m|41","de-de-advisor-3|f|43","de-de-advisor-4|m|33",
+            "de-de-advisor-5|f|33","de-de-advisor-6|m|30","de-de-advisor-7|f|40","de-de-advisor-8|f|43","de-de-advisor-9|m|37","de-de-assistant-1|m|50",
+            "de-de-assistant-10|m|35","de-de-assistant-11|f|23","de-de-assistant-12|f|25","de-de-assistant-2|f|43","de-de-assistant-3|m|35",
+            "de-de-assistant-4|f|33","de-de-assistant-5|f|32","de-de-assistant-7|f|32","de-de-assistant-8|m|26","de-de-assistant-9|m|38","de-de-concierge-1|m|51",
+            "de-de-concierge-10|m|51","de-de-concierge-11|f|35","de-de-concierge-12|m|51","de-de-concierge-2|f|49","de-de-concierge-3|f|34",
+            "de-de-concierge-4|f|30","de-de-concierge-5|m|45","de-de-concierge-6|f|22","de-de-concierge-7|m|40","de-de-concierge-9|m|50","de-de-csagent-1|m|42",
+            "de-de-csagent-11|m|29","de-de-csagent-12|f|30","de-de-csagent-2|f|25","de-de-csagent-3|m|65","de-de-csagent-5|m|65","de-de-csagent-6|m|26",
+            "de-de-csagent-7|f|29","de-de-podcaster-1|m|52","de-de-podcaster-2|f|29","de-de-podcaster-3|m|29","de-de-podcaster-4|f|41","de-de-storyteller-1|f|30",
+            "de-de-storyteller-2|m|35","de-de-storyteller-3|m|51","de-de-storyteller-4|f|60","de-de-storyteller-5|m|58","de-de-storyteller-6|f|28",
+            "de-de-storyteller-7|m|59","de-de-storyteller-8|m|60","de-de-techagent-1|f|39","de-de-techagent-10|f|37","de-de-techagent-11|m|30",
+            "de-de-techagent-12|f|41","de-de-techagent-2|m|49","de-de-techagent-3|m|42","de-de-techagent-4|f|26","de-de-techagent-5|m|26","de-de-techagent-7|m|42",
+            "de-de-techagent-8|m|42","de-de-techagent-9|f|49","de-de-training-2|f|40","de-de-training-3|m|56","de-de-tutor-1|m|38","de-de-tutor-10|f|43",
+            "de-de-tutor-11|m|49","de-de-tutor-12|m|31","de-de-tutor-2|f|34","de-de-tutor-3|f|44","de-de-tutor-4|m|27","de-de-tutor-5|m|44","de-de-tutor-6|m|35",
+            "de-de-tutor-7|f|56","de-de-tutor-8|f|38","de-de-tutor-9|f|24"
+        ]),
+        en: Object.freeze([
+            "en-gb-advisor-1|f|30","en-gb-advisor-10|m|30","en-gb-advisor-11|f|44","en-gb-advisor-12|f|43","en-gb-advisor-2|m|44","en-gb-advisor-3|m|46",
+            "en-gb-advisor-4|f|30","en-gb-advisor-5|m|48","en-gb-advisor-6|f|46","en-gb-advisor-7|f|30","en-gb-advisor-8|m|42","en-gb-advisor-9|m|50",
+            "en-gb-assistant-1|f|35","en-gb-assistant-10|m|32","en-gb-assistant-12|f|38","en-gb-assistant-2|m|25","en-gb-assistant-3|f|45",
+            "en-gb-assistant-4|m|35","en-gb-assistant-5|m|62","en-gb-assistant-6|f|35","en-gb-assistant-7|f|47","en-gb-assistant-8|m|39","en-gb-assistant-9|f|30",
+            "en-gb-concierge-1|m|37","en-gb-concierge-10|m|64","en-gb-concierge-11|f|36","en-gb-concierge-12|m|57","en-gb-concierge-2|f|31",
+            "en-gb-concierge-3|m|38","en-gb-concierge-4|f|31","en-gb-concierge-5|f|31","en-gb-concierge-6|f|28","en-gb-concierge-7|f|58","en-gb-concierge-8|m|62",
+            "en-gb-concierge-9|m|25","en-gb-csagent-1|f|35","en-gb-csagent-10|f|47","en-gb-csagent-11|m|36","en-gb-csagent-12|m|45","en-gb-csagent-13|m|22",
+            "en-gb-csagent-14|m|57","en-gb-csagent-3|m|62","en-gb-csagent-5|m|38","en-gb-csagent-6|f|23","en-gb-csagent-7|m|29","en-gb-csagent-8|f|22",
+            "en-gb-podcaster-1|m|31","en-gb-podcaster-10|f|48","en-gb-podcaster-11|m|57","en-gb-podcaster-12|f|58","en-gb-podcaster-2|f|49",
+            "en-gb-podcaster-3|f|42","en-gb-podcaster-4|m|22","en-gb-podcaster-5|m|41","en-gb-podcaster-6|f|31","en-gb-podcaster-7|f|39","en-gb-podcaster-8|m|37",
+            "en-gb-podcaster-9|m|45","en-gb-storyteller-1|m|27","en-gb-storyteller-2|f|51","en-gb-storyteller-3|f|33","en-gb-storyteller-4|m|56",
+            "en-gb-storyteller-5|f|41","en-gb-techagent-1|f|27","en-gb-techagent-2|f|41","en-gb-techagent-3|m|55","en-gb-techagent-4|f|39",
+            "en-gb-techagent-5|f|26","en-gb-techagent-6|f|35","en-gb-techagent-7|f|47","en-gb-techagent-8|f|43","en-gb-training-1|m|55","en-gb-training-10|m|38",
+            "en-gb-training-11|m|53","en-gb-training-12|m|41","en-gb-training-2|f|64","en-gb-training-3|m|24","en-gb-training-4|f|26","en-gb-training-5|f|29",
+            "en-gb-training-6|f|61","en-gb-training-7|f|25","en-gb-training-8|m|41","en-gb-training-9|f|37","en-gb-tutor-1|f|29","en-gb-tutor-10|f|58",
+            "en-gb-tutor-11|f|59","en-gb-tutor-12|f|32","en-gb-tutor-13|f|33","en-gb-tutor-14|m|32","en-gb-tutor-15|f|32","en-gb-tutor-16|m|53",
+            "en-gb-tutor-17|f|24","en-gb-tutor-18|f|34","en-gb-tutor-19|f|48","en-gb-tutor-2|m|42","en-gb-tutor-20|f|63","en-gb-tutor-21|f|33",
+            "en-gb-tutor-3|m|29","en-gb-tutor-4|f|37","en-gb-tutor-5|f|62","en-gb-tutor-6|f|54","en-gb-tutor-7|f|37","en-gb-tutor-8|m|49","en-gb-tutor-9|m|46",
+            "en-us-advisor-1|f|65","en-us-advisor-10|f|51","en-us-advisor-11|f|42","en-us-advisor-2|f|42","en-us-advisor-3|f|60","en-us-advisor-4|m|36",
+            "en-us-advisor-5|m|51","en-us-advisor-6|m|31","en-us-advisor-7|m|26","en-us-advisor-8|m|51","en-us-advisor-9|f|48","en-us-arlo|m|61",
+            "en-us-assistant-1|f|29","en-us-assistant-10|m|55","en-us-assistant-11|f|41","en-us-assistant-12|f|39","en-us-assistant-13|f|51",
+            "en-us-assistant-14|f|42","en-us-assistant-15|f|57","en-us-assistant-2|m|31","en-us-assistant-3|f|22","en-us-assistant-4|f|41",
+            "en-us-assistant-5|f|33","en-us-assistant-6|f|50","en-us-assistant-7|f|31","en-us-assistant-8|f|47","en-us-assistant-9|f|42","en-us-bodi|m|55",
+            "en-us-brio|m|29","en-us-cleo|f|32","en-us-concierge-1|m|47","en-us-concierge-10|m|32","en-us-concierge-11|f|62","en-us-concierge-12|m|29",
+            "en-us-concierge-13|f|25","en-us-concierge-14|m|45","en-us-concierge-2|m|24","en-us-concierge-3|m|62","en-us-concierge-4|m|35",
+            "en-us-concierge-5|f|53","en-us-concierge-6|f|32","en-us-concierge-7|f|33","en-us-concierge-8|f|44","en-us-concierge-9|f|36","en-us-cruz|m|37",
+            "en-us-csagent-1|m|54","en-us-csagent-10|f|36","en-us-csagent-11|f|28","en-us-csagent-12|m|37","en-us-csagent-13|m|26","en-us-csagent-14|f|57",
+            "en-us-csagent-15|m|64","en-us-csagent-2|f|51","en-us-csagent-3|m|36","en-us-csagent-4|f|63","en-us-csagent-5|f|40","en-us-csagent-6|f|57",
+            "en-us-csagent-7|f|38","en-us-csagent-8|m|49","en-us-csagent-9|m|40","en-us-daro|m|26","en-us-elio|m|45","en-us-enya|f|28","en-us-enzo|m|62",
+            "en-us-finn|m|23","en-us-fola|f|37","en-us-gero|m|22","en-us-jett|m|61","en-us-jori|f|38","en-us-kira|f|46","en-us-knox|m|61","en-us-lora|f|30",
+            "en-us-ludo|m|46","en-us-lumi|f|61","en-us-mako|m|45","en-us-milo|m|42","en-us-neno|m|29","en-us-nyla|f|31","en-us-olin|m|44","en-us-podcaster-1|m|60",
+            "en-us-podcaster-10|f|37","en-us-podcaster-11|f|57","en-us-podcaster-12|m|49","en-us-podcaster-2|f|27","en-us-podcaster-3|f|65",
+            "en-us-podcaster-4|m|34","en-us-podcaster-5|m|44","en-us-podcaster-6|m|26","en-us-podcaster-7|m|36","en-us-podcaster-8|f|44","en-us-podcaster-9|m|32",
+            "en-us-rami|m|29","en-us-riko|m|47","en-us-rina|f|24","en-us-sami|f|64","en-us-sola|f|31","en-us-storyteller-1|f|57","en-us-storyteller-10|m|43",
+            "en-us-storyteller-11|f|53","en-us-storyteller-12|m|65","en-us-storyteller-13|m|42","en-us-storyteller-14|m|28","en-us-storyteller-5|m|25",
+            "en-us-storyteller-6|f|56","en-us-storyteller-7|m|40","en-us-storyteller-8|m|40","en-us-storyteller-9|m|55","en-us-tari|f|35","en-us-techagent-1|f|60",
+            "en-us-techagent-10|m|30","en-us-techagent-11|f|38","en-us-techagent-12|f|65","en-us-techagent-2|f|34","en-us-techagent-3|m|30",
+            "en-us-techagent-4|m|48","en-us-techagent-5|f|35","en-us-techagent-6|f|35","en-us-techagent-7|f|47","en-us-techagent-8|m|35","en-us-techagent-9|m|41",
+            "en-us-tova|f|36","en-us-training-1|f|47","en-us-training-11|f|22","en-us-training-2|m|48","en-us-training-3|m|54","en-us-training-4|f|26",
+            "en-us-training-5|m|45","en-us-training-6|m|27","en-us-training-7|f|29","en-us-training-8|f|23","en-us-tutor-1|m|30","en-us-tutor-10|f|22",
+            "en-us-tutor-11|f|24","en-us-tutor-12|m|48","en-us-tutor-13|f|59","en-us-tutor-14|f|61","en-us-tutor-15|m|55","en-us-tutor-16|m|56",
+            "en-us-tutor-17|f|26","en-us-tutor-18|f|47","en-us-tutor-19|m|55","en-us-tutor-2|m|50","en-us-tutor-20|m|50","en-us-tutor-21|f|46",
+            "en-us-tutor-22|m|39","en-us-tutor-23|f|55","en-us-tutor-24|m|51","en-us-tutor-25|m|53","en-us-tutor-3|m|37","en-us-tutor-4|m|24","en-us-tutor-5|f|57",
+            "en-us-tutor-6|m|22","en-us-tutor-7|m|42","en-us-tutor-8|m|36","en-us-tutor-9|f|65","en-us-varo|m|36","en-us-veda|f|30","en-us-zuri|f|33"
+        ])
+    });
     var OPENAI_VOICES = Object.freeze({
         male: Object.freeze(['onyx', 'echo', 'ash']),
         female: Object.freeze(['nova', 'shimmer', 'coral'])
@@ -94,6 +162,7 @@
             gender: normalizeGender(source.gender),
             roleProfile: text(source.roleProfile, 120),
             taskDomain: text(source.taskDomain, 120).toLowerCase(),
+            ...(Number.isInteger(Number(source.age)) && Number(source.age) >= 5 && Number(source.age) <= 95 ? { age: Number(source.age) } : {}),
             ...(['charter-idea.v1','sightseeing-idea.v1','apt-news-idea.v1'].includes(source.narrativeSchema) ? {narrativeSchema:source.narrativeSchema} : {}),
             ...(source.taskDomain === 'private_return' && text(source.voiceIdentity, 500) ? { voiceIdentity: text(source.voiceIdentity, 500) } : {})
         };
@@ -162,15 +231,58 @@
         return source.map(function (_, index) { return source[(start + index) % source.length]; });
     }
 
-    function voiceCandidates(provider, rawSpeaker, explicitVoiceName) {
+    function isLibraryVoice(voice) {
+        return /^[a-z]{2}-[a-z]{2}-[a-z]+-\d+$/.test(String(voice || ''));
+    }
+
+    // Eine Stimme aus der Bibliothek je Person, fest aus Identitaet + Geschlecht (+ Alter, falls
+    // bekannt): Web und Tracker waehlen ohne gespeichertes Feld dieselbe, die ganze Mission lang.
+    // Keine Rollendeutung; der Hash streut gleichmaessig ueber alle passenden Stimmen.
+    // Domaenen mit fertig gesprochenen Clips (Kartierung, Schulung) bleiben bei den Standardstimmen,
+    // sonst spraechen Clip-Saetze und erzeugte Saetze mit zwei verschiedenen Stimmen.
+    var STATIC_CLIP_DOMAINS = ['mapping_survey', 'training', 'club_training_basic', 'club_training_advanced'];
+
+    function libraryVoice(rawSpeaker, language) {
+        var speaker = normalizeSpeaker(rawSpeaker);
+        if (STATIC_CLIP_DOMAINS.indexOf(speaker.taskDomain) >= 0) return '';
+        var lang = language === 'en' ? 'en' : 'de';
+        var g = speaker.gender === 'male' ? 'm' : 'f';
+        var list = VOICE_LIBRARY[lang].map(function (entry) {
+            var parts = entry.split('|');
+            return { id: parts[0], g: parts[1], age: Number(parts[2]) };
+        }).filter(function (entry) { return entry.g === g; });
+        if (!list.length) return '';
+        var pool = list;
+        if (speaker.age) {
+            pool = list.filter(function (entry) { return Math.abs(entry.age - speaker.age) <= 10; });
+            if (pool.length < 5) {
+                pool = list.slice().sort(function (a, b) {
+                    return Math.abs(a.age - speaker.age) - Math.abs(b.age - speaker.age) || (a.id < b.id ? -1 : 1);
+                }).slice(0, 5);
+            }
+        }
+        var seed = speaker.voiceIdentity || [speaker.name, speaker.role, speaker.roleProfile, speaker.taskDomain].join('|');
+        return pool[stableHash(seed + '|library') % pool.length].id;
+    }
+
+    // options.model: TTS-Modell des Abrufs; Bibliotheksstimmen nur fuer LIBRARY_TTS_MODEL (aeltere
+    // Modelle antworten mit 400). Ohne Modell (z. B. Clip-Suche) steht die Bibliotheksstimme vorn.
+    function voiceCandidates(provider, rawSpeaker, explicitVoiceName, options) {
         var normalizedProvider = String(provider || '').trim().toLowerCase() === 'openai' ? 'openai' : 'gemini';
+        var opts = object(options);
+        var model = text(opts.model, 100);
         var speaker = normalizeSpeaker(rawSpeaker);
         var pool = normalizedProvider === 'openai' ? OPENAI_VOICES[speaker.gender] : GEMINI_VOICES[speaker.gender];
         var candidates = rotateVoices(pool, speaker);
+        var libraryAllowed = normalizedProvider === 'gemini' && (!model || model === LIBRARY_TTS_MODEL);
+        if (libraryAllowed) {
+            var fromLibrary = libraryVoice(speaker, opts.language);
+            if (fromLibrary) candidates.unshift(fromLibrary);
+        }
         var explicit = text(explicitVoiceName, 80);
         if (explicit) candidates.unshift(explicit);
         return candidates.filter(function (voice, index, list) {
-            return voice && list.indexOf(voice) === index;
+            return voice && list.indexOf(voice) === index && (libraryAllowed || !isLibraryVoice(voice));
         });
     }
 
@@ -419,6 +531,10 @@
         stableHash: stableHash,
         selectAudioCueAsset: selectAudioCueAsset,
         suppressesOutboundPickupBoarding: suppressesOutboundPickupBoarding,
-        voiceCandidates: voiceCandidates
+        voiceCandidates: voiceCandidates,
+        libraryVoice: libraryVoice,
+        isLibraryVoice: isLibraryVoice,
+        LIBRARY_TTS_MODEL: LIBRARY_TTS_MODEL,
+        VOICE_LIBRARY: VOICE_LIBRARY
     });
 }));

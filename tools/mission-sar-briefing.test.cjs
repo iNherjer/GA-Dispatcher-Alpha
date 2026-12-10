@@ -28,3 +28,10 @@ test('acceptance persists the private scene in the contract while keeping ordina
 test('writer receives separate identities for unnamed pilot, named observer and missing person',()=>{
  for(const gender of ['male','female']){const person={name:gender==='male'?'Lukas Weber':'Lea Weber',gender,role:'Einsatzbeobachter'};const prompt=core.writerPrompt({...c,facts:[],coverage:[],supplements:[],limitations:[]},{...idea,person},{context:{},bindings:{}},[]);const roles=JSON.parse(prompt.split('PERSONENROLLEN=')[1].split('\n')[0]);assert.equal(roles.pilot.name,null);assert.equal(roles.observer.name,person.name);assert.equal(roles.observer.gender,gender);assert.notEqual(roles.missingPerson.identity,roles.observer.name);assert.match(prompt,/story ist ein sachliches Einsatzbriefing ohne Begrüßungsformel/);}
 });
+test('observer age from the generator is kept for the voice choice; invalid values are dropped, never fatal',()=>{
+ assert.equal(core.validateIdea({...idea,person:{...idea.person,age:47}},c).person.age,47);
+ assert.equal(core.validateIdea({...idea,person:{...idea.person,age:'52'}},c).person.age,52);
+ assert.equal('age' in core.validateIdea({...idea,person:{...idea.person,age:'alt'}},c).person,false);
+ assert.equal('age' in core.validateIdea({...idea,person:{...idea.person,age:3}},c).person,false);
+ assert.match(core.ideaPrompt([c],[]),/person:\{name,role,gender,age,personality\}/);
+});

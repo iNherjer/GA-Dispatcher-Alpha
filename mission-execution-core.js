@@ -424,6 +424,7 @@
                 gender: text(speaker.gender, 20).toLowerCase() === 'male' ? 'male' : 'female',
                 roleProfile: text(speaker.roleProfile, 120),
                 taskDomain: text(speaker.taskDomain, 120).toLowerCase(),
+                ...(Number.isInteger(Number(speaker.age)) && Number(speaker.age) > 0 ? { age: Number(speaker.age) } : {}),
                 ...(['sightseeing-idea.v1','apt-news-idea.v1'].includes(speaker.narrativeSchema) ? {narrativeSchema:speaker.narrativeSchema} : {})
             },
             provider: text(source.provider, 40).toLowerCase(),
