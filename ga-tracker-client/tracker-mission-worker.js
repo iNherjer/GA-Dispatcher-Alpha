@@ -117,6 +117,15 @@ function runMissionWorker() {
         flightLog,
         // Pax-Notizen (v698) neben den Flugbuch-Dateien, lokal im Tracker-Datenordner.
         ...(options.flightLogDirectory ? { paxNotesDirectory: require('path').join(require('path').dirname(options.flightLogDirectory), 'pax-notes') } : {}),
+        // Geplante Aufgaben (v705): offene Erinnerungen neben den Notizen; Luftraeume aus dem gehosteten Datensatz.
+        ...(options.flightLogDirectory ? { paxRemindersDirectory: require('path').join(require('path').dirname(options.flightLogDirectory), 'pax-notes') } : {}),
+        airspaceAhead: (() => {
+          let provider = null;
+          return require('./tracker-pax-airspace-ahead.js').createPaxAirspaceAhead({ log, loadAirspaces: request => {
+            if (!provider) provider = require('./tracker-efb-map-context.js').createTrackerEfbMapContextProvider({ log });
+            return provider.getAirspaces(request);
+          } });
+        })(),
         playBoardingVoice: request => invokeParent('playBoardingVoice', request),
         prepareBoardingVoice: request => invokeParent('prepareBoardingVoice', request),
         playFarewellVoice: request => invokeParent('playFarewellVoice', request),

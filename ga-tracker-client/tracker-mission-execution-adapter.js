@@ -33,6 +33,8 @@ const poiLifecycleCore = require('../mission-poi-lifecycle-core.js');
 const poiRuntime = require('./tracker-mission-poi-runtime.js');
 const sarSearchCore=require('../mission-sar-search-core.js');
 const fireWatchCore = require('../mission-fire-watch-core.js');
+const reminderCore = require('../mission-pax-reminder-core.js');
+const { createPaxRemindersStore } = require('./tracker-pax-reminders-store.js');
 
 const AIRBORNE_EVIDENCE_MS = 2000;
 const GROUND_STILL_EVIDENCE_MS = 0;
@@ -140,6 +142,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
   // Notizen des Pax (Aktion remember, v698): lokale Datei je Missionslauf, nie im Log.
   const paxNotes = options.paxNotes && typeof options.paxNotes.list === 'function' ? options.paxNotes
     : createPaxNotesStore({ directory: options.paxNotesDirectory });
+  // Geplante Aufgaben (v705, mission-pax-reminder-core.js): lokale Datei je Lauf, nie im Log.
+  const paxReminders = options.paxReminders && typeof options.paxReminders.list === 'function' ? options.paxReminders
+    : createPaxRemindersStore({ directory: options.paxRemindersDirectory || options.paxNotesDirectory });
+  // Luftraum-Vorausschau (nur mit offener Luftraum-Erinnerung; Luftraum-Infos nur auf Nachfrage).
+  const airspaceAhead = options.airspaceAhead && typeof options.airspaceAhead.check === 'function' ? options.airspaceAhead : null;
   // Aufgebaute Szenenobjekte mit Weltposition beim Aufbau (tracker.js), fuer die Abholpunkt-Diagnose.
   const getSceneObjects = typeof options.getSceneObjects === 'function' ? options.getSceneObjects : () => [];
   // Routenlage fuer den Pax (v699): dieselbe Route und Wegpunktwahl wie das EFB. Die Wegpunkte werden nur bei
@@ -1027,12 +1034,15 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       observations.paxConcernTurn = { runId: snapshot.runId, count: concernTurn + 1 };
       // Gezielte Blicke (Katalog, v699) nur anbieten, wenn es Daten dafuer gibt.
       const lookupIds = guard.verdict === 'ok' ? Object.keys(paxIntentCore.PAX_LOOKUPS).filter(id => paxLookupData(id, current)) : [];
+      const reminderList = paxReminders.list(snapshot.runId);
       const paxActions = (paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : [])
-        .concat(guard.verdict === 'ok' ? ['remember'] : []).concat(lookupIds);
+        .concat(guard.verdict === 'ok' ? ['remember', 'set_reminder'] : []).concat(guard.verdict === 'ok' && reminderList.length ? ['cancel_reminder'] : [])
+        .concat(lookupIds);
       const notes = paxNotes.list(snapshot.runId);
       const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {}, route: paxRouteFacts(),
         comfortSummary: observations.comfort?.summary || null, recentQuestions: recent, ...nauseaFacts(true),
         now: now(), conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions, notes,
+        reminderOptions: reminderRouteOptions(), reminders: reminderFacts(reminderList),
         // Anliegen im Takt (v691): bei der 1., 4., 7. … freien Frage des Laufs darf es anklingen.
         concernAllowed: concernTurn % 3 === 0,
         spoken: safeObject(request.payload).spoken === true }, flightState);
@@ -1530,6 +1540,118 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     }
   };
 
+  // --- Geplante Aufgaben (v705, User 10.12.2026) --------------------------------------------------------------
+  function reminderDestinationNm() {
+    const dest = observations.latestDestination || {};
+    const route = paxRouteFacts();
+    const value = [dest.dArrivalNm, dest.dMissionNm, route?.remainingNm].find(item => Number.isFinite(Number(item)) && item !== null);
+    return value == null ? null : Number(value);
+  }
+  function reminderRouteOptions() {
+    const plan = routeState.plan;
+    const route = paxRouteFacts();
+    return { waypoints: plan && Array.isArray(plan.waypoints) ? plan.waypoints.map(wp => String(wp?.name || '')) : [],
+      nextIndex: route ? route.nextIndex : null, hasDestination: reminderDestinationNm() != null };
+  }
+  function reminderFacts(list) {
+    return list.map(item => ({ when: reminderCore.triggerText(item.trigger, item), task: item.task, lookup: item.lookup }));
+  }
+  // Aus der freien Antwort (paxTextReady): Erinnerung anlegen oder streichen. Inhalt nie im Log.
+  const handleReminderActions = (snapshot, info, actions) => {
+    const params = info.params && typeof info.params === 'object' ? info.params : {};
+    const effect = (snapshot.state?.effects || []).find(item => item.effectId === info.effectId);
+    const question = effect?.payload?.question || '';
+    if (observations.paxReminderHandled?.runId !== snapshot.runId) observations.paxReminderHandled = { runId: snapshot.runId, ids: new Set() };
+    if (observations.paxReminderHandled.ids.has(info.effectId)) return;
+    observations.paxReminderHandled.ids.add(info.effectId);
+    if (actions.includes('cancel_reminder')) {
+      const list = paxReminders.list(snapshot.runId);
+      const cancel = reminderCore.parseCancel(params.cancel_reminder, list.length);
+      if (cancel.ok) (cancel.all ? list : [list[cancel.index]]).forEach(item => paxReminders.remove(snapshot.runId, item.id));
+      log(`PAX_REMINDER cancel ok=${cancel.ok ? 1 : 0}${cancel.ok ? ` count=${paxReminders.list(snapshot.runId).length}` : ` reason=${cancel.reason}`}`);
+    }
+    if (actions.includes('set_reminder')) {
+      const parsed = reminderCore.parseReminder(params.set_reminder, reminderRouteOptions());
+      if (!parsed.ok) { log(`PAX_REMINDER add ok=0 reason=${parsed.reason}`); return; }
+      const { trigger, task, lookup } = parsed.reminder;
+      const added = paxReminders.add(snapshot.runId, { id: cleanString(info.effectId, 60), trigger, task, lookup, question, answer: info.text, createdAt: now(),
+        remainingMs: trigger.type === 'time' ? Math.round(trigger.minutes * 60000) : null });
+      log(`PAX_REMINDER add ok=${added.ok ? 1 : 0} type=${trigger.type}${trigger.type === 'airspace' ? ` kinds=${trigger.kinds.join(',')} repeat=${trigger.repeat ? 1 : 0}` : ''}${lookup ? ` lookup=${lookup}` : ''} count=${added.count}${added.reason ? ` reason=${added.reason}` : ''}`);
+    }
+  };
+  const REMINDER_TICK_MAX_MS = 30000;
+  // Im Telemetrie-Takt: Zeit laeuft nur, solange der Sim nicht pausiert; ausgeloest wird, sobald der Pax reden darf.
+  const observePaxReminders = (snapshot, observedAt) => {
+    try {
+      if (!snapshot?.runId) return;
+      const list = paxReminders.list(snapshot.runId);
+      const lastTick = observations.paxReminderTick?.runId === snapshot.runId ? observations.paxReminderTick.at : null;
+      observations.paxReminderTick = { runId: snapshot.runId, at: observedAt };
+      if (!list.length) return;
+      const telemetry = observations.latestTelemetry || {};
+      const running = telemetry.simPaused !== true && telemetry.inMenuOrMap !== true;
+      const delta = running && Number.isFinite(lastTick) && observedAt > lastTick ? Math.min(REMINDER_TICK_MAX_MS, observedAt - lastTick) : 0;
+      const wantsAirspace = list.some(item => item.trigger.type === 'airspace');
+      if (wantsAirspace && airspaceAhead && telemetry.onGround !== true) airspaceAhead.ensure({ lat: telemetry.lat, lon: telemetry.lon });
+      if (observations.paxReminderContext?.runId !== snapshot.runId) {
+        observations.paxReminderContext = { runId: snapshot.runId, hasPassenger: authorityManager.getExecutionPaxQueryContext?.()?.hasPassenger === true };
+      }
+      const flightState = paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {});
+      const ready = observations.paxReminderContext.hasPassenger && running && snapshot.state.flags?.active === true
+        && snapshot.view.allowedActions.includes('pax_weather')
+        && !snapshot.state.effects.some(effect => effect.type === 'voice.flight' && effect.status === 'requested')
+        && !paxGuard.silent(snapshot.runId);
+      let delivered = false;
+      for (const item of list) {
+        const trigger = item.trigger;
+        let due = null;
+        if (trigger.type === 'time') {
+          const remaining = (Number.isFinite(item.remainingMs) ? item.remainingMs : trigger.minutes * 60000) - delta;
+          // Auf die Platte gedrosselt; sofort nur beim Ablaufen (danach wartet sie nur noch, bis der Pax reden darf).
+          const expiresNow = remaining <= 0 && !(Number(item.remainingMs) <= 0);
+          if (delta && (remaining > 0 || expiresNow)) paxReminders.update(snapshot.runId, item.id, { remainingMs: Math.max(0, remaining) }, observedAt, expiresNow);
+          if (remaining <= 0) due = { event: `Die ${trigger.minutes} Minuten, um die er gebeten hatte, sind um.` };
+        } else if (trigger.type === 'waypoint') {
+          const route = paxRouteFacts();
+          if (route && (route.nextIndex > trigger.index || (route.nextIndex === trigger.index && Number(route.nextNm) <= 1))) {
+            due = { event: `Ihr seid am Wegpunkt ${trigger.index}${trigger.name ? ` (${trigger.name})` : ''}.` };
+          }
+        } else if (trigger.type === 'destination') {
+          const distance = reminderDestinationNm();
+          if (distance != null && distance <= trigger.nm) due = { event: `Bis zum Ziel sind es noch etwa ${Math.max(1, Math.round(distance))} NM.` };
+        } else if (trigger.type === 'airspace' && airspaceAhead && telemetry.onGround !== true) {
+          const result = airspaceAhead.check(telemetry, trigger.kinds);
+          const next = result.ahead.find(entry => !item.announced.includes(entry.id));
+          if (next) {
+            const when = next.seconds >= 60 ? `etwa ${Math.round(next.seconds / 60)} Minute${Math.round(next.seconds / 60) === 1 ? '' : 'n'}` : `etwa ${next.seconds} Sekunden`;
+            const freq = next.frequencies.map(entry => `${entry.label} ${entry.value}`).join(', ');
+            // Art als Wort (Probe 10.12.2026: „CTR D“ wurde buchstabiert), Name und Kuerzel nur zur Einordnung.
+            const label = reminderCore.KIND_LABEL[next.kind] || 'Luftraum';
+            due = { airspaceId: next.id, event: `In ${when} fliegt ihr auf eurem Kurs in einen Luftraum ein: ${label}${next.name ? ` ${next.name}` : ''} (Kuerzel ${next.descriptor}, nicht buchstabieren), von ${next.lower} bis ${next.upper}.${freq ? ` Frequenz laut Luftraumdaten: ${freq}.` : ''}`,
+              log: `kind=${next.kind} inS=${next.seconds}` };
+          }
+        }
+        if (!due || !ready || delivered) continue;
+        const context = authorityManager.getExecutionPaxQueryContext?.() || {};
+        const lookupData = item.lookup === 'radio' ? paxLookupData('check_radio', snapshot) || 'Dort steht dazu gerade nichts.' : '';
+        const cue = paxIntentCore.renderReminderDue({ question: item.question, answer: item.answer, task: item.task, event: due.event, lookup: item.lookup, lookupData },
+          context, { flightData: telemetry, destination: observations.latestDestination || {}, route: paxRouteFacts(),
+            comfortSummary: observations.comfort?.summary || null, ...nauseaFacts(false), now: now(), conversation: snapshot.state?.voice?.paxConversation || [] }, flightState);
+        if (!cue) continue;
+        const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:pax-reminder:${item.id}:${due.airspaceId || 'due'}`, 'telemetry:pax_reminder_due');
+        log(`PAX_REMINDER due type=${trigger.type}${due.log ? ` ${due.log}` : ''}${item.lookup ? ` lookup=${item.lookup}` : ''} ok=${result?.ok === true ? 1 : 0}`);
+        if (!result?.ok) continue;
+        delivered = true;
+        if (trigger.type === 'airspace' && trigger.repeat) paxReminders.update(snapshot.runId, item.id, { announced: item.announced.concat(due.airspaceId) }, observedAt, true);
+        else paxReminders.remove(snapshot.runId, item.id);
+        if (typeof options.onPaxSpeechQueued === 'function') options.onPaxSpeechQueued();
+        else paxTrafficSpeechPending = true;
+      }
+    } catch (error) {
+      log(`PAX_REMINDER error=${cleanString(error?.message, 120)}`);
+    }
+  };
+
   // Intercom Variante B: Aktionen aus freien Antworten (state.voice.paxConversation[].actions) einmal anwenden.
   const applyPaxConversationActions = (snapshot) => {
     try {
@@ -1566,6 +1688,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     if (!paxNotesRunSeen) return;
     paxNotesRunSeen = false;
     paxNotes.clear();
+    paxReminders.clear();
     log('PAX_NOTES cleared reason=mission_end');
   };
 
@@ -1816,6 +1939,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     } catch (_) {}
     applyPaxConversationActions(snapshot);
     observePaxTraffic(snapshot, sample, observedAt);
+    observePaxReminders(snapshot, observedAt);
     if (recorded.status === 'reposition_reset') {
       const repositionRecord = buildSegmentRecord(recorderBefore, observedAt, observations.latestDestination);
       if (repositionRecord) finalizeSegment(snapshot, repositionRecord, 'ground-reposition');
@@ -2039,6 +2163,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       try {
         const snapshot = authorityManager.getExecutionSnapshot();
         const actions = Array.isArray(info.actions) ? info.actions : [];
+        if (snapshot && snapshot.runId === info.runId && (actions.includes('set_reminder') || actions.includes('cancel_reminder'))) {
+          handleReminderActions(snapshot, info, actions);
+        }
         const look = actions.includes('look_outside');
         const lookupId = actions.find(id => paxIntentCore.PAX_LOOKUPS[id]);
         if (!snapshot || snapshot.runId !== info.runId || (!look && !lookupId)) return { ok: false, status: 'ignored' };

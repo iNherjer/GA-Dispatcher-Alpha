@@ -1672,7 +1672,7 @@ test('intercom Variante B: free question gets data pools and the pax glance, the
   assert.equal(result.ok, true, JSON.stringify(result));
   await new Promise(resolve => setImmediate(resolve));
   const cue = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
-  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside', 'remember', 'check_mission_status'], 'no cargo besides the pax: no manifest look');
+  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside', 'remember', 'set_reminder', 'check_mission_status'], 'no cargo besides the pax: no manifest look');
   assert.ok(cue.payload.prompt, 'prompt built');
   {
     assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden( bisher)?:/);
@@ -2602,4 +2602,107 @@ test('intercom v699: route line from the EFB route, radio list and mission statu
   assert.ok(logs.some(line => /^PAX_LOOKUP id=check_radio ok=1/.test(line)) && logs.some(line => /^PAX_LOOKUP id=check_mission_status ok=1/.test(line))
     && logs.some(line => /^PAX_LOOKUP id=check_nearest ok=1/.test(line)));
   assert.ok(!logs.some(line => /118|Freiburg/.test(line)), 'no radio or airport content in the log');
+});
+
+// --- Geplante Aufgaben des Pax (v705, User 10.12.2026) ---------------------------------------------------------
+async function reminderRun(t, options = {}) {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [], spoken = [];
+  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
+    ...(options.airspaceAhead ? { airspaceAhead: options.airspaceAhead } : {}),
+    playBoardingVoice: request => { spoken.push(request.effect.payload);
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: request.effect.payload.kind || 'boarding',
+        text: request.effect.payload.action === 'pax_reminder_due' ? 'Du wolltest den Tank wechseln!' : 'Mach ich.', status: 'ok', playback: 'completed' } }; } });
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `rem-${++seq}`, intent });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  const tick = async (offset, extra = {}) => {
+    runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, hdg: 45, onGround: false, altFt: 3000, gsKts: 100, aglFt: 2000,
+      gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 0, ...extra });
+    for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  const ask = async (text, decision) => {
+    await tick(100000);
+    for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.allowedActions.includes('pax_weather'); i++) await new Promise(resolve => setImmediate(resolve));
+    const run = manager.getActiveRun();
+    const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `rem-q-${++seq}`,
+      intent: 'pax_free_question', payload: { text } });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const cue = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
+    runtime.paxTextReady({ missionId: run.missionId, runId: run.runId, effectId: cue.effectId, text: decision.text, actions: decision.actions, params: decision.params });
+    await tick(101000);
+    return cue;
+  };
+  return { manager, runtime, logs, spoken, tick, ask };
+}
+
+test('reminder (v705): "remind me in 5 minutes" fires once after 5 minutes of sim time, paused time does not count, pilot words stay out of the log', async t => {
+  const { runtime, logs, spoken, tick, ask } = await reminderRun(t);
+  const cue = await ask('Erinner mich in 5 Minuten daran, den Tank zu wechseln', { text: 'Mach ich, in fünf Minuten sag ich dir Bescheid.',
+    actions: ['set_reminder'], params: { set_reminder: 'wann=zeit:5; was=Tank wechseln' } });
+  assert.ok(cue.payload.paxActions.includes('set_reminder'));
+  assert.match(cue.payload.prompt, /\[AKTION: set_reminder; wann=<Ausloeser>; was=/);
+  assert.ok(logs.some(line => /PAX_REMINDER add ok=1 type=time count=1/.test(line)), logs.filter(l => /PAX_REMINDER/.test(l)).join('\n'));
+  // 4 Minuten Flug, dazu 3 Minuten Pause (zaehlt nicht).
+  for (let s = 30; s <= 240; s += 30) await tick(101000 + s * 1000);
+  for (let s = 270; s <= 420; s += 30) await tick(101000 + s * 1000, { simPaused: true });
+  assert.equal(spoken.filter(p => p.action === 'pax_reminder_due').length, 0, 'not yet');
+  for (let s = 450; s <= 540; s += 30) await tick(101000 + s * 1000);
+  const due = spoken.filter(p => p.action === 'pax_reminder_due');
+  assert.equal(due.length, 1, logs.filter(l => /PAX_REMINDER/.test(l)).join('\n'));
+  assert.match(due[0].prompt, /Die 5 Minuten, um die er gebeten hatte, sind um/);
+  assert.match(due[0].prompt, /Tank zu wechseln/);
+  for (let s = 570; s <= 700; s += 30) await tick(101000 + s * 1000);
+  assert.equal(spoken.filter(p => p.action === 'pax_reminder_due').length, 1, 'only once');
+  assert.ok(!logs.some(line => /Tank/.test(line)), 'no pilot words in the log');
+  runtime.detachSimulator();
+});
+
+test('reminder (v705): airspace ahead fires before entering, with limits and frequency; info only when asked', async t => {
+  const calls = [];
+  const airspaceAhead = { ensure: () => {}, check: (own, kinds) => { calls.push(kinds);
+    return { status: 'ok', inside: [], ahead: [{ id: 'ctr-1', seconds: 90, kind: 'ctr', descriptor: 'CTR D', name: 'STUTTGART', lower: 'GND', upper: '3500 FT MSL',
+      frequencies: [{ label: 'TWR', value: '118.800 MHz' }] }] }; } };
+  const { runtime, logs, spoken, tick, ask } = await reminderRun(t, { airspaceAhead });
+  for (let s = 0; s < 3; s++) await tick(90000 + s * 1000);
+  assert.equal(calls.length, 0, 'no airspace check without an airspace reminder');
+  await ask('Sag Bescheid, bevor wir in eine Kontrollzone fliegen', { text: 'Gut, ich pass auf.', actions: ['set_reminder'], params: { set_reminder: 'wann=luftraum:ctr' } });
+  await tick(102000);
+  const due = spoken.filter(p => p.action === 'pax_reminder_due');
+  assert.equal(due.length, 1, logs.filter(l => /PAX_REMINDER/.test(l)).join('\n'));
+  assert.match(due[0].prompt, /In etwa 2 Minuten fliegt ihr auf eurem Kurs in einen Luftraum ein: Kontrollzone STUTTGART \(Kuerzel CTR D, nicht buchstabieren\), von GND bis 3500 FT MSL\. Frequenz laut Luftraumdaten: TWR 118\.800 MHz/);
+  assert.deepEqual(calls.at(-1), ['ctr']);
+  assert.ok(logs.some(line => /PAX_REMINDER due type=airspace kind=ctr inS=90 ok=1/.test(line)));
+  for (let s = 0; s < 5; s++) await tick(103000 + s * 2000);
+  assert.equal(spoken.filter(p => p.action === 'pax_reminder_due').length, 1, 'one-time reminder is done');
+  runtime.detachSimulator();
+});
+
+test('reminder (v705): destination distance waits until the distance is reached; listed for the pax; cancel removes it', async t => {
+  const { manager, runtime, logs, spoken, tick, ask } = await reminderRun(t);
+  await ask('Sag mir kurz vor der Landung die Frequenz vom Ziel', { text: 'Mach ich.', actions: ['set_reminder'],
+    params: { set_reminder: 'wann=landung; was=Frequenz des Ziels; nachschauen=funk' } });
+  assert.ok(logs.some(line => /PAX_REMINDER add ok=1 type=destination lookup=radio count=1/.test(line)), logs.filter(l => /PAX_REMINDER/.test(l)).join('\n'));
+  // Zweite Erinnerung, danach wieder gestrichen.
+  await ask('Erinner mich in 20 Minuten an den Vergaser', { text: 'Ok.', actions: ['set_reminder'], params: { set_reminder: 'wann=zeit:20; was=Vergaservorwärmung' } });
+  const listed = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
+  assert.match(listed.payload.prompt, /DEINE ERINNERUNGEN[^\n]*\n1\. kurz vor der Landung \(5 NM vor dem Ziel\): „Frequenz des Ziels“ \(mit Funkfrequenz\)/);
+  assert.equal(spoken.filter(p => p.action === 'pax_reminder_due').length, 0, '10 NM out: not yet');
+  await ask('Vergiss das mit dem Vergaser', { text: 'Gestrichen.', actions: ['cancel_reminder'], params: { cancel_reminder: 'nr=2' } });
+  assert.ok(logs.some(line => /PAX_REMINDER cancel ok=1 count=1/.test(line)), logs.filter(l => /PAX_REMINDER/.test(l)).join('\n'));
+  runtime.detachSimulator();
+  void tick;
 });

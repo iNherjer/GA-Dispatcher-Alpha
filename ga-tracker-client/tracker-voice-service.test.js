@@ -1173,3 +1173,31 @@ test('lookup filler (v702): the boarding greeting prepares the first filler of t
   assert.equal(tts.length, 3, 'the first look already finds its filler on the PC');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('reminder (v705): the details of set_reminder reach the mission; an unusable trigger makes the pax ask back instead of promising', async () => {
+  const answers = ['Mach ich, in fünf Minuten.\n[AKTION: set_reminder; wann=zeit:5; was=Tank wechseln]', 'Klar, mach ich.\n[AKTION: set_reminder; wann=irgendwann; was=Tank]'];
+  const spoken = [], logs = [];
+  const service = createTrackerVoiceService({
+    provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)),
+    fetchRemote: async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (/tts/.test(url)) {
+        spoken.push(body.contents[0].parts.map(part => part.text).join(' '));
+        return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { data: Buffer.from([1, 2]).toString('base64'), mimeType: 'audio/L16;rate=24000' } }] } }] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: answers.shift() }] } }] }) };
+    }
+  });
+  const early = [];
+  service.request({ effectId: 'run-9:rem-1', kind: 'direct', paxMenuRequest: true, paxActions: ['set_reminder'], prompt: 'Frage', speaker: { gender: 'female' },
+    onTextReady: info => early.push(info) });
+  await service.wait('run-9:rem-1');
+  assert.deepEqual(early[0], { text: 'Mach ich, in fünf Minuten.', actions: ['set_reminder'], params: { set_reminder: 'wann=zeit:5; was=Tank wechseln' } });
+  service.request({ effectId: 'run-9:rem-2', kind: 'direct', paxMenuRequest: true, paxActions: ['set_reminder'], prompt: 'Frage 2', speaker: { gender: 'female' },
+    onTextReady: info => early.push(info) });
+  const asked = await service.wait('run-9:rem-2');
+  assert.equal(asked.text, 'Moment, wann genau soll ich dich erinnern?');
+  assert.equal(asked.paxActions, undefined);
+  assert.ok(logs.some(line => /VOICE_PAX_REMINDER effectId=run-9:rem-2 status=ask_back reason=trigger_invalid/.test(line)), logs.join('\n'));
+  assert.ok(spoken.every(text => !/AKTION|wann=/.test(text)), spoken.join('|'));
+});
