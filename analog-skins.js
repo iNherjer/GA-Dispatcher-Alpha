@@ -898,7 +898,7 @@
 
         // Rollenzählwerke
         Array.prototype.forEach.call(desk.querySelectorAll('.tx-counter'), function (c) {
-            var digits = +c.dataset.digits, v = String(txVal(c.dataset.src) || '0');
+            var v = String(txVal(c.dataset.src) || '0'), digits = Math.max(+c.dataset.digits, v.length);
             var s = v.padStart(digits, '0').slice(-digits), drums = c.querySelector('.tx-drums');
             if (drums.children.length !== digits) {
                 drums.innerHTML = '';

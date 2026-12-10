@@ -1,3 +1,46 @@
+## Offen: Reiseflughöhe je Flugzeuggattung im EFB (Roadmap, 10.12.2026)
+
+**Stand Web (v2663):** TAS, GPH und Reiseflughöhe haben je Gattung des aktiven
+Presets einen eigenen Bereich (`AIRCRAFT_CLASS_PERF_RANGES` in `app.js`).
+Anlass: Ein Tester wollte einen Learjet fliegen, die Grenze lag pauschal bei
+300 kt und 13 500 ft.
+
+| Gattung | TAS kt | GPH | ALT ft |
+|---|---|---|---|
+| SEP | 60–240 | 2–30 | 1500–18000 |
+| MEP | 90–300 | 8–60 | 1500–25000 |
+| SET | 100–340 | 15–100 | 1500–31000 |
+| MET | 120–380 | 25–160 | 1500–35000 |
+| Jet | 200–520 | 40–400 | 1500–45000 |
+| Heli | 40–180 | 4–150 | 1500–15000 |
+| Sonstige | 40–520 | 0–400 | 1500–45000 |
+
+Die Web-Höhe ist kein Preset-Wert: Beim Presetwechsel wird sie in den Bereich der
+neuen Gattung geholt. Im Höhenprofil begrenzt `vpClampGlobalAlt` in `profile.js`
+auf `altSlider.min/max`; ohne Schieber gilt weiter 1500–13500.
+
+**Offen im Tracker/EFB (eigener Tracker-Release nötig):** Das EFB klemmt die
+Reiseflughöhe weiter fest auf 1500–13500 ft. Ein Jet mit FL410 aus der Web-App
+wird im EFB-Profil also nicht übernommen oder auf 13 500 ft begrenzt.
+
+1. `ga-tracker-client/tracker-efb-display-settings.js` `normalizeUi`:
+   `profileAltitudeFt` wird verworfen, wenn er über 13 500 liegt. Obergrenze auf
+   45 000 anheben (Gesamtbereich), sonst geht der Wert beim Speichern verloren.
+2. `ga-tracker-client/tracker-efb-profile-bridge.js` `promptForAlt`: feste
+   Grenzen 1500/13500 durch den Bereich der Gattung ersetzen.
+3. Das EFB lädt `app.js` nicht und kennt die Tabelle daher nicht. Dazu sollte der
+   Tracker den Bereich mitschicken statt die Tabelle zu kopieren: Die Gattung
+   bzw. `altRange` des aktiven Presets aus dem Web-Profil übernehmen und dem EFB
+   im Profil-/Anzeigepaket geben. Ohne Angabe gilt 1500–45000.
+4. Das gespiegelte `efb-web-assets/profile.js` übernimmt `vpClampGlobalAlt` beim
+   nächsten Spiegeln. Es liest `altSlider`, den es im EFB nicht gibt. Deshalb muss
+   die Funktion dort auf den Bereich aus Punkt 3 zugreifen.
+5. Prüfen: Coherent-Anzeige fünfstelliger Höhen (41 000) im Profil und in der
+   EFB-NAVCOM, Test `tracker-efb-display-settings` um 41 000 (gültig) und
+   46 000 (verworfen) ergänzen.
+
+TAS/GPH betreffen das EFB nicht, es hat keine Preset-UI.
+
 ## Kartensuche und Was-ist-hier-Panel im EFB (25.11.2026) – Tracker v664 Alpha (26.11.2026)
 
 Die Lupe aus dem Web-Kartentisch (Web v2545) und „Was ist hier?“ als festes Panel

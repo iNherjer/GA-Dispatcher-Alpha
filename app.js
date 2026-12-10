@@ -78,6 +78,24 @@ const AIRCRAFT_TAG_OPTIONS = Object.freeze([
     Object.freeze({ id: 'training', label: 'Training' }),
     Object.freeze({ id: 'utility', label: 'Utility / Arbeit' })
 ]);
+// Einstellbarer Bereich für Reise-TAS, Verbrauch und Reiseflughöhe je Gattung. Grob nach
+// dem, was Muster dieser Klasse real fliegen (C152 bis Mooney, Seminole bis
+// Aerostar, Caravan bis TBM, Twin Otter bis King Air, Citation bis Global,
+// R22 bis UH-60). Höhe: Turbo-Singles bis FL180, Jets bis FL450.
+// Sonstige bekommt den gesamten Bereich.
+const AIRCRAFT_CLASS_PERF_RANGES = Object.freeze({
+    sep: Object.freeze({ tas: [60, 240], gph: [2, 30], alt: [1500, 18000] }),
+    mep: Object.freeze({ tas: [90, 300], gph: [8, 60], alt: [1500, 25000] }),
+    set: Object.freeze({ tas: [100, 340], gph: [15, 100], alt: [1500, 31000] }),
+    met: Object.freeze({ tas: [120, 380], gph: [25, 160], alt: [1500, 35000] }),
+    jet: Object.freeze({ tas: [200, 520], gph: [40, 400], alt: [1500, 45000] }),
+    heli: Object.freeze({ tas: [40, 180], gph: [4, 150], alt: [1500, 15000] }),
+    other: Object.freeze({ tas: [40, 520], gph: [0, 400], alt: [1500, 45000] })
+});
+function getAircraftClassPerfRange(aircraftClass) {
+    return AIRCRAFT_CLASS_PERF_RANGES[aircraftClass] || AIRCRAFT_CLASS_PERF_RANGES.other;
+}
+window.getAircraftClassPerfRange = getAircraftClassPerfRange;
 const AIRCRAFT_CLASS_IDS = new Set(AIRCRAFT_CLASS_OPTIONS.map(option => option.id));
 const AIRCRAFT_TAG_IDS = new Set(AIRCRAFT_TAG_OPTIONS.map(option => option.id));
 const AIRCRAFT_BOARDING_DEFAULT = {
@@ -234,10 +252,12 @@ function normalizeAircraftPreset(slotId, source) {
     if (slotId === 'PA-24' && shouldMigrateComancheBoardingDefaults(boardingSource)) {
         boardingSource = defaults.boarding;
     }
+    const aircraftClass = normalizeAircraftClass(preset.aircraftClass ?? preset.class, defaults.aircraftClass);
+    const perfRange = getAircraftClassPerfRange(aircraftClass);
     return {
         name: sanitizeAircraftPresetName(slotId, preset.name ?? defaults.name),
-        tas: clampMainPerfSetting(preset.tas, 80, 300, 5, defaults.tas),
-        gph: clampMainPerfSetting(preset.gph, 0, 80, 1, defaults.gph),
+        tas: clampMainPerfSetting(preset.tas, perfRange.tas[0], perfRange.tas[1], 5, defaults.tas),
+        gph: clampMainPerfSetting(preset.gph, perfRange.gph[0], perfRange.gph[1], 1, defaults.gph),
         pax: clampMainPerfSetting(preset.pax, 1, 6, 1, defaults.pax),
         maxPayloadKg: clampMainPerfSetting(
             preset.maxPayloadKg ?? preset.maxPayload ?? preset.payloadKg,
@@ -246,7 +266,7 @@ function normalizeAircraftPreset(slotId, source) {
             5,
             defaults.maxPayloadKg || 0
         ),
-        aircraftClass: normalizeAircraftClass(preset.aircraftClass ?? preset.class, defaults.aircraftClass),
+        aircraftClass,
         aircraftTags: normalizeAircraftTags(preset.aircraftTags ?? preset.tags, defaults.aircraftTags),
         boarding: normalizeAircraftBoardingConfig(boardingSource),
         icon: normalizeAircraftIcon(preset.icon)
@@ -944,6 +964,32 @@ function commitAircraftPresetUpdate(slotId, candidate, options = {}) {
     return next;
 }
 
+// Editor-Felder auf den Bereich der gewählten Gattung setzen; beim Wechsel
+// der Gattung rutschen die Werte in den neuen Bereich.
+function applyAircraftPresetEditorPerfRange(aircraftClass, options = {}) {
+    const range = getAircraftClassPerfRange(aircraftClass);
+    [['aircraftPresetEditorTas', range.tas, 5], ['aircraftPresetEditorGph', range.gph, 1]].forEach(([id, [min, max], step]) => {
+        const input = document.getElementById(id);
+        if (!input) return;
+        input.min = String(min);
+        input.max = String(max);
+        input.title = `${min}–${max}`;
+        if (options.clamp !== false && input.value !== '') {
+            input.value = String(clampMainPerfSetting(input.value, min, max, step, min));
+        }
+    });
+}
+
+function bindAircraftPresetEditorClassRange() {
+    document.querySelectorAll('input[name="aircraftPresetEditorClass"]').forEach(input => {
+        if (input.dataset.perfRangeBound === '1') return;
+        input.dataset.perfRangeBound = '1';
+        input.addEventListener('change', () => {
+            if (input.checked) applyAircraftPresetEditorPerfRange(input.value);
+        });
+    });
+}
+
 function readAircraftPresetEditorCandidate(fallback) {
     const selectedClass = document.querySelector('input[name="aircraftPresetEditorClass"]:checked')?.value;
     const aircraftTags = Array.from(document.querySelectorAll('[data-aircraft-editor-tag]:checked'))
@@ -1034,10 +1080,12 @@ function populateAircraftPresetEditor(slotId, options = {}) {
     if (deleteBtn) deleteBtn.hidden = creating || aircraftPresetOrder.length <= 1;
     if (nameInput) nameInput.value = creating ? '' : preset.name;
     if (nameInput) nameInput.placeholder = creating ? 'z. B. DA40' : '';
+    applyAircraftPresetEditorPerfRange(preset.aircraftClass, { clamp: false });
     if (tasInput) tasInput.value = String(preset.tas);
     if (gphInput) gphInput.value = String(preset.gph);
     if (paxInput) paxInput.value = String(preset.pax);
     if (payloadInput) payloadInput.value = String(preset.maxPayloadKg);
+    bindAircraftPresetEditorClassRange();
     document.querySelectorAll('input[name="aircraftPresetEditorClass"]').forEach(input => {
         input.checked = input.value === preset.aircraftClass;
     });
@@ -1624,9 +1672,14 @@ function applyPersistedMissionParameterSettings() {
 }
 
 function applyPersistedMainPerformanceSettings() {
-    const tas = clampMainPerfSetting(localStorage.getItem(MAIN_PERF_SETTING_KEYS.tas), 80, 300, 5, 115);
-    const gph = clampMainPerfSetting(localStorage.getItem(MAIN_PERF_SETTING_KEYS.gph), 0, 80, 1, 9);
-    const alt = clampMainPerfSetting(localStorage.getItem(MAIN_PERF_SETTING_KEYS.alt), 1500, 13500, 100, 4500);
+    const persistedAircraft = localStorage.getItem(MAIN_PERF_SETTING_KEYS.aircraft);
+    const perfClass = hasAircraftPreset(persistedAircraft)
+        ? getAircraftPreset(persistedAircraft).aircraftClass
+        : (hasAircraftPreset(selectedAC) ? getAircraftPreset(selectedAC).aircraftClass : 'sep');
+    const perfRange = getAircraftClassPerfRange(perfClass);
+    const tas = clampMainPerfSetting(localStorage.getItem(MAIN_PERF_SETTING_KEYS.tas), perfRange.tas[0], perfRange.tas[1], 5, 115);
+    const gph = clampMainPerfSetting(localStorage.getItem(MAIN_PERF_SETTING_KEYS.gph), perfRange.gph[0], perfRange.gph[1], 1, 9);
+    const alt = clampMainPerfSetting(localStorage.getItem(MAIN_PERF_SETTING_KEYS.alt), perfRange.alt[0], perfRange.alt[1], 100, 4500);
     const rate = clampMainPerfSetting(localStorage.getItem(MAIN_PERF_SETTING_KEYS.rate), 200, 1500, 50, 500);
     const seats = clampMainPerfSetting(localStorage.getItem(MAIN_PERF_SETTING_KEYS.maxSeats), 1, 6, 1, 4);
     const aircraft = localStorage.getItem(MAIN_PERF_SETTING_KEYS.aircraft);
@@ -1639,6 +1692,7 @@ function applyPersistedMainPerformanceSettings() {
     const altMapInput = document.getElementById('altMapInput');
     const rateMapInput = document.getElementById('rateMapInput');
 
+    applyMainPerfSliderRanges(perfClass, { tas, gph, alt });
     if (tasSlider) tasSlider.value = tas;
     if (gphSlider) gphSlider.value = gph;
     if (altSlider) altSlider.value = alt;
@@ -6045,8 +6099,10 @@ function initDragKnob(knobId, displayId, sliderId, min, max, type) {
         if (type === 'alt') delta = Math.round(delta * 10);
 
         let newVal = startVal + delta;
-        if (newVal < min) newVal = min;
-        if (newVal > max) newVal = max;
+        const liveMin = Number.isFinite(parseFloat(slider.min)) ? parseFloat(slider.min) : min;
+        const liveMax = Number.isFinite(parseFloat(slider.max)) ? parseFloat(slider.max) : max;
+        if (newVal < liveMin) newVal = liveMin;
+        if (newVal > liveMax) newVal = liveMax;
 
         const step = parseInt(slider.step) || 1;
         if (step > 1) newVal = Math.round(newVal / step) * step;
@@ -11462,7 +11518,36 @@ function refreshAllDrums() {
     if (currentMissionData) { setDrumCounter('distDrum', currentMissionData.dist); recalculatePerformance(); }
 }
 
+// TAS-/GPH-Schieber, Drehknöpfe und Skins folgen dem Bereich der Gattung
+// des aktiven Presets. Ein Wert außerhalb (ältere Daten) bleibt erreichbar.
+function applyMainPerfSliderRanges(aircraftClass, values = {}) {
+    const range = getAircraftClassPerfRange(aircraftClass);
+    [['tasSlider', range.tas, values.tas], ['gphSlider', range.gph, values.gph]].forEach(([id, [min, max], value]) => {
+        const slider = document.getElementById(id);
+        if (!slider) return;
+        const v = parseInt(value ?? slider.value, 10);
+        slider.min = String(Number.isFinite(v) ? Math.min(min, v) : min);
+        slider.max = String(Number.isFinite(v) ? Math.max(max, v) : max);
+    });
+    // Die Höhe gehört nicht zum Preset: beim Wechsel in den neuen Bereich holen.
+    const altSlider = document.getElementById('altSlider');
+    if (altSlider) {
+        const [altMin, altMax] = range.alt;
+        // Wert vor min/max lesen: der Browser klemmt den Schieber sonst still.
+        const alt = parseInt(values.alt ?? altSlider.value, 10);
+        altSlider.min = String(altMin);
+        altSlider.max = String(altMax);
+        const clamped = clampMainPerfSetting(alt, altMin, altMax, 100, Math.min(altMax, 4500));
+        if (clamped !== alt || String(altSlider.value) !== String(clamped)) {
+            altSlider.value = String(clamped);
+            if (values.alt === undefined) handleSliderChange('alt', String(clamped));
+        }
+    }
+}
+window.applyMainPerfSliderRanges = applyMainPerfSliderRanges;
+
 function applyPreset(t, g, s, n) {
+    if (hasAircraftPreset(n)) applyMainPerfSliderRanges(getAircraftPreset(n).aircraftClass, { tas: t, gph: g });
     document.getElementById('tasSlider').value = t; document.getElementById('gphSlider').value = g;
     document.getElementById('maxSeats').value = s;
     if (hasAircraftPreset(n)) {

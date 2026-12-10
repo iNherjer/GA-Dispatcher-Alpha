@@ -10968,7 +10968,7 @@ function initAltWaypoints() {
             if (seg.segIdx >= 0 && seg.segIdx < vpSegmentAlts.length) {
                 vpSegmentAlts[seg.segIdx] = newAlt;
             } else if (seg.segIdx === -1) {
-                const newGlobalAlt = Math.max(1500, Math.min(13500, newAlt));
+                const newGlobalAlt = vpClampGlobalAlt(newAlt);
                 const altMap = document.getElementById('altMapInput');
                 if (altMap && altMap.textContent != newGlobalAlt) {
                     altMap.textContent = newGlobalAlt;
@@ -11836,9 +11836,17 @@ document.addEventListener('DOMContentLoaded', () => {
     updateTrafficProfileBtn();
     ensureWeatherRefreshTimer();
 });
+// Reiseflughöhe auf den Bereich des Höhenschiebers begrenzen; der folgt der
+// Gattung des aktiven Flugzeug-Presets (app.js applyMainPerfSliderRanges).
+function vpClampGlobalAlt(val) {
+    const slider = document.getElementById('altSlider');
+    const min = parseInt(slider?.min, 10) || 1500;
+    const max = parseInt(slider?.max, 10) || 13500;
+    return Math.max(min, Math.min(max, val));
+}
 function vpChangeAlt(delta) {
     let val = parseInt(document.getElementById('altMapInput').textContent) || 4500;
-    val = Math.max(1500, Math.min(13500, val + delta));
+    val = vpClampGlobalAlt(val + delta);
     syncAltFromInput(val);
 }
 function syncAltFromInput(val) {
@@ -12134,7 +12142,7 @@ window.promptForAlt = function() {
     const res = prompt(_vpUiPhrase('Gewünschte Flughöhe (ALT) eingeben:'), current);
     if (res !== null && !isNaN(parseInt(res))) {
         let val = parseInt(res);
-        val = Math.max(1500, Math.min(13500, val));
+        val = vpClampGlobalAlt(val);
         syncAltFromInput(val);
     }
 };
