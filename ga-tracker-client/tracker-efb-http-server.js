@@ -310,6 +310,8 @@ function createTrackerEfbHttpServer(options = {}) {
   const viewSessionId = crypto.randomBytes(16).toString('hex');
   const getSnapshot = typeof options.getSnapshot === 'function' ? options.getSnapshot : () => null;
   const getMapSnapshot = typeof options.getMapSnapshot === 'function' ? options.getMapSnapshot : () => null;
+  // Funk-Liste der Route aus dem Tracker (v702) fuer das Radio-Menue im EFB.
+  const getRadioList = typeof options.getRadioList === 'function' ? options.getRadioList : () => null;
   const getMissionSnapshot = typeof options.getMissionSnapshot === 'function' ? options.getMissionSnapshot : () => null;
   const getChecklistSnapshot = typeof options.getChecklistSnapshot === 'function' ? options.getChecklistSnapshot : () => null;
   const voiceService = options.voiceService && typeof options.voiceService === 'object' ? options.voiceService : null;
@@ -903,6 +905,12 @@ function createTrackerEfbHttpServer(options = {}) {
           ? { ...snapshot, available: true }
           : { available: false })
       });
+      return;
+    }
+    if (pathname === '/api/v1/radio-list') {
+      const list = await getRadioList();
+      jsonResponse(response, 200, { hello, message: createMessage('radio.list', list && typeof list === 'object'
+        ? { ...list, available: true } : { available: false }) });
       return;
     }
     if (pathname === '/api/v1/map-context') {

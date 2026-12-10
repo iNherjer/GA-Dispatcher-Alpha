@@ -174,7 +174,10 @@ function createTrackerRadioService(options = {}) {
     state.nearest = []; state.nearestAt = 0; state.nearestPoint = null; state.nearestLogKey = '';
   }
 
-  return { observe, snapshot, wire, mapContext, reset };
+  // Nur die Liste der aktuellen Route, fuer das Radio-Menue (v702).
+  function routeList() { return state.list ? { ...state.list, current: wire()?.current || null } : null; }
+
+  return { observe, snapshot, wire, mapContext, routeList, reset };
 }
 
 module.exports = { createTrackerRadioService };

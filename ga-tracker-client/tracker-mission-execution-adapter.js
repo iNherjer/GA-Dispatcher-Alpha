@@ -1019,7 +1019,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
           inCloud: telemetry.inCloud, visKm: telemetry.visKm } }) : null;
       let pools = [];
       try {
-        pools = paxDataPoolsCore.build({ context, flightData: telemetry, comfortState: observations.comfort?.state, manifestItems, glance,
+        pools = paxDataPoolsCore.build({ context, flightData: telemetry, comfortState: observations.comfort?.state, manifestItems, glance, state: flightState,
           feeling: nauseaCore.feelingText(observations.comfort?.nausea, now()),
           missingRequired: manifestItems.filter(item => item.required && !['loaded', 'unloaded', 'dropped'].includes(item.status)).map(item => item.storyName || item.label || item.id) });
       } catch (error) { log(`PAX_POOLS error=${cleanString(error?.message, 120)}`); }
@@ -1458,7 +1458,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         now: now(), conversation: current.state?.voice?.paxConversation || [], lookFollowUp: true, spoken: pending.spoken === true,
         notes: paxNotes.list(snapshot.runId) }, flightState);
       if (!cue) { log('PAX_LANDSCAPE by=ai status=dropped reason=not_available'); return; }
-      const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:look:${row.effectId}`, 'intent:pax_look_outside');
+      const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', { ...cue, afterEffectId: row.effectId }, `${snapshot.runId}:look:${row.effectId}`, 'intent:pax_look_outside');
       if (result?.ok) {
         if (typeof options.onPaxSpeechQueued === 'function') options.onPaxSpeechQueued();
         else paxTrafficSpeechPending = true; // Rueckfall: naechster Telemetrie-Takt (takePaxTrafficSighting)
@@ -1522,7 +1522,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       notes: paxNotes.list(snapshot.runId) }, flightState);
     log(`PAX_LOOKUP id=${id} ok=${cue ? 1 : 0} chars=${data.length}`);
     if (!cue) return;
-    const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:lookup:${row.effectId}`, `intent:pax_${id}`);
+    // Abgespielt nach dem Fuellsatz der Entscheidung (v702).
+    const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', { ...cue, afterEffectId: row.effectId }, `${snapshot.runId}:lookup:${row.effectId}`, `intent:pax_${id}`);
     if (result?.ok) {
       if (typeof options.onPaxSpeechQueued === 'function') options.onPaxSpeechQueued();
       else paxTrafficSpeechPending = true;

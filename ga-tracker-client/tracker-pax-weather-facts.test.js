@@ -29,7 +29,7 @@ test('Zusatzfakten landen in der Wetterzeile der Ansagen und im Intercom', () =>
   assert.doesNotMatch(farewellCore.weatherContext({ ...fd, weatherFacts: '' }, { withFacts: true }), /Boden/);
   const cue = intentCore.renderFreeQuestion('Wie sieht es draussen aus?', { hasPassenger: true, baseContext: 'Du bist Anna.' },
     { flightData: fd }, 'taxi_out');
-  assert.match(cue.prompt, /Wetter jetzt: [^\n]*Boden unter dem Flugzeug: Schnee/);
+  assert.match(cue.prompt, /Wetter jetzt(?: \([^)]*\))?: [^\n]*Boden unter dem Flugzeug: Schnee/);
 });
 
 test('Spontane Verkehrsmeldung bekommt keine Wetterfakten', () => {

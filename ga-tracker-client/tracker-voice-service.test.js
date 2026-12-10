@@ -879,18 +879,22 @@ test('intercom Variante B: the action line is never spoken and only permitted ac
 // dauerhaft, danach blieb jede Passagierstimme stumm.
 const geminiAudioResponse = () => ({ ok: true, status: 200, json: async () => ({
   candidates: [{ content: { parts: [{ inlineData: { data: Buffer.from([1, 2]).toString('base64'), mimeType: 'audio/L16;rate=24000' } }] } }] }) });
-test('look_outside (v690): the decision is silent - no speech, no text, no fallback or translation, only the hook', async () => {
+test('look_outside (v702): the decision speaks only a fixed filler, stored per voice on the PC; no AI text, no fallback', async () => {
   const calls = [];
   const logs = [];
   const answers = ['Puh, keine Ahnung, ich schau mal.\n[AKTION: look_outside]', '[AKTION: look_outside]'];
-  const service = createTrackerVoiceService({
-    provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)),
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-'));
+  const options = {
+    provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0,
+    storageFile: path.join(dir, 'voice-cache.json'),
     fetchRemote: async (url, options) => {
       calls.push(url);
       if (/tts/.test(url)) return geminiAudioResponse();
       return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: answers.shift() }] } }] }) };
     }
-  });
+  };
+  const service = createTrackerVoiceService(options);
+  const fillers = { de: 'Moment, ich schau kurz nach.', en: 'One moment, let me check.' };
   for (const [id, language] of [['run-9:look-de', 'de'], ['run-9:look-en', 'en']]) {
     const early = [];
     const before = calls.length;
@@ -899,12 +903,34 @@ test('look_outside (v690): the decision is silent - no speech, no text, no fallb
     const ready = await service.wait(id);
     assert.deepEqual(early, [{ text: '', actions: ['look_outside'] }]);
     assert.equal(ready.status, 'ready');
-    assert.equal(ready.text, '', 'neither the discarded text nor the fallback sentence');
+    assert.equal(ready.text, fillers[language], 'only the fixed filler, never the discarded AI text or the fallback');
     assert.equal(ready.decisionOnly, true);
-    assert.equal(ready.audioAvailable, false);
+    assert.equal(ready.filler, true);
+    assert.equal(ready.audioAvailable, true);
     assert.deepEqual(ready.paxActions, ['look_outside']);
-    assert.equal(calls.length - before, 1, `one text call, no TTS, no translation (${language})`);
+    assert.equal(calls.length - before, 2, `one text call plus the filler TTS, no translation (${language})`);
   }
+  assert.ok(logs.some(line => /VOICE_FILLER hit=0 .*lang=de/.test(line)), logs.join('\n'));
+  // Dieselbe Stimme spaeter (auch nach Neustart): Fuellsatz vom PC, kein TTS-Abruf.
+  const again = createTrackerVoiceService(options);
+  answers.push('[AKTION: look_outside]');
+  const before = calls.length;
+  again.request({ effectId: 'run-10:look-de', kind: 'direct', paxMenuRequest: true, paxActions: ['look_outside'], language: 'de',
+    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });
+  const cached = await again.wait('run-10:look-de');
+  assert.equal(cached.text, fillers.de);
+  assert.equal(cached.audioAvailable, true);
+  assert.equal(calls.length - before, 1, 'only the text call; the filler came from the PC');
+  assert.ok(logs.some(line => /VOICE_FILLER hit=1 .*lang=de/.test(line)), logs.join('\n'));
+  // Stimmen aus: weiterhin stumm, ohne Fuellsatz.
+  answers.push('[AKTION: look_outside]');
+  const mute = createTrackerVoiceService({ ...options, storageFile: path.join(dir, 'mute.json') });
+  mute.request({ effectId: 'run-11:look', kind: 'direct', paxMenuRequest: true, paxActions: ['look_outside'], synthesizeAudio: false,
+    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });
+  const silent = await mute.wait('run-11:look');
+  assert.equal(silent.text, '');
+  assert.equal(silent.audioAvailable, false);
+  fs.rmSync(dir, { recursive: true, force: true });
   assert.ok(logs.some(line => /VOICE_PAX_DECISION effectId=run-9:look-de actions=look_outside discardedChars=\d+ text="Puh/.test(line)), logs.join('\n'));
   assert.ok(logs.some(line => /VOICE_PAX_DECISION effectId=run-9:look-en actions=look_outside discardedChars=0$/.test(line)), logs.join('\n'));
   // Ohne Abnehmer (kein onTextReady) bleibt es eine normale, gesprochene Antwort.
@@ -1090,4 +1116,31 @@ test('library voice stays: 3.8 retries once on 429 instead of switching voice, o
   assert.equal(job.status, 'ready');
   assert.equal(job.voiceName, library);
   assert.deepEqual(calls, [`gemini-3.8-flash-tts|${library}`, `gemini-3.8-flash-tts|${library}`]);
+});
+
+test('lookup filler (v702): a slow first TTS never holds the answer; it is stored for the next time', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-slow-'));
+  const logs = [];
+  let ttsDelay = 200;
+  const options = {
+    provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0, fillerFirstWaitMs: 40,
+    storageFile: path.join(dir, 'voice-cache.json'),
+    fetchRemote: async url => {
+      if (/tts/.test(url)) { await new Promise(resolve => setTimeout(resolve, ttsDelay)); return geminiAudioResponse(); }
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '[AKTION: check_radio]' }] } }] }) };
+    }
+  };
+  const service = createTrackerVoiceService(options);
+  const ask = (svc, id) => { svc.request({ effectId: id, kind: 'direct', paxMenuRequest: true, paxActions: ['check_radio'], language: 'de',
+    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} }); return svc.wait(id); };
+  const first = await ask(service, 'run-1:slow');
+  assert.equal(first.filler, undefined, 'no filler when the first TTS is slow');
+  assert.equal(first.audioAvailable, false);
+  assert.ok(logs.some(line => /VOICE_FILLER hit=0 .*late=1/.test(line)), logs.join('\n'));
+  await new Promise(resolve => setTimeout(resolve, 300));
+  ttsDelay = 0;
+  const second = await ask(createTrackerVoiceService(options), 'run-2:fast');
+  assert.equal(second.filler, true);
+  assert.ok(logs.some(line => /VOICE_FILLER hit=1 /.test(line)), 'stored in the background for the next time');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

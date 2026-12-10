@@ -206,7 +206,7 @@ test('POI with passenger: the intercom answer gets cargo and wellbeing, never th
   const cue = h.manager().getExecutionSnapshot().state.effects.filter(effect => effect.payload.action === 'pax_free_question').at(-1);
   const prompt = cue.payload.prompt;
   assert.match(prompt, /Ladung: [^\n]*Kamera/, 'cargo block present');
-  assert.match(prompt, /Befinden bisher:/, 'wellbeing block present');
+  assert.match(prompt, /Befinden( bisher)?:/, 'wellbeing block present');
   for (const secret of ['Korrosion', 'Isolator', 'corrosion', 'monitor', 'Mast ist', 'infra_recheck']) {
     assert.doesNotMatch(prompt, new RegExp(secret), `hidden outcome leaked: ${secret}`);
   }

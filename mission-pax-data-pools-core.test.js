@@ -48,3 +48,20 @@ test('action line: split off, only permitted ids, never spoken', () => {
   assert.deepEqual(intent.splitPaxActions('Gefunden! [AKTION: poi_report_found]', ['poi_report_found', 'watch_airspace']), { text: 'Gefunden!', actions: [] }, 'mission commands are never actions');
   assert.deepEqual(intent.splitPaxActions('Klar.', ['watch_airspace']), { text: 'Klar.', actions: [] });
 });
+
+test('before takeoff (field test 10.12.2026): no flight review, weather as an outlook, cargo and manifest without weight in the lines', () => {
+  const input = { context: { hasPassenger: true, cargoText: 'Inspektionskamera und Tablet (26 lbs)' }, flightData: { windKts: 24, windGustKts: 30, precipActive: true },
+    comfortState: null, manifestItems: [{ label: 'Kamera', status: 'loaded', weightLbs: 26 }] };
+  const ground = pools.build({ ...input, state: 'taxi_out' });
+  assert.match(ground[0], /^Befinden: Ihr steht noch am Boden/);
+  assert.doesNotMatch(ground.join('\n'), /Wetter-Events|Wetter spuerbar|lbs/);
+  assert.ok(ground.some(line => /^Wetter fuer den Flug \(ihr steht noch am Boden, du blickst voraus\)/.test(line)), ground.join('\n'));
+  const air = pools.build({ ...input, state: 'enroute' });
+  assert.match(air[0], /^Befinden bisher:/);
+  const manifest = pools.manifestPool(input.manifestItems);
+  assert.match(manifest, /Kamera, optional, geladen, unversehrt\.\nGewichte laut Manifest \(nur, wenn er nach dem Gewicht fragt\): Kamera 12 kg\./);
+  const prompt = intent.renderFreeQuestion('Wie wird das Wetter?', { hasPassenger: true, cargoText: 'Kamera (26 lbs)', baseContext: 'Rolle: Test' },
+    { flightData: { windKts: 24, onGround: true } }, 'taxi_out').prompt;
+  assert.match(prompt, /Wetter jetzt \(ihr steht noch am Boden; fuer den Flug blickst du voraus\): Wind 24 kt/);
+  assert.match(prompt, /Ladung: Kamera\./);
+});

@@ -3508,7 +3508,8 @@ ${routeLines}`;
   }
   function fetchRouteOpenAip(_x0, _x1, _x10, _x11) {
     return _fetchRouteOpenAip.apply(this, arguments);
-  }
+  } // Funk-Liste fertig aus dem Tracker (v702, EFB): gleiche Regeln wie unten (radio-frequency-core.js), aber
+  // sofort da. Passt sie nicht zur aktuellen Route oder fehlt sie, rechnet das Menue wie bisher selbst.
   function _fetchRouteOpenAip() {
     _fetchRouteOpenAip = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee9(path, bounds, limit, signal) {
       var bbox, data;
@@ -3543,6 +3544,64 @@ ${routeLines}`;
     }));
     return _fetchRouteOpenAip.apply(this, arguments);
   }
+  function radioRouteKey(route) {
+    return route.map(p => `${Number(p.lat).toFixed(4)},${Number(p.lon).toFixed(4)}`).join('|').slice(0, 400);
+  }
+  function radioDataFromTracker(list, route) {
+    var seed = apt => {
+      if (!(apt !== null && apt !== void 0 && apt.icao) || !Array.isArray(apt.freqs) || !apt.freqs.length) return;
+      try {
+        if (typeof freqCache !== 'undefined' && freqCache && !Array.isArray(freqCache[apt.icao])) {
+          freqCache[apt.icao] = apt.freqs.map(f => ({
+            name: f.label,
+            label: f.label,
+            value: f.value
+          }));
+        }
+      } catch (_) {}
+    };
+    var place = (apt, fallback) => apt !== null && apt !== void 0 && apt.icao ? _objectSpread(_objectSpread({}, fallback), {}, {
+      icao: apt.icao,
+      name: apt.name || (fallback === null || fallback === void 0 ? void 0 : fallback.name) || ''
+    }, Number.isFinite(apt.lat) && Number.isFinite(apt.lon) ? {
+      lat: apt.lat,
+      lon: apt.lon
+    } : {}) : fallback;
+    [list.dep, list.dest].concat(_toConsumableArray(list.airports || [])).forEach(seed);
+    var enroute = (list.enroute || []).map(row => ({
+      title: row.title,
+      frequencies: row.freqs || [],
+      count: row.count || 1,
+      meta: Array.isArray(row.classes) && row.classes.length ? `Enroute · ${row.classes.slice().sort().join('/')} · ${row.count === 1 ? tx('cl.airspace.count1', '1 Luftraum') : tx('cl.airspace.countN', '{count} Luftraumsektoren', {
+        count: row.count
+      })}` : `Enroute · ${Number(row.type) === 33 ? 'FIS' : /\bCTR\b/i.test(row.meta || '') ? 'CTR' : tx('cl.airspace', 'Luftraum')}`
+    }));
+    return {
+      dep: place(list.dep, getCurrentAirport('dep')),
+      dest: place(list.dest, getCurrentAirport('dest')),
+      airports: (list.airports || []).filter(a => Number.isFinite(a.lat) && Number.isFinite(a.lon)).map(a => ({
+        icao: a.icao,
+        name: a.name,
+        lat: a.lat,
+        lon: a.lon,
+        routeDist: a.routeDistNm
+      })),
+      navaids: (list.navaids || []).filter(n => Number.isFinite(n.lat) && Number.isFinite(n.lon)).map(n => ({
+        name: n.name,
+        ident: n.ident,
+        lat: n.lat,
+        lon: n.lon,
+        freq: n.freq,
+        typeLabel: n.type,
+        radioKind: n.kind || GARadioTuningCore.navaidKind(n.type),
+        routeDist: n.routeDistNm
+      })),
+      trackerEnroute: enroute,
+      radioAirspaces: null,
+      generatedAt: Number(list.generatedAt) || Date.now(),
+      source: 'tracker'
+    };
+  }
   function ensureRadioTool() {
     return _ensureRadioTool.apply(this, arguments);
   }
@@ -3555,6 +3614,7 @@ ${routeLines}`;
         controller,
         commitAllowed,
         route,
+        list,
         dep,
         dest,
         hasAirspaces,
@@ -3602,13 +3662,35 @@ ${routeLines}`;
             if (state.view === 'radio') render();
             _context0.p = 3;
             route = getRoutePoints();
-            dep = getCurrentAirport('dep');
-            dest = getCurrentAirport('dest');
-            if (!(typeof fetchAirportFreq === 'function')) {
-              _context0.n = 4;
+            if (!(!force && route.length >= 2 && typeof window.gaTrackerRadioList === 'function')) {
+              _context0.n = 6;
               break;
             }
             _context0.n = 4;
+            return window.gaTrackerRadioList().catch(() => null);
+          case 4:
+            list = _context0.v;
+            if (!(list && list.routeKey === radioRouteKey(route))) {
+              _context0.n = 6;
+              break;
+            }
+            if (commitAllowed()) {
+              _context0.n = 5;
+              break;
+            }
+            return _context0.a(2);
+          case 5:
+            entry.data = radioDataFromTracker(list, route);
+            entry.updatedAt = Date.now();
+            return _context0.a(2);
+          case 6:
+            dep = getCurrentAirport('dep');
+            dest = getCurrentAirport('dest');
+            if (!(typeof fetchAirportFreq === 'function')) {
+              _context0.n = 7;
+              break;
+            }
+            _context0.n = 7;
             return Promise.all([{
               airport: dep,
               type: 'dep'
@@ -3616,79 +3698,79 @@ ${routeLines}`;
               airport: dest,
               type: 'dest'
             }].filter(row => radioAirportNeedsFrequencyLoad(row.airport.icao)).map(row => loadRadioAirportFrequencies(row.airport.icao, row.type)));
-          case 4:
+          case 7:
             if (!(route.length >= 2 && typeof fetchRouteAirspaces === 'function')) {
-              _context0.n = 8;
+              _context0.n = 11;
               break;
             }
-            _context0.p = 5;
+            _context0.p = 8;
             hasAirspaces = typeof activeAirspaces !== 'undefined' && Array.isArray(activeAirspaces) && activeAirspaces.length;
             if (!(force || !hasAirspaces)) {
-              _context0.n = 6;
-              break;
-            }
-            _context0.n = 6;
-            return fetchRouteAirspaces(route.map(p => ({
-              lat: p.lat,
-              lng: p.lon
-            })));
-          case 6:
-            _context0.n = 8;
-            break;
-          case 7:
-            _context0.p = 7;
-            _t1 = _context0.v;
-          case 8:
-            if (!(typeof activeAirspaces !== 'undefined' && Array.isArray(activeAirspaces) && typeof fetchAirportFreq === 'function')) {
-              _context0.n = 10;
-              break;
-            }
-            if (!(typeof globalAirports !== 'undefined' && !globalAirports && typeof loadGlobalAirports === 'function')) {
               _context0.n = 9;
               break;
             }
             _context0.n = 9;
-            return loadGlobalAirports();
+            return fetchRouteAirspaces(route.map(p => ({
+              lat: p.lat,
+              lng: p.lon
+            })));
           case 9:
+            _context0.n = 11;
+            break;
+          case 10:
+            _context0.p = 10;
+            _t1 = _context0.v;
+          case 11:
+            if (!(typeof activeAirspaces !== 'undefined' && Array.isArray(activeAirspaces) && typeof fetchAirportFreq === 'function')) {
+              _context0.n = 13;
+              break;
+            }
+            if (!(typeof globalAirports !== 'undefined' && !globalAirports && typeof loadGlobalAirports === 'function')) {
+              _context0.n = 12;
+              break;
+            }
+            _context0.n = 12;
+            return loadGlobalAirports();
+          case 12:
             ctrAirports = new Set(activeAirspaces.filter(as => Number(as === null || as === void 0 ? void 0 : as.type) === 4 || /\bCTR\b/i.test((as === null || as === void 0 ? void 0 : as.name) || '')).map(as => {
               var _radioCtrAirport;
               return (_radioCtrAirport = radioCtrAirport(as)) === null || _radioCtrAirport === void 0 ? void 0 : _radioCtrAirport.icao;
             }).filter(Boolean));
-            _context0.n = 10;
+            _context0.n = 13;
             return Promise.all(Array.from(ctrAirports).filter(icao => radioAirportNeedsFrequencyLoad(icao)).map(icao => loadRadioAirportFrequencies(icao)));
-          case 10:
+          case 13:
             bounds = routeBounds(route, 10);
             airports = [];
             navaids = [];
             radioAirspaces = null;
             if (!(bounds && route.length >= 2)) {
-              _context0.n = 13;
+              _context0.n = 16;
               break;
             }
-            _context0.n = 11;
+            _context0.n = 14;
             return Promise.all([fetchRouteOpenAip('airports', bounds, 120, controller.signal).catch(() => []), fetchRouteOpenAip('navaids', bounds, 120, controller.signal).catch(() => []), fetchRouteOpenAip('airspaces', bounds, 800, controller.signal).catch(() => null)]);
-          case 11:
+          case 14:
             _yield$Promise$all = _context0.v;
             _yield$Promise$all2 = _slicedToArray(_yield$Promise$all, 3);
             aptItems = _yield$Promise$all2[0];
             navItems = _yield$Promise$all2[1];
             airspaceItems = _yield$Promise$all2[2];
             if (!(Array.isArray(airspaceItems) && (_window$GANavigationW2 = window.GANavigationWarnings) !== null && _window$GANavigationW2 !== void 0 && _window$GANavigationW2.prepareAirspaces)) {
-              _context0.n = 12;
+              _context0.n = 15;
               break;
             }
             radioAirspaces = window.GANavigationWarnings.prepareAirspaces(airspaceItems.filter(as => radioAirspaceRouteOrder(as, route) !== null));
             if (!(typeof fetchAirportFreq === 'function')) {
-              _context0.n = 12;
+              _context0.n = 15;
               break;
             }
             airportsForRadio = new Set(radioAirspaces.filter(as => Number(as === null || as === void 0 ? void 0 : as.type) === 4 || /\bCTR\b/i.test((as === null || as === void 0 ? void 0 : as.name) || '')).map(as => {
               var _radioCtrAirport2;
               return (_radioCtrAirport2 = radioCtrAirport(as)) === null || _radioCtrAirport2 === void 0 ? void 0 : _radioCtrAirport2.icao;
             }).filter(Boolean));
-            _context0.n = 12;
+            _context0.n = 15;
             return Promise.all(Array.from(airportsForRadio).filter(icao => radioAirportNeedsFrequencyLoad(icao)).map(icao => loadRadioAirportFrequencies(icao)));
-          case 12:
+          case 15:
             airports = aptItems.map(normalizeToolAirport).filter(a => (a === null || a === void 0 ? void 0 : a.icao) && Number.isFinite(a.lat) && Number.isFinite(a.lon) && a.icao !== dep.icao && a.icao !== dest.icao).map(a => _objectSpread(_objectSpread({}, a), {}, {
               routeDist: distancePointToRouteNm(a.lat, a.lon, route)
             })).filter(a => a.routeDist <= 8).sort((a, b) => a.routeDist - b.routeDist).slice(0, 10);
@@ -3722,13 +3804,13 @@ ${routeLines}`;
                 routeDist: distancePointToRouteNm(lat, lon, route)
               };
             }).filter(n => n.radioKind && Number.isFinite(n.lat) && Number.isFinite(n.lon) && n.routeDist <= 12).sort((a, b) => a.routeDist - b.routeDist);
-          case 13:
+          case 16:
             if (commitAllowed()) {
-              _context0.n = 14;
+              _context0.n = 17;
               break;
             }
             return _context0.a(2);
-          case 14:
+          case 17:
             entry.data = {
               dep,
               dest,
@@ -3738,24 +3820,24 @@ ${routeLines}`;
               generatedAt: Date.now()
             };
             entry.updatedAt = Date.now();
-            _context0.n = 16;
+            _context0.n = 19;
             break;
-          case 15:
-            _context0.p = 15;
+          case 18:
+            _context0.p = 18;
             _t10 = _context0.v;
             if (commitAllowed() && (_t10 === null || _t10 === void 0 ? void 0 : _t10.name) !== 'AbortError') entry.error = 'Radio-Daten konnten nicht geladen werden.';
-          case 16:
-            _context0.p = 16;
+          case 19:
+            _context0.p = 19;
             if (commitAllowed()) {
               entry.loading = false;
               entry.controller = null;
               if (state.view === 'radio') render();
             }
-            return _context0.f(16);
-          case 17:
+            return _context0.f(19);
+          case 20:
             return _context0.a(2);
         }
-      }, _callee0, null, [[5, 7], [3, 15, 16, 17]]);
+      }, _callee0, null, [[8, 10], [3, 18, 19, 20]]);
     }));
     return _ensureRadioTool.apply(this, arguments);
   }
@@ -3868,7 +3950,7 @@ ${routeLines}`;
     setTitle('Radio');
     var entry = toolState.radio;
     var data = entry.data;
-    var airRows = airspaceFreqRows((data === null || data === void 0 ? void 0 : data.radioAirspaces) || activeAirspaces);
+    var airRows = (data === null || data === void 0 ? void 0 : data.trackerEnroute) || airspaceFreqRows((data === null || data === void 0 ? void 0 : data.radioAirspaces) || activeAirspaces);
     var currentStation = radioCurrentStation();
     bodyEl.innerHTML = `
             <div class="route-tool-radio-page">

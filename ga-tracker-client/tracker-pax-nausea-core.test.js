@@ -121,3 +121,13 @@ test('real sampling (every 0.5 s): decay goes all the way down, turbulence build
   for (let t = MIN + 500; t <= 11 * MIN; t += 500) turb = core.observe(turb, { now: t, summary: summary(), turbulencePct: 75, onGround: false });
   assert.ok(turb.value > 25 && turb.value < 40, String(turb.value));
 });
+
+test('on the ground nothing rises: wind at the parked aircraft makes no pax queasy (field test 10.12.2026)', () => {
+  const t = 10 * MIN;
+  const parked = run([{ now: t, summary: summary(), onGround: true }, { now: t + 1000, summary: summary(0, 0, 83, 0), onGround: true }]);
+  assert.equal(parked.value, 0);
+  assert.equal(parked.stage, '');
+  // In der Luft zaehlen neue Ereignisse wieder; die alten vom Boden nicht nachtraeglich.
+  const air = core.observe(parked, { now: t + 2000, summary: summary(0, 0, 84, 0), onGround: false });
+  assert.equal(air.value, 3);
+});

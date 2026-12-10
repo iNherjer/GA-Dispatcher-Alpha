@@ -27,7 +27,56 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-10 · Kettensymbol zwischen Satellit und Radar im EFB zentriert
+## Ausgeliefert
+
+- Ausgeliefert: Tracker v702 Alpha (10.12.2026), Web v2670.
+
+### 2026-12-10 · Befunde Testlauf v700: Radio-Menü aus dem Tracker, Notizen nur bei Bedarf, erster Wegpunkt am Boden, Crew-Status beim Flugzeugwechsel (Tracker v702 Alpha)
+- Log 10.12.2026 (v700, nur am Boden): Die Funk-Liste des Trackers war 6 s nach dem Start fertig. Das Radio-Menü im
+  EFB baute sich trotzdem langsam selbst auf.
+  - Jetzt holt es die fertige Liste über `GET /api/v1/radio-list` und zeigt sie sofort, wenn sie zur Route passt.
+  - Sonst rechnet es wie bisher selbst; das gilt auch für den Neu-laden-Knopf.
+  - Die Platzfrequenzen landen im Frequenzspeicher des Menüs.
+  - Der Funk-Kern liefert dafür Lage und Art von Plätzen und Funkfeuern sowie Klassen und Anzahl der Lufträume mit.
+  - Geprüft im Web-Vorschaufenster mit simulierter Tracker-Liste: Aufbau ohne Einzelabfragen, Markierung
+    „Jetzt zuständig“ wie vorher.
+- „Erinnerung vergessen“: Flash-Lite hatte eine Notiz ungefragt eingebaut und verdreht. Der Notizblock sagt jetzt
+  „nutze sie, wenn er danach fragt oder sie zur Frage passen“.
+- 26 NM am Boden: Das war korrekt, es wurde nie abgehoben. Neu nennt der Pax vor dem Abflug auf Nachfrage den
+  ersten Wegpunkt („Route (laut Flugplan im Cockpit): Erster Wegpunkt X (ueberflogen) in … NM“).
+- Trockenprobe mit echter KI, je 15 Fälle am Boden mit Notiz: Flash-Lite 15/15, 3.8 Flash 15/15. Notizen kamen nur
+  auf Nachfrage, der erste Wegpunkt und die Gesamtstrecke stimmten. Kein „Zwischenstopp“ nach der Umformulierung.
+- Crew-Status: Beim Wechsel des Flugzeugs im Sim-Menü (C172 → Comanche) sprang er auf „cruise“, dann „landed“.
+  - Nach einem Wechsel von einem Flugzeug zum anderen zählen 30 s lang keine Lagemeldungen.
+  - Ein Start in den 2 min vor dem Wechsel gilt als Fehlstart.
+  - Test `aircraft switch`.
+- Füllsatz bei Blicken (User 10.12.2026): Sobald der Pax entscheidet nachzuschauen (Funk-Liste, Nearest, Blick
+  hinaus), spricht er sofort einen festen kurzen Satz in seiner Stimme („Moment, ich schau kurz nach.“, 3 Sätze je
+  Sprache, `PAX_LOOKUP_FILLERS` in `mission-pax-intent-core.js`).
+  - Kein KI-Text. Das unterscheidet ihn vom v688-Füllsatz, der ganze falsche Antworten sprach.
+  - Die Antwort entsteht parallel in eigener Spur (`afterEffectId`) und spielt direkt nach dem Füllsatz; nichts
+    wartet auf ihn.
+  - Gespeichert je Stimme/Sprache/Modell auf dem PC (`<Sprachspeicher>.fillers`, höchstens 300 Dateien), auch über
+    Neustarts. Fehlt der ausgeloste Satz, nimmt der Tracker einen schon gespeicherten derselben Stimme und holt den
+    neuen still nach.
+  - Live-Probe: erster Abruf einer Stimme rund 2 s Sprachausgabe, danach 2 ms vom PC.
+  - Kein Füllsatz bei Stimmen aus oder bei Fehlern; dann bleibt die Entscheidung stumm wie bisher.
+  - Der Füllsatz erscheint nicht im Gesprächsverlauf.
+  - Logs: `VOICE_FILLER hit=0|1`, `MISSION_BOARDING_VOICE_AFTER … filler=1`.
+- Wetter am Boden (Feldtest 10.12.2026, 15:27Z): Der Pax sagte vor dem Start „bei dem Geruckel … flau im Magen“, als Antwort auf einen Intercom-Check.
+  - Ursache: Wind am stehenden Flugzeug ergab 83 Wetter-Ereignisse. Daraus stieg die Übelkeit am Boden (`PAX_NAUSEA stage=leicht`), und
+    „Befinden bisher: ziemlich durchgeschüttelt“ stand im Prompt.
+  - Neu steigt die Übelkeit am Boden nicht mehr (`tracker-pax-nausea-core.js`). Die Flugbewertung (Komfort-Kern, auch Web) bleibt unverändert.
+  - Vor dem Start (boarding/taxi_out) bekommt der Pax keinen Befindensblock aus Flugbewegungen. Die Wetterzeile ist dort als Vorausschau
+    gekennzeichnet („ihr steht noch am Boden; für den Flug blickst du voraus“).
+  - Live-Probe: Am Boden nur noch vorausschauende Sätze („bin gespannt, wie gemütlich das gleich in der Luft wird“).
+- Gewicht bei Ladungsfragen (Feldtest 10.12.2026): Es kam bei jeder Manifest-Frage, auch sprachlich schief („steht wie zwei Kilo“).
+  - Die Manifest-Daten führen Gewichte jetzt getrennt („Gewichte laut Manifest (nur, wenn er nach dem Gewicht fragt)“).
+  - Die Antwortregel von `check_manifest` nennt sie nur bei Fragen nach Gewicht oder Schwere.
+  - Die Ladungszeilen im Pax-Prompt kommen ohne „(26 lbs)“ (`cargoWithoutWeight`).
+  - Live-Probe: Flash-Lite 6/6 und 3.8 Flash 6/6, ohne Gewicht bei „gut verstaut?“, mit Gewicht bei „wie schwer?“.
+
+### 2026-12-10 · Kettensymbol zwischen Satellit und Radar im EFB zentriert (Tracker v702 Alpha)
 
 - **Artefakt** — Tracker-EXE (EFB-Host-CSS)
 - **Datei** — `ga-tracker-client/tracker-efb-kartentisch-host.css`
@@ -39,9 +88,6 @@ liefert alles Offene mit aus.
 - **Im Simulator prüfen** — Karten-Layermenü öffnen und die Kette zwischen Satellit
   und Radar öffnen und schließen. Das Symbol soll in beiden Zuständen mittig sitzen.
 
-## Ausgeliefert
-
-- Ausgeliefert: Tracker v701 Alpha (10.12.2026), Web v2668.
 
 ### 2026-12-10 · Tracker v701 Alpha – Start mit vier- bis achtstelliger PIN
 

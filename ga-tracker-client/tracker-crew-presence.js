@@ -33,6 +33,10 @@ const MAX_MISSION_BYTES = 1000 * 1024;      // compressed request body (worker a
 const MAX_MISSION_RAW_BYTES = 8 * 1024 * 1024;
 const MENU_HOLD_MS = 10 * 1000;               // menu/sim switch must hold this long before it triggers a beat
 const PHASE_HOLD_MS = 30 * 1000;              // a new phase must hold this long (VS jitter in manual flight)
+// Flugzeugwechsel (Log 10.12.2026): Beim Laden meldet die Sim kurz eine Platzhalter-Lage in der Luft. So lange
+// startet kein Flug; ein Start kurz vor dem Wechsel gilt als Fehlstart.
+const AIRCRAFT_SWITCH_HOLD_MS = 30 * 1000;
+const AIRCRAFT_SWITCH_FALSE_TAKEOFF_MS = 2 * 60 * 1000;
 const FREE_ROUTE_MAX_OFF_NM = 15;             // a saved Direct To route farther away than this is not this flight's route
 
 const normalizeGroupName = value => String(value || '').trim().toUpperCase().slice(0, 80);
@@ -71,6 +75,7 @@ function createCrewPresence(options = {}) {
   let sending = null;
   let timer = null;
   let stopped = false;
+  let aircraftSwitchedAt = 0;
   let aircraft = null;        // { title, tail } of the aircraft in the sim
   let fleetShow = true;       // crew board: crew fleet not hidden
   let lastGroundPos = null;   // parking spot before the takeoff, to find the fleet aircraft
@@ -119,6 +124,7 @@ function createCrewPresence(options = {}) {
     const menu = !!flight.inMenu;
     if (menu !== inMenu) { inMenu = menu; menuChangedAt = t; }
     if (menu) return;
+    if (aircraftSwitchedAt && t - aircraftSwitchedAt < AIRCRAFT_SWITCH_HOLD_MS) return;
     sample = { lat: Number(flight.lat), lon: Number(flight.lon), altFt: Number(flight.altFt), hdg: Number(flight.hdg), onGround: !!flight.onGround, gsKts: Number(flight.gsKts ?? flight.gs) || 0, vsFpm: Number(flight.vsFpm) || 0 };
     sampleAt = t;
     // Slew moves the aircraft without flying it: no takeoff, landing or fleet event.
@@ -377,7 +383,17 @@ function createCrewPresence(options = {}) {
       const next = identity?.title ? { title: String(identity.title).slice(0, 200), tail: String(identity.tail || '').slice(0, 40) } : null;
       // Another aircraft or none (sim closed): the used one is left.
       if (fleetHeld && (next?.title !== fleetHeld.title || (next?.tail || '') !== fleetHeld.tail)) leaveFleetAircraft(next ? 'other-aircraft' : 'sim-closed');
+      // Nur ein Wechsel von einem Flugzeug zu einem anderen; das erste Flugzeug nach dem Start zaehlt nicht.
+      const switched = !!aircraft?.title && !!next?.title && (next.title !== aircraft.title || (next.tail || '') !== (aircraft.tail || ''));
       aircraft = next;
+      if (switched) {
+        const t = now();
+        aircraftSwitchedAt = t;
+        if (airborne.takeoffAt && t - airborne.takeoffAt < AIRCRAFT_SWITCH_FALSE_TAKEOFF_MS) resetAirborne();
+        if (current && !current.endedAt && current.takeoffAt && t - current.takeoffAt < AIRCRAFT_SWITCH_FALSE_TAKEOFF_MS) {
+          current.takeoffAt = 0; current.landedAt = 0; current.phase = null; current.phaseCandidate = null;
+        }
+      }
       // Another aircraft was loaded: a running fleet flight of the old one does not continue.
       fleetAirborne = false;
       fleetStillSince = 0;

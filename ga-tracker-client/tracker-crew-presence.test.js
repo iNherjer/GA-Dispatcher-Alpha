@@ -324,3 +324,22 @@ test('slew is not a flight: no takeoff for the crew board or the fleet', async (
   assert.equal(s.posts.filter(post => post.url.includes('crew-fleet')).length, 0);
   assert.equal(s.posts.filter(post => /crew-presence-v1\/EDTW$/.test(post.url)).at(-1).body.flight, null);
 });
+
+test('aircraft switch: the placeholder position in the air while loading starts no flight (log 10.12.2026)', async () => {
+  const s = setup();
+  s.presence.setAircraft({ title: 'Cessna 172', tail: 'DEABC' });
+  s.sample({ lat: 48.2769, lon: 8.4309 });
+  await s.presence.tick();
+  s.advance(60000);
+  s.presence.setAircraft({ title: 'A2A Piper PA-24-250 Comanche', tail: 'DEINA' });
+  s.advance(2000);
+  s.sample({ onGround: false, gsKts: 0, vsFpm: 0, lat: 48.28 });
+  s.advance(20000);
+  s.sample({ onGround: true, gsKts: 0, lat: 48.2769, lon: 8.4309 });
+  s.advance(15000);
+  s.sample({ onGround: true, gsKts: 0, lat: 48.2769, lon: 8.4309 });
+  await s.presence.tick();
+  await new Promise(resolve => setImmediate(resolve));
+  const fleet = s.posts.filter(post => /crew-fleet-v1\/EDTW\/event$/.test(post.url)).map(post => post.body.event);
+  assert.ok(!fleet.includes('takeoff'));
+});

@@ -389,6 +389,22 @@ function createTrackerMissionBoardingVoice(options = {}) {
           return { ok: false, status: 'pending', error: recorded.error, sideEffect: false };
         }
       }
+      // Antwort auf einen Blick (v702): erst nach dem Fuellsatz der Entscheidung abspielen. Erzeugt wird sie schon
+      // parallel (eigene Spur, tracker-mission-execution-runtime.js).
+      const afterEffectId = cleanString(request.effect?.payload?.afterEffectId, 220);
+      if (afterEffectId && typeof voiceService.waitForPlayback === 'function') {
+        const waitedAt = Date.now();
+        const before = typeof voiceService.wait === 'function' ? await voiceService.wait(afterEffectId) : voiceService.get?.(afterEffectId);
+        const played = before?.filler === true && before.audioAvailable === true
+          ? await voiceService.waitForPlayback(afterEffectId, { timeoutMs: 15000 }) : null;
+        // Kam der Fuellsatz nicht rechtzeitig dran, faellt er weg: nie nach der Antwort.
+        if (played && played.status !== 'completed') voiceService.cancel?.(afterEffectId, 'filler_late');
+        log(`MISSION_BOARDING_VOICE_AFTER effect=${effectId} after=${afterEffectId} filler=${before?.filler === true ? 1 : 0} status=${played?.status || '-'} waitMs=${Date.now() - waitedAt}`);
+        if (!isPlaybackAllowed()) {
+          voiceService.cancel?.(effectId, 'mission_end');
+          return completed(request, { voiceStatus: 'mission_end' });
+        }
+      }
       voiceService.activatePlayback?.(effectId);
     }
     if (!isPlaybackAllowed()) {
@@ -397,7 +413,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
     }
     // Such-Aktion (v690): Die KI hat nur entschieden hinauszuschauen. Nichts abspielen, nichts in den Verlauf
     // (Text leer, ohne Rueckfallsatz); die eigentliche Antwort erzeugt die Mission ueber onPaxTextReady.
-    if (job?.status === 'ready' && job.decisionOnly === true) {
+    // Mit Fuellsatz (v702) wird er normal abgespielt, bleibt aber ohne Gespraechszeile (Ergebnistext leer, unten).
+    if (job?.status === 'ready' && job.decisionOnly === true && !(job.filler === true && job.audioAvailable === true)) {
       log(`MISSION_BOARDING_VOICE_DECISION effect=${effectId} actions=${(job.paxActions || []).join(',') || '-'}`);
       return completed(request, { voiceStatus: 'decision_only',
         voiceOutcome: { ...voiceOutcome(recipe, { status: 'ok', playback: 'skipped', textModel: job.textModel, paxActions: job.paxActions }), text: '' } });
@@ -450,7 +467,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
     return completed(request, {
       sideEffect: true,
       voiceStatus: playback.status,
-      voiceOutcome: voiceOutcome(recipe, {
+      voiceOutcome: ((outcome) => (job.decisionOnly === true ? { ...outcome, text: '' } : outcome))(voiceOutcome(recipe, {
         status: ['timeout', 'no_audio_claim', 'released', 'failed', 'cancelled', 'expired'].includes(playback.status) ? 'warning' : 'ok',
         text: job.text,
         paxActions: job.paxActions,
@@ -464,7 +481,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
           ? 'voice_playback_timeout'
           : (playback.status === 'no_audio_claim' ? 'voice_playback_unclaimed'
             : (playback.status === 'released' ? 'voice_playback_failed' : null))
-      }),
+      })),
       voiceJob: {
         effectId: job.effectId,
         text: job.text,

@@ -1551,7 +1551,7 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   assert.ok(lookFirst.payload.paxActions.includes('look_outside'));
   assert.doesNotMatch(lookFirst.payload.prompt || '',/Autobahn A 5/);
   if (lookFirst.payload.prompt) assert.match(lookFirst.payload.prompt,/\[AKTION: look_outside\]/);
-  // ... die Antwort mit dem Kartentreffer kommt ohne Fuellsatz.
+  // ... die Antwort mit dem Kartentreffer folgt dem festen Fuellsatz der Entscheidung (v702).
   for (let i = 0; i < 40 && autobahn().length < 2; i++) { tick(270000 + i * 1000,{windKts:30}); await new Promise(resolve=>setImmediate(resolve)); }
   assert.equal(autobahn().length,2,'answer queued once after the decision');
   const landscapeCue=autobahn()[1];
@@ -1559,7 +1559,7 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   assert.equal(landscapeCue.payload.paxActions,undefined,'no action in the second answer');
   assert.match(landscapeCue.payload.fallbackText,/A 5/);
   if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/links, ca\. 1,6 NM: Autobahn A 5/);
-  assert.equal(landscapeCue.payload.afterEffectId,undefined,'a normal voice, nothing to wait for');
+  assert.equal(landscapeCue.payload.afterEffectId,lookFirst.effectId,'plays after the filler of the decision (v702)');
   if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/Du hast eben kurz hinausgeschaut\. Antworte ihm jetzt direkt auf seine Frage/);
   if (landscapeCue.payload.prompt) assert.doesNotMatch(landscapeCue.payload.prompt,/Du hast eben geantwortet/);
   if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/Bisheriges Gespraech[\s\S]*Pilot: „Warst du schon mal hier\?“ \/ Du: „/);
@@ -1675,7 +1675,7 @@ test('intercom Variante B: free question gets data pools and the pax glance, the
   assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside', 'remember', 'check_mission_status'], 'no cargo besides the pax: no manifest look');
   assert.ok(cue.payload.prompt, 'prompt built');
   {
-    assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden bisher/);
+    assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden( bisher)?:/);
     assert.match(cue.payload.prompt, /Verkehr: Du hast gerade hinausgeschaut und siehst ein Flugzeug auf 2 Uhr, hoeher als ihr, ziemlich nah/);
     assert.match(cue.payload.prompt, /\[AKTION: watch_airspace\]/);
     assert.doesNotMatch(cue.payload.prompt, /vorne und rechts/, 'the field of view stays internal');
@@ -1735,7 +1735,7 @@ test('look_outside (v690): a newer question drops the pending answer', async t =
   runtime.detachSimulator();
 });
 
-test('look_outside (v690): the silent decision is followed by exactly one spoken answer, nothing in between', async t => {
+test('look_outside (v702): the decision (filler only) is followed by exactly one spoken answer, played after the filler', async t => {
   const bundle = aptBundle();
   bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
   bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
@@ -1775,7 +1775,7 @@ test('look_outside (v690): the silent decision is followed by exactly one spoken
   for (let i = 0; i < 40 && played.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 2));
   assert.equal(played.length, 2, JSON.stringify(played) + logs.filter(l => /PAX_/.test(l)).join('\n'));
   assert.deepEqual(played.map(p => p.decision), [true, false]);
-  assert.equal(played[1].after, null, 'no waiting on a filler');
+  assert.equal(played[1].after, played[0].id, 'the answer plays right after the filler of the decision');
   assert.ok(logs.some(line => /PAX_LANDSCAPE by=ai from=decision .*status=partial hits=1/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
   assert.ok(updates >= 1, 'store kept up to date while the pax is aboard');
   assert.equal(lookups, 1, 'one prefetch, reused for the answer');
@@ -2514,7 +2514,7 @@ test('intercom: pax remembers notes with context and reads the cargo manifest on
   assert.equal((await ask('manifest-1', 'Haben wir die Messprotokolle dabei?')).ok, true);
   for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
   const answer = lastFree();
-  assert.match(answer.payload.prompt, /LADUNGSMANIFEST \(du hast eben draufgeschaut\):\nLadungsmanifest \(2 Eintraege\): Messprotokolle, optional, nicht geladen, 2 kg; Feuerloescher, Bordausruestung, geladen, unversehrt, 2 kg\./);
+  assert.match(answer.payload.prompt, /LADUNGSMANIFEST \(du hast eben draufgeschaut\):\nLadungsmanifest \(2 Eintraege\): Messprotokolle, optional, nicht geladen; Feuerloescher, Bordausruestung, geladen, unversehrt\.\nGewichte laut Manifest \(nur, wenn er nach dem Gewicht fragt\): Messprotokolle 2 kg; Feuerloescher 2 kg\./);
   assert.match(answer.payload.prompt, /Du hast eben aufs Ladungsmanifest geschaut/);
   assert.equal(answer.payload.paxActions, undefined, 'the follow-up offers no further actions');
   assert.ok(logs.some(line => /^PAX_LOOKUP id=check_manifest ok=1 chars=\d+$/.test(line)), logs.filter(l => /PAX_LOOKUP/.test(l)).join("|"));

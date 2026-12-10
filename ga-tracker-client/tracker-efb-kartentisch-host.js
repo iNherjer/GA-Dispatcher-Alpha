@@ -5097,6 +5097,14 @@
     });
   }
 
+  // Funk-Liste der Route fertig aus dem Tracker (v702); das Radio-Menue zeigt sie sofort.
+  window.gaTrackerRadioList = function () {
+    return fetchJson('/api/v1/radio-list', 3000).then(function (value) {
+      var list = safePayload(value);
+      return list && list.available === true ? list : null;
+    });
+  };
+
   var localFlightRevision = null;
   function disconnectFlight(retainTelemetry) {
     telemetryRetained = !!retainTelemetry && (!!flight || telemetryRetained);

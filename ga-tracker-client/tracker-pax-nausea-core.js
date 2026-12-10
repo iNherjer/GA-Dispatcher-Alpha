@@ -84,7 +84,9 @@ function observe(previous, facts = {}) {
   const dt = Math.max(0, Math.min(now - state.at, 30 * 60 * 1000));
   const factor = sensitivity(facts.tolerance);
   let value = state.value * Math.exp(-dt / DECAY_TAU_MS);
-  let rise = Math.max(0, penalty - state.lastPenalty) * factor;
+  // Am Boden steigt nichts (Feldtest 10.12.2026: 83 Wetter-Ereignisse aus Wind am stehenden Flugzeug machten den
+  // Pax vor dem Start flau); die Ereignisse zaehlen nur in der Luft.
+  let rise = facts.onGround === true ? 0 : Math.max(0, penalty - state.lastPenalty) * factor;
   const turb = finite(facts.turbulencePct);
   if (facts.onGround === false && turb != null && turb > TURB_START_PCT) rise += (turb - TURB_START_PCT) * TURB_RATE_PER_MIN * factor * (Math.min(dt, TURB_MAX_STEP_MS) / 60000);
   value = Math.min(100, value + rise);

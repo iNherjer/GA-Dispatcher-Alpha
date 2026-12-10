@@ -10,7 +10,9 @@ const queryCore = require('./mission-pax-query-core.js');
 const text = (value, max = 400) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
 const decimal = value => (Number.isFinite(Number(value)) ? String(Math.round(Number(value) * 100) / 100).replace('.', ',') : '?');
 
-function wellbeingPool(comfortState, context = {}, feeling = '') {
+function wellbeingPool(comfortState, context = {}, feeling = '', beforeTakeoff = false) {
+  // Vor dem Start gibt es noch keinen Flug zu bewerten (Feldtest 10.12.2026: „bei dem Geruckel“ am Boden).
+  if (beforeTakeoff) return 'Befinden: Ihr steht noch am Boden, geflogen seid ihr noch nicht; wie sich der Flug anfuehlt, weisst du erst in der Luft.';
   const summary = comfortCore.evaluate(comfortState || null, null, context).summary || {};
   // Uebelkeit jetzt (tracker-pax-nausea-core, erholt sich) neben der Flugbewertung, die nie heilt.
   const now = text(feeling, 120);
@@ -24,7 +26,7 @@ function cargoPool(context = {}, manifestItems = [], missingRequired = [], comfo
   // dazu (Feldtest 10.12.2026: geladene Messprotokolle fehlten). Ausgaenge (hiddenMissionOutcome) liest dieser
   // Block nicht: nur Frachttext und Manifest (Gegenstand, Ladezustand, Zustand, Gewicht).
   if (context.isPoi === true && context.hasPassenger !== true) return '';
-  const cargo = text(context.cargoText, 200);
+  const cargo = text(queryCore.cargoWithoutWeight(context.cargoText), 200);
   const missing = (Array.isArray(missingRequired) ? missingRequired : []).map(name => text(name, 80)).filter(Boolean).slice(0, 3);
   const lines = queryCore.cargoConditionLines(manifestItems);
   if (!cargo && !lines.length && !missing.length) return '';
@@ -44,20 +46,25 @@ function manifestPool(manifestItems = []) {
   const lines = items.map(item => {
     const status = String(item.status || '').toLowerCase();
     const kind = item.persistentEquipment === true ? 'Bordausruestung' : item.required === true ? 'Pflicht' : 'optional';
-    const kg = Number(item.weightLbs) > 0 ? `${Math.max(1, Math.round(Number(item.weightLbs) * 0.4536))} kg` : '';
     const health = Number(item.healthPct ?? 100);
     const condition = ['dropped', 'lost'].includes(status) ? '' : status === 'loaded' || status === 'unloaded'
       ? (!Number.isFinite(health) || health >= 95 ? 'unversehrt' : health >= 75 ? 'leichte Gebrauchsspuren' : health > 35 ? 'sichtbar beschaedigt' : 'schwer beschaedigt')
       : '';
-    return [text(item.storyName || item.label || item.id || 'Gegenstand', 80), kind, LOAD_STATE[status] || 'nicht geladen', condition, kg]
+    return [text(item.storyName || item.label || item.id || 'Gegenstand', 80), kind, LOAD_STATE[status] || 'nicht geladen', condition]
       .filter(Boolean).join(', ');
   });
-  return `Ladungsmanifest (${items.length} Eintraege): ${lines.join('; ')}.`;
+  // Gewichte getrennt (Feldtest 10.12.2026: in jeder Zeile genannt, kam das Gewicht bei jeder Ladungsfrage mit).
+  const weights = items.filter(item => Number(item.weightLbs) > 0)
+    .map(item => `${text(item.storyName || item.label || item.id || 'Gegenstand', 80)} ${Math.max(1, Math.round(Number(item.weightLbs) * 0.4536))} kg`);
+  return `Ladungsmanifest (${items.length} Eintraege): ${lines.join('; ')}.${weights.length ? `\nGewichte laut Manifest (nur, wenn er nach dem Gewicht fragt): ${weights.join('; ')}.` : ''}`;
 }
 
 // Wind, Sicht und Temperatur stehen schon in der LAGE der freien Frage; hier nur, was spuerbar ist.
-function weatherPool(weatherLine = '') {
-  return weatherLine ? `Wetter spuerbar: ${weatherLine}. Keine Schuld beim Piloten fuer Wetter.` : '';
+function weatherPool(weatherLine = '', beforeTakeoff = false) {
+  if (!weatherLine) return '';
+  // Am Boden vor dem Start blickt der Pax voraus auf den Flug (User 10.12.2026), statt Geschaukel zu spueren.
+  return beforeTakeoff ? `Wetter fuer den Flug (ihr steht noch am Boden, du blickst voraus): ${weatherLine}. Keine Schuld beim Piloten fuer Wetter.`
+    : `Wetter spuerbar: ${weatherLine}. Keine Schuld beim Piloten fuer Wetter.`;
 }
 
 const RELATION = Object.freeze({ higher: 'hoeher als ihr', lower: 'tiefer als ihr', level: 'etwa auf eurer Hoehe', unknown: 'Hoehe unklar' });
@@ -80,10 +87,11 @@ function build(input = {}) {
   const context = input.context || {};
   const flightData = input.flightData || {};
   const weatherLine = text(queryCore.weatherReactionLine(flightData), 200);
+  const beforeTakeoff = input.state === 'boarding' || input.state === 'taxi_out';
   const pools = [
-    context.hasPassenger === true ? wellbeingPool(input.comfortState, context, input.feeling) : '',
+    context.hasPassenger === true ? wellbeingPool(input.comfortState, context, input.feeling, beforeTakeoff) : '',
     cargoPool(context, input.manifestItems, input.missingRequired, input.comfortState),
-    weatherPool(weatherLine),
+    weatherPool(weatherLine, beforeTakeoff),
     trafficPool(input.glance)
   ].filter(Boolean);
   return pools;

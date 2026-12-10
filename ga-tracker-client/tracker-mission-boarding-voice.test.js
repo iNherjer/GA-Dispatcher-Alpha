@@ -704,3 +704,45 @@ test('look_outside (v690): the decision is reported at once, never played and le
  assert.equal(answer.voiceOutcome.text,'Das ist das Muenster.');
  assert.ok(events.includes('claim:answer'));
 });
+
+test('lookup filler (v702): the answer is generated at once and plays only after the filler of the decision',async()=>{
+ const active=run();
+ active.resumeBundle.executionEffectPlan.effects['voice.approach']={context:{supported:true,mode:'passenger',taskDomain:'private_return',baseContext:'Rolle: Monteurin.',speaker:{name:'Mara',taskDomain:'private_return'},passenger:{name:'Mara'},audioEnabled:true}};
+ const calls=[],events=[];let fillerDone=null;
+ const records={filler:{status:'ready',audioAvailable:true,decisionOnly:true,filler:true,text:'Moment, ich schau kurz nach.',speaker:{taskDomain:'private_return'}},
+  silent:{status:'ready',audioAvailable:false,decisionOnly:true,text:'',speaker:{taskDomain:'private_return'}}};
+ const voiceService={publicState:()=>({configured:true}),request:v=>calls.push(v),
+  wait:async id=>records[id]||{status:'ready',audioAvailable:true,text:'Antwort',speaker:{taskDomain:'private_return'}},
+  activatePlayback:id=>events.push(`activate:${id}`),
+  waitForPlayback:id=>id==='filler'?new Promise(resolve=>{fillerDone=()=>{events.push('filler-done');resolve({status:'completed',completed:true});};}):Promise.resolve({status:'completed',completed:true})};
+ const snapshot=()=>({runId:active.runId,missionId:active.missionId,recipe:'apt',state:{flags:{active:true},voice:{}}});
+ const handler=createTrackerMissionBoardingVoice({authorityManager:{getActiveRun:()=>active,getExecutionSnapshot:snapshot},voiceService,getAudioPlaybackCandidates:()=>0});
+ const answer=after=>({kind:'pax_query',action:'pax_free_question',prompt:'Stufe 2',fallbackText:'Da.',question:'Welche Frequenz?',afterEffectId:after});
+ const second=handler.dispatch({...request(),effect:{effectId:'second',type:'voice.flight',payload:answer('filler')}});
+ await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(calls.length,1,'answer generated while the filler plays');
+ assert.ok(!events.includes('activate:second'),'not played before the filler ended');
+ fillerDone(); await second;
+ assert.ok(events.indexOf('filler-done')<events.indexOf('activate:second'));
+ // Ohne Fuellsatz (Stimmen aus/Fehler): nichts zu warten.
+ await handler.dispatch({...request(),effect:{effectId:'third',type:'voice.flight',payload:answer('silent')}});
+ assert.ok(events.includes('activate:third'));
+ // Die Entscheidung mit Fuellsatz wird abgespielt, hinterlaesst aber keine Gespraechszeile.
+ const decision=await handler.dispatch({...request(),effect:{effectId:'filler',type:'voice.flight',payload:{kind:'pax_query',action:'pax_free_question',prompt:'P',fallbackText:'R.',question:'Welche Frequenz?',paxActions:['check_radio']}}});
+ assert.ok(events.includes('activate:filler'));
+ assert.equal(decision.voiceOutcome.text,'');
+});
+
+test('lookup filler (v702): a filler that did not play in time is dropped, never spoken after the answer',async()=>{
+ const active=run();
+ active.resumeBundle.executionEffectPlan.effects['voice.approach']={context:{supported:true,mode:'passenger',taskDomain:'private_return',baseContext:'Rolle: Monteurin.',speaker:{name:'Mara',taskDomain:'private_return'},passenger:{name:'Mara'},audioEnabled:true}};
+ const events=[];
+ const voiceService={publicState:()=>({configured:true}),request:()=>{},
+  wait:async id=>id==='filler'?{status:'ready',audioAvailable:true,decisionOnly:true,filler:true,text:'Moment.',speaker:{}}:{status:'ready',audioAvailable:true,text:'Antwort',speaker:{taskDomain:'private_return'}},
+  activatePlayback:id=>events.push(`activate:${id}`),cancel:(id,reason)=>events.push(`cancel:${id}:${reason}`),
+  waitForPlayback:id=>Promise.resolve(id==='filler'?{status:'timeout',completed:false}:{status:'completed',completed:true})};
+ const snapshot=()=>({runId:active.runId,missionId:active.missionId,recipe:'apt',state:{flags:{active:true},voice:{}}});
+ const handler=createTrackerMissionBoardingVoice({authorityManager:{getActiveRun:()=>active,getExecutionSnapshot:snapshot},voiceService,getAudioPlaybackCandidates:()=>0});
+ await handler.dispatch({...request(),effect:{effectId:'answer',type:'voice.flight',payload:{kind:'pax_query',action:'pax_free_question',prompt:'P',fallbackText:'Da.',question:'Welche Frequenz?',afterEffectId:'filler'}}});
+ assert.deepEqual(events,['cancel:filler:filler_late','activate:answer']);
+});

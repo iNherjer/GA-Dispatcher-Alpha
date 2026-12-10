@@ -2979,6 +2979,37 @@ ${routeLines}`;
         return Array.isArray(data?.items) ? data.items : [];
     }
 
+    // Funk-Liste fertig aus dem Tracker (v702, EFB): gleiche Regeln wie unten (radio-frequency-core.js), aber
+    // sofort da. Passt sie nicht zur aktuellen Route oder fehlt sie, rechnet das Menue wie bisher selbst.
+    function radioRouteKey(route) {
+        return route.map(p => `${Number(p.lat).toFixed(4)},${Number(p.lon).toFixed(4)}`).join('|').slice(0, 400);
+    }
+    function radioDataFromTracker(list, route) {
+        const seed = apt => {
+            if (!apt?.icao || !Array.isArray(apt.freqs) || !apt.freqs.length) return;
+            try {
+                if (typeof freqCache !== 'undefined' && freqCache && !Array.isArray(freqCache[apt.icao])) {
+                    freqCache[apt.icao] = apt.freqs.map(f => ({ name: f.label, label: f.label, value: f.value }));
+                }
+            } catch (_) {}
+        };
+        const place = (apt, fallback) => apt?.icao ? { ...fallback, icao: apt.icao, name: apt.name || fallback?.name || '',
+            ...(Number.isFinite(apt.lat) && Number.isFinite(apt.lon) ? { lat: apt.lat, lon: apt.lon } : {}) } : fallback;
+        [list.dep, list.dest, ...(list.airports || [])].forEach(seed);
+        const enroute = (list.enroute || []).map(row => ({ title: row.title, frequencies: row.freqs || [], count: row.count || 1,
+            meta: Array.isArray(row.classes) && row.classes.length
+                ? `Enroute · ${row.classes.slice().sort().join('/')} · ${row.count === 1 ? tx('cl.airspace.count1', '1 Luftraum') : tx('cl.airspace.countN', '{count} Luftraumsektoren', { count: row.count })}`
+                : `Enroute · ${Number(row.type) === 33 ? 'FIS' : (/\bCTR\b/i.test(row.meta || '') ? 'CTR' : tx('cl.airspace', 'Luftraum'))}` }));
+        return {
+            dep: place(list.dep, getCurrentAirport('dep')), dest: place(list.dest, getCurrentAirport('dest')),
+            airports: (list.airports || []).filter(a => Number.isFinite(a.lat) && Number.isFinite(a.lon))
+                .map(a => ({ icao: a.icao, name: a.name, lat: a.lat, lon: a.lon, routeDist: a.routeDistNm })),
+            navaids: (list.navaids || []).filter(n => Number.isFinite(n.lat) && Number.isFinite(n.lon)).map(n => ({ name: n.name, ident: n.ident,
+                lat: n.lat, lon: n.lon, freq: n.freq, typeLabel: n.type, radioKind: n.kind || GARadioTuningCore.navaidKind(n.type), routeDist: n.routeDistNm })),
+            trackerEnroute: enroute, radioAirspaces: null, generatedAt: Number(list.generatedAt) || Date.now(), source: 'tracker'
+        };
+    }
+
     async function ensureRadioTool(force = false) {
         const key = getRouteKey();
         const entry = toolState.radio;
@@ -2995,6 +3026,15 @@ ${routeLines}`;
         if (state.view === 'radio') render();
         try {
             const route = getRoutePoints();
+            if (!force && route.length >= 2 && typeof window.gaTrackerRadioList === 'function') {
+                const list = await window.gaTrackerRadioList().catch(() => null);
+                if (list && list.routeKey === radioRouteKey(route)) {
+                    if (!commitAllowed()) return;
+                    entry.data = radioDataFromTracker(list, route);
+                    entry.updatedAt = Date.now();
+                    return;
+                }
+            }
             const dep = getCurrentAirport('dep');
             const dest = getCurrentAirport('dest');
             if (typeof fetchAirportFreq === 'function') {
@@ -3183,7 +3223,7 @@ ${routeLines}`;
         setTitle('Radio');
         const entry = toolState.radio;
         const data = entry.data;
-        const airRows = airspaceFreqRows(data?.radioAirspaces || activeAirspaces);
+        const airRows = data?.trackerEnroute || airspaceFreqRows(data?.radioAirspaces || activeAirspaces);
         const currentStation = radioCurrentStation();
         bodyEl.innerHTML = `
             <div class="route-tool-radio-page">

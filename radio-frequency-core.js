@@ -380,7 +380,8 @@ function buildRadioList(input) {
         const code = text(icao, 8).toUpperCase();
         if (!code) return null;
         const item = byIcao[code];
-        return { icao: code, name: text(item ? item.name : fallbackName, 60), freqs: item ? airportFrequencies(item) : [] };
+        return { icao: code, name: text(item ? item.name : fallbackName, 60), freqs: item ? airportFrequencies(item) : [],
+            lat: item ? item.lat : null, lon: item ? item.lon : null };
     };
     const depIcao = options.depIcao || (route[0] && route[0].icao);
     const destIcao = options.destIcao || (route.length > 1 && route[route.length - 1].icao);
@@ -389,10 +390,11 @@ function buildRadioList(input) {
     const prepared = warnings && typeof warnings.prepareAirspaces === 'function' && Array.isArray(aviation.airspaces)
         ? warnings.prepareAirspaces(aviation.airspaces.filter(as => airspaceRouteOrder(as, route) !== null)) : [];
     const enroute = route.length >= 2 ? airspaceRows(prepared, route, byIcao).slice(0, 12)
-        .map(row => ({ title: text(row.title, 80), meta: text(row.meta, 80), type: row.type, freqs: rowFreqs(row.frequencies) })) : [];
+        .map(row => ({ title: text(row.title, 80), meta: text(row.meta, 80), type: row.type, freqs: rowFreqs(row.frequencies),
+            classes: Array.isArray(row.classes) ? row.classes.slice() : [], count: Number(row.count) || 1 })) : [];
     const airports = route.length >= 2 ? Object.keys(byIcao).map(icao => byIcao[icao])
         .filter(a => a.icao !== (dep && dep.icao) && a.icao !== (dest && dest.icao))
-        .map(a => ({ icao: a.icao, name: a.name, freqs: airportFrequencies(a), routeDistNm: distanceToRouteNm(a.lat, a.lon, route) }))
+        .map(a => ({ icao: a.icao, name: a.name, lat: a.lat, lon: a.lon, freqs: airportFrequencies(a), routeDistNm: distanceToRouteNm(a.lat, a.lon, route) }))
         .filter(a => a.routeDistNm <= 8).sort((a, b) => a.routeDistNm - b.routeDistNm).slice(0, 10)
         .map(a => Object.assign(a, { routeDistNm: Math.round(a.routeDistNm * 10) / 10 })) : [];
     const navaids = route.length >= 2 ? (Array.isArray(aviation.navaids) ? aviation.navaids : [])
@@ -407,7 +409,8 @@ function buildRadioList(input) {
         })
         .filter(n => n.kind && n.freq && Number.isFinite(n.lat) && Number.isFinite(n.lon) && n.routeDistNm <= 12)
         .sort((a, b) => a.routeDistNm - b.routeDistNm).slice(0, 12)
-        .map(n => ({ type: n.type, ident: n.ident, name: n.name, freq: n.freq, routeDistNm: Math.round(n.routeDistNm * 10) / 10 })) : [];
+        .map(n => ({ type: n.type, ident: n.ident, name: n.name, freq: n.freq, kind: n.kind, lat: n.lat, lon: n.lon,
+            routeDistNm: Math.round(n.routeDistNm * 10) / 10 })) : [];
     const waypoints = route.map((wp, index) => ({ lat: wp.lat, lon: wp.lon, name: wp.name,
         frequency: waypointFrequency(index, route, prepared, dep, dest) }));
     return { schema: RADIO_LIST_SCHEMA, routeKey: route.map(p => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`).join('|').slice(0, 400),

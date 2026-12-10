@@ -315,9 +315,17 @@ function withComfort(prompt, summary, mode = 'moment') {
 // Wegpunkte nur im Intercom (wie die Zusatzfakten), in der Luft; der Pax nennt sie, wenn es um Weg, Strecke
 // oder Zeit geht. Keine Koordinaten.
 function routeLine(facts = {}, state = 'enroute') {
-  if (!['enroute', 'approach'].includes(state)) return '';
   const route = routeFacts(facts);
   if (!route) return '';
+  // Vor dem Abflug (v702, User 10.12.2026): der erste Wegpunkt der Route, damit der Pax auf Nachfrage mehr als
+  // die Gesamtstrecke weiss. Die Lage zum Flugzeug gilt dort noch nicht.
+  if (['boarding', 'taxi_out'].includes(state)) {
+    const first = waypointName(route.nextName);
+    const last = route.nextIndex != null && route.nextIndex >= route.lastIndex;
+    if (!first || last) return '';
+    return `Route (laut Flugplan im Cockpit): Erster Wegpunkt ${first} (ueberflogen) in ${String(Math.round(finite(route.nextNm) * 10) / 10).replace('.', ',')} NM ab hier${waypointName(route.afterName) ? `, danach ${waypointName(route.afterName)}` : ''}; insgesamt ${Math.round(route.remainingNm)} NM.`;
+  }
+  if (!['enroute', 'approach'].includes(state)) return '';
   if (route.off) return `Route: Ihr seid gerade etwa ${Math.round(route.crossTrackNm)} NM neben der geplanten Route; Wegpunkte gelten so nicht.`;
   const gs = finite(facts.flightData?.gsKts);
   const minutes = nm => (gs != null && gs >= 40 ? ` (${minutesText((nm / gs) * 60)})` : '');
@@ -327,6 +335,11 @@ function routeLine(facts = {}, state = 'enroute') {
   const next = last ? `Als Naechstes kommt das Ziel${name ? ` ${name}` : ''} in ${String(nextNm).replace('.', ',')} NM${minutes(nextNm)}.`
     : `Naechster Wegpunkt: ${name || 'der naechste Wendepunkt'} in ${String(nextNm).replace('.', ',')} NM${minutes(nextNm)}${waypointName(route.afterName) ? `, danach ${waypointName(route.afterName)}` : ''}.`;
   return `Route (laut Navigation im Cockpit): ${next} Entlang der Route noch ${Math.round(route.remainingNm)} NM.`;
+}
+
+function cargoWithoutWeight(text) {
+  return String(text || '').replace(/\s*\(\s*(?:ca\.?\s*)?[\d.,]+\s*(?:lbs?|kg|pfund|pounds?)\s*\)/gi, '')
+    .replace(/(?:^|\s)(?:ca\.?\s*)?[\d.,]+\s*(?:lbs?|kg)\b\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
 // options.withWeatherFacts: belegte Zusatzfakten nur, wenn der Pilot fragt (Intercom), nie in spontanen Ansagen.
@@ -348,21 +361,25 @@ function situation(context = {}, facts = {}, state = 'enroute', options = {}) {
   if (temp != null) weather.push(`${Math.round(temp)} °C draussen`);
   // Belegte Zusatzfakten aus dem Tracker: Schnee/Eis unter dem Flugzeug, Wolken/Boeen der passenden Platzmeldung.
   if (options.withWeatherFacts === true && typeof fd.weatherFacts === 'string' && fd.weatherFacts.trim()) weather.push(fd.weatherFacts.trim().slice(0, 200));
-  if (weather.length) lines.push(`Wetter jetzt: ${weather.join(', ')}.`);
+  // Vor dem Start blickt der Pax voraus (User 10.12.2026: nicht „bei dem Geschaukel“, solange ihr noch steht).
+  const beforeTakeoff = state === 'boarding' || state === 'taxi_out';
+  if (weather.length) lines.push(`${beforeTakeoff ? 'Wetter jetzt (ihr steht noch am Boden; fuer den Flug blickst du voraus)' : 'Wetter jetzt'}: ${weather.join(', ')}.`);
   if (options.withRoute === true) {
     const line = routeLine(facts, state); if (line) lines.push(line);
   }
   const comfort = facts.comfortSummary || {};
   // Uebelkeit (tracker-pax-nausea-core): Zustand jetzt mit Richtung, nur auf Nachfrage; sonst die Flugbewertung.
   const feeling = typeof facts.nauseaFeeling === 'string' ? facts.nauseaFeeling.trim() : '';
-  const comfortText = feeling && !comfort.debugMotionProtection
+  const comfortText = beforeTakeoff ? '' : feeling && !comfort.debugMotionProtection
     ? `Wenn er nach deinem Befinden fragt: ${feeling} (aus den Flugbewegungen); sonst bleibst du bei seiner Frage.`
     : comfortLine(comfort, 'talk');
   if (comfortText) lines.push(comfortText);
   // Einmal nach einem Stufenwechsel darf der Text es andeuten (im Code getaktet, Probe 09.12.2026).
   const nod = typeof facts.nauseaNod === 'string' ? facts.nauseaNod.trim() : '';
   if (nod) lines.push(nod);
-  const cargo = String(context.cargoText || '').trim();
+  // Ohne Gewichtsangabe (Fund 10.12.2026: sonst nannte der Pax bei jeder Ladungsfrage das Gewicht); das Gewicht
+  // liest er auf Nachfrage im Ladungsmanifest nach (check_manifest).
+  const cargo = cargoWithoutWeight(context.cargoText);
   if (cargo) lines.push(`Ladung: ${cargo.slice(0, 200)}.`);
   // E6: bisheriges Intercom-Gespraech mit deinen eigenen Antworten (Gespraechsdaten, keine Anweisungen).
   const rows = recentTalk(facts);
@@ -394,7 +411,7 @@ const PAX_ACTION_MARK = 'AKTION';
 const PAX_LOOKUPS = Object.freeze({
   check_manifest: { title: 'LADUNGSMANIFEST', where: 'aufs Ladungsmanifest',
     when: 'der Pilot wissen will, was an Ladung, Gepaeck oder Ausruestung dabei ist, ob etwas geladen ist, wie schwer es ist oder in welchem Zustand',
-    answer: 'nur was zu seiner Frage passt, mit Ladezustand und, wenn gefragt, Zustand oder Gewicht. Steht etwas nicht auf der Liste, sag das ehrlich.' },
+    answer: 'nur was zu seiner Frage passt: ob es an Bord ist und in welchem Zustand. Gewichte nennst du nur, wenn seine Frage nach Gewicht oder Schwere fragt. Steht etwas nicht auf der Liste, sag das ehrlich.' },
   check_mission_status: { title: 'MISSIONSSTATUS', where: 'auf den Missionsstatus im Missionsmenue',
     when: 'der Pilot nach dem Stand eures Auftrags fragt: wie weit ihr damit seid, was schon erledigt ist oder was als Naechstes zu erledigen ist (nicht, wenn er dich nach deiner eigenen Arbeit, deinem Anlass oder deinen Plaenen fragt)',
     answer: 'nur was zu seiner Frage passt, in deinen eigenen Worten und ohne Prozentzahlen. Steht etwas nicht darauf, sag das ehrlich.' },
@@ -406,6 +423,16 @@ const PAX_LOOKUPS = Object.freeze({
     answer: 'nur die Station, nach der er fragt, mit Namen und Frequenz. Steht sie nicht auf der Liste, sag das ehrlich und rate keine Frequenz.' }
 });
 const LOOKUP_ACTIONS = Object.freeze(['look_outside', ...Object.keys(PAX_LOOKUPS)]);
+// Fuellsatz, sobald der Pax nachschaut (v702, User 10.12.2026): feste kurze Saetze, kein KI-Text. Er zeigt nur, dass
+// der Pax gehoert hat; die Antwort folgt direkt danach. Die Sprachausgabe je Stimme wird auf dem PC gespeichert.
+const PAX_LOOKUP_FILLERS = Object.freeze({
+  de: Object.freeze(['Moment, ich schau kurz nach.', 'Sekunde, ich guck mal.', 'Warte, ich schau mal.']),
+  en: Object.freeze(['One moment, let me check.', 'Hang on, let me have a look.', 'Just a second, I\'ll check.'])
+});
+function lookupFiller(language, random = Math.random) {
+  const list = PAX_LOOKUP_FILLERS[language === 'en' ? 'en' : 'de'];
+  return list[Math.min(list.length - 1, Math.floor(Math.max(0, Number(random()) || 0) * list.length))];
+}
 const isLookupAction = id => LOOKUP_ACTIONS.includes(id);
 
 const PAX_ACTIONS = Object.freeze({
@@ -476,7 +503,7 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   const manifestAnswer = Boolean(lookupEntry);
   // Notizen, die der Pilot dem Pax gegeben hat (tracker-pax-notes-store.js).
   const notes = insult ? [] : (Array.isArray(facts.notes) ? facts.notes : []).filter(note => note && (note.question || note.answer)).slice(-12);
-  const notesBlock = notes.length ? `\n\nDEINE NOTIZEN (hat dir der Pilot in diesem Flug zum Merken gegeben; bei Widerspruch gilt die spaetere):\n${notes
+  const notesBlock = notes.length ? `\n\nDEINE NOTIZEN (hat dir der Pilot in diesem Flug zum Merken gegeben; nutze sie, wenn er danach fragt oder sie zur Frage passen; bei Widerspruch gilt die spaetere):\n${notes
     .map(note => `- Er: „${String(note.question || '').slice(0, 240)}“ / du: „${String(note.answer || '').slice(0, 240)}“`).join('\n')}` : '';
   // E3b: Landschaftsfrage. Mit Kartentreffer nennt der Pax ihn, ohne vermutet
   // er hoerbar unsicher wie ein normaler Mensch (User-Entscheidung 2026-12-03).
@@ -556,6 +583,9 @@ module.exports = {
   PAX_LOOKUPS,
   LOOKUP_ACTIONS,
   isLookupAction,
+  cargoWithoutWeight,
+  PAX_LOOKUP_FILLERS,
+  lookupFiller,
   ROUTE_OFF_NM,
   routeLine,
   TRAFFIC_SIGHTING,

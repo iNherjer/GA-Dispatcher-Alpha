@@ -317,7 +317,7 @@ test('Fire Watch with passenger: intercom answer gets cargo and wellbeing, and f
     assert.equal(asked.ok, true, JSON.stringify(asked));
     const prompt = h.manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1).payload.prompt;
     assert.match(prompt, /Ladung: [^\n]*Kamera/);
-    assert.match(prompt, /Befinden bisher:/);
+    assert.match(prompt, /Befinden( bisher)?:/);
     for (const secret of ['false_alarm', 'Fehlalarm', 'truth', 'Chimney', 'VO_Fire', 'smoke-1', 'fire-1']) assert.ok(!prompt.includes(secret), `fire truth leaked: ${secret}`);
     prompts[truth] = prompt.split('\n').filter(line => /^(Ladung|Befinden)/.test(line.replace(/^- /, ''))).join('\n');
   }

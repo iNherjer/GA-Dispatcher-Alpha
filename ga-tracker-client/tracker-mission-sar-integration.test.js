@@ -243,6 +243,6 @@ test('SAR with passenger: intercom answer gets cargo and wellbeing but no search
  const asked=await h.intent('pax_free_question',{text:'Was haben wir dabei und wie geht es dir?'});
  assert.equal(asked.ok,true,JSON.stringify(asked));
  const prompt=h.manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1).payload.prompt;
- assert.match(prompt,/Ladung: /);assert.match(prompt,/Befinden bisher:/);
+ assert.match(prompt,/Ladung: /);assert.match(prompt,/Befinden( bisher)?:/);
  for(const secret of ['Suchanker','48.3','48,3','confirmCoords','8.5'])assert.ok(!prompt.includes(secret),`search anchor leaked: ${secret}`);
 });

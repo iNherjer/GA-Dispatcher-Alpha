@@ -813,6 +813,7 @@ function createTrackerVoiceService(options = {}) {
       text: record.text || '',
       ...(Array.isArray(record.paxActions) && record.paxActions.length ? { paxActions: [...record.paxActions] } : {}),
       ...(record.decisionOnly === true ? { decisionOnly: true } : {}),
+      ...(record.filler === true ? { filler: true } : {}),
       speaker: { ...record.speaker },
       cue: {
         id: record.cue?.id || 'none',
@@ -1052,6 +1053,80 @@ function createTrackerVoiceService(options = {}) {
 
   loadPersisted();
 
+  // Fuellsaetze je Stimme (v702, User 10.12.2026): einmal erzeugt, dann auf dem PC gespeichert und bei derselben
+  // Stimme sofort wieder abgespielt. Eigener Ordner, damit die Bereinigung des Sprachspeichers sie nicht loescht.
+  const fillerDirectory = options.fillerDirectory || (storageFile ? storageFile + '.fillers' : '');
+  const FILLER_MAX_FILES = 300;
+  // Laenger wartet niemand auf einen neuen Fuellsatz; er wird dann fuers naechste Mal fertig erzeugt.
+  const fillerFirstWaitMs = Number(options.fillerFirstWaitMs) > 0 ? Number(options.fillerFirstWaitMs) : 4000;
+  const fillerRandom = typeof options.random === 'function' ? options.random : Math.random;
+  async function fillerAudio(request) {
+    const language = request.language === 'en' ? 'en' : 'de';
+    const phrases = paxIntentCore.PAX_LOOKUP_FILLERS[language];
+    const text = paxIntentCore.lookupFiller(language, fillerRandom);
+    const firstModel = provider === 'openai' ? '' : (request.ttsModels.length ? request.ttsModels[0] : boardingVoiceCore.GEMINI_TTS_MODELS[0]);
+    const voice = provider === 'openai' ? String(request.voiceName || request.speaker?.voice || '')
+      : String(boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName, { model: firstModel, language })[0] || '');
+    const keyOf = phrase => crypto.createHash('sha256').update(JSON.stringify([provider, voice, language, phrase, firstModel])).digest('hex');
+    const startedAt = now();
+    const readStored = phrase => {
+      if (!fillerDirectory) return null;
+      try {
+        const key = keyOf(phrase);
+        const meta = JSON.parse(io.readFileSync(path.join(fillerDirectory, key + '.json'), 'utf8'));
+        const audio = io.readFileSync(path.join(fillerDirectory, key + '.audio'));
+        return audio.length ? { text: phrase, audio, contentType: meta.contentType || 'audio/wav', model: meta.model || '', voiceName: meta.voiceName || voice } : null;
+      } catch (_) { return null; }
+    };
+    const synthesize = async phrase => {
+      const fillerRequest = { ...request, text: phrase, ttsHedgeEnabled: false };
+      const result = provider === 'openai'
+        ? await synthesizeOpenAi({ apiKey, request: fillerRequest, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs })
+        : await synthesizeGemini({ apiKey, request: fillerRequest, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs });
+      // Nur in der gewuenschten Stimme speichern: eine Ersatzstimme (Ausfall) klaenge sonst bei jedem Blick fremd.
+      const sameVoice = !voice || String(result.voiceName || '') === voice;
+      if (fillerDirectory && result.audio.length && sameVoice) {
+        try {
+          const key = keyOf(phrase);
+          io.mkdirSync(fillerDirectory, { recursive: true });
+          io.writeFileSync(path.join(fillerDirectory, key + '.audio'), result.audio);
+          io.writeFileSync(path.join(fillerDirectory, key + '.json'), JSON.stringify({ contentType: result.contentType, model: result.model,
+            voiceName: result.voiceName, language, createdAt: now() }));
+          const files = io.readdirSync(fillerDirectory).filter(name => name.endsWith('.json'));
+          if (files.length > FILLER_MAX_FILES) {
+            files.map(name => ({ name, at: io.statSync(path.join(fillerDirectory, name)).mtimeMs })).sort((a, b) => a.at - b.at)
+              .slice(0, files.length - FILLER_MAX_FILES).forEach(({ name }) => {
+                const base = name.slice(0, -5);
+                try { io.unlinkSync(path.join(fillerDirectory, base + '.json')); io.unlinkSync(path.join(fillerDirectory, base + '.audio')); } catch (_) {}
+              });
+          }
+        } catch (error) { log(`VOICE_FILLER_WRITE_ERROR code=${error?.code || error?.message || error}`); }
+      }
+      return { text: phrase, audio: result.audio, contentType: result.contentType, model: result.model, voiceName: result.voiceName };
+    };
+    const chosen = readStored(text);
+    if (chosen) { log(`VOICE_FILLER hit=1 voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt}`); return chosen; }
+    // Ausgeloster Satz fehlt noch: einen schon gespeicherten derselben Stimme nehmen und den neuen still nachholen.
+    const stored = phrases.filter(phrase => phrase !== text).map(readStored).find(Boolean);
+    if (stored) {
+      log(`VOICE_FILLER hit=1 voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} prefetch=1`);
+      synthesize(text).catch(error => log(`VOICE_FILLER_ERROR prefetch=1 code=${error?.code || error?.message || error}`));
+      return stored;
+    }
+    // Erstes Mal fuer diese Stimme: hoechstens kurz warten, sonst ohne Fuellsatz (die Antwort soll nicht warten).
+    const pending = synthesize(text);
+    let timer = null;
+    const result = await Promise.race([pending, new Promise(resolve => { timer = setTimeout(() => resolve(null), fillerFirstWaitMs); timer.unref?.(); })])
+      .finally(() => clearTimeout(timer));
+    if (!result) {
+      pending.catch(error => log(`VOICE_FILLER_ERROR late=1 code=${error?.code || error?.message || error}`));
+      log(`VOICE_FILLER hit=0 voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} late=1`);
+      return null;
+    }
+    log(`VOICE_FILLER hit=0 voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} bytes=${result.audio.length}`);
+    return result;
+  }
+
   async function produce(record, request) {
     try {
       const resolvedText = request.kind === 'poi' && record.textReady
@@ -1065,9 +1140,22 @@ function createTrackerVoiceService(options = {}) {
         record.textModel = resolvedText.textModel;
         record.paxActions = resolvedText.paxActions;
         record.decisionOnly = true;
-        record.synthesizeAudio = request.synthesizeAudio = false;
         log(`VOICE_PAX_DECISION effectId=${record.effectId} actions=${resolvedText.paxActions.join(',')} discardedChars=${resolvedText.discardedText.length}${resolvedText.discardedText ? ` text="${resolvedText.discardedText.replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, 200)}"` : ''}`);
         try { request.onTextReady({ text: '', actions: resolvedText.paxActions.slice() }); } catch (_) {}
+        // Fuellsatz (v702): erst nachdem die Mission die Antwort angestossen hat, damit nichts auf ihn wartet.
+        let filler = null;
+        if (request.synthesizeAudio !== false && canGenerateVoice()) {
+          try { filler = await fillerAudio(request); } catch (error) { log(`VOICE_FILLER_ERROR effectId=${record.effectId} code=${error?.code || error?.message || error}`); }
+        }
+        if (record.cancelled === true) return publicRecord(record);
+        if (filler) {
+          record.text = filler.text; record.audio = filler.audio; record.contentType = filler.contentType;
+          record.model = filler.model; record.voiceName = filler.voiceName; record.filler = true;
+          record.synthesizeAudio = request.synthesizeAudio = true;
+          totalAudioBytes += filler.audio.length;
+        } else {
+          record.synthesizeAudio = request.synthesizeAudio = false;
+        }
         record.status = 'ready';
         record.updatedAt = now();
         persist();

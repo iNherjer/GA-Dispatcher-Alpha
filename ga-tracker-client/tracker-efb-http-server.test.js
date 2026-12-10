@@ -126,6 +126,7 @@ test('loopback EFB server exposes versioned status, flight and mission snapshots
     hello,
     getStatus: () => ({ relayConnected: true, simulatorConnected: true }),
     getSnapshot: () => ({ capturedAt: 2, lat: 48.1, lon: 11.5, alt: 2500, hdg: 90 }),
+    getRadioList: () => ({ schema: 'ga.radio-list.v1', routeKey: '48.1000,11.5000|48.2000,11.6000', enroute: [] }),
     getMapSnapshot: () => ({
       schema: 'ga.map-snapshot.v1',
       version: 1,
@@ -190,6 +191,11 @@ test('loopback EFB server exposes versioned status, flight and mission snapshots
   assert.equal(checklists.message.type, 'checklist.library');
   assert.equal(checklists.message.payload.available, true);
   assert.equal(checklists.message.payload.checklists[0].title, 'Eigene Liste');
+
+  const radioList = JSON.parse((await request(address, '/api/v1/radio-list')).body);
+  assert.equal(radioList.message.type, 'radio.list');
+  assert.equal(radioList.message.payload.available, true);
+  assert.equal(radioList.message.payload.routeKey, '48.1000,11.5000|48.2000,11.6000');
 
   const map = JSON.parse((await request(address, '/api/v1/map')).body);
   assert.equal(map.message.type, 'map.snapshot');

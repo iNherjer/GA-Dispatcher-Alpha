@@ -66,6 +66,9 @@ function available(context={},fd={}) {
  ...(!context.isPoi && (focus || String(context.cargoText||'').trim()) ? ['pax_cargo']:[]),
  ...(context.hasPassenger||focus ? ['pax_weather']:[])];
 }
+function cargoWithoutWeight(value) {
+ return String(value||'').replace(/\s*\(\s*(?:ca\.?\s*)?[\d.,]+\s*(?:lbs?|kg|pfund|pounds?)\s*\)/gi,'').replace(/(?:^|\s)(?:ca\.?\s*)?[\d.,]+\s*(?:lbs?|kg)\b\s*/gi,' ').replace(/\s{2,}/g,' ').trim();
+}
 function render(action,context={},facts={}) {
  if(!available(context,facts.flightData||{}).includes(action)) return null;
  const _missionActionContext=()=>({fd:facts.flightData||{}});
@@ -73,7 +76,8 @@ function render(action,context={},facts={}) {
  const _baseContext=()=>context.baseContext||'';
  const _toneHint=()=>context.toneHint||'';
  const _weatherContext=weatherCore.weatherContext;
- const _activeCargoText=()=>context.cargoText||'';
+ // Ohne Gewicht (Fund 10.12.2026): der Pax soll bei der Ladungsfrage den Zustand nennen, nicht das Gewicht.
+ const _activeCargoText=()=>cargoWithoutWeight(context.cargoText);
  const _isPOIMission=()=>context.isPoi===true;
  const _aptMissingRequiredCargoItems=()=>facts.missingRequired||[];
  const _aptManifestItems=()=>facts.manifestItems||[];
@@ -186,4 +190,4 @@ Reagiere aus Passagier-/Rollenperspektive auf das aktuelle Wetter. Ist es ruhig 
  ({pax_wellbeing:paxAptWellbeingReport,pax_cargo:paxCargoConditionReport,pax_weather:paxWeatherReactionReport})[action]();
  return result;
 }
-module.exports={available,render,weatherReactionLine:_missionWeatherReactionLine,cargoConditionLines:_cargoConditionLines};
+module.exports={available,render,cargoWithoutWeight,weatherReactionLine:_missionWeatherReactionLine,cargoConditionLines:_cargoConditionLines};

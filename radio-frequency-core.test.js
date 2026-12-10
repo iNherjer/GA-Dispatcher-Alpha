@@ -41,6 +41,10 @@ test('radio list for a route: FIS sectors in route order, airports near the rout
   assert.deepEqual(list.dep.freqs.map(f => f.label), ['FREIBURG RADIO', 'ATIS']);
   assert.deepEqual(list.airports.map(a => a.icao), ['EDNEAR']);
   assert.deepEqual(list.navaids.map(n => n.ident), ['SUL']);
+  // Radio-Menue im EFB (v702) braucht Lage und Art, um Plaetze/Funkfeuer wie bisher anzuzeigen.
+  assert.ok(Number.isFinite(list.airports[0].lat) && Number.isFinite(list.navaids[0].lon) && Number.isFinite(list.dep.lat));
+  assert.equal(list.navaids[0].kind, 'NAV');
+  assert.deepEqual(list.enroute.map(row => row.count), [1, 1]);
   assert.deepEqual(list.waypoints.map(wp => wp.frequency && wp.frequency.value), ['118.255', '128.950', '123.000']);
 });
 
