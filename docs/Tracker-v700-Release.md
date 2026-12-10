@@ -67,4 +67,7 @@ und der Pax soll sie nutzen können, ohne dass ein Fenster offen ist. Dazu kommt
 - Passen fünfstellige Höhen in das EFB-Profil und die EFB-NAVCOM?
 
 ## Build
-- Release-Commit folgt, Tag `v700`, Web v2664, EFB-Assets 70001.
+- Release-Commit `af0c698f8`, Tag `v700`, Web v2664 (Aktivierung v2665), EFB-Assets 70001.
+- `VFR-Multitool-Tracker.exe`: 177550571 Bytes,
+  SHA-256 `b7d85b68a27e9283d800396a23d478b1c682c444cfb9e3d1dafb6d0c191499c9`.
+- Öffentlicher Download geprüft (Größe und SHA-256 identisch), danach Alpha-Kanal umgestellt.

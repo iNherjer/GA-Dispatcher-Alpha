@@ -29,7 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
-- Ausgeliefert: Tracker v700 Alpha (10.12.2026), Web v2664.
+- Ausgeliefert: Tracker v700 Alpha (10.12.2026), Web v2665.
 
 ### 2026-12-10 · Funk-Lage und nächste Plätze zentral im Tracker, Reiseflughöhe je Gattung im EFB (Tracker v700 Alpha, Web v2664)
 - Neu `radio-frequency-core.js` (gemeinsamer Kern): Funk-Liste der Route und aktuell zuständige Frequenz.
