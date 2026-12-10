@@ -27,9 +27,11 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-## Lokal vorbereitet für einen freizugebenden Tracker-Release
+## Ausgeliefert
 
-### 2026-12-10 · Pilotengewicht aus dem Pilotenprofil
+- Ausgeliefert: Tracker v703 Alpha (10.12.2026), Web v2673.
+
+### 2026-12-10 · Pilotengewicht aus dem Pilotenprofil (Tracker v703 Alpha, Web v2672)
 
 - **Artefakte** — Web-App und Tracker-EXE einschließlich EFB-Web-Assets.
 - **Änderung** — Optionales Eingabefeld in kg unter „Pilot Identity & Sync“.
@@ -38,19 +40,30 @@ liefert alles Offene mit aus.
   Ein leeres Feld verwendet beim nächsten Flug den vorhandenen Sim-Wert.
 - **Nachweis** — Der isolierte Comanche-Livetest bestätigte 173 → 178 → 173 lb
   auf dem Pilotensitz und die jeweils passende Änderung des Gesamtgewichts um
-  5 lb. Automatisierte Tests prüfen den
-  Standardschreibweg, die Accu-Sim-Charakterzuordnung und das Verhalten bei Abweichungen.
+  5 lb. Automatisierte Tests prüfen den Standardschreibweg, die Accu-Sim-
+  Charakterzuordnung und das Verhalten bei Abweichungen.
 - **Doku beim Release** — Tracker-Release-Notiz ergänzen. Der EFB-Entwicklungsplan
   und der Mission Runtime Authority Contract sind im Kandidaten aktualisiert.
 - **Feldtest** — Übernahme und anschließende Anzeige in einem Standardflugzeug
   und in der Comanche mit der integrierten Version prüfen. Danach einen Flug
   mit leerem Profilfeld und eine weitere Beladung derselben Mission prüfen.
-- **Stand** — Lokaler Kandidat mit Änderungen an `tracker.js`. Die Auslieferung
-  folgt mit der ausdrücklichen Build-/Release-Freigabe nach Abschnitt 2b.
+- **Stand** — Ausgeliefert mit Tracker v703 Alpha (Kandidat `035f31bc6` von Codex, per Fast-Forward übernommen).
 
-## Ausgeliefert
+### 2026-12-10 · Füllsatz schon beim Einsteigen anlegen (Tracker v703 Alpha)
+- User 10.12.2026: Der erste Füllsatz einer Stimme soll nicht erst beim ersten Blick entstehen.
+- Nach der Begrüßung (Sprachausgabe `kind=boarding`) erzeugt der Tracker im Hintergrund einen Füllsatz dieser
+  Stimme, wenn noch keiner auf dem PC gespeichert ist. Er wartet dabei auf nichts und erzeugt nichts doppelt.
+- Log `VOICE_FILLER_PREPARED`; danach meldet schon der erste Blick `VOICE_FILLER hit=1`.
+- Test `the boarding greeting prepares the first filler`.
+- Live-Probe mit Gemini: Füllsatz 2 s nach der Begrüßung fertig, erster Blick fand ihn in 1 ms.
 
-- Ausgeliefert: Tracker v702 Alpha (10.12.2026), Web v2671.
+### 2026-12-10 · Funk-Liste: verspätete Antwort nach dem Löschen der Route verworfen (Tracker v703 Alpha)
+- Fund aus einer anderen Sitzung (Testdaten, seit v700): Wurde die Route gelöscht oder geändert, während ihre
+  Funkdaten noch luden, übernahm die verspätete Antwort die alte Liste kurz wieder (z. B. alte Startfrequenz EDTF).
+  Der Fehler blieb bis zum nächsten Abgleich sichtbar, also in EFB-Menü, Infofenster und Pax-Blick `check_radio`.
+- `tracker-radio-service.js` merkt sich die gewünschte Route und verwirft Antworten für eine andere
+  (`RADIO_LIST … status=dropped reason=route_changed`).
+- Test schlägt ohne den Fix fehl, mit ihm grün.
 
 ### 2026-12-10 · Befunde Testlauf v700: Radio-Menü aus dem Tracker, Notizen nur bei Bedarf, erster Wegpunkt am Boden, Crew-Status beim Flugzeugwechsel (Tracker v702 Alpha)
 - Log 10.12.2026 (v700, nur am Boden): Die Funk-Liste des Trackers war 6 s nach dem Start fertig. Das Radio-Menü im

@@ -1060,7 +1060,7 @@ function createTrackerVoiceService(options = {}) {
   // Laenger wartet niemand auf einen neuen Fuellsatz; er wird dann fuers naechste Mal fertig erzeugt.
   const fillerFirstWaitMs = Number(options.fillerFirstWaitMs) > 0 ? Number(options.fillerFirstWaitMs) : 4000;
   const fillerRandom = typeof options.random === 'function' ? options.random : Math.random;
-  async function fillerAudio(request) {
+  function fillerTools(request) {
     const language = request.language === 'en' ? 'en' : 'de';
     const phrases = paxIntentCore.PAX_LOOKUP_FILLERS[language];
     const text = paxIntentCore.lookupFiller(language, fillerRandom);
@@ -1104,6 +1104,27 @@ function createTrackerVoiceService(options = {}) {
       }
       return { text: phrase, audio: result.audio, contentType: result.contentType, model: result.model, voiceName: result.voiceName };
     };
+    return { language, phrases, text, voice, startedAt, readStored, synthesize };
+  }
+  // Beim Einsteigen (User 10.12.2026): Hat die Stimme noch keinen gespeicherten Fuellsatz, entsteht einer im
+  // Hintergrund, damit schon der erste Blick ohne Wartezeit klingt.
+  const fillerPreparing = new Set();
+  function prepareFiller(request) {
+    if (!fillerDirectory || request.synthesizeAudio === false || !canGenerateVoice()) return;
+    let tools;
+    try { tools = fillerTools(request); } catch (_) { return; }
+    const { language, phrases, text, voice, readStored, synthesize } = tools;
+    const id = `${voice}|${language}`;
+    if (fillerPreparing.has(id) || phrases.some(phrase => readStored(phrase))) return;
+    fillerPreparing.add(id);
+    const startedAt = now();
+    synthesize(text)
+      .then(result => log(`VOICE_FILLER_PREPARED voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} bytes=${result.audio.length}`))
+      .catch(error => log(`VOICE_FILLER_ERROR prepare=1 code=${error?.code || error?.message || error}`))
+      .finally(() => fillerPreparing.delete(id));
+  }
+  async function fillerAudio(request) {
+    const { language, phrases, text, voice, startedAt, readStored, synthesize } = fillerTools(request);
     const chosen = readStored(text);
     if (chosen) { log(`VOICE_FILLER hit=1 voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt}`); return chosen; }
     // Ausgeloster Satz fehlt noch: einen schon gespeicherten derselben Stimme nehmen und den neuen still nachholen.
@@ -1216,6 +1237,7 @@ function createTrackerVoiceService(options = {}) {
       record.updatedAt = now();
       totalAudioBytes += result.audio.length;
       log(`VOICE_TTS_READY effectId=${record.effectId} provider=${provider} model=${result.model} voice=${String(result.voiceName || '?').slice(0, 40)} age=${record.speaker?.age || '-'} kind=${record.kind || '?'} bytes=${result.audio.length}${result.audioParts ? ` parts=${result.audioParts}` : ''}${result.finishReason ? ` finish=${result.finishReason}` : ''}`);
+      if (record.kind === 'boarding') prepareFiller(request);
       evict();
       persist();
       return publicRecord(record);

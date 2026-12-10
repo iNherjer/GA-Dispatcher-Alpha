@@ -62,3 +62,23 @@ test('radio service: answers that arrive after a reset are dropped', async () =>
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(service.snapshot(), null);
 });
+
+test('a late route answer after the route was deleted or changed is dropped (finding 10.12.2026)', async () => {
+  const logs = []; const pending = [];
+  const data = {
+    aviation: { getPopupSnapshot: request => request.radiusNm === 30 ? new Promise(resolve => pending.push(() => resolve({ airspaces: [fis],
+      airports: [{ icaoCode: 'EDTF', name: 'Freiburg', type: 2, geometry: { coordinates: [7.83, 48.02] }, frequencies: [{ name: 'FREIBURG RADIO', value: '118.255' }] }], navaids: [] })))
+      : Promise.resolve({ airspaces: [], airports: [], navaids: [] }) },
+    airspaces: async () => [fis]
+  };
+  let route = { route: { waypoints: [{ lat: 48.02, lon: 7.83, name: 'EDTF' }, { lat: 48.3, lon: 8.6, name: 'Titisee' }] }, context: { departureIcao: 'EDTF' } };
+  const service = createTrackerRadioService({ data, getRoute: () => route, log: line => logs.push(line), now: () => 1000000 });
+  service.observe({ lat: 48.1, lon: 8.0, alt: 3500, agl: 2500 });
+  assert.equal(pending.length, 1);
+  route = null; // Route geloescht, Antwort steht noch aus
+  service.observe({ lat: 48.1, lon: 8.0, alt: 3500, agl: 2500 });
+  pending.shift()();
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(service.routeList(), null, 'the deleted route does not come back');
+  assert.ok(logs.some(line => /RADIO_LIST source=tracker status=dropped reason=route_changed/.test(line)), logs.join('\n'));
+});

@@ -18,7 +18,7 @@ function createTrackerRadioService(options = {}) {
   const getRoute = typeof options.getRoute === 'function' ? options.getRoute : () => null;
   const log = typeof options.log === 'function' ? options.log : () => {};
   const now = typeof options.now === 'function' ? options.now : Date.now;
-  const state = { routeKey: '', list: null, routePending: null, routeFailedAt: 0, routeFailedKey: '',
+  const state = { routeKey: '', wantedKey: '', list: null, routePending: null, routeFailedAt: 0, routeFailedKey: '',
     spaces: [], spacesAt: 0, spacesPoint: null, spacesPending: null,
     current: null, currentAt: 0, currentLogKey: '',
     nearest: [], nearestAt: 0, nearestPoint: null, nearestPending: null, nearestLogKey: '' };
@@ -49,6 +49,9 @@ function createTrackerRadioService(options = {}) {
     try { projected = getRoute(); } catch (_) {}
     const points = Array.isArray(projected?.route?.waypoints) ? projected.route.waypoints : [];
     const key = points.length >= 2 ? routeKeyOf(points) : '';
+    // Gewuenschte Route merken: eine Antwort fuer eine inzwischen geloeschte oder geaenderte Route wird verworfen
+    // (Fund 10.12.2026: sonst tauchte die alte Liste nach dem Loeschen kurz wieder auf).
+    state.wantedKey = key;
     if (!key) { if (state.routeKey) { state.routeKey = ''; state.list = null; } return; }
     if (key === state.routeKey || state.routePending) return;
     if (key === state.routeFailedKey && now() - state.routeFailedAt < ROUTE_RETRY_MS) return;
@@ -57,6 +60,7 @@ function createTrackerRadioService(options = {}) {
     const gen = generation;
     state.routePending = loadRouteAviation(points).then(aviation => {
       if (gen !== generation) return;
+      if (state.wantedKey !== key) { log(`RADIO_LIST source=tracker status=dropped reason=route_changed ms=${now() - startedAt}`); return; }
       const list = radioCore.buildRadioList({ route: points, aviation, depIcao: context.departureIcao, destIcao: context.destinationIcao, now: now() });
       state.routeKey = key; state.list = list; state.routeFailedKey = '';
       log(`RADIO_LIST source=tracker points=${points.length} enroute=${list.enroute.length} airports=${list.airports.length} navaids=${list.navaids.length} wpFreqs=${list.waypoints.filter(w => w.frequency).length} ms=${now() - startedAt}`);

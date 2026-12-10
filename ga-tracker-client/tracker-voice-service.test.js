@@ -1144,3 +1144,32 @@ test('lookup filler (v702): a slow first TTS never holds the answer; it is store
   assert.ok(logs.some(line => /VOICE_FILLER hit=1 /.test(line)), 'stored in the background for the next time');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('lookup filler (v702): the boarding greeting prepares the first filler of that voice in the background', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-prep-'));
+  const logs = [], tts = [];
+  const service = createTrackerVoiceService({
+    provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0,
+    storageFile: path.join(dir, 'voice-cache.json'),
+    fetchRemote: async (url, options) => {
+      if (/tts/.test(url)) { tts.push(JSON.stringify(JSON.parse(options.body).contents)); return geminiAudioResponse(); }
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '[AKTION: check_radio]' }] } }] }) };
+    }
+  });
+  service.request({ effectId: 'run-1:board', kind: 'boarding', language: 'de', text: 'Hallo, ich bin Mara.', speaker: { gender: 'female' } });
+  await service.wait('run-1:board');
+  for (let i = 0; i < 20 && !logs.some(line => /VOICE_FILLER_PREPARED/.test(line)); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(logs.some(line => /VOICE_FILLER_PREPARED .*lang=de/.test(line)), logs.join('\n'));
+  assert.equal(tts.length, 2, 'greeting plus one filler');
+  // Zweite Begruessung derselben Stimme: nichts Neues.
+  service.request({ effectId: 'run-2:board', kind: 'boarding', language: 'de', text: 'Hallo nochmal.', speaker: { gender: 'female' } });
+  await service.wait('run-2:board');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(tts.length, 3, 'only the greeting');
+  service.request({ effectId: 'run-2:look', kind: 'direct', paxMenuRequest: true, paxActions: ['check_radio'], language: 'de',
+    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });
+  const look = await service.wait('run-2:look');
+  assert.equal(look.filler, true);
+  assert.equal(tts.length, 3, 'the first look already finds its filler on the PC');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
