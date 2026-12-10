@@ -28,4 +28,7 @@ Die EFB-Asset-Revision ist 70401, der Web-Cache v2674.
 
 ## Veröffentlichung
 
-- Alpha-Kanal: folgt nach der Download-Prüfung.
+- Alpha-Kanal aktiv, Web-Cache v2675.
+- Öffentlicher Windows-Download bytegenau mit dem Build abgeglichen. Größe 177.593.397 Byte.
+- SHA-256 `86de65846b2ca9aebdee0fafeee0dc61c0966604d9318a5c3fde2855cca569a7`.
+- [GitHub-Release v704](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v704)
