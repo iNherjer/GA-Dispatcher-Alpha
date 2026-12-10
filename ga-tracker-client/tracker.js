@@ -203,8 +203,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v697';
-const TRACKER_VERSION_CODE = 697;
+const TRACKER_VERSION = 'v698';
+const TRACKER_VERSION_CODE = 698;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -568,9 +568,16 @@ function readActiveRunView(manager, options = {}) {
   return typeof manager.getActiveRunView === 'function' ? manager.getActiveRunView(options) : manager.getActiveRun?.(options) ?? null;
 }
 
+// Aufgebaute Szenenobjekte (Weltposition beim Aufbau) fuer die Abholpunkt-Diagnose GROUND_PICKUP;
+// gesetzt vom Szenen-Controller, gelesen vom Missionsablauf (tracker-ground-spot.js).
+let missionSceneObjectsProvider = null;
+
 function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg = null, getGroundTrafficSnapshot = null, missionAuthority = null, missionShadow = null, onExecutionAck = null, onPayloadSnapshot = null, missionTransfer = null) {
   const missions = new Map();
   const scenes = new Map();
+  missionSceneObjectsProvider = () => [...scenes.values()].flatMap(scene => (Array.isArray(scene.objects) ? scene.objects : [])
+    .map(object => ({ kind: object.kind, role: object.role, lat: object.lat, lon: object.lon,
+      sceneKind: scene.command?.targetSceneKind || '' })));
   let lastAuthorityMapProjectionSignature = '';
   let sceneOperationQueue = Promise.resolve();
   const sceneObjectOperationStates = new Map();
@@ -2360,6 +2367,7 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
         cargoItemId: item?.cargoItemId || item?.itemId || '',
         cargoSceneKind: item?.cargoSceneKind || item?.sceneKind || item?.kind || '',
         departWithPickupVehicle: item?.departWithPickupVehicle === true,
+        role: String(item?.role || '').slice(0, 40),
         objectKey: String(item?.objectKey || command?.objectKey || '').trim(),
         objectRevision: Math.max(0, Math.round(toFiniteNumber(item?.objectRevision ?? command?.objectRevision, 0) || 0)),
         northM: Math.round(rel.northM * 10) / 10,
@@ -5149,6 +5157,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     prepareFarewellVoice: request => prepareFarewellAndRecap(request),
     playComplianceVoice: request => missionComplianceVoice.dispatch(request),
     recordAuthoritySanction: complianceSanctions.record,
+    getSceneObjects: () => (missionSceneObjectsProvider ? missionSceneObjectsProvider() : []),
     onAuthorityChanged: (reason, snapshot) => broadcastMissionAuthorityUpdate(
       `execution:${reason}`, {}, { ok: true, status: snapshot?.state?.phase || 'updated' }),
     log: debugLog
@@ -5285,6 +5294,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     syncInitialPayload: true,
     requireCockpitReady: true, independentStartReadiness: true,
     surroundings: require('./tracker-surroundings.js').createSurroundings({ log: debugLog }),
+    getSceneObjects: () => (missionSceneObjectsProvider ? missionSceneObjectsProvider() : []),
+    paxNotesDirectory: path.join(TRACKER_DATA_DIR, 'pax-notes'),
     getAudioSettings: () => trackerAudioControl?.snapshot().settings || null,
     authorityManager: missionAuthorityManager,
     enabled: TRACKER_APT_EXECUTION_ENABLED,

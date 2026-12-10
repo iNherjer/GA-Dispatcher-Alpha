@@ -27,6 +27,7 @@ const LOOKUP_WAIT_MS = 2500;
 const MAX_TILES = 220;
 
 const ROAD_CLASSES = new Set(['motorway', 'trunk', 'primary']);
+const GROUND_CLASSES = new Set(['runway', 'taxiway', 'apron']);
 const PLACE_CLASSES = new Set(['city', 'town', 'village']);
 
 function finite(value) { const number = Number(value); return value != null && value !== '' && Number.isFinite(number) ? number : null; }
@@ -139,9 +140,14 @@ function createSurroundings(options = {}) {
         if (response?.status === 204 || response?.status === 404) return { status: 'ok', elements: [] };
         if (!response?.ok) return { status: 'failed', elements: [] };
         const bytes = new Uint8Array(await response.arrayBuffer());
-        const layers = entry.z >= NEAR_ZOOM ? NEAR_LAYERS : FAR_LAYERS;
-        const elements = decodeTile(bytes, entry.z, entry.x, entry.y, layers).map(toElement).filter(Boolean);
-        return { status: 'ok', elements, bytes: bytes.length };
+        const near = entry.z >= NEAR_ZOOM;
+        const decoded = decodeTile(bytes, entry.z, entry.x, entry.y, near ? NEAR_LAYERS.concat('aeroway') : FAR_LAYERS);
+        const elements = decoded.filter(feature => feature.layer !== 'aeroway').map(toElement).filter(Boolean);
+        // Rollfeld (Piste, Rollweg, Vorfeld) mit Geometrie fuer die Platz-Orientierung (tracker-ground-spot.js).
+        const ground = near ? decoded.filter(feature => feature.layer === 'aeroway' && GROUND_CLASSES.has(feature.props?.class))
+          .map(feature => ({ cls: feature.props.class, ref: String(feature.props.ref || ''), type: feature.type,
+            parts: feature.parts, outer: feature.outer })) : [];
+        return { status: 'ok', elements, ground, bytes: bytes.length };
       } catch (_) {
         return { status: 'failed', elements: [] };
       } finally { if (timer) clearTimeout(timer); }
@@ -153,9 +159,9 @@ function createSurroundings(options = {}) {
       const key = `${z}/${x}/${y}`;
       const existing = tiles.get(key);
       if (existing && (existing.status !== 'failed' || now() - existing.at < FAILED_RETRY_MS)) return existing;
-      const entry = { key, z, x, y, status: 'loading', elements: [], at: now() };
+      const entry = { key, z, x, y, status: 'loading', elements: [], ground: [], at: now() };
       entry.promise = fetchTile(entry).then(result => {
-        entry.status = result.status; entry.elements = result.elements; entry.at = now();
+        entry.status = result.status; entry.elements = result.elements; entry.ground = result.ground || []; entry.at = now();
         return entry;
       });
       tiles.set(key, entry);
@@ -220,13 +226,29 @@ function createSurroundings(options = {}) {
     return { status, features: landscapeCore.evaluate({ elements }, { lat, lon, hdg: finite(position.hdg) }, request) };
   }
 
+  // Rollfeld-Objekte der fertig geladenen Nahkacheln um die Position (ohne Abruf; den macht update()).
+  // status: 'ok' | 'loading' (Kachel unter dem Flugzeug noch nicht da) | 'none' (keine Nahkachel)
+  function groundFeatures(position = {}, radiusM = 2500) {
+    const lat = finite(position.lat), lon = finite(position.lon);
+    if (lat == null || lon == null) return { status: 'none', features: [] };
+    const own = tileFor(lat, lon, NEAR_ZOOM), ownEntry = tiles.get(`${NEAR_ZOOM}/${own.x}/${own.y}`);
+    const features = [];
+    for (const entry of tiles.values()) {
+      if (entry.z !== NEAR_ZOOM || entry.status !== 'ok' || !entry.ground?.length) continue;
+      const center = tileCenter(entry);
+      if (distanceM(lat, lon, center.lat, center.lon) <= radiusM + 2500) features.push(...entry.ground);
+    }
+    const status = ownEntry?.status === 'ok' ? 'ok' : ownEntry?.status === 'loading' ? 'loading' : ownEntry ? 'failed' : 'none';
+    return { status, features };
+  }
+
   function publicState() {
     let loading = 0, failed = 0;
     for (const entry of tiles.values()) { if (entry.status === 'loading') loading++; else if (entry.status === 'failed') failed++; }
     return { tiles: tiles.size, loading, failed, objects: objectCount() };
   }
 
-  return { update, lookup, publicState };
+  return { update, lookup, groundFeatures, publicState };
 }
 
 module.exports = { createSurroundings, toElement, tilesAround, NEAR_ZOOM, FAR_ZOOM };

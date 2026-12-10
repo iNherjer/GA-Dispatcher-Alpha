@@ -61,6 +61,9 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     log,
     ...(typeof options.landscapeLookup === 'function' ? { landscapeLookup: options.landscapeLookup } : {}),
     ...(options.surroundings ? { surroundings: options.surroundings } : {}),
+    ...(typeof options.getSceneObjects === 'function' ? { getSceneObjects: options.getSceneObjects } : {}),
+    ...(typeof options.paxNotesDirectory === 'string' ? { paxNotesDirectory: options.paxNotesDirectory } : {}),
+    ...(options.paxNotes ? { paxNotes: options.paxNotes } : {}),
     // Such-Aktion (v688): zweite Antwort sofort abarbeiten, nicht erst beim naechsten Telemetrie-Takt.
     onPaxSpeechQueued: () => { if (effectRunner) effectRunner.drain().catch(error => log(`MISSION_PAX_LOOK_ERROR error=${error?.message || error}`)); },
     now: options.now,
@@ -1243,6 +1246,8 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       motionBuffer.observe(sample, authorityManager.getActiveRun()?.runId);
     },
     observeTelemetry: sample => {
+      // Pax-Notizen nach dem Missionsende loeschen (vor allen Abbruechen ohne aktiven Lauf).
+      try { adapter.clearPaxNotesAfterMission?.(); } catch (_) {}
       if (options.independentStartReadiness !== true) observeStartReadiness(sample);
       // A simulator interruption pauses all mission logic, scoring and voice.
       if (authorityManager.getActiveRun()?.executionAuthority === 'tracker' && interruption.observe(sample)) {

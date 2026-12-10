@@ -396,7 +396,7 @@
         return (Array.isArray(rows) ? rows : []).filter(function (row) { return row && typeof row === 'object' && row.answer; })
             .slice(-24).map(function (row) {
                 var actions = (Array.isArray(row.actions) ? row.actions : []).map(function (id) { return text(id, 40); })
-                    .filter(function (id) { return /^[a-z_]+$/.test(id); }).slice(0, 4);
+                    .filter(function (id) { return /^[a-z_]+$/.test(id); }).slice(0, 6);
                 var normalized = { effectId: text(row.effectId, 220), question: text(row.question, 240), answer: text(row.answer, 600),
                     at: Math.max(0, integer(row.at, 0)) };
                 // Intercom Variante B: Aktionen, die die KI aus der freien Frage gewaehlt hat (z. B. watch_airspace).

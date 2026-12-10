@@ -31,6 +31,13 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-10 · Pax merkt sich Dinge auf Zuruf, Blick aufs Ladungsmanifest, Rollfeld-Diagnose GROUND_SPOT/GROUND_PICKUP – Tracker v698 Alpha
+- `tracker-pax-notes-store.js` (neu), `tracker-ground-spot.js` (neu), `tracker-surroundings.js` (aeroway),
+  `tracker-mission-execution-adapter.js`, `-runtime.js`, `-worker.js`, `-process.js`, `tracker.js`, `tracker-voice-service.js`;
+  `mission-pax-intent-core.js` (Aktionen remember/check_manifest), `mission-pax-data-pools-core.js` (manifestPool),
+  `mission-execution-core.js` (Aktionsgrenze 6). Doku `docs/Tracker-v698-Release.md`.
+- Ausgeliefert: Tracker v698 Alpha (10.12.2026), Web v2658.
+
 ### 2026-12-10 · Pax-Wetterwissen: Schnee/Eis/nass unter dem Flugzeug (nur auf Nachfrage), Gemini-Stimmenbibliothek mit Alter, EFB merkt sich Wetter-/Höhenband-Auswahl – Tracker v697 Alpha
 - `tracker-pax-weather-facts.js` (neu), `tracker-weather-extra-telemetry.js` (ids 236–239), `tracker-weather-diagnostics.js`,
   `tracker.js`; Wetter-Knopf/Intercom über `mission-farewell-voice-core.js`, `mission-pax-query-core.js`, `mission-pax-intent-core.js`.

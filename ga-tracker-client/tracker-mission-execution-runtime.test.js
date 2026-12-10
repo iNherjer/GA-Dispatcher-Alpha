@@ -1672,7 +1672,7 @@ test('intercom Variante B: free question gets data pools and the pax glance, the
   assert.equal(result.ok, true, JSON.stringify(result));
   await new Promise(resolve => setImmediate(resolve));
   const cue = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
-  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside']);
+  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside', 'remember', 'check_manifest']);
   assert.ok(cue.payload.prompt, 'prompt built');
   {
     assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden bisher/);
@@ -2456,4 +2456,83 @@ test('a rejected AIRBORNE decision is named in the log instead of staying silent
   const mismatch = logs.filter(line => line.startsWith('MISSION_AIRBORNE_MISMATCH'));
   assert.equal(mismatch.length, 1, logs.join('\n'));
   assert.match(mismatch[0], /phase=active .*flagOnGround=1 .*lastReject=mission_execution_transition_blocked .*unseenMs=30000/);
+});
+
+test('intercom: pax remembers notes with context and reads the cargo manifest on request (v698)', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [
+    { id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 },
+    { id: 'protocols', label: 'Messprotokolle', status: 'pending', required: false, weightLbs: 4 },
+    { id: 'extinguisher', label: 'Feuerloescher', status: 'loaded', persistentEquipment: true, weightLbs: 5 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {},
+    taskDomain: 'charter', baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [];
+  let runtime;
+  const options = { authorityManager: manager, enabled: true, log: line => logs.push(line), playBoardingVoice: request => {
+    const payload = request.effect.payload;
+    const free = payload.action === 'pax_free_question';
+    const remember = free && /Merk dir/.test(payload.question || '') && (payload.paxActions || []).includes('remember');
+    const manifest = free && /Messprotokolle/.test(payload.question || '') && (payload.paxActions || []).includes('check_manifest');
+    if (manifest) runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: ['check_manifest'] });
+    return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
+      text: manifest ? '' : remember ? 'Freiburg, 118,255, notiert.' : 'Gern.', status: 'ok', playback: manifest ? 'skipped' : 'completed',
+      ...(remember ? { paxActions: ['remember'] } : manifest ? { paxActions: ['check_manifest'] } : {}) } };
+  } };
+  runtime = createTrackerMissionExecutionRuntime(options);
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision,
+      commandId: `notes-${++seq}`, intent })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  const tick = offset => runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, onGround: false, gsKts: 70, aglFt: 700, gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 0 });
+  tick(100000);
+  const ask = async (commandId, text) => {
+    const run = manager.getActiveRun();
+    const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId, intent: 'pax_free_question', payload: { text } });
+    await new Promise(resolve => setImmediate(resolve));
+    await runtime.flush?.();
+    return result;
+  };
+  const lastFree = () => manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
+  assert.equal((await ask('note-1', 'Merk dir bitte die Frequenz von Freiburg: 118.255')).ok, true);
+  assert.deepEqual(lastFree().payload.paxActions.filter(id => ['remember', 'check_manifest'].includes(id)), ['remember', 'check_manifest']);
+  tick(101000); await new Promise(resolve => setImmediate(resolve));
+  assert.ok(logs.some(line => /^PAX_NOTES add ok=1 count=1$/.test(line)), logs.filter(l => /PAX_NOTES/.test(l)).join('|'));
+  assert.ok(!logs.some(line => /PAX_NOTES/.test(line) && /118/.test(line)), 'note content never in the log');
+  assert.equal((await ask('note-2', 'Was war nochmal die Frequenz von Freiburg?')).ok, true);
+  assert.match(lastFree().payload.prompt, /DEINE NOTIZEN[^\n]*\n- Er: „Merk dir bitte die Frequenz von Freiburg: 118\.255“ \/ du: „Freiburg, 118,255, notiert\.“/);
+  // Blick aufs Manifest: stumme Entscheidung, danach Antwort mit der ganzen Liste samt Bordausruestung.
+  assert.equal((await ask('manifest-1', 'Haben wir die Messprotokolle dabei?')).ok, true);
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  const answer = lastFree();
+  assert.match(answer.payload.prompt, /LADUNGSMANIFEST \(du hast eben draufgeschaut\):\nLadungsmanifest \(2 Eintraege\): Messprotokolle, optional, nicht geladen, 2 kg; Feuerloescher, Bordausruestung, geladen, unversehrt, 2 kg\./);
+  assert.match(answer.payload.prompt, /Du hast eben aufs Ladungsmanifest geschaut/);
+  assert.equal(answer.payload.paxActions, undefined, 'the follow-up offers no further actions');
+  assert.ok(logs.some(line => /^PAX_MANIFEST items=2 ok=1$/.test(line)));
+});
+
+test('pax notes are deleted once the mission run ends, not at tracker start', async t => {
+  const manager = committedManager(t);
+  const cleared = [];
+  const paxNotes = { list: () => [], add: () => ({ ok: true, count: 1 }), clear: () => cleared.push(1) };
+  let active = false;
+  const authority = new Proxy(manager, { get: (target, key) => key === 'getExecutionSnapshot'
+    ? () => (active ? target.getExecutionSnapshot() : null) : (typeof target[key] === 'function' ? target[key].bind(target) : target[key]) });
+  const runtime = createTrackerMissionExecutionRuntime({ enabled: true, authorityManager: authority, paxNotes });
+  const tick = () => runtime.observeTelemetry({ observedAt: Date.now(), lat: 48, lon: 8, onGround: true });
+  tick();
+  assert.equal(cleared.length, 0, 'no run seen yet (tracker start): keep the file');
+  active = true; tick(); tick();
+  assert.equal(cleared.length, 0);
+  active = false; tick(); tick();
+  assert.equal(cleared.length, 1, 'cleared once after the run ended');
 });

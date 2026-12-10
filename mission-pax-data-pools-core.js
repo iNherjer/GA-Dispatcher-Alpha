@@ -31,6 +31,27 @@ function cargoPool(context = {}, manifestItems = [], missingRequired = [], comfo
     + `${missing.length ? ` Nicht an Bord, obwohl Pflicht: ${missing.join(', ')}.` : ''} Cargo-Risiko bisher ${summary.cargoRiskEvents ?? 0}.`;
 }
 
+// Blick aufs Ladungsmanifest (User 10.12.2026, Aktion check_manifest): die ganze Liste wie auf dem Blatt,
+// auch Bordausruestung (Feuerloescher, Bordbuch, Chocks), je mit Pflicht/optional, Ladezustand, Zustand, Gewicht.
+const LOAD_STATE = Object.freeze({ loaded: 'geladen', unloaded: 'ausgeladen', dropped: 'abgeworfen', lost: 'verloren' });
+function manifestPool(manifestItems = []) {
+  const items = (Array.isArray(manifestItems) ? manifestItems : [])
+    .filter(item => item && String(item.itemType || '').toLowerCase() !== 'passenger').slice(0, 24);
+  if (!items.length) return 'Ladungsmanifest: keine Ladung und keine Ausruestung eingetragen.';
+  const lines = items.map(item => {
+    const status = String(item.status || '').toLowerCase();
+    const kind = item.persistentEquipment === true ? 'Bordausruestung' : item.required === true ? 'Pflicht' : 'optional';
+    const kg = Number(item.weightLbs) > 0 ? `${Math.max(1, Math.round(Number(item.weightLbs) * 0.4536))} kg` : '';
+    const health = Number(item.healthPct ?? 100);
+    const condition = ['dropped', 'lost'].includes(status) ? '' : status === 'loaded' || status === 'unloaded'
+      ? (!Number.isFinite(health) || health >= 95 ? 'unversehrt' : health >= 75 ? 'leichte Gebrauchsspuren' : health > 35 ? 'sichtbar beschaedigt' : 'schwer beschaedigt')
+      : '';
+    return [text(item.storyName || item.label || item.id || 'Gegenstand', 80), kind, LOAD_STATE[status] || 'nicht geladen', condition, kg]
+      .filter(Boolean).join(', ');
+  });
+  return `Ladungsmanifest (${items.length} Eintraege): ${lines.join('; ')}.`;
+}
+
 // Wind, Sicht und Temperatur stehen schon in der LAGE der freien Frage; hier nur, was spuerbar ist.
 function weatherPool(weatherLine = '') {
   return weatherLine ? `Wetter spuerbar: ${weatherLine}. Keine Schuld beim Piloten fuer Wetter.` : '';
@@ -65,4 +86,4 @@ function build(input = {}) {
   return pools;
 }
 
-module.exports = { build, wellbeingPool, cargoPool, weatherPool, trafficPool };
+module.exports = { build, wellbeingPool, cargoPool, manifestPool, weatherPool, trafficPool };

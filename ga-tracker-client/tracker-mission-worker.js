@@ -74,6 +74,7 @@ function runMissionWorker() {
     setImmediate(() => { if (publishScheduled) publish(); });
   };
   const invokeParent = (name, ...args) => { publish(); return ipc.request('callback', name, args); };
+  let sceneObjects = [], sceneObjectsAt = 0;
   const handlers = {
     initialize(options) {
       if (authority) throw Error('mission_process_already_initialized');
@@ -94,7 +95,18 @@ function runMissionWorker() {
         getPilotId: () => options.pilotId, getAudioSettings: () => audioSettings,
         // Umgebungsspeicher fuer Landschaftsfragen (OpenFreeMap-Kacheln statt Overpass, v688).
         surroundings: require('./tracker-surroundings.js').createSurroundings({ log }),
+        // Szenenobjekte leben im Hauptprozess: hoechstens alle 5 s nachfragen, dazwischen den letzten Stand liefern.
+        getSceneObjects: () => {
+          const at = Date.now();
+          if (at - sceneObjectsAt > 5000) {
+            sceneObjectsAt = at;
+            ipc.request('callback', 'getSceneObjects', []).then(list => { sceneObjects = Array.isArray(list) ? list : []; }, () => {});
+          }
+          return sceneObjects;
+        },
         flightLog,
+        // Pax-Notizen (v698) neben den Flugbuch-Dateien, lokal im Tracker-Datenordner.
+        ...(options.flightLogDirectory ? { paxNotesDirectory: require('path').join(require('path').dirname(options.flightLogDirectory), 'pax-notes') } : {}),
         playBoardingVoice: request => invokeParent('playBoardingVoice', request),
         prepareBoardingVoice: request => invokeParent('prepareBoardingVoice', request),
         playFarewellVoice: request => invokeParent('playFarewellVoice', request),

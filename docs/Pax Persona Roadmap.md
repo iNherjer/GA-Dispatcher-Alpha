@@ -95,6 +95,14 @@ Ergebnis: Liste mit Vorschlag je Stelle → User-Freigabe (zentrale Datenverarbe
 
 ## Zusatz – Pax weiß, welches Gepäck geladen ist (für den späteren Einbau, User 08.12.2026)
 
+- **Feldbefund 10.12.2026:** Optionale „Messprotokolle“ waren geladen, der Pax kannte sie trotzdem nicht und verwies
+  auf eine digitale Dokumentation. Die Pflichtladung samt Gewicht kannte er. Die Ursache ist ohne Log noch offen. Im
+  Code stehen geladene optionale Stücke im Ladungspaket, Bordausrüstung (`persistentEquipment`: Feuerlöscher,
+  Bordbuch, Chocks) bewusst nicht, und Gewichte gibt es nur im `cargoText`.
+- **Wunsch des Users 10.12.2026:** Der Pax darf bei Bedarf einen Blick auf das Ladungsmanifest werfen und vorlesen,
+  was auf der Liste steht. Dazu gehört auch die Bordausrüstung, je Stück mit Pflicht/optional, Ladezustand,
+  Zustand und Gewicht.
+
 - Der Pax soll wissen, welche Gepäck-/Ladungsstücke geladen sind und welche nicht (z. B. „Hast du meinen Rucksack?“).
 - Heute: Die Zusatzdaten der freien Frage (`cargoPool` in `mission-pax-data-pools-core.js`) nennen schon den
   Zustand je Gegenstand und fehlende Pflichtstücke (`missingRequired`: Status nicht loaded/unloaded/dropped),
@@ -214,9 +222,61 @@ Ergebnis: Liste mit Vorschlag je Stelle → User-Freigabe (zentrale Datenverarbe
   Dieser eine Satz kommt dann mit einer der alten fünf Stimmen.
 
 
+## Platz-Orientierung am Boden: Standort und Abholpunkt (Plan 10.12.2026, Stufe 1 Diagnose)
+
+Ziel (User 10.12.2026):
+- Der Pax weiß am Boden, wo wir sind: „rollt mit 15 kn auf Rollweg A“, „steht auf dem Vorfeld“, „steht auf
+  Piste 25“. Das kommt dynamisch in den Lagesatz „Jetzt“.
+- Der Pax weiß, wo der Abholpunkt liegt, und kann die Richtung beschreiben, wenn der Pilot fragt: etwa
+  „links vorne, am Vorfeld, gut 300 m“. Es gibt keinen festen Satz im Prompt.
+- Ausdrücklich keine Wegfindung über die Rollwege. Das ist Sache der Rollkontrolle und würde Widersprüche erzeugen.
+
+Datenlage, Kachelprobe an 22 Plätzen weltweit am 10.12.2026 (OpenFreeMap z14, Ebene `aeroway`):
+- **Pisten:** meist eine Mittellinie mit `ref` („07/25“), selten eine Fläche. Die Breite ist unbekannt.
+- **Rollwege:** Linien. Mit `ref` benannt sind 35–100 % der Länge (große Plätze 85–90 %, kleine oft 35–50 %).
+  Grasplätze (EDPJ, EDTQ) haben kaum Rollwege.
+- **Kreuzungen:** An 4–36 % der Rollweg-Punkte liegt ein anderer benannter Rollweg näher als 20 m.
+- **Vorfelder:** Flächen, selten mit Namen.
+- **Gebäude:** ohne Art. Hangars sind nicht erkennbar.
+- **Abdeckung:** weltweit gut (USA, Kanada, Alaska, Australien, Neuseeland, Südafrika, Brasilien, Thailand,
+  Frankreich, Japan).
+- Offen ist, wie weit die Sim-Szenerie von den OSM-Daten abweicht. Das klärt nur der Flug.
+
+Abholpunkte:
+- Am Start sind sie nur relativ zum Flugzeug geplant. Eine Weltposition gibt es erst beim Aufbau der Szene
+  (`scenes` in `tracker.js`).
+- Am Ziel hat die Ankunftsszene (`scene.arrival`) Anker-Koordinaten aus dem Missionsstart. Beim Aufbau kann der
+  Tracker sie noch umsetzen.
+- Die Fahrzeugart steht in `role`/`kind`. Labels können Namen enthalten und kommen deshalb nie ins Log.
+
+Stufen:
+1. **Diagnose (nur Log):**
+   - Am Boden in Pax-Missionen schreibt der Tracker bei jedem Wechsel `GROUND_SPOT`: Struktur, Name, Abstände,
+     Fahrt und SimVar `onRunway` als Gegenprobe.
+   - Außerdem `GROUND_PICKUP`: Abholpunkt mit Entfernung und Uhrzeit-Richtung zum Flugzeug, nur Fahrzeugart.
+2. **Auswertung nach 1–2 Testflügen:** Passen Struktur und Name zur Sim? Welche Abstandsgrenzen gelten (Piste,
+   Rollweg)? Wie oft kommt „unbekannt“?
+3. **Erst dann in den Pax-Text:**
+   - Struktur und Name in den Lagesatz „Jetzt“.
+   - Den Abholpunkt als Hintergrund (Richtung, Entfernung, Struktur) nur im Intercom, positiv und nur aus belegten
+     Werten. Er gilt erst nach der Landung am Ziel, vorher wäre es seltsam (User 10.12.2026).
+   - Für unbenannte Rollwege nur „auf einem Rollweg“, nichts erfinden.
+
+## Pax-Notizen und gezielte Blicke in unsere Daten (User 10.12.2026, Stufe 1 in v698)
+
+- **Merken auf Zuruf:** gebaut in v698 (Aktion `remember`, Datei je Missionslauf, gilt während des Flugs mit
+  Zusammenhang, siehe `docs/Tracker-v698-Release.md`).
+- **Gezielter Blick:** nach dem Muster von Hinausschauen und Luftraum-Beobachtung. Erst die stumme Entscheidung der
+  KI, dann eine Antwort mit den Daten. So bleibt jede normale Frage schlank.
+  1. Ladungsmanifest samt Bordausrüstung: gebaut in v698 (`check_manifest`).
+  2. Funk-Liste aus dem Radio-Menü (Seitenmenü): offen. Zuerst prüfen, woher der Tracker die Frequenzen bekommt.
+  3. Missionsstatus (erledigt / nächster Schritt aus dem Missionsmenü): offen. Auftrag, Ziel, Phase und Ankunftszeit
+     hat der Pax schon.
+- Merken über mehrere Flüge hinweg wäre ein eigener Schritt; bisher gelten die Notizen nur für einen Lauf.
+
 ## Offen / später (Pax-Liste)
 
-- Taxiway-Orientierung (aeroway), Kacheln statt Overpass, Pax-Ausrufe am Boden, Wetter aus SimVars
+- Taxiway-Orientierung (aeroway, siehe „Platz-Orientierung am Boden“), Kacheln statt Overpass, Pax-Ausrufe am Boden, Wetter aus SimVars
   (Schneebedeckung, Niederschlagsart; Niederschlagsart seit v692 in der Wetterzeile).
 
 ### Stand 09.12.2026: Übertrag auf alle Voices + Befinden

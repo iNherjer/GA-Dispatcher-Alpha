@@ -50,7 +50,7 @@ function voiceOutcome(recipe, values = {}) {
     voiceName: cleanString(values.voiceName, 80),
     playback: cleanString(values.playback, 80) || null,
     error: cleanString(values.error, 180) || null,
-    ...(Array.isArray(values.paxActions) && values.paxActions.length ? { paxActions: values.paxActions.map(id => cleanString(id, 40)).filter(Boolean).slice(0, 4) } : {})
+    ...(Array.isArray(values.paxActions) && values.paxActions.length ? { paxActions: values.paxActions.map(id => cleanString(id, 40)).filter(Boolean).slice(0, 6) } : {})
   };
 }
 
