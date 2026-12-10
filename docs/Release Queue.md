@@ -29,6 +29,8 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- Ausgeliefert: Tracker v701 Alpha (10.12.2026), Web v2668.
+
 ### 2026-12-10 · Tracker v701 Alpha – Start mit vier- bis achtstelliger PIN
 
 - Der Windows-Tracker verwendet beim Start dieselbe PIN-Prüfung wie die Desktop-App. EFB-Assets 70101, Web v2667.

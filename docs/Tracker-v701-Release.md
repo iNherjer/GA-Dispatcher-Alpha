@@ -8,3 +8,11 @@ Die EFB-Asset-Revision ist 70101, der Web-Cache v2667. Das EFB übernimmt die be
 
 - Lokale Trackerstarts über die Prozess-Pipe mit simuliertem Anmeldedienst. Vier bis acht Ziffern erreichen die Konto-Prüfung. Ungültige Eingaben werden lokal abgewiesen.
 - Der Test mit der Windows-App und MSFS bleibt offen. Im EFB soll bei FL410 mit einem Jet-Preset die Höhenachse lesbar sein und der Profilkopf die vollständige Reiseflughöhe anzeigen.
+
+## Veröffentlichung
+
+- Alpha-Kanal aktiv, Web-Cache v2668.
+- Vollständige Tracker-Suite mit vier parallelen Testprozessen: 1.797 bestanden, 2 übersprungen. Ergänzende Desktop-Tests: 21 bestanden.
+- Öffentlicher Windows-Download bytegenau mit dem Build abgeglichen. Größe 177.563.216 Byte.
+- SHA-256 `e618421e3504ae896df5a84a7d30824b6626c32e013233963a07389340e71716`.
+- [GitHub-Release v701](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v701)
