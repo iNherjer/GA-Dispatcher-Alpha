@@ -31,6 +31,8 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- Ausgeliefert: Tracker v699 Alpha (10.12.2026), Web v2662.
+
 ### 2026-12-10 · Fixes aus dem Testflug-Log vom 10.12. (Tracker v699 Alpha)
 - `tracker-pax-speech.js`: Bei `mission_revision_conflict` (Checkpoint hob die Revision während der Erkennung an)
   wird die Intercom-Frage einmal mit der frischen Revision nachgereicht statt verworfen.

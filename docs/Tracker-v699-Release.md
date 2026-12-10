@@ -64,3 +64,10 @@ Hintergrund: `docs/Pax Persona Roadmap.md` (Pax-Daten über Wegpunkte und Katalo
 - Passen `PAX_ROUTE` und die Wegpunktfolge zur geflogenen Route, auch nach einer Routenänderung?
 - Werden die Blicke gewählt (`PAX_LOOKUP`)?
 - Nennt der Pax Wegpunkte nicht ungefragt?
+
+## Build
+- Release-Commit `67940d282`, Tag `v699`, Web v2661 (Aktivierung v2662), EFB-Assets 69901.
+- `VFR-Multitool-Tracker.exe`: 177505054 Bytes,
+  SHA-256 `e73c400e1196a930c75df76dac9a3fe265b0f49b9f5e768cd7a7782083f28e8e`.
+- Öffentlicher Download geprüft (Größe und SHA-256 identisch), danach Alpha-Kanal aktiviert.
+- Tracker-Tests 1798 (1796 bestanden, 2 übersprungen, 0 Fehler). Im MSFS-EFB noch nicht geprüft.
