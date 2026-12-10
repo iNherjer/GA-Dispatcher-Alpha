@@ -203,8 +203,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v698';
-const TRACKER_VERSION_CODE = 698;
+const TRACKER_VERSION = 'v699';
+const TRACKER_VERSION_CODE = 699;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -571,6 +571,9 @@ function readActiveRunView(manager, options = {}) {
 // Aufgebaute Szenenobjekte (Weltposition beim Aufbau) fuer die Abholpunkt-Diagnose GROUND_PICKUP;
 // gesetzt vom Szenen-Controller, gelesen vom Missionsablauf (tracker-ground-spot.js).
 let missionSceneObjectsProvider = null;
+// Funk-Liste aus dem EFB fuer den Pax (v699): nur im Speicher, nie in Cloud oder Relay.
+let paxRadioListLatest = null;
+let paxRadioListLogKey = '';
 
 function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg = null, getGroundTrafficSnapshot = null, missionAuthority = null, missionShadow = null, onExecutionAck = null, onPayloadSnapshot = null, missionTransfer = null) {
   const missions = new Map();
@@ -5158,6 +5161,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     playComplianceVoice: request => missionComplianceVoice.dispatch(request),
     recordAuthoritySanction: complianceSanctions.record,
     getSceneObjects: () => (missionSceneObjectsProvider ? missionSceneObjectsProvider() : []),
+    getPaxRadioList: () => paxRadioListLatest,
     onAuthorityChanged: (reason, snapshot) => broadcastMissionAuthorityUpdate(
       `execution:${reason}`, {}, { ok: true, status: snapshot?.state?.phase || 'updated' }),
     log: debugLog
@@ -5295,6 +5299,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     requireCockpitReady: true, independentStartReadiness: true,
     surroundings: require('./tracker-surroundings.js').createSurroundings({ log: debugLog }),
     getSceneObjects: () => (missionSceneObjectsProvider ? missionSceneObjectsProvider() : []),
+    getPaxRadioList: () => paxRadioListLatest,
     paxNotesDirectory: path.join(TRACKER_DATA_DIR, 'pax-notes'),
     getAudioSettings: () => trackerAudioControl?.snapshot().settings || null,
     authorityManager: missionAuthorityManager,
@@ -5350,6 +5355,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
   let _cloudMissionRetryGapMs = 0;
   let _cloudMissionLastAttemptAt = 0;
   let _cloudMissionLastSuccessAt = 0;
+  let _cloudMissionErrorLog = { code: '', at: 0, repeats: 0 };
   let _cloudMissionLastStatus = TRACKER_APT_EXECUTION_ENABLED ? 'pending' : 'disabled';
   const refreshCloudMissionCandidate = async (reason = 'interval') => {
     if (!TRACKER_APT_EXECUTION_ENABLED) return null;
@@ -5362,7 +5368,13 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       if (!result.ok) {
         _cloudMissionRetryGapMs = CLOUD_MISSION_RETRY_ERROR_MS;
         _cloudMissionLastStatus = result.status || result.code || 'error';
-        debugLog(`MISSION_CLOUD_SYNC_ERROR reason=${reason} code=${result.code || 'unknown'} error=${result.message || 'unknown'}`);
+        // Feldtest 10.12.2026: derselbe Fehler 583x in 95 min. Gleicher Code nur alle 10 min mit Wiederholungszahl.
+        const errorCode = `${result.code || 'unknown'}|${result.message || 'unknown'}`;
+        const errorNow = Date.now();
+        if (errorCode !== _cloudMissionErrorLog.code || errorNow - _cloudMissionErrorLog.at >= 600000) {
+          debugLog(`MISSION_CLOUD_SYNC_ERROR reason=${reason} code=${result.code || 'unknown'} error=${result.message || 'unknown'}${_cloudMissionErrorLog.code === errorCode && _cloudMissionErrorLog.repeats ? ` repeats=${_cloudMissionErrorLog.repeats}` : ''}`);
+          _cloudMissionErrorLog = { code: errorCode, at: errorNow, repeats: 0 };
+        } else _cloudMissionErrorLog.repeats += 1;
         return _cloudMissionCandidate;
       }
       if (result.missionControl) {
@@ -5414,7 +5426,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       if (_cloudMissionCandidate?.missionId === missionAuthorityManager.getActiveRun()?.missionId) {
         _cloudMissionCandidate = null;
       }
-      _cloudMissionLastSuccessAt = Date.now();
+      _cloudMissionLastSuccessAt = Date.now(); _cloudMissionErrorLog = { code: "", at: 0, repeats: 0 };
       const nextKey = `${_cloudMissionCandidate?.missionId || ''}:${_cloudMissionCandidate?.updatedAt || 0}`;
       if (previousKey !== nextKey || reason !== 'interval') {
         debugLog(`MISSION_CLOUD_SYNC reason=${reason} status=${_cloudMissionLastStatus} mission=${_cloudMissionCandidate?.missionId || 'none'} updatedAt=${_cloudMissionCandidate?.updatedAt || 0}`);
@@ -6068,6 +6080,18 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       setVoicePlan: plan => trackerVoiceService.setGeminiPlan(plan),
       setVoiceSttPin: value => trackerVoiceService.setSttPin(value),
       // Pax-Gespraech E4: Intercom der Desktop-App.
+      paxRadioList: raw => {
+        const lookups = require('./tracker-pax-lookups.js');
+        const list = lookups.normalizeRadioList(raw);
+        if (!list) return { ok: false, error: 'invalid_radio_list' };
+        paxRadioListLatest = list;
+        const logKey = `${list.enroute.length}|${list.airports.length}|${list.navaids.length}|${lookups.frequencyCount(list)}`;
+        if (logKey !== paxRadioListLogKey) {
+          paxRadioListLogKey = logKey;
+          debugLog(`PAX_RADIO_LIST enroute=${list.enroute.length} airports=${list.airports.length} navaids=${list.navaids.length} freqs=${lookups.frequencyCount(list)}`);
+        }
+        return { ok: true };
+      },
       paxSpeech: (() => {
         const paxSpeech = require('./tracker-pax-speech').createPaxSpeech({
           voiceService: trackerVoiceService,

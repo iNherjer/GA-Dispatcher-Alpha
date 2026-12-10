@@ -20,7 +20,10 @@ function wellbeingPool(comfortState, context = {}, feeling = '') {
 }
 
 function cargoPool(context = {}, manifestItems = [], missingRequired = [], comfortState = null) {
-  if (context.isPoi === true) return '';
+  // POI ohne Passagier bleibt ohne Ladungsblock. Mit Passagier (Inspektion, SAR, Brandwache) gehoert die Ladung
+  // dazu (Feldtest 10.12.2026: geladene Messprotokolle fehlten). Ausgaenge (hiddenMissionOutcome) liest dieser
+  // Block nicht: nur Frachttext und Manifest (Gegenstand, Ladezustand, Zustand, Gewicht).
+  if (context.isPoi === true && context.hasPassenger !== true) return '';
   const cargo = text(context.cargoText, 200);
   const missing = (Array.isArray(missingRequired) ? missingRequired : []).map(name => text(name, 80)).filter(Boolean).slice(0, 3);
   const lines = queryCore.cargoConditionLines(manifestItems);
@@ -78,7 +81,7 @@ function build(input = {}) {
   const flightData = input.flightData || {};
   const weatherLine = text(queryCore.weatherReactionLine(flightData), 200);
   const pools = [
-    context.hasPassenger === true && context.isPoi !== true ? wellbeingPool(input.comfortState, context, input.feeling) : '',
+    context.hasPassenger === true ? wellbeingPool(input.comfortState, context, input.feeling) : '',
     cargoPool(context, input.manifestItems, input.missingRequired, input.comfortState),
     weatherPool(weatherLine),
     trafficPool(input.glance)

@@ -31,6 +31,38 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-10 · Fixes aus dem Testflug-Log vom 10.12. (Tracker v699 Alpha)
+- `tracker-pax-speech.js`: Bei `mission_revision_conflict` (Checkpoint hob die Revision während der Erkennung an)
+  wird die Intercom-Frage einmal mit der frischen Revision nachgereicht statt verworfen.
+- `tracker-mission-boarding-voice.js`: Die Wiedergabe-Wartezeit wächst mit der Textlänge (rund 90 ms je Zeichen
+  plus 20 s, höchstens 5 min). Eine Wetteransage mit 1804 Zeichen wurde nach 90 s abgebrochen.
+- `tracker.js`: `MISSION_CLOUD_SYNC_ERROR` mit gleichem Code nur noch alle 10 min mit `repeats=` (583× in 95 min).
+- `mission-pax-data-pools-core.js` (User-Freigabe 10.12.2026): POI-Missionen mit Passagier (Inspektion, SAR,
+  Brandwache) bekommen Ladung und Befinden in der freien Intercom-Antwort. Die Ausnahme stammte aus der Knopfauswahl
+  des alten Web-Menüs (v417), nicht aus Geheimhaltung; das Menü bleibt unverändert. Ausgänge
+  (`hiddenMissionOutcome`, `poiChain.hiddenOutcome`, Brand-Wahrheit, Suchanker) liest der Block nicht. Integrationstests
+  für Inspektion, SAR und Brandwache (Feuer und Fehlalarm ergeben dieselben Blöcke) prüfen das.
+
+### 2026-12-10 · Wegpunkt-Lage, Katalog gezielter Blicke, Funk-Liste aus dem EFB, Missionsstatus (Tracker v699 Alpha, Web v2661)
+- `mission-pax-intent-core.js`: Routenzeile im Intercom: nächster Wegpunkt mit Entfernung und Minuten, der danach,
+  Reststrecke entlang der Route. Über 3 NM neben der Route keine Wegpunkte. Restflugstrecke entlang der Route statt
+  Luftlinie. Am Boden vor dem Abflug „nach Plan … Flugzeit“ aus Streckenlänge und geplanter TAS.
+  Katalog `PAX_LOOKUPS` (Manifest, Missionsstatus, Funk-Liste) mit gemeinsamem Ablauf.
+- `tracker-mission-execution-adapter.js`: Routenlage wie im EFB (`projectTrackerRouteWaypoints` + `buildNavigation`,
+  mit `navigationRoute`). Log `PAX_ROUTE`. Allgemeines `answerLookup`, Log `PAX_LOOKUP id=… ok=… chars=…`;
+  `PAX_MANIFEST` entfällt. Blicke werden nur mit Daten angeboten.
+- `tracker-pax-lookups.js` (neu): Funk-Liste säubern und lesen, Missionsstatus aus der EFB-Missionsansicht.
+- `checklists.js` (Web und EFB): `gaRadioListSnapshot()` baut die Radio-Menü-Liste auch ohne geöffnetes Menü;
+  Neuladen nur bei neuer Route. `tracker-efb-kartentisch-host.js` schickt sie alle 30 s bei Änderung an
+  `POST /api/v1/pax/radio-list` (nur von der lokalen Seite). Der Tracker hält sie nur im Speicher;
+  Log `PAX_RADIO_LIST` nur mit Zählern.
+- Trockenprobe 10.12.2026 mit echter KI, je 19 Fälle:
+  - Ergebnis: Flash-Lite 18/19, 3 Flash Preview 17/19, 3.8 Flash 19/19.
+  - Die Fehlgriffe beim Missionsstatus sind nach der Schärfung weg; Wiederholung 3× ergab Flash-Lite 29/30,
+    3 Flash Preview 27/30, 3.8 Flash 30/30.
+  - Rest: Bei „Schöne Aussicht“ schaut 3 Flash Preview hinaus (alte Regel); Flash-Lite nannte einmal ungefragt
+    einen Wegpunkt.
+
 ### 2026-12-10 · Desktop hängt nicht mehr im Tray fest – Desktop 1.7.17
 - Beenden höchstens 15 s, zweiter Tray-Klick beendet sofort, Server trennen offene Verbindungen, Fehler im
   Hauptprozess nur ins Log statt blockierendem Fenster, neues `desktop-log.txt`. Doku `docs/Tracker-Desktop-1.7.17-Release.md`.

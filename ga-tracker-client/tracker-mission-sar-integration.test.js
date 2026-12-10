@@ -236,3 +236,13 @@ test('SAR V2 no contact waits through search time, returns and closes without in
  for(const [name,payload]of [['set_manifest_item',{itemId:'camera',action:'unload'}],['sign_manifest',{}],['confirm_unload',{}]])assert.equal((await h.intent(name,payload)).ok,true);
  for(let i=0;i<20;i++)await tick();assert.equal(h.manager.getExecutionSnapshot().state.phase,'closed');assert.equal(h.farewells.at(-1).farewellDynamicContext.record.sarSearchSummary.outcome,'no_contact');assert.match(h.farewells.at(-1).farewellDynamicContext.record.sarSearchSummary.text,/keinen belastbaren Sichtkontakt/);
 });
+
+test('SAR with passenger: intercom answer gets cargo and wellbeing but no search anchor (field test 10.12.2026)',async t=>{
+ const h=await harness(t);await start(h);
+ await h.sample({observedAt:Date.now()+1000,lat:48.1,lon:8.5});
+ const asked=await h.intent('pax_free_question',{text:'Was haben wir dabei und wie geht es dir?'});
+ assert.equal(asked.ok,true,JSON.stringify(asked));
+ const prompt=h.manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1).payload.prompt;
+ assert.match(prompt,/Ladung: /);assert.match(prompt,/Befinden bisher:/);
+ for(const secret of ['Suchanker','48.3','48,3','confirmCoords','8.5'])assert.ok(!prompt.includes(secret),`search anchor leaked: ${secret}`);
+});

@@ -50,7 +50,7 @@ function voiceOutcome(recipe, values = {}) {
     voiceName: cleanString(values.voiceName, 80),
     playback: cleanString(values.playback, 80) || null,
     error: cleanString(values.error, 180) || null,
-    ...(Array.isArray(values.paxActions) && values.paxActions.length ? { paxActions: values.paxActions.map(id => cleanString(id, 40)).filter(Boolean).slice(0, 6) } : {})
+    ...(Array.isArray(values.paxActions) && values.paxActions.length ? { paxActions: values.paxActions.map(id => cleanString(id, 40)).filter(Boolean).slice(0, 8) } : {})
   };
 }
 
@@ -422,20 +422,25 @@ function createTrackerMissionBoardingVoice(options = {}) {
       ? Math.max(0, Math.round(Number(getAudioPlaybackCandidates({ effects: sequenceAvailable })) || 0))
       : 0;
     let playback = { status: playbackEnabled ? (candidates > 0 ? 'pending' : 'no_audio_instance') : 'audio_disabled', completed: false };
+    // Lange Texte (Feldtest 10.12.2026: Wetteransage mit 1804 Zeichen) sprechen laenger als die Grundzeit;
+    // ein Abbruch nach 90 s schnitt die Ansage mitten im Satz ab. Rund 90 ms je Zeichen plus 20 s Puffer.
+    const spokenChars = String(job.text || '').length;
+    const effectivePlaybackTimeoutMs = Number(options.playbackTimeoutMs) > 0 ? playbackTimeoutMs
+      : Math.min(300000, Math.max(playbackTimeoutMs, spokenChars * 90 + 20000));
     if (playbackEnabled && candidates > 0 && typeof voiceService.waitForPlayback === 'function') {
       if (typeof voiceService.waitForPlaybackClaim === 'function') {
         const claim = await voiceService.waitForPlaybackClaim(effectId, { timeoutMs: playbackClaimTimeoutMs });
         if (claim?.claimed === true) {
           playback = claim.status === 'completed'
             ? { status: 'completed', completed: true, job: claim.job || null }
-            : await voiceService.waitForPlayback(effectId, { timeoutMs: playbackTimeoutMs });
+            : await voiceService.waitForPlayback(effectId, { timeoutMs: effectivePlaybackTimeoutMs });
           if (playback?.status === 'timeout') voiceService.cancel?.(effectId, 'boarding_voice_playback_timeout');
         } else {
           voiceService.cancel?.(effectId, 'boarding_voice_unclaimed');
           playback = { status: 'no_audio_claim', completed: false, job: claim?.job || null };
         }
       } else {
-        playback = await voiceService.waitForPlayback(effectId, { timeoutMs: playbackTimeoutMs });
+        playback = await voiceService.waitForPlayback(effectId, { timeoutMs: effectivePlaybackTimeoutMs });
       }
     }
     if (environmentVoice) log(`SIM_ENV_VOICE_PLAYBACK data=${JSON.stringify({effectId,

@@ -323,6 +323,8 @@ function createTrackerEfbHttpServer(options = {}) {
   const desktopControlToken = String(options.desktopControlToken || '').trim();
   const hardResetMission = typeof options.hardResetMission === 'function' ? options.hardResetMission : null;
   const paxSpeech = typeof options.paxSpeech === 'function' ? options.paxSpeech : null;
+  // Funk-Liste aus dem EFB fuer den Pax (v699); der Tracker haelt nur die letzte Liste im Speicher.
+  const paxRadioList = typeof options.paxRadioList === 'function' ? options.paxRadioList : null;
   const setVoicePlan = typeof options.setVoicePlan === 'function' ? options.setVoicePlan : null;
   const setVoiceSttPin = typeof options.setVoiceSttPin === 'function' ? options.setVoiceSttPin : null;
   const shutdown = typeof options.shutdown === 'function' ? options.shutdown : null;
@@ -438,6 +440,19 @@ function createTrackerEfbHttpServer(options = {}) {
           jsonResponse(response, result.ok ? 200 : 400, result);
         } else { request.resume(); jsonResponse(response, 405, { error: 'method_not_allowed' }); }
       } catch (_) { jsonResponse(response, 400, { error: 'invalid_navcom_settings' }); }
+      return;
+    }
+    if (pathname === '/api/v1/pax/radio-list' && request.method === 'POST') {
+      // Wie die Anzeige-Einstellungen nur von der lokal ausgelieferten Seite.
+      const origin = String(request.headers.origin || '').trim();
+      const trusted = !origin || /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(origin);
+      if (!paxRadioList || !trusted) {
+        request.resume(); jsonResponse(response, trusted ? 503 : 403, { error: 'pax_radio_list_unavailable' }); return;
+      }
+      try {
+        const result = paxRadioList(await readJsonBody(request, 24576));
+        jsonResponse(response, result?.ok ? 200 : 400, result || { ok: false });
+      } catch (_) { jsonResponse(response, 400, { error: 'invalid_pax_radio_list' }); }
       return;
     }
     if (pathname === '/api/v1/display/settings') {

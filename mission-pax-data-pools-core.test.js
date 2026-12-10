@@ -18,7 +18,11 @@ test('data pools: wellbeing, cargo, felt weather and the pax glance; empty pools
   assert.equal(pools.trafficPool({ status: 'cloud', seen: [] }), 'Verkehr: Ihr seid in Wolken, draussen siehst du gerade nichts.');
   assert.equal(pools.trafficPool({ status: 'ground', seen: [] }), '');
   assert.equal(pools.trafficPool(null), '');
-  assert.equal(pools.build({ context: { hasPassenger: true, isPoi: true, cargoText: 'Kamera' }, flightData: {} }).length, 0, 'POI: no wellbeing or cargo pool');
+  assert.equal(pools.build({ context: { hasPassenger: false, isPoi: true, cargoText: 'Kamera' }, flightData: {} }).length, 0, 'POI without pax: no wellbeing or cargo pool');
+  const poi = pools.build({ context: { hasPassenger: true, isPoi: true, cargoText: 'Kamera' }, flightData: {},
+    manifestItems: [{ id: 'docs', label: 'Messprotokolle', status: 'loaded', required: false }] });
+  assert.equal(poi.length, 2, 'POI with pax (field test 10.12.2026): wellbeing and cargo like any pax flight');
+  assert.match(poi[1], /Messprotokolle/);
   for (const line of lines) assert.doesNotMatch(line, /vorne und rechts|Sichtfeld/, 'the field of view stays internal');
 });
 

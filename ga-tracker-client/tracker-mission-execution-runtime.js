@@ -62,6 +62,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     ...(typeof options.landscapeLookup === 'function' ? { landscapeLookup: options.landscapeLookup } : {}),
     ...(options.surroundings ? { surroundings: options.surroundings } : {}),
     ...(typeof options.getSceneObjects === 'function' ? { getSceneObjects: options.getSceneObjects } : {}),
+    ...(typeof options.getPaxRadioList === 'function' ? { getPaxRadioList: options.getPaxRadioList } : {}),
     ...(typeof options.paxNotesDirectory === 'string' ? { paxNotesDirectory: options.paxNotesDirectory } : {}),
     ...(options.paxNotes ? { paxNotes: options.paxNotes } : {}),
     // Such-Aktion (v688): zweite Antwort sofort abarbeiten, nicht erst beim naechsten Telemetrie-Takt.

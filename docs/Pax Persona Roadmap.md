@@ -262,6 +262,14 @@ Stufen:
      Werten. Er gilt erst nach der Landung am Ziel, vorher wäre es seltsam (User 10.12.2026).
    - Für unbenannte Rollwege nur „auf einem Rollweg“, nichts erfinden.
 
+## Ladung und Befinden auch bei POI-Missionen mit Passagier (Log-Auswertung 10.12.2026)
+
+- Ursache des Feldbefunds „Messprotokolle unbekannt“: Die Mission war eine POI-Inspektion. Die Datenblöcke ließen
+  POI-Missionen ganz aus; die Regel kam aus der Knopfauswahl des Web-Menüs von v417.
+- Seit v699 gilt: Mit Passagier gibt es Ladung und Befinden auch bei POI.
+  Geheimes bleibt in den versteckten Ausgangsfeldern, die diese Blöcke nicht lesen.
+- Am Boden vor dem Abflug darf der Pax die Flugzeit schätzen (User 10.12.2026).
+
 ## Pax-Notizen und gezielte Blicke in unsere Daten (User 10.12.2026, Stufe 1 in v698)
 
 - **Merken auf Zuruf:** gebaut in v698 (Aktion `remember`, Datei je Missionslauf, gilt während des Flugs mit
@@ -269,9 +277,10 @@ Stufen:
 - **Gezielter Blick:** nach dem Muster von Hinausschauen und Luftraum-Beobachtung. Erst die stumme Entscheidung der
   KI, dann eine Antwort mit den Daten. So bleibt jede normale Frage schlank.
   1. Ladungsmanifest samt Bordausrüstung: gebaut in v698 (`check_manifest`).
-  2. Funk-Liste aus dem Radio-Menü (Seitenmenü): offen. Zuerst prüfen, woher der Tracker die Frequenzen bekommt.
-  3. Missionsstatus (erledigt / nächster Schritt aus dem Missionsmenü): offen. Auftrag, Ziel, Phase und Ankunftszeit
-     hat der Pax schon.
+  2. Funk-Liste aus dem Radio-Menü: live in v699 (`check_radio`). Weg A (User 10.12.2026): Das EFB baut die Liste
+     selbst und schickt sie dem Tracker. Ohne EFB gibt es keine Funk-Liste.
+  3. Missionsstatus: live in v699 (`check_mission_status`), aus derselben Ansicht wie das Missionsmenü im EFB.
+- Wegpunkt-Lage (immer im Intercom, nicht in spontanen Ansagen): live in v699, siehe `docs/Tracker-v699-Release.md`.
 - Merken über mehrere Flüge hinweg wäre ein eigener Schritt; bisher gelten die Notizen nur für einen Lauf.
 
 ## Offen / später (Pax-Liste)

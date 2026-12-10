@@ -75,6 +75,7 @@ function runMissionWorker() {
   };
   const invokeParent = (name, ...args) => { publish(); return ipc.request('callback', name, args); };
   let sceneObjects = [], sceneObjectsAt = 0;
+  let radioList = null, radioListAt = 0;
   const handlers = {
     initialize(options) {
       if (authority) throw Error('mission_process_already_initialized');
@@ -103,6 +104,15 @@ function runMissionWorker() {
             ipc.request('callback', 'getSceneObjects', []).then(list => { sceneObjects = Array.isArray(list) ? list : []; }, () => {});
           }
           return sceneObjects;
+        },
+        // Funk-Liste aus dem EFB (v699) lebt im Hauptprozess; gleiche Drosselung, der Adapter fragt im Takt nach.
+        getPaxRadioList: () => {
+          const at = Date.now();
+          if (at - radioListAt > 5000) {
+            radioListAt = at;
+            ipc.request('callback', 'getPaxRadioList', []).then(list => { radioList = list && typeof list === 'object' ? list : null; }, () => {});
+          }
+          return radioList;
         },
         flightLog,
         // Pax-Notizen (v698) neben den Flugbuch-Dateien, lokal im Tracker-Datenordner.

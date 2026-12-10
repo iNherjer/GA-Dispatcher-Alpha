@@ -75,7 +75,7 @@ function normalizeVoiceRequest(value = {}) {
     : {};
   const paxMenuRequest = value.paxMenuRequest === true;
   const paxActions = (Array.isArray(value.paxActions) ? value.paxActions : [])
-    .map(id => String(id || '').trim()).filter(id => paxIntentCore.PAX_ACTIONS[id]).slice(0, 6);
+    .map(id => String(id || '').trim()).filter(id => paxIntentCore.PAX_ACTIONS[id]).slice(0, 8);
   const requestedKind = String(value.kind || '').trim().toLowerCase();
   const kind = ['poi', 'boarding', 'farewell', 'approach', 'cargo', 'comfort', 'wrong_start', 'off_destination', 'landing_roll', 'cargo_event', 'route_story', 'bush_story', 'weather_preset', 'time_shift', 'pax_distress', 'cargo_distress', 'premature_taxi'].includes(requestedKind) ? requestedKind : 'direct';
   const taskDomain = String(value.taskDomain || normalizedSpeaker.taskDomain || '').trim().toLowerCase().slice(0, 120);
@@ -492,8 +492,8 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
   // Such-Aktion (v690, User 07.12.2026): Mit look_outside ist der Text nur die Entscheidung der KI. Er wird nie
   // gesprochen (kein Fuellsatz mehr); die Mission erzeugt sofort die eigentliche Antwort mit den Kartentreffern.
   // Nur wenn jemand die Entscheidung abnimmt (onTextReady), sonst gilt der Text wie bisher.
-  // Gleiches gilt fuer den Blick aufs Ladungsmanifest (check_manifest, v698).
-  if ((paxActions.includes('look_outside') || paxActions.includes('check_manifest')) && typeof request.onTextReady === 'function') {
+  // Gleiches gilt fuer alle gezielten Blicke aus dem Katalog (PAX_LOOKUPS, v698/v699).
+  if (paxActions.some(paxIntentCore.isLookupAction) && typeof request.onTextReady === 'function') {
     return { text: '', textModel: generated.textModel, paxActions, decisionOnly: true,
       discardedText: boardingVoiceCore.normalizeSpokenText(generated.generatedText) || '' };
   }

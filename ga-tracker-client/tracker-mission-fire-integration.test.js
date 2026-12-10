@@ -306,3 +306,21 @@ test('V2 partial search reaches home closure through authority and reveals missi
  const summary=h.farewells[0].farewellDynamicContext.record.fireWatchSummary;
  assert.equal(summary.outcome,'partial');assert.equal(summary.groundAdditional,1);assert.equal(summary.found,1);
 });
+
+test('Fire Watch with passenger: intercom answer gets cargo and wellbeing, and fire or false alarm reads the same (field test 10.12.2026)', async t => {
+  const prompts = {};
+  for (const truth of ['fire', 'false_alarm']) {
+    const h = await harness(t, truth);
+    await start(h);
+    await h.sample({ lat: 48.05, lon: 8.1 });
+    const asked = await h.intent('pax_free_question', { text: 'Was haben wir dabei und wie geht es dir?' });
+    assert.equal(asked.ok, true, JSON.stringify(asked));
+    const prompt = h.manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1).payload.prompt;
+    assert.match(prompt, /Ladung: [^\n]*Kamera/);
+    assert.match(prompt, /Befinden bisher:/);
+    for (const secret of ['false_alarm', 'Fehlalarm', 'truth', 'Chimney', 'VO_Fire', 'smoke-1', 'fire-1']) assert.ok(!prompt.includes(secret), `fire truth leaked: ${secret}`);
+    prompts[truth] = prompt.split('\n').filter(line => /^(Ladung|Befinden)/.test(line.replace(/^- /, ''))).join('\n');
+  }
+  assert.match(prompts.fire, /Ladung[\s\S]*Befinden|Befinden[\s\S]*Ladung/, 'both blocks compared');
+  assert.equal(prompts.fire, prompts.false_alarm, 'cargo and wellbeing blocks do not depend on the hidden truth');
+});

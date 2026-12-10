@@ -4,7 +4,11 @@ const paxQueryCore = require('../mission-pax-query-core.js');
 const paxDataPoolsCore = require('../mission-pax-data-pools-core.js');
 const paxIntentCore = require('../mission-pax-intent-core.js');
 const groundSpotCore = require('./tracker-ground-spot.js');
+const mapSnapshotCore = require('./tracker-efb-map-snapshot-core.js');
+const mapGeometry = require('../map-navigation-geometry.js');
 const { createPaxNotesStore } = require('./tracker-pax-notes-store.js');
+const paxLookups = require('./tracker-pax-lookups.js');
+const missionViewCore = require('./tracker-efb-mission-view-core.js');
 const nauseaCore = require('./tracker-pax-nausea-core.js');
 const paxLandscapeCore = require('../mission-pax-landscape-core.js');
 const { createPaxGuard } = require('./tracker-pax-guard-core.js');
@@ -138,6 +142,41 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     : createPaxNotesStore({ directory: options.paxNotesDirectory });
   // Aufgebaute Szenenobjekte mit Weltposition beim Aufbau (tracker.js), fuer die Abholpunkt-Diagnose.
   const getSceneObjects = typeof options.getSceneObjects === 'function' ? options.getSceneObjects : () => [];
+  // Routenlage fuer den Pax (v699): dieselbe Route und Wegpunktwahl wie das EFB. Die Wegpunkte werden nur bei
+  // neuem Lauf oder geaenderter Route (navigationRevision) neu gelesen; die Wegpunktfolge laeuft stetig mit.
+  const ROUTE_INTERVAL_MS = 2000;
+  const paxRouteFacts = () => (observations.paxRoute && !observations.paxRoute.unavailable
+    && observations.paxRoute.runId === authorityManager.getExecutionSnapshot?.()?.runId ? observations.paxRoute : null);
+  const routeState = { key: '', at: 0, plan: null, nav: {}, logKey: '' };
+  function observeRoute(snapshot, telemetry, observedAt) {
+    if (observedAt - routeState.at < ROUTE_INTERVAL_MS && observations.paxRoute?.runId === snapshot.runId) return;
+    routeState.at = observedAt;
+    const run = authorityManager.getActiveRun?.();
+    if (!run || run.runId !== snapshot.runId) { observations.paxRoute = null; return; }
+    const key = `${run.runId}|${Number(run.navigationRevision) || 0}`;
+    if (key !== routeState.key) {
+      routeState.key = key; routeState.nav = {}; routeState.logKey = '';
+      let plan = null;
+      try { plan = mapSnapshotCore.projectTrackerRouteWaypoints(authorityManager.getActiveRun({ includeBundle: true })); } catch (_) {}
+      routeState.plan = plan;
+      log(`PAX_ROUTE points=${plan?.waypoints.length || 0} totalNm=${plan ? Math.round(plan.legs.at(-1)?.endDistanceNm || 0) : 0} tas=${plan?.tasKts ?? '-'} nav=${Number(run.navigationRevision) || 0}`);
+    }
+    const plan = routeState.plan;
+    const nav = plan ? mapGeometry.buildNavigation({ lat: telemetry.lat, lon: telemetry.lon, capturedAt: observedAt }, plan.waypoints, plan.legs, routeState.nav) : null;
+    if (!nav) { observations.paxRoute = plan ? { runId: snapshot.runId, unavailable: true } : null; return; }
+    const index = nav.selectedWaypointIndex;
+    const next = plan.waypoints[index] || {};
+    const after = plan.waypoints[index + 1] || null;
+    observations.paxRoute = { runId: snapshot.runId, nextName: next.name || '', nextIndex: index, lastIndex: plan.waypoints.length - 1,
+      nextNm: nav.distanceToNextNm, afterName: after?.name || '', remainingNm: nav.remainingDistanceNm,
+      crossTrackNm: Math.abs(Number(nav.crossTrackNm) || 0), totalNm: plan.legs.at(-1)?.endDistanceNm || 0,
+      tasKts: Number(plan.tasKts) > 0 ? Number(plan.tasKts) : null, at: observedAt };
+    const logKey = `${index}|${Math.abs(Number(nav.crossTrackNm) || 0) > paxIntentCore.ROUTE_OFF_NM ? 'off' : 'on'}`;
+    if (logKey !== routeState.logKey) {
+      routeState.logKey = logKey;
+      log(`PAX_ROUTE next=${index}/${plan.waypoints.length - 1} nm=${Math.round(nav.distanceToNextNm * 10) / 10} rest=${Math.round(nav.remainingDistanceNm)} xte=${Math.round(Math.abs(Number(nav.crossTrackNm) || 0) * 10) / 10}`);
+    }
+  }
   const GROUND_SPOT_INTERVAL_MS = 2000;
   const groundSpotState = { at: 0, key: '', pickupKey: '' };
   // Platz-Orientierung Stufe 1 (nur Log, docs/Pax Persona Roadmap.md): Struktur unter dem Flugzeug und Lage
@@ -982,10 +1021,12 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       } catch (error) { log(`PAX_POOLS error=${cleanString(error?.message, 120)}`); }
       const concernTurn = observations.paxConcernTurn?.runId === snapshot.runId ? observations.paxConcernTurn.count : 0;
       observations.paxConcernTurn = { runId: snapshot.runId, count: concernTurn + 1 };
+      // Gezielte Blicke (Katalog, v699) nur anbieten, wenn es Daten dafuer gibt.
+      const lookupIds = guard.verdict === 'ok' ? Object.keys(paxIntentCore.PAX_LOOKUPS).filter(id => paxLookupData(id, current)) : [];
       const paxActions = (paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : [])
-        .concat(guard.verdict === 'ok' ? ['remember', 'check_manifest'] : []);
+        .concat(guard.verdict === 'ok' ? ['remember'] : []).concat(lookupIds);
       const notes = paxNotes.list(snapshot.runId);
-      const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {},
+      const cue = paxIntentCore.renderFreeQuestion(question, context, { flightData: telemetry, destination: observations.latestDestination || {}, route: paxRouteFacts(),
         comfortSummary: observations.comfort?.summary || null, recentQuestions: recent, ...nauseaFacts(true),
         now: now(), conversation: current.state?.voice?.paxConversation || [], guard: guard.verdict, pools, paxActions, notes,
         // Anliegen im Takt (v691): bei der 1., 4., 7. … freien Frage des Laufs darf es anklingen.
@@ -1002,7 +1043,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
           spoken: safeObject(request.payload).spoken === true,
           // Vorab nur aus dem Umgebungsspeicher (billig); ohne ihn erst, wenn die KI wirklich hinausschaut.
           prefetch: surroundings ? startLookup({ lat: telemetry.lat, lon: telemetry.lon, hdg: telemetry.hdg }, lookRequest) : null } : null;
-        observations.paxManifest = guard.verdict === 'ok' ? { runId: snapshot.runId, seq: questionSeq, question: cue.question, at: now(),
+        observations.paxLookup = guard.verdict === 'ok' ? { runId: snapshot.runId, seq: questionSeq, question: cue.question, at: now(),
           spoken: safeObject(request.payload).spoken === true } : null;
       }
       return result;
@@ -1014,7 +1055,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const telemetry = observations.latestTelemetry || {};
       const flightState = paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {});
       if (!paxIntentCore.fitsState(intent, flightState)) return errorResult('pax_query_not_available');
-      const cue = paxIntentCore.render(intent, context, { flightData: telemetry, destination: observations.latestDestination || {},
+      const cue = paxIntentCore.render(intent, context, { flightData: telemetry, destination: observations.latestDestination || {}, route: paxRouteFacts(),
         comfortSummary: observations.comfort?.summary || null }, flightState);
       if (!cue) return errorResult('pax_query_not_available');
       const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
@@ -1029,7 +1070,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       // Lagesatz „Jetzt“ auch fuer Wohlbefinden/Ladung/Wetter (generierter Kern, darum hier davorgesetzt).
       if (context.hasPassenger === true) {
         const telemetry = observations.latestTelemetry || {};
-        cue.prompt = paxIntentCore.withNow(cue.prompt, context, { flightData: telemetry, destination: observations.latestDestination || {} },
+        cue.prompt = paxIntentCore.withNow(cue.prompt, context, { flightData: telemetry, destination: observations.latestDestination || {}, route: paxRouteFacts() },
           paxIntentCore.flightState(snapshot.state, telemetry, observations.latestDestination || {}));
       }
       return submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
@@ -1359,7 +1400,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         contacts: Array.isArray(traffic.contacts) ? traffic.contacts : [], alerting: Array.isArray(traffic.alerting) ? traffic.alerting : [] });
       if (!sighting) return;
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
-      const cue = paxIntentCore.renderTrafficSighting(sighting, context, { flightData: telemetry, destination: observations.latestDestination || {},
+      const cue = paxIntentCore.renderTrafficSighting(sighting, context, { flightData: telemetry, destination: observations.latestDestination || {}, route: paxRouteFacts(),
         comfortSummary: observations.comfort?.summary || null, ...nauseaFacts(false), now: now(), conversation: snapshot.state?.voice?.paxConversation || [] }, flightState);
       if (!cue) return;
       const result = submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:pax-traffic:${sighting.id}:${Math.round(observedAt)}`, 'telemetry:pax_traffic_sighting');
@@ -1408,7 +1449,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       log(`PAX_LANDSCAPE by=ai from=${source} dir=${request.direction || '-'}${request.clock || ''} kinds=${request.kinds.length} status=${found.status} hits=${features.length}${onGround ? ` near=${nearCount}` : ''} ms=${ms}`);
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
       const flightState = paxIntentCore.flightState(current.state, telemetry, observations.latestDestination || {});
-      const cue = paxIntentCore.renderFreeQuestion(row.question, context, { flightData: telemetry, destination: observations.latestDestination || {},
+      const cue = paxIntentCore.renderFreeQuestion(row.question, context, { flightData: telemetry, destination: observations.latestDestination || {}, route: paxRouteFacts(),
         comfortSummary: observations.comfort?.summary || null, ...nauseaFacts(false), landscape, landscapeFeatures: features,
         now: now(), conversation: current.state?.voice?.paxConversation || [], lookFollowUp: true, spoken: pending.spoken === true,
         notes: paxNotes.list(snapshot.runId) }, flightState);
@@ -1421,33 +1462,55 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     }).catch(error => log(`PAX_LANDSCAPE by=ai error=${cleanString(error?.message, 120)}`));
   };
 
-  // Blick aufs Ladungsmanifest (v698): Die KI hat nur entschieden nachzusehen (stumm); jetzt antwortet der Pax mit
-  // der ganzen Liste (Ladung und Bordausruestung) als einzige gesprochene Antwort.
-  const MANIFEST_MAX_AGE_MS = 30000;
-  const answerManifest = (snapshot, row) => {
-    if (observations.paxManifestAnswered?.runId !== snapshot.runId) observations.paxManifestAnswered = { runId: snapshot.runId, ids: new Set() };
-    if (observations.paxManifestAnswered.ids.has(row.effectId)) return;
-    observations.paxManifestAnswered.ids.add(row.effectId);
-    const pending = observations.paxManifest;
+  // Gezielte Blicke in unsere Daten (Katalog PAX_LOOKUPS, v698/v699): Die KI hat nur entschieden nachzusehen
+  // (stumm); jetzt antwortet der Pax mit den Daten als einzige gesprochene Antwort. Daten nur aus dem, was der
+  // Pilot selbst sieht: Manifest, Missionsmenue (EFB-Ansicht), Funk-Liste aus dem Radio-Menue des EFB.
+  const LOOKUP_MAX_AGE_MS = 30000;
+  const getPaxRadioList = typeof options.getPaxRadioList === 'function' ? options.getPaxRadioList : () => null;
+  function paxLookupData(id, current) {
+    try {
+      if (id === 'check_manifest') {
+        const items = Array.isArray(current?.state?.manifest?.items) ? current.state.manifest.items : [];
+        return items.some(item => String(item?.itemType || '').toLowerCase() !== 'passenger') ? paxDataPoolsCore.manifestPool(items) : '';
+      }
+      if (id === 'check_mission_status') {
+        const run = authorityManager.getActiveRun?.({ includeBundle: true });
+        if (!run || run.runId !== current?.runId) return '';
+        const control = authorityManager.getPublicSnapshot?.()?.execution || null;
+        return paxLookups.missionStatusText(missionViewCore.projectTrackerEfbMissionView(run, null, null, control));
+      }
+      if (id === 'check_radio') {
+        const list = observations.paxRadioList;
+        return paxLookups.radioListUsable(list, now()) ? paxLookups.radioListText(list) : '';
+      }
+    } catch (error) { log(`PAX_LOOKUP id=${id} error=${cleanString(error?.message, 120)}`); }
+    return '';
+  }
+  const answerLookup = (snapshot, row, id) => {
+    if (observations.paxLookupAnswered?.runId !== snapshot.runId) observations.paxLookupAnswered = { runId: snapshot.runId, ids: new Set() };
+    if (observations.paxLookupAnswered.ids.has(row.effectId)) return;
+    observations.paxLookupAnswered.ids.add(row.effectId);
+    const pending = observations.paxLookup;
     if (!pending || pending.runId !== snapshot.runId || pending.seq !== observations.paxQuestionSeq || pending.question !== row.question) {
-      log('PAX_MANIFEST status=dropped reason=newer_question'); return;
+      log(`PAX_LOOKUP id=${id} status=dropped reason=newer_question`); return;
     }
-    observations.paxManifest = null;
-    if (now() - pending.at > MANIFEST_MAX_AGE_MS) { log('PAX_MANIFEST status=dropped reason=too_old'); return; }
+    observations.paxLookup = null;
+    if (now() - pending.at > LOOKUP_MAX_AGE_MS) { log(`PAX_LOOKUP id=${id} status=dropped reason=too_old`); return; }
     const current = authorityManager.getExecutionSnapshot();
     if (!current || current.runId !== snapshot.runId) return;
-    const items = Array.isArray(current.state?.manifest?.items) ? current.state.manifest.items : [];
-    const manifest = paxDataPoolsCore.manifestPool(items);
+    const data = paxLookupData(id, current);
     const telemetry = observations.latestTelemetry || {};
     const context = authorityManager.getExecutionPaxQueryContext?.() || {};
     const flightState = paxIntentCore.flightState(current.state, telemetry, observations.latestDestination || {});
-    const cue = paxIntentCore.renderFreeQuestion(row.question, context, { flightData: telemetry, destination: observations.latestDestination || {},
-      comfortSummary: observations.comfort?.summary || null, ...nauseaFacts(false), manifest,
+    // Ohne Daten (inzwischen weg) antwortet der Pax ehrlich, dass dort nichts steht.
+    const cue = paxIntentCore.renderFreeQuestion(row.question, context, { flightData: telemetry, destination: observations.latestDestination || {}, route: paxRouteFacts(),
+      comfortSummary: observations.comfort?.summary || null, ...nauseaFacts(false),
+      lookup: { id, data: data || 'Dort steht dazu gerade nichts.' },
       now: now(), conversation: current.state?.voice?.paxConversation || [], spoken: pending.spoken === true,
       notes: paxNotes.list(snapshot.runId) }, flightState);
-    log(`PAX_MANIFEST items=${items.filter(item => String(item?.itemType || '').toLowerCase() !== 'passenger').length} ok=${cue ? 1 : 0}`);
+    log(`PAX_LOOKUP id=${id} ok=${cue ? 1 : 0} chars=${data.length}`);
     if (!cue) return;
-    const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:manifest:${row.effectId}`, 'intent:pax_check_manifest');
+    const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:lookup:${row.effectId}`, `intent:pax_${id}`);
     if (result?.ok) {
       if (typeof options.onPaxSpeechQueued === 'function') options.onPaxSpeechQueued();
       else paxTrafficSpeechPending = true;
@@ -1717,6 +1780,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         try { observeGroundSpot(observations.latestTelemetry, observedAt); } catch (_) {}
       }
     }
+    if (observations.latestTelemetry.lat != null && observations.latestTelemetry.lon != null) {
+      try { observeRoute(snapshot, observations.latestTelemetry, observedAt); } catch (error) { log(`PAX_ROUTE error=${cleanString(error?.message, 120)}`); }
+    }
+    // Funk-Liste im Takt abholen, damit sie bei der Frage schon da ist (Worker fragt gedrosselt im Hauptprozess).
+    try { observations.paxRadioList = getPaxRadioList() || observations.paxRadioList || null; } catch (_) {}
     observations.latestDestination = {
       atDestination: destination.atDestination === true,
       hasAptArrival: destination.hasAptArrival === true,
@@ -1958,14 +2026,15 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       try {
         const snapshot = authorityManager.getExecutionSnapshot();
         const actions = Array.isArray(info.actions) ? info.actions : [];
-        const look = actions.includes('look_outside'), manifest = actions.includes('check_manifest');
-        if (!snapshot || snapshot.runId !== info.runId || (!look && !manifest)) return { ok: false, status: 'ignored' };
+        const look = actions.includes('look_outside');
+        const lookupId = actions.find(id => paxIntentCore.PAX_LOOKUPS[id]);
+        if (!snapshot || snapshot.runId !== info.runId || (!look && !lookupId)) return { ok: false, status: 'ignored' };
         const effect = (snapshot.state?.effects || []).find(item => item.effectId === info.effectId);
         const question = effect?.payload?.question;
         if (!question || effect.payload.action !== paxIntentCore.FREE_QUESTION) return { ok: false, status: 'ignored' };
         // Beides gleichzeitig: der Blick hinaus hat Vorrang (die Frage gilt dann meist draussen).
         if (look) answerLookOutside(snapshot, { effectId: info.effectId, question }, 'decision');
-        else answerManifest(snapshot, { effectId: info.effectId, question });
+        else answerLookup(snapshot, { effectId: info.effectId, question }, lookupId);
         return { ok: true, status: 'accepted' };
       } catch (error) {
         log(`PAX_LANDSCAPE by=ai error=${cleanString(error?.message, 120)}`);

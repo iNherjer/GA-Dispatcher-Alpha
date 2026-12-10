@@ -706,6 +706,29 @@
     });
   }
 
+  // Funk-Liste fuer den Pax (v699, User 10.12.2026): Das EFB baut die Liste des Radio-Menues selbst (auch ohne
+  // geoeffnetes Menue, checklists.js gaRadioListSnapshot) und schickt sie bei Aenderung an den Tracker. Frequenzen
+  // von Plaetzen kommen asynchron nach; der naechste Durchlauf schickt sie mit.
+  var radioListSent = '', radioListSentAt = 0, radioListTimer = null, radioListBusy = false;
+  function pushRadioList() {
+    if (pollingClosed || radioListBusy || typeof window.gaRadioListSnapshot !== 'function') return;
+    radioListBusy = true;
+    Promise.resolve(window.gaRadioListSnapshot(false)).then(function (list) {
+      if (!list) return null;
+      var body = JSON.stringify(list);
+      // Unveraendert nur alle 5 min erneut, damit der Tracker sie auf langen Fluegen nicht als veraltet verwirft.
+      if (body === radioListSent && Date.now() - radioListSentAt < 300000) return null;
+      return window.GATrackerCockpitSessionClient.requestJson(fetch, '/api/v1/pax/radio-list',
+        { cache: 'no-store', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }, 5000)
+        .then(function (result) { if (result.response.ok) { radioListSent = body; radioListSentAt = Date.now(); } });
+    }).catch(function () {}).then(function () { radioListBusy = false; });
+  }
+  function startRadioList() {
+    if (radioListTimer !== null || pollingClosed) return;
+    window.setTimeout(pushRadioList, 8000);
+    radioListTimer = window.setInterval(pushRadioList, 30000);
+  }
+
   var uiPreferenceKeys = ['telemetry','currentInfo','nextLeg','routeProgress','compass','lowFps','autoZoom','zoomControl','terrainAvoid','magentaLine','favoriteAirports'];
   var uiPending = {}, uiSaving = false, uiRetry = null, uiLoading = false, uiRevision = -1;
   function applyUiPreferences(display) {
@@ -5314,6 +5337,7 @@
       configureDisplayControls();
       loadDisplaySettings();
       loadUiPreferences();
+      startRadioList();
       setupEfbUiCompatibility();
       setFollow(preferences.follow);
       var bootStatus = byId('gaEfbBootStatus');
@@ -5345,6 +5369,7 @@
     Object.keys(flightPlanJobs).forEach(function(jobId) { flightPlanMessage('ga-flightplan-cancel', {jobId:jobId}); clearTimeout(flightPlanJobs[jobId].timer); });
     pollingClosed = true;
     if (uiStorageTimer !== null) { window.clearInterval(uiStorageTimer); watchUiStorage(); }
+    if (radioListTimer !== null) window.clearInterval(radioListTimer);
     if (layoutDiagnosticTimer !== null) window.clearTimeout(layoutDiagnosticTimer);
     Object.keys(auxiliaryPollTimers).forEach(function (url) { window.clearTimeout(auxiliaryPollTimers[url]); });
     if (pollTimer) window.clearTimeout(pollTimer);

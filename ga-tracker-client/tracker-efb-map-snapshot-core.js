@@ -363,8 +363,20 @@ function projectRouteParts(parts, activeRun, flightSnapshot, options = {}) {
   };
 }
 
+// Leichte Routenlage fuer den Pax (v699): dieselbe Route und Wegpunktwahl wie im EFB (navigationRoute vor der
+// Originalroute), ohne Hoehenprofil. Die Wegpunkte haengen nur von Lauf und Routenstand ab und koennen
+// zwischengespeichert werden; navigationState bleibt beim Aufrufer, damit die Wegpunktfolge stetig weiterlaeuft.
+function projectTrackerRouteWaypoints(activeRun) {
+  if (!activeRun?.missionId || !activeRun?.runId || !activeRun?.resumeBundle) return null;
+  const parts = missionDataFromRun(activeRun);
+  const waypoints = normalizeRoute(parts);
+  if (waypoints.length < 2) return null;
+  return { waypoints, legs: buildLegs(waypoints), tasKts: normalizeMapContext(parts).tasKts };
+}
+
 module.exports = {
   MAP_SNAPSHOT_SCHEMA,
+  projectTrackerRouteWaypoints,
   MAP_SNAPSHOT_VERSION,
   bearingDeg,
   buildLegs,

@@ -352,3 +352,14 @@ test('digital silence from a dead microphone never reaches the recognition (Test
  assert.equal((await speech.handle(wav(1000,16000,64))).ok,true);
  assert.equal(asked,1);
 });
+
+test('pax speech resubmits once with the fresh revision after a revision conflict (field test 10.12.2026)',async()=>{
+ const submitted=[];let revision=4;
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Wie geht es dir?'})},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision}),getExecutionView:()=>({allowedActions:['pax_wellbeing'],paxFreeQuestion:true}),
+  submitIntent:async request=>{submitted.push(request);if(submitted.length===1){revision=5;return {ok:false,error:'mission_revision_conflict'};}return {ok:true};}});
+ const result=await speech.handle(wav(1200));
+ assert.equal(result.ok,true);
+ assert.deepEqual(submitted.map(item=>item.expectedRevision),[4,5]);
+ assert.match(submitted[1].commandId,/-r$/);
+});

@@ -195,3 +195,19 @@ test('App seed keeps the original normalized chain and the map renders tracker p
   assert.deepEqual(api.snapshot(), before);
   assert.ok(layers.some(layer => layer.options?.color === '#24d26b'));
 });
+
+test('POI with passenger: the intercom answer gets cargo and wellbeing, never the hidden inspection finding (field test 10.12.2026)', async t => {
+  const h = await harness(t);
+  for (const [name, payload] of [['prepare_mission'], ['start_boarding'], ['set_manifest_item', { itemId: 'camera', action: 'load' }],
+    ['sign_manifest'], ['confirm_load'], ['start_mission']]) assert.equal((await h.intent(name, payload)).ok, true, name);
+  await h.sample(10000, { lat: 48.2, lon: 8.5 });
+  const asked = await h.intent('pax_free_question', { text: 'Was haben wir eigentlich alles dabei und wie geht es dir?' });
+  assert.equal(asked.ok, true, JSON.stringify(asked));
+  const cue = h.manager().getExecutionSnapshot().state.effects.filter(effect => effect.payload.action === 'pax_free_question').at(-1);
+  const prompt = cue.payload.prompt;
+  assert.match(prompt, /Ladung: [^\n]*Kamera/, 'cargo block present');
+  assert.match(prompt, /Befinden bisher:/, 'wellbeing block present');
+  for (const secret of ['Korrosion', 'Isolator', 'corrosion', 'monitor', 'Mast ist', 'infra_recheck']) {
+    assert.doesNotMatch(prompt, new RegExp(secret), `hidden outcome leaked: ${secret}`);
+  }
+});

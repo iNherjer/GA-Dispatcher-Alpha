@@ -1672,7 +1672,7 @@ test('intercom Variante B: free question gets data pools and the pax glance, the
   assert.equal(result.ok, true, JSON.stringify(result));
   await new Promise(resolve => setImmediate(resolve));
   const cue = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
-  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside', 'remember', 'check_manifest']);
+  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside', 'remember', 'check_mission_status'], 'no cargo besides the pax: no manifest look');
   assert.ok(cue.payload.prompt, 'prompt built');
   {
     assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden bisher/);
@@ -2517,7 +2517,7 @@ test('intercom: pax remembers notes with context and reads the cargo manifest on
   assert.match(answer.payload.prompt, /LADUNGSMANIFEST \(du hast eben draufgeschaut\):\nLadungsmanifest \(2 Eintraege\): Messprotokolle, optional, nicht geladen, 2 kg; Feuerloescher, Bordausruestung, geladen, unversehrt, 2 kg\./);
   assert.match(answer.payload.prompt, /Du hast eben aufs Ladungsmanifest geschaut/);
   assert.equal(answer.payload.paxActions, undefined, 'the follow-up offers no further actions');
-  assert.ok(logs.some(line => /^PAX_MANIFEST items=2 ok=1$/.test(line)));
+  assert.ok(logs.some(line => /^PAX_LOOKUP id=check_manifest ok=1 chars=\d+$/.test(line)), logs.filter(l => /PAX_LOOKUP/.test(l)).join("|"));
 });
 
 test('pax notes are deleted once the mission run ends, not at tracker start', async t => {
@@ -2535,4 +2535,62 @@ test('pax notes are deleted once the mission run ends, not at tracker start', as
   assert.equal(cleared.length, 0);
   active = false; tick(); tick();
   assert.equal(cleared.length, 1, 'cleared once after the run ended');
+});
+
+test('intercom v699: route line from the EFB route, radio list and mission status as targeted looks', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.0, lng: 8.0, name: 'EDTF' }, { lat: 48.2, lng: 8.2, name: 'Titisee' }, { lat: 48.4, lng: 8.4, name: 'EDTD' }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {},
+    taskDomain: 'charter', baseContext: 'Passenger', departure: { lat: 48.0, lng: 8.0 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [];
+  const radio = require('./tracker-pax-lookups').normalizeRadioList({ schema: 'ga.radio-list.v1', generatedAt: Date.now(),
+    dep: { icao: 'EDTF', name: 'Freiburg', freqs: [{ label: 'TWR', value: '118.255' }] }, enroute: [], airports: [], navaids: [] });
+  let runtime;
+  const decide = { radio: /Frequenz/, status: /Auftrag/ };
+  const options = { authorityManager: manager, enabled: true, log: line => logs.push(line), getPaxRadioList: () => radio,
+    playBoardingVoice: request => {
+      const payload = request.effect.payload;
+      const free = payload.action === 'pax_free_question' && Array.isArray(payload.paxActions);
+      const id = free && decide.radio.test(payload.question || '') && payload.paxActions.includes('check_radio') ? 'check_radio'
+        : free && decide.status.test(payload.question || '') && payload.paxActions.includes('check_mission_status') ? 'check_mission_status' : '';
+      if (id) runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: [id] });
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
+        text: id ? '' : 'Gern.', status: 'ok', playback: id ? 'skipped' : 'completed', ...(id ? { paxActions: [id] } : {}) } };
+    } };
+  runtime = createTrackerMissionExecutionRuntime(options);
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.0, lon: 8.0 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision,
+      commandId: `route-${++seq}`, intent })).ok, true, intent);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  const tick = (offset, lat, lon) => runtime.observeTelemetry({ observedAt: epoch + offset, lat, lon, onGround: false, gsKts: 100, aglFt: 2000, gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 0 });
+  tick(100000, 48.05, 8.05); tick(103000, 48.1, 8.1);
+  assert.ok(logs.some(line => /^PAX_ROUTE points=3 totalNm=\d+/.test(line)), logs.filter(l => /PAX_ROUTE/.test(l)).join('|'));
+  const ask = async (commandId, text) => {
+    const run = manager.getActiveRun();
+    const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId, intent: 'pax_free_question', payload: { text } });
+    for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve));
+    return result;
+  };
+  const lastFree = () => manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
+  assert.equal((await ask('route-q', 'Wie weit ist es noch?')).ok, true);
+  const plain = lastFree().payload;
+  assert.match(plain.prompt, /Route \(laut Navigation im Cockpit\): Naechster Wegpunkt: Titisee in [\d,]+ NM \(etwa \d+ Minuten\), danach EDTD\. Entlang der Route noch \d+ NM\./);
+  assert.ok(plain.paxActions.includes('check_radio') && plain.paxActions.includes('check_mission_status'));
+  assert.ok(!plain.paxActions.includes('check_manifest'), 'only the pax on the manifest');
+  assert.equal((await ask('radio-q', 'Welche Frequenz hat Freiburg Turm?')).ok, true);
+  assert.match(lastFree().payload.prompt, /FUNK-LISTE \(du hast eben draufgeschaut\):\nFunk-Liste \(Radio-Menue\):\n- Start: EDTF Freiburg: TWR 118,255/);
+  assert.equal((await ask('status-q', 'Wie weit sind wir mit dem Auftrag?')).ok, true);
+  assert.match(lastFree().payload.prompt, /MISSIONSSTATUS \(du hast eben draufgeschaut\):\nMissionsstatus \(Missionsmenue\):/);
+  assert.ok(logs.some(line => /^PAX_LOOKUP id=check_radio ok=1/.test(line)) && logs.some(line => /^PAX_LOOKUP id=check_mission_status ok=1/.test(line)));
+  assert.ok(!logs.some(line => /118/.test(line)), 'no radio content in the log');
 });

@@ -125,14 +125,21 @@ function createPaxSpeech(options = {}) {
       // Freie Frage gerade zu (vor dem Einsteigen, Abschied): Der Desktop sagt dann, warum.
       if (!matched.intent) return done({ ok: false, error: matched.reason || 'no_match', transcript, ...(fresh.paxFreeQuestion !== true ? { freeClosed: true } : {}) });
       counter += 1;
-      const result = await submitIntent({
-        commandId: `pax-speech-${startedAt}-${counter}`,
+      const submit = (run, suffix = '') => submitIntent({
+        commandId: `pax-speech-${startedAt}-${counter}${suffix}`,
         intent: matched.intent,
         payload: matched.payload,
-        missionId: current.missionId,
-        runId: current.runId,
-        expectedRevision: Number.isFinite(current.revision) ? current.revision : current.authorityRevision
+        missionId: run.missionId,
+        runId: run.runId,
+        expectedRevision: Number.isFinite(run.revision) ? run.revision : run.authorityRevision
       });
+      let result = await submit(current);
+      // Feldtest 10.12.2026: Ein Checkpoint hob die Revision genau waehrend der Erkennung an, die Frage ging
+      // verloren. Die Frage gehoert dem Piloten, nicht dem Missionsstand: einmal mit frischer Revision nachreichen.
+      if (result?.error === 'mission_revision_conflict') {
+        const again = getActiveRun();
+        if (again?.missionId === current.missionId && again?.runId === current.runId) result = await submit(again, '-r');
+      }
       if (!result?.ok) return done({ ok: false, error: result?.error || 'intent_rejected', transcript, intent: matched.intent, matchedBy: matched.matchedBy });
       return done({ ok: true, transcript, intent: matched.intent, matchedBy: matched.matchedBy });
     } catch (error) {

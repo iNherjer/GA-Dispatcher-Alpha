@@ -87,8 +87,34 @@ function minutesText(minutes) {
   return m >= 5 ? `etwa ${h} Stunde${h > 1 ? 'n' : ''} und ${m} Minuten` : `etwa ${h} Stunde${h > 1 ? 'n' : ''}`;
 }
 
+// Routenlage (v699, Tracker: dieselbe Route und Wegpunktwahl wie im EFB). Mehr als 3 NM neben der Route gilt
+// sie nicht: dann Luftlinie, kein „naechster Wegpunkt“ (ein Umweg soll keine falschen Wegpunkte erzeugen).
+const ROUTE_OFF_NM = 3;
+function routeFacts(facts = {}) {
+  const route = facts.route;
+  if (!route || typeof route !== 'object' || finite(route.remainingNm) == null) return null;
+  return finite(route.crossTrackNm) != null && route.crossTrackNm > ROUTE_OFF_NM ? { ...route, off: true } : route;
+}
+// Unbenannte Wegpunkte („WP 3“ aus der Kartennormierung) nennt der Pax nicht beim Platzhalternamen.
+function waypointName(name) {
+  const text = String(name || '').trim();
+  return !text || /^WP\s*\d+$/i.test(text) ? '' : text.slice(0, 60);
+}
+
+// Reststrecke entlang der Route, wenn sie zum Ziel passt (Testflug 10.12.2026: Luftlinie war bei Knicken zu kurz).
+// Eine Route, die deutlich weiter fuehrt als das Ziel (z. B. Rueckweg zur Basis), zaehlt nicht.
+function routeRemainingNm(facts = {}) {
+  const straight = finite(facts.destination?.dArrivalNm);
+  const route = routeFacts(facts);
+  if (!route || route.off) return null;
+  if (straight == null) return null;
+  return route.remainingNm >= straight - 0.5 && route.remainingNm <= straight * 2.5 + 5 ? route.remainingNm : null;
+}
+
 function etaFacts(facts = {}) {
-  const nm = finite(facts.destination?.dArrivalNm);
+  const straight = finite(facts.destination?.dArrivalNm);
+  const alongRoute = routeRemainingNm(facts);
+  const nm = alongRoute != null ? alongRoute : straight;
   const gs = finite(facts.flightData?.gsKts);
   if (nm == null) return null;
   const minutes = gs != null && gs >= 40 ? (nm / gs) * 60 : null;
@@ -219,7 +245,14 @@ function nowText(context = {}, facts = {}, state = 'enroute') {
   const engine = rpm == null ? '' : rpm >= 300 ? ', der Motor laeuft' : ', der Motor ist aus';
   const motion = gs == null ? '' : gs >= 3 ? `das Flugzeug rollt mit etwa ${Math.round(gs)} Knoten` : 'das Flugzeug steht';
   const surface = typeof fd.onRunway !== 'boolean' ? '' : fd.onRunway ? ' auf der Startbahn' : ' auf Rollweg oder Vorfeld';
-  const trip = to ? `der Flug nach ${to}${eta ? ` (${eta.nm} NM)` : ''}` : 'der Flug';
+  // Am Boden vor dem Abflug: Flugzeit nach Plan aus Streckenlaenge und geplanter Reisegeschwindigkeit
+  // (User 10.12.2026: schaetzen ist vor dem Abflug in Ordnung).
+  // Reststrecke ab hier (beim Abholen am Zwischenplatz nicht die ganze Route).
+  const route = routeFacts(facts);
+  const aheadNm = routeRemainingNm(facts);
+  const plannedMin = aheadNm != null && aheadNm > 0 && finite(route.tasKts) >= 40 ? (aheadNm / route.tasKts) * 60 : null;
+  const tripNm = aheadNm != null ? Math.round(aheadNm) : eta?.nm;
+  const trip = to ? `der Flug nach ${to}${tripNm != null ? ` (${tripNm} NM${plannedMin != null ? `, nach Plan ${minutesText(plannedMin)} Flugzeit` : ''})` : ''}` : 'der Flug';
   const height = agl != null ? `, etwa ${round(agl, 100)} ft ueber Grund` : '';
   const cloud = fd.inCloud === true ? '; gerade fliegt ihr durch Wolken, draussen ist ringsum nur Grau' : '';
   const rest = eta ? `, noch etwa ${eta.nm} NM${eta.text ? ` (${eta.text})` : ''}` : '';
@@ -279,6 +312,23 @@ function withComfort(prompt, summary, mode = 'moment') {
   return at >= 0 ? `${text.slice(0, at)}\n\n${line}${text.slice(at)}` : `${text}\n${line}`;
 }
 
+// Wegpunkte nur im Intercom (wie die Zusatzfakten), in der Luft; der Pax nennt sie, wenn es um Weg, Strecke
+// oder Zeit geht. Keine Koordinaten.
+function routeLine(facts = {}, state = 'enroute') {
+  if (!['enroute', 'approach'].includes(state)) return '';
+  const route = routeFacts(facts);
+  if (!route) return '';
+  if (route.off) return `Route: Ihr seid gerade etwa ${Math.round(route.crossTrackNm)} NM neben der geplanten Route; Wegpunkte gelten so nicht.`;
+  const gs = finite(facts.flightData?.gsKts);
+  const minutes = nm => (gs != null && gs >= 40 ? ` (${minutesText((nm / gs) * 60)})` : '');
+  const nextNm = Math.max(0, Math.round(finite(route.nextNm) * 10) / 10);
+  const last = route.nextIndex != null && route.nextIndex >= route.lastIndex;
+  const name = waypointName(route.nextName);
+  const next = last ? `Als Naechstes kommt das Ziel${name ? ` ${name}` : ''} in ${String(nextNm).replace('.', ',')} NM${minutes(nextNm)}.`
+    : `Naechster Wegpunkt: ${name || 'der naechste Wendepunkt'} in ${String(nextNm).replace('.', ',')} NM${minutes(nextNm)}${waypointName(route.afterName) ? `, danach ${waypointName(route.afterName)}` : ''}.`;
+  return `Route (laut Navigation im Cockpit): ${next} Entlang der Route noch ${Math.round(route.remainingNm)} NM.`;
+}
+
 // options.withWeatherFacts: belegte Zusatzfakten nur, wenn der Pilot fragt (Intercom), nie in spontanen Ansagen.
 function situation(context = {}, facts = {}, state = 'enroute', options = {}) {
   const fd = facts.flightData || {};
@@ -299,6 +349,7 @@ function situation(context = {}, facts = {}, state = 'enroute', options = {}) {
   // Belegte Zusatzfakten aus dem Tracker: Schnee/Eis unter dem Flugzeug, Wolken/Boeen der passenden Platzmeldung.
   if (options.withWeatherFacts === true && typeof fd.weatherFacts === 'string' && fd.weatherFacts.trim()) weather.push(fd.weatherFacts.trim().slice(0, 200));
   if (weather.length) lines.push(`Wetter jetzt: ${weather.join(', ')}.`);
+  if (options.withRoute === true) { const line = routeLine(facts, state); if (line) lines.push(line); }
   const comfort = facts.comfortSummary || {};
   // Uebelkeit (tracker-pax-nausea-core): Zustand jetzt mit Richtung, nur auf Nachfrage; sonst die Flugbewertung.
   const feeling = typeof facts.nauseaFeeling === 'string' ? facts.nauseaFeeling.trim() : '';
@@ -335,6 +386,23 @@ function renderGuardedDeflection(context = {}, state = 'enroute') {
 
 // Aktionen, die die KI aus einer freien Frage ausloesen darf (nur harmlose, nie Missionsbefehle).
 const PAX_ACTION_MARK = 'AKTION';
+// Katalog der gezielten Blicke (User 10.12.2026): Jeder Eintrag sagt, wann er passt, wo der Pax nachschaut und wie
+// er danach antwortet. Die Daten liefert der Tracker (Adapter) erst nach der stummen Entscheidung; angeboten wird
+// ein Blick nur, wenn es Daten dafuer gibt. Hinausschauen (look_outside) hat eigene Regeln (Kartentreffer).
+const PAX_LOOKUPS = Object.freeze({
+  check_manifest: { title: 'LADUNGSMANIFEST', where: 'aufs Ladungsmanifest',
+    when: 'der Pilot wissen will, was an Ladung, Gepaeck oder Ausruestung dabei ist, ob etwas geladen ist, wie schwer es ist oder in welchem Zustand',
+    answer: 'nur was zu seiner Frage passt, mit Ladezustand und, wenn gefragt, Zustand oder Gewicht. Steht etwas nicht auf der Liste, sag das ehrlich.' },
+  check_mission_status: { title: 'MISSIONSSTATUS', where: 'auf den Missionsstatus im Missionsmenue',
+    when: 'der Pilot nach dem Stand eures Auftrags fragt: wie weit ihr damit seid, was schon erledigt ist oder was als Naechstes zu erledigen ist (nicht, wenn er dich nach deiner eigenen Arbeit, deinem Anlass oder deinen Plaenen fragt)',
+    answer: 'nur was zu seiner Frage passt, in deinen eigenen Worten und ohne Prozentzahlen. Steht etwas nicht darauf, sag das ehrlich.' },
+  check_radio: { title: 'FUNK-LISTE', where: 'auf die Funk-Liste im Radio-Menue',
+    when: 'der Pilot eine Funkfrequenz wissen will (Turm, Info, Flugplatz, Funkfeuer) oder fragt, wen man auf der Strecke rufen kann',
+    answer: 'nur die Station, nach der er fragt, mit Namen und Frequenz. Steht sie nicht auf der Liste, sag das ehrlich und rate keine Frequenz.' }
+});
+const LOOKUP_ACTIONS = Object.freeze(['look_outside', ...Object.keys(PAX_LOOKUPS)]);
+const isLookupAction = id => LOOKUP_ACTIONS.includes(id);
+
 const PAX_ACTIONS = Object.freeze({
   watch_airspace: `Bittet dich der Pilot, nach anderen Flugzeugen oder Verkehr Ausschau zu halten oder ihm Verkehr zu melden, haenge eine eigene letzte Zeile an, genau so: [${PAX_ACTION_MARK}: watch_airspace]. Sonst keine solche Zeile.`,
   // Such-Aktion (User 07.12.2026): Die KI entscheidet, ob nach etwas draussen gefragt ist. Seit v690 ohne
@@ -342,8 +410,9 @@ const PAX_ACTIONS = Object.freeze({
   // liefert die Treffer, und erst die Antwort danach beantwortet die Frage (Adapter).
   // Notizen (User 10.12.2026): Die Mission legt Frage und Bestaetigung ab; spaeter stehen sie unter DEINE NOTIZEN.
   remember: `Bittet dich der Pilot, dir etwas zu merken (eine Frequenz, Zahl, Uhrzeit, einen Namen oder Hinweis), dann bestaetige kurz und wiederhole dabei den Inhalt samt Zusammenhang, damit er hoert, ob du es richtig verstanden hast; haenge danach eine eigene letzte Zeile an, genau so: [${PAX_ACTION_MARK}: remember]. Sonst keine solche Zeile.`,
-  // Blick aufs Ladungsmanifest (User 10.12.2026): wie look_outside nur die Entscheidung, die Antwort folgt mit der Liste.
-  check_manifest: `Nur wenn der Pilot wissen will, was an Ladung, Gepaeck oder Ausruestung dabei ist, ob etwas geladen ist, wie schwer es ist oder in welchem Zustand: Dann schaust du erst aufs Ladungsmanifest und antwortest gleich danach. Schreib jetzt also keinen Satz, sondern nur diese eine Zeile: [${PAX_ACTION_MARK}: check_manifest].`,
+  // Gezielte Blicke in unsere Daten (Katalog PAX_LOOKUPS, v699): nur die Entscheidung, die Antwort folgt mit den Daten.
+  ...Object.fromEntries(Object.entries(PAX_LOOKUPS).map(([id, entry]) => [id,
+    `Nur wenn ${entry.when}: Dann schaust du erst ${entry.where} und antwortest gleich danach. Schreib jetzt also keinen Satz, sondern nur diese eine Zeile: [${PAX_ACTION_MARK}: ${id}].`])),
   look_outside: `Nur wenn der Pilot dich jetzt etwas fragt, das gerade draussen zu sehen ist (ein Ort, Gebaeude, Turm, Kirche, Burg, See, Fluss, Berg, eine Strasse oder ein Flugplatz), oder dich bittet, jetzt hinauszuschauen (nicht: nach Verkehr oder anderen Flugzeugen Ausschau halten): Dann schaust du erst hinaus und antwortest gleich danach. Schreib jetzt also keinen Satz, sondern nur diese eine Zeile: [${PAX_ACTION_MARK}: look_outside]. Erzaehlt der Pilot nur von einem Ort, spricht er ueber Plaene fuer spaeter, ueber die Kabine oder das Gepaeck, dann antworte normal und ohne solche Zeile.`
 });
 // Trennt die Schlusszeile(n) [AKTION: id] vom gesprochenen Text; nur erlaubte Aktionen zaehlen.
@@ -393,9 +462,13 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   const spoken = facts.spoken === true;
   // Antwort der Such-Aktion (v690): Der Pax hat (stumm) hinausgeschaut und beantwortet jetzt die Frage.
   const lookAnswer = facts.lookFollowUp === true;
-  // Antwort nach dem Blick aufs Ladungsmanifest (check_manifest): Liste steht unter LADUNGSMANIFEST.
-  const manifest = typeof facts.manifest === 'string' && facts.manifest.trim() ? facts.manifest.trim().slice(0, 1800) : '';
-  const manifestAnswer = !lookAnswer && manifest !== '';
+  // Antwort nach einem gezielten Blick (Katalog PAX_LOOKUPS): die Daten stehen unter dem Titel des Eintrags.
+  // facts.manifest bleibt als Kurzform fuer check_manifest.
+  const lookupId = facts.lookup && PAX_LOOKUPS[facts.lookup.id] ? facts.lookup.id
+    : (typeof facts.manifest === 'string' && facts.manifest.trim() ? 'check_manifest' : '');
+  const lookupData = String((facts.lookup && facts.lookup.id === lookupId ? facts.lookup.data : facts.manifest) || '').trim().slice(0, 2400);
+  const lookupEntry = !lookAnswer && lookupId && lookupData ? PAX_LOOKUPS[lookupId] : null;
+  const manifestAnswer = Boolean(lookupEntry);
   // Notizen, die der Pilot dem Pax gegeben hat (tracker-pax-notes-store.js).
   const notes = insult ? [] : (Array.isArray(facts.notes) ? facts.notes : []).filter(note => note && (note.question || note.answer)).slice(-12);
   const notesBlock = notes.length ? `\n\nDEINE NOTIZEN (hat dir der Pilot in diesem Flug zum Merken gegeben; bei Widerspruch gilt die spaetere):\n${notes
@@ -429,10 +502,10 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   const prompt = base ? `${base}
 
 LAGE (nur diese Fakten gelten, alles andere ist dir unbekannt):
-${situation(context, facts, state, { withWeatherFacts: true })}${landscapeBlock}${poolBlock}${notesBlock}${manifestAnswer ? `\n\nLADUNGSMANIFEST (du hast eben draufgeschaut):\n${manifest}` : ''}
+${situation(context, facts, state, { withWeatherFacts: true, withRoute: true })}${landscapeBlock}${poolBlock}${notesBlock}${lookupEntry ? `\n\n${lookupEntry.title} (du hast eben draufgeschaut):\n${lookupData}` : ''}
 
 ${insult ? 'Der Pilot hat gerade etwas Beleidigendes zu dir gesagt (der Wortlaut wird nicht wiedergegeben). Reagiere knapp in deiner Rolle, gekraenkt oder irritiert, ohne zu belehren und ohne zurueckzubeleidigen.'
-  : manifestAnswer ? `Der Pilot hat dich gefragt: „${question}“${spoken ? `\n${SPOKEN_HINT}` : ''}\nDu hast eben aufs Ladungsmanifest geschaut. Antworte ihm jetzt direkt daraus: nur was zu seiner Frage passt, mit Ladezustand und, wenn gefragt, Zustand oder Gewicht. Steht etwas nicht auf der Liste, sag das ehrlich.`
+  : lookupEntry ? `Der Pilot hat dich gefragt: „${question}“${spoken ? `\n${SPOKEN_HINT}` : ''}\nDu hast eben ${lookupEntry.where} geschaut. Antworte ihm jetzt direkt daraus: ${lookupEntry.answer}`
   : lookAnswer ? `Der Pilot hat dich gefragt: „${question}“${spoken ? `\n${SPOKEN_HINT}` : ''}\nDu hast eben kurz hinausgeschaut. Antworte ihm jetzt direkt auf seine Frage, als Antwort an ihn (nicht so, als haettest du es gerade selbst entdeckt). ${landscape?.ground ? 'Sprich aus deiner Sicht am Boden' : 'Sprich, als saehst du es selbst aus dem Fenster'}: erwaehne keine Karte, kein Navi und keine Daten.`
   : `Der Pilot sagt zu dir: „${question}“${spoken ? `\n${SPOKEN_HINT}` : ''}${actionBlock}`}
 
@@ -475,6 +548,11 @@ Melde es dem Piloten von dir aus, kurz (max 2 Saetze) und natuerlich in deiner R
 }
 
 module.exports = {
+  PAX_LOOKUPS,
+  LOOKUP_ACTIONS,
+  isLookupAction,
+  ROUTE_OFF_NM,
+  routeLine,
   TRAFFIC_SIGHTING,
   renderTrafficSighting,
   FREE_QUESTION,
