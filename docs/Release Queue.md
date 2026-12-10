@@ -29,7 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
-- Ausgeliefert: Tracker v702 Alpha (10.12.2026), Web v2670.
+- Ausgeliefert: Tracker v702 Alpha (10.12.2026), Web v2671.
 
 ### 2026-12-10 · Befunde Testlauf v700: Radio-Menü aus dem Tracker, Notizen nur bei Bedarf, erster Wegpunkt am Boden, Crew-Status beim Flugzeugwechsel (Tracker v702 Alpha)
 - Log 10.12.2026 (v700, nur am Boden): Die Funk-Liste des Trackers war 6 s nach dem Start fertig. Das Radio-Menü im

@@ -33,3 +33,10 @@ Die EFB-Asset-Revision ist 70201, der Web-Cache v2670.
   - `VOICE_FILLER hit=0|1`
   - `MISSION_BOARDING_VOICE_AFTER … filler=1`
   - `PAX_NAUSEA` darf am Boden nicht steigen.
+
+## Veröffentlichung
+
+- Alpha-Kanal aktiv, Web-Cache v2671.
+- Öffentlicher Windows-Download bytegenau mit dem Build abgeglichen. Größe 177.574.652 Byte.
+- SHA-256 `9d4ac4c94059cfd8a9c73b099ac8f323376997f9ad52f2c0e866a7741a4ca886`.
+- [GitHub-Release v702](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v702)
