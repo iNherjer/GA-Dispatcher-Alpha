@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- Ausgeliefert: Tracker v704 Alpha (10.12.2026), Web v2674 – siehe `docs/Tracker-v704-Release.md` (direkt, ohne Warteschlangen-Eintrag).
 - Ausgeliefert: Tracker v703 Alpha (10.12.2026), Web v2673.
 
 ### 2026-12-10 · Pilotengewicht aus dem Pilotenprofil (Tracker v703 Alpha, Web v2672)
