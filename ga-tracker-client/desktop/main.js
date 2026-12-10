@@ -45,6 +45,15 @@ let vectorTileRenderer = null;
 let vectorTileEndpoint = null;
 const { WindowsInput, bindingKey, normalizeProcessName, MAX_BINDINGS } = require('./lib/windows-input');
 const { RadioHold, createMusicHold, detectionMeterRules, MAX_PROGRAMS } = require('./lib/radio-hold');
+// Diagnose-Log der App selbst (desktop-log.txt im Tracker-Datenordner).
+const { createDesktopLog, runShutdownSteps } = require('./lib/desktop-log');
+const desktopLog = createDesktopLog();
+const errorText = error => String(error && (error.stack || error.message) || error).replace(/\s+/g, ' ').slice(0, 600);
+// Ohne eigene Behandlung zeigt Electron bei einem Fehler im Hauptprozess ein
+// blockierendes Fehlerfenster. Liegt es hinter dem Sim, reagiert die App nicht
+// mehr (Tray, Fenster, Beenden). Fehler werden deshalb nur protokolliert.
+process.on('uncaughtException', error => desktopLog.write(`UNCAUGHT_EXCEPTION ${errorText(error)}`));
+process.on('unhandledRejection', reason => desktopLog.write(`UNHANDLED_REJECTION ${errorText(reason)}`));
 // Diagnose-Log der Funk-Pause im Tracker-Datenordner; wird ab 512 KB neu begonnen.
 let radioHoldLogPath = '';
 const OWN_AUDIO_PROCESS = /^VFR[ -]Multitool[ -]Tracker/i;
@@ -321,10 +330,32 @@ function broadcastState() {
   mainWindow.webContents.send('state:changed', currentState());
 }
 
-function showWindow() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+let windowUnresponsiveSince = 0;
+function showWindow(source = 'app') {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    desktopLog.write(`SHOW_WINDOW source=${source} window=missing`);
+    return;
+  }
+  desktopLog.write(`SHOW_WINDOW source=${source} visible=${mainWindow.isVisible()} minimized=${mainWindow.isMinimized()}`
+    + `${windowUnresponsiveSince ? ` unresponsiveFor=${Date.now() - windowUnresponsiveSince}ms` : ''}`);
+  // Eine seit ueber 5 s haengende Oberflaeche wird neu geladen statt nur gezeigt.
+  if (windowUnresponsiveSince && Date.now() - windowUnresponsiveSince > 5000) reloadMainWindow('unresponsive');
+  if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+function reloadMainWindow(reason) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  desktopLog.write(`WINDOW_RELOAD reason=${reason}`);
+  windowUnresponsiveSince = 0;
+  try {
+    // Der Absturz meldet sich ueber render-process-gone, das neu laedt.
+    if (reason === 'unresponsive') mainWindow.webContents.forcefullyCrashRenderer();
+    else mainWindow.webContents.reload();
+  } catch (error) {
+    desktopLog.write(`WINDOW_RELOAD_FAILED ${errorText(error)}`);
+  }
 }
 
 function createWindow({ showOnReady = true } = {}) {
@@ -378,6 +409,20 @@ function createWindow({ showOnReady = true } = {}) {
       }
     }, 500);
   });
+  mainWindow.on('unresponsive', () => {
+    if (!windowUnresponsiveSince) windowUnresponsiveSince = Date.now();
+    desktopLog.write('WINDOW_UNRESPONSIVE');
+  });
+  mainWindow.on('responsive', () => {
+    if (windowUnresponsiveSince) desktopLog.write(`WINDOW_RESPONSIVE after=${Date.now() - windowUnresponsiveSince}ms`);
+    windowUnresponsiveSince = 0;
+  });
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    desktopLog.write(`RENDER_PROCESS_GONE reason=${details?.reason} code=${details?.exitCode}`);
+    windowUnresponsiveSince = 0;
+    // Abgestuerzte Oberflaeche sofort neu laden, sonst bleibt das Fenster leer.
+    if (!app.isQuitting && details?.reason !== 'clean-exit') setTimeout(() => reloadMainWindow('render-process-gone'), 500);
+  });
   mainWindow.on('close', (event) => {
     if (app.isQuitting) return;
     event.preventDefault();
@@ -393,7 +438,7 @@ function updateTrayMenu() {
     ? `Tracker-App v${desktopUpdate.version || ''} installieren`.trim()
     : (desktopUpdate.phase === 'checking' ? 'App-Update wird geprüft …' : 'App-Update prüfen');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Tracker anzeigen', click: showWindow },
+    { label: 'Tracker anzeigen', click: () => showWindow('tray-menu') },
     { type: 'separator' },
     {
       label: 'Tracker starten',
@@ -417,6 +462,9 @@ function updateTrayMenu() {
     {
       label: 'Beenden',
       click: () => {
+        // Haengt ein frueheres Beenden schon, beendet der zweite Klick sofort.
+        if (bridgeShutdownInProgress) { forceExit('tray-second-quit'); return; }
+        desktopLog.write('QUIT_REQUESTED source=tray');
         app.isQuitting = true;
         trackerProcess?.stop();
         app.quit();
@@ -430,7 +478,7 @@ function createTray() {
   tray = new Tray(image);
   tray.setToolTip('VFR Multitool Tracker');
   updateTrayMenu();
-  tray.on('double-click', showWindow);
+  tray.on('double-click', () => showWindow('tray-double-click'));
 }
 
 async function startTrackerIfReady() {
@@ -916,6 +964,7 @@ async function startApplication() {
   }
   windowsMedia.restoreSettings(configStore.publicSettings().mediaDuck);
   windowsMedia.onSettings = (settings, source) => { radioHoldLog(`MEDIA duck enabled=${settings.enabled} factor=${settings.factor} from=${source}`); configStore.setMediaDuck(settings); };
+  desktopLog.setPath(path.join(configStore.dataDirectory, 'desktop-log.txt'));
   radioHoldLogPath = path.join(configStore.dataDirectory, 'funk-pause-log.txt');
   radioHoldLog(`START desktop=${app.getVersion()} platform=${process.platform} ${require('node:os').release()}`);
   configureRadioHold(configStore.publicSettings().radioHold);
@@ -1091,12 +1140,30 @@ async function startApplication() {
   broadcastState();
 }
 
+// Hoechstdauer fuers Aufraeumen beim Beenden; danach wird hart beendet.
+const QUIT_LIMIT_MS = 15000;
+
+function forceExit(reason) {
+  desktopLog.write(`QUIT_FORCE_EXIT reason=${reason}`);
+  // Hilfsprozesse nicht verwaist zuruecklassen.
+  for (const child of [trackerProcess?.child, windowsInput.child, paxTalkInput.child, windowsMedia.child]) {
+    try { child?.kill(); } catch (_) {}
+  }
+  app.exit(0);
+}
+
 if (!singleInstanceLock) {
   app.quit();
 } else {
-  app.on('second-instance', showWindow);
-  app.whenReady().then(startApplication);
-  app.on('activate', showWindow);
+  app.on('second-instance', () => showWindow('second-instance'));
+  app.whenReady().then(() => {
+    desktopLog.write(`START desktop=${app.getVersion()} electron=${process.versions.electron} platform=${process.platform} ${require('node:os').release()}`);
+    app.on('child-process-gone', (_event, details) => {
+      desktopLog.write(`CHILD_PROCESS_GONE type=${details?.type} reason=${details?.reason} code=${details?.exitCode} name=${details?.name || details?.serviceName || ''}`);
+    });
+    return startApplication();
+  }).catch(error => desktopLog.write(`START_FAILED ${errorText(error)}`));
+  app.on('activate', () => showWindow('activate'));
   app.on('before-quit', (event) => {
     app.isQuitting = true;
     trackerProcess?.stop();
@@ -1107,19 +1174,21 @@ if (!singleInstanceLock) {
     if (bridgeShutdownInProgress) return;
     bridgeShutdownInProgress = true;
     wiliFleetSync?.stop();
-    Promise.allSettled([
+    desktopLog.write('QUIT_START');
+    runShutdownSteps([
       // The engine signs off from the crew before the app is gone (at most a few seconds).
-      stopTrackerAndWait(),
-      windowsInput.close(),
-      paxTalkInput.close(),
-      windowsMedia.close(),
-      mediaServer.close(),
-      vectorTileRenderer ? vectorTileRenderer.close() : Promise.resolve(),
-      shouldStopBridge && bridgeManager ? bridgeManager.shutdownOwned() : Promise.resolve(),
-      autostartLauncher ? autostartLauncher.shutdownOwned() : Promise.resolve()
-    ]).finally(() => {
+      { name: 'tracker', run: () => stopTrackerAndWait() },
+      { name: 'input', run: () => windowsInput.close() },
+      { name: 'intercom-input', run: () => paxTalkInput.close() },
+      { name: 'media', run: () => windowsMedia.close() },
+      { name: 'media-server', run: () => mediaServer.close() },
+      { name: 'vector-renderer', run: () => vectorTileRenderer?.close() },
+      { name: 'bridge', run: () => (shouldStopBridge && bridgeManager ? bridgeManager.shutdownOwned() : null) },
+      { name: 'autostart', run: () => autostartLauncher?.shutdownOwned() }
+    ], { limitMs: QUIT_LIMIT_MS, log: line => desktopLog.write(line) }).then(({ forced }) => {
       finalQuitReady = true;
-      app.quit();
+      if (forced) forceExit('quit-timeout');
+      else app.quit();
     });
   });
   app.on('window-all-closed', () => {

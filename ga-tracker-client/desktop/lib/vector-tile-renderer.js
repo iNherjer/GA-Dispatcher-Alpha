@@ -238,7 +238,9 @@ function createVectorTileRenderer({ BrowserWindow, log = () => {}, styleFile, pa
     async close() {
       for (const job of queue.splice(0)) job.reject(new Error('vector_render_closed'));
       closeWindow('');
-      if (server) await new Promise((resolve) => server.close(resolve));
+      // Laufende Kachel-Anfragen (EFB) mit trennen: Ein Abruf, dessen Zeichenfenster
+      // gerade zerstoert wurde, beendet seine Antwort sonst nie und close() haengt.
+      if (server) await new Promise((resolve) => { server.close(() => resolve()); server.closeAllConnections?.(); });
       server = null;
     },
     tile

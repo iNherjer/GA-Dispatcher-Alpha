@@ -54,7 +54,8 @@ function createMediaServer(media) {
     return {port:server.address().port,token};
   }, async close() {
     clearTimeout(timer);for(const watcher of watchers)finish(watcher,{ok:false,error:'media_desktop_unavailable'});
-    if(server)await new Promise(resolve=>server.close(resolve));
+    // Offene Verbindungen (z. B. vom Tracker) mit trennen, sonst wartet close() endlos.
+    if(server)await new Promise(resolve=>{server.close(()=>resolve());server.closeAllConnections?.();});
   }};
 }
 module.exports = {createMediaServer};
