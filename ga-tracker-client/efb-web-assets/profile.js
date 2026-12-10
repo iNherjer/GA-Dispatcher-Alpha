@@ -2804,7 +2804,7 @@ function vpFetchHostedObstacleTile(_x11, _x12) {
 }
 function _vpFetchHostedObstacleTile() {
   _vpFetchHostedObstacleTile = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee22(tileKey, signal) {
-    var b, _String$split$map, _String$split$map2, latI, lonI, dbg, endpoints, timeoutMs, _iterator85, _step85, _loop1, _ret3, _t23;
+    var b, _String$split$map, _String$split$map2, latI, lonI, dbg, endpoints, timeoutMs, _iterator86, _step86, _loop1, _ret3, _t23;
     return _regenerator().w(function (_context25) {
       while (1) switch (_context25.p = _context25.n) {
         case 0:
@@ -2845,14 +2845,14 @@ function _vpFetchHostedObstacleTile() {
           dbg = window.vpWeatherDebug;
           endpoints = VP_OBS_HOSTED_ENDPOINTS.slice();
           timeoutMs = VP_OBS_HOSTED_TIMEOUT_MS;
-          _iterator85 = _createForOfIteratorHelper(endpoints);
+          _iterator86 = _createForOfIteratorHelper(endpoints);
           _context25.p = 4;
           _loop1 = /*#__PURE__*/_regenerator().m(function _loop1() {
             var endpoint, ctrl, timer, onAbort, isLocalStaticEndpoint, url, u, res, payload, ds, sourceKind, features, obsCount, linCount, src, host, _t22;
             return _regenerator().w(function (_context24) {
               while (1) switch (_context24.p = _context24.n) {
                 case 0:
-                  endpoint = _step85.value;
+                  endpoint = _step86.value;
                   if (!(signal && signal.aborted)) {
                     _context24.n = 1;
                     break;
@@ -3002,9 +3002,9 @@ function _vpFetchHostedObstacleTile() {
               }
             }, _loop1, null, [[2, 13, 15, 16]]);
           });
-          _iterator85.s();
+          _iterator86.s();
         case 5:
-          if ((_step85 = _iterator85.n()).done) {
+          if ((_step86 = _iterator86.n()).done) {
             _context25.n = 9;
             break;
           }
@@ -3031,10 +3031,10 @@ function _vpFetchHostedObstacleTile() {
         case 10:
           _context25.p = 10;
           _t23 = _context25.v;
-          _iterator85.e(_t23);
+          _iterator86.e(_t23);
         case 11:
           _context25.p = 11;
-          _iterator85.f();
+          _iterator86.f();
           return _context25.f(11);
         case 12:
           return _context25.a(2, {
@@ -3400,8 +3400,8 @@ function _fetchProfileObstacles() {
       hostedMissKeys,
       hostedObsBatch,
       hostedLinBatch,
-      _iterator86,
-      _step86,
+      _iterator87,
+      _step87,
       _loop10,
       hostedKeySet,
       seededHosted,
@@ -3482,14 +3482,14 @@ function _fetchProfileObstacles() {
           hostedMissKeys = [];
           hostedObsBatch = [];
           hostedLinBatch = [];
-          _iterator86 = _createForOfIteratorHelper(hostedKeys);
+          _iterator87 = _createForOfIteratorHelper(hostedKeys);
           _context32.p = 4;
           _loop10 = /*#__PURE__*/_regenerator().m(function _loop10() {
             var key, res;
             return _regenerator().w(function (_context30) {
               while (1) switch (_context30.n) {
                 case 0:
-                  key = _step86.value;
+                  key = _step87.value;
                   res = hostedResMap.get(key);
                   if (res && res.ok) {
                     vpClearTileFailed(key);
@@ -3514,9 +3514,9 @@ function _fetchProfileObstacles() {
               }
             }, _loop10);
           });
-          _iterator86.s();
+          _iterator87.s();
         case 5:
-          if ((_step86 = _iterator86.n()).done) {
+          if ((_step87 = _iterator87.n()).done) {
             _context32.n = 7;
             break;
           }
@@ -3530,10 +3530,10 @@ function _fetchProfileObstacles() {
         case 8:
           _context32.p = 8;
           _t26 = _context32.v;
-          _iterator86.e(_t26);
+          _iterator87.e(_t26);
         case 9:
           _context32.p = 9;
-          _iterator86.f();
+          _iterator87.f();
           return _context32.f(9);
         case 10:
           if (hostedObsBatch.length || hostedLinBatch.length) {
@@ -3726,7 +3726,7 @@ function fetchGpsObstacles(_x21, _x22) {
 }
 function _fetchGpsObstacles() {
   _fetchGpsObstacles = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee28(lat, lon) {
-    var centerKey, _centerKey$split$map, _centerKey$split$map2, latI, lonI, tileKeys, dy, dx, probe, missing, hostedBatchSize, hostedKeys, hostedResults, hostedOk, _iterator87, _step87, key, _res, _res$features5, _res$features6, restHosted, overpassKeys, i, tileKey, res, _res$features3, _res$features4, rawObs, _iterator88, _step88, item, nav, buckets, finalObs, _i38, _Object$keys, k, group, rep, _t27, _t28;
+    var centerKey, _centerKey$split$map, _centerKey$split$map2, latI, lonI, tileKeys, dy, dx, probe, missing, hostedBatchSize, hostedKeys, hostedResults, hostedOk, _iterator88, _step88, key, _res, _res$features5, _res$features6, restHosted, overpassKeys, i, tileKey, res, _res$features3, _res$features4, rawObs, _iterator89, _step89, item, nav, buckets, finalObs, _i38, _Object$keys, k, group, rep, _t27, _t28;
     return _regenerator().w(function (_context33) {
       while (1) switch (_context33.p = _context33.n) {
         case 0:
@@ -3759,10 +3759,10 @@ function _fetchGpsObstacles() {
         case 1:
           hostedResults = _context33.v;
           hostedOk = new Set();
-          _iterator87 = _createForOfIteratorHelper(hostedKeys);
+          _iterator88 = _createForOfIteratorHelper(hostedKeys);
           try {
-            for (_iterator87.s(); !(_step87 = _iterator87.n()).done;) {
-              key = _step87.value;
+            for (_iterator88.s(); !(_step88 = _iterator88.n()).done;) {
+              key = _step88.value;
               _res = hostedResults.get(key);
               if (_res && _res.ok) {
                 hostedOk.add(key);
@@ -3773,9 +3773,9 @@ function _fetchGpsObstacles() {
               }
             }
           } catch (err) {
-            _iterator87.e(err);
+            _iterator88.e(err);
           } finally {
-            _iterator87.f();
+            _iterator88.f();
           }
           restHosted = missing.filter(k => !hostedOk.has(k));
           overpassKeys = restHosted.slice(0, Math.max(1, VP_OBS_TILE_MAX_PER_PASS));
@@ -3834,15 +3834,15 @@ function _fetchGpsObstacles() {
         case 11:
           vpHydrateObsPool();
           rawObs = [];
-          _iterator88 = _createForOfIteratorHelper(vpObsPool.obs.values());
+          _iterator89 = _createForOfIteratorHelper(vpObsPool.obs.values());
           _context33.p = 12;
-          _iterator88.s();
+          _iterator89.s();
         case 13:
-          if ((_step88 = _iterator88.n()).done) {
+          if ((_step89 = _iterator89.n()).done) {
             _context33.n = 17;
             break;
           }
-          item = _step88.value;
+          item = _step89.value;
           if (!(!item || !Number.isFinite(item.lat) || !Number.isFinite(item.lon))) {
             _context33.n = 14;
             break;
@@ -3874,10 +3874,10 @@ function _fetchGpsObstacles() {
         case 18:
           _context33.p = 18;
           _t28 = _context33.v;
-          _iterator88.e(_t28);
+          _iterator89.e(_t28);
         case 19:
           _context33.p = 19;
-          _iterator88.f();
+          _iterator89.f();
           return _context33.f(19);
         case 20:
           buckets = {};
@@ -5073,8 +5073,8 @@ function _fetchRouteWeatherMetar() {
       results,
       allEmpty,
       allFromCache,
-      _iterator91,
-      _step91,
+      _iterator92,
+      _step92,
       c,
       hasAnyMetarResult,
       nowPrefetch,
@@ -5107,8 +5107,8 @@ function _fetchRouteWeatherMetar() {
                 txt,
                 arr,
                 activeProxies,
-                _iterator93,
-                _step93,
+                _iterator94,
+                _step94,
                 proxy,
                 pr,
                 ptxt,
@@ -5221,15 +5221,15 @@ function _fetchRouteWeatherMetar() {
                   case 15:
                     return _context39.a(3, 31);
                   case 16:
-                    _iterator93 = _createForOfIteratorHelper(activeProxies);
+                    _iterator94 = _createForOfIteratorHelper(activeProxies);
                     _context39.p = 17;
-                    _iterator93.s();
+                    _iterator94.s();
                   case 18:
-                    if ((_step93 = _iterator93.n()).done) {
+                    if ((_step94 = _iterator94.n()).done) {
                       _context39.n = 27;
                       break;
                     }
-                    proxy = _step93.value;
+                    proxy = _step94.value;
                     _context39.p = 19;
                     _context39.n = 20;
                     return fetchWithTimeout(proxy.mk(urlObj));
@@ -5278,10 +5278,10 @@ function _fetchRouteWeatherMetar() {
                   case 28:
                     _context39.p = 28;
                     _t36 = _context39.v;
-                    _iterator93.e(_t36);
+                    _iterator94.e(_t36);
                   case 29:
                     _context39.p = 29;
-                    _iterator93.f();
+                    _iterator94.f();
                     return _context39.f(29);
                   case 30:
                     if (!(i < retryCount - 1)) {
@@ -5389,11 +5389,11 @@ function _fetchRouteWeatherMetar() {
               maxLat = -90,
               minLon = 180,
               maxLon = -180;
-            var _iterator90 = _createForOfIteratorHelper(eData),
-              _step90;
+            var _iterator91 = _createForOfIteratorHelper(eData),
+              _step91;
             try {
-              for (_iterator90.s(); !(_step90 = _iterator90.n()).done;) {
-                var p = _step90.value;
+              for (_iterator91.s(); !(_step91 = _iterator91.n()).done;) {
+                var p = _step91.value;
                 if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
                 minLat = Math.min(minLat, p.lat);
                 maxLat = Math.max(maxLat, p.lat);
@@ -5401,9 +5401,9 @@ function _fetchRouteWeatherMetar() {
                 maxLon = Math.max(maxLon, p.lon);
               }
             } catch (err) {
-              _iterator90.e(err);
+              _iterator91.e(err);
             } finally {
-              _iterator90.f();
+              _iterator91.f();
             }
             if (!Number.isFinite(minLat) || minLat > maxLat) return [];
             var padDeg = Math.max(0.2, Number(radiusNm || 0) / 60);
@@ -5445,18 +5445,18 @@ function _fetchRouteWeatherMetar() {
             if (vpMetarChunkCache.size <= VP_METAR_CHUNK_CACHE_MAX) return;
             var drop = vpMetarChunkCache.size - VP_METAR_CHUNK_CACHE_MAX;
             var oldest = Array.from(vpMetarChunkCache.entries()).sort((a, b) => Number(a[1] && a[1].ts || 0) - Number(b[1] && b[1].ts || 0)).slice(0, Math.max(1, drop));
-            var _iterator89 = _createForOfIteratorHelper(oldest),
-              _step89;
+            var _iterator90 = _createForOfIteratorHelper(oldest),
+              _step90;
             try {
-              for (_iterator89.s(); !(_step89 = _iterator89.n()).done;) {
-                var _step89$value = _slicedToArray(_step89.value, 1),
-                  k = _step89$value[0];
+              for (_iterator90.s(); !(_step90 = _iterator90.n()).done;) {
+                var _step90$value = _slicedToArray(_step90.value, 1),
+                  k = _step90$value[0];
                 vpMetarChunkCache.delete(k);
               }
             } catch (err) {
-              _iterator89.e(err);
+              _iterator90.e(err);
             } finally {
-              _iterator89.f();
+              _iterator90.f();
             }
           };
           vpGetMetarChunkCache = function _vpGetMetarChunkCache(key) {
@@ -5671,16 +5671,16 @@ function _fetchRouteWeatherMetar() {
             break;
           }
           vpWeatherDebugEvent('METAR cache-only empty result -> force refresh');
-          _iterator91 = _createForOfIteratorHelper(chunkDefs);
+          _iterator92 = _createForOfIteratorHelper(chunkDefs);
           try {
-            for (_iterator91.s(); !(_step91 = _iterator91.n()).done;) {
-              c = _step91.value;
+            for (_iterator92.s(); !(_step92 = _iterator92.n()).done;) {
+              c = _step92.value;
               vpMetarChunkCache.delete(c.key);
             }
           } catch (err) {
-            _iterator91.e(err);
+            _iterator92.e(err);
           } finally {
-            _iterator91.f();
+            _iterator92.f();
           }
           _context42.n = 7;
           return Promise.all(chunkDefs.map(c => fetchChunkData(c, true)));
@@ -5709,19 +5709,19 @@ function _fetchRouteWeatherMetar() {
               if (prefetchDefs.length > 0) {
                 runPrefetch = /*#__PURE__*/function () {
                   var _ref63 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee32() {
-                    var _iterator92, _step92, _d3, url, arr, safeArr, _t31, _t32;
+                    var _iterator93, _step93, _d3, url, arr, safeArr, _t31, _t32;
                     return _regenerator().w(function (_context37) {
                       while (1) switch (_context37.p = _context37.n) {
                         case 0:
-                          _iterator92 = _createForOfIteratorHelper(prefetchDefs);
+                          _iterator93 = _createForOfIteratorHelper(prefetchDefs);
                           _context37.p = 1;
-                          _iterator92.s();
+                          _iterator93.s();
                         case 2:
-                          if ((_step92 = _iterator92.n()).done) {
+                          if ((_step93 = _iterator93.n()).done) {
                             _context37.n = 12;
                             break;
                           }
-                          _d3 = _step92.value;
+                          _d3 = _step93.value;
                           if (!(signal && signal.aborted)) {
                             _context37.n = 3;
                             break;
@@ -5770,10 +5770,10 @@ function _fetchRouteWeatherMetar() {
                         case 13:
                           _context37.p = 13;
                           _t32 = _context37.v;
-                          _iterator92.e(_t32);
+                          _iterator93.e(_t32);
                         case 14:
                           _context37.p = 14;
-                          _iterator92.f();
+                          _iterator93.f();
                           return _context37.f(14);
                         case 15:
                           vpWeatherDebugEvent(`METAR prefetch near/far queued: near=${nearDefs.length} far=${prefetchDefs.length}`);
@@ -5831,16 +5831,16 @@ function _fetchRouteWeatherMetar() {
           stepNM = 15;
           zones = [];
           _loop13 = /*#__PURE__*/_regenerator().m(function _loop13() {
-            var bestPt, minDiff, _iterator94, _step94, pt, diff, closestMetar, minMetarDist, _ref64, _closestMetar$mslp, clouds, raw, stnElevFt, cloudRegex, match, lowestBase, agl, msl, hasRain, hasSnow, hasTS, metarFltCat, estimatedCloud, mslPressureRaw, mslPressureHpa, pressureProfile, pressureAnomalyFt, base1000, wkt, wdir, visuals, _c, _d4, f;
+            var bestPt, minDiff, _iterator95, _step95, pt, diff, closestMetar, minMetarDist, _ref64, _closestMetar$mslp, clouds, raw, stnElevFt, cloudRegex, match, lowestBase, agl, msl, hasRain, hasSnow, hasTS, metarFltCat, estimatedCloud, mslPressureRaw, mslPressureHpa, pressureProfile, pressureAnomalyFt, base1000, wkt, wdir, visuals, _c, _d4, f;
             return _regenerator().w(function (_context41) {
               while (1) switch (_context41.n) {
                 case 0:
                   bestPt = elevData[0];
                   minDiff = Infinity;
-                  _iterator94 = _createForOfIteratorHelper(elevData);
+                  _iterator95 = _createForOfIteratorHelper(elevData);
                   try {
-                    for (_iterator94.s(); !(_step94 = _iterator94.n()).done;) {
-                      pt = _step94.value;
+                    for (_iterator95.s(); !(_step95 = _iterator95.n()).done;) {
+                      pt = _step95.value;
                       diff = Math.abs(pt.distNM - targetDist);
                       if (diff < minDiff) {
                         minDiff = diff;
@@ -5848,9 +5848,9 @@ function _fetchRouteWeatherMetar() {
                       }
                     }
                   } catch (err) {
-                    _iterator94.e(err);
+                    _iterator95.e(err);
                   } finally {
-                    _iterator94.f();
+                    _iterator95.f();
                   }
                   closestMetar = null, minMetarDist = Infinity;
                   activeMetars.forEach(m => {
@@ -6251,7 +6251,7 @@ function vpFetchElevationFromTerrarium(_x28, _x29) {
 }
 function _vpFetchElevationFromTerrarium() {
   _vpFetchElevationFromTerrarium = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee36(samplePts, signal) {
-    var zoom, tileMap, _iterator95, _step95, p, _tawsLatLonToPixel2, tile, key, loads, result, _iterator96, _step96, _tileMap$get, _p4, _tawsLatLonToPixel3, _tile, px, py, _key6, imageData, _t37, _t38;
+    var zoom, tileMap, _iterator96, _step96, p, _tawsLatLonToPixel2, tile, key, loads, result, _iterator97, _step97, _tileMap$get, _p4, _tawsLatLonToPixel3, _tile, px, py, _key6, imageData, _t37, _t38;
     return _regenerator().w(function (_context43) {
       while (1) switch (_context43.p = _context43.n) {
         case 0:
@@ -6275,15 +6275,15 @@ function _vpFetchElevationFromTerrarium() {
         case 3:
           zoom = vpGetTerrariumZoom();
           tileMap = new Map();
-          _iterator95 = _createForOfIteratorHelper(samplePts);
+          _iterator96 = _createForOfIteratorHelper(samplePts);
           _context43.p = 4;
-          _iterator95.s();
+          _iterator96.s();
         case 5:
-          if ((_step95 = _iterator95.n()).done) {
+          if ((_step96 = _iterator96.n()).done) {
             _context43.n = 8;
             break;
           }
-          p = _step95.value;
+          p = _step96.value;
           if (!(signal && signal.aborted)) {
             _context43.n = 6;
             break;
@@ -6305,10 +6305,10 @@ function _vpFetchElevationFromTerrarium() {
         case 9:
           _context43.p = 9;
           _t37 = _context43.v;
-          _iterator95.e(_t37);
+          _iterator96.e(_t37);
         case 10:
           _context43.p = 10;
-          _iterator95.f();
+          _iterator96.f();
           return _context43.f(10);
         case 11:
           loads = [];
@@ -6333,15 +6333,15 @@ function _vpFetchElevationFromTerrarium() {
           throw new DOMException('Aborted', 'AbortError');
         case 13:
           result = [];
-          _iterator96 = _createForOfIteratorHelper(samplePts);
+          _iterator97 = _createForOfIteratorHelper(samplePts);
           _context43.p = 14;
-          _iterator96.s();
+          _iterator97.s();
         case 15:
-          if ((_step96 = _iterator96.n()).done) {
+          if ((_step97 = _iterator97.n()).done) {
             _context43.n = 18;
             break;
           }
-          _p4 = _step96.value;
+          _p4 = _step97.value;
           _tawsLatLonToPixel3 = _tawsLatLonToPixel(_p4.lat, _p4.lon, zoom), _tile = _tawsLatLonToPixel3.tile, px = _tawsLatLonToPixel3.px, py = _tawsLatLonToPixel3.py;
           _key6 = `${zoom}/${_tile.x}/${_tile.y}`;
           imageData = ((_tileMap$get = tileMap.get(_key6)) === null || _tileMap$get === void 0 ? void 0 : _tileMap$get.imageData) || null;
@@ -6366,10 +6366,10 @@ function _vpFetchElevationFromTerrarium() {
         case 19:
           _context43.p = 19;
           _t38 = _context43.v;
-          _iterator96.e(_t38);
+          _iterator97.e(_t38);
         case 20:
           _context43.p = 20;
-          _iterator96.f();
+          _iterator97.f();
           return _context43.f(20);
         case 21:
           return _context43.a(2, result);
@@ -8763,7 +8763,7 @@ function _vpFetchOpenMeteoPoint() {
         case 5:
           loadPromise = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee38() {
             var _data$hourly$pressure, _vpGetHourlyAt, _vpGetHourlyAt2, _vpGetHourlyAt3, _vpGetHourlyAt4, _vpGetHourlyAt7, _vpGetHourlyAt8, _vpGetHourlyAt9, _vpGetHourlyAt0, _vpGetHourlyAt1;
-            var hourlyVars, levels, term, hours, url, res, _window$vpRecordOpenM, _window4, data, idx, lowPct, midPct, highPct, totalCloudPct, mslPressureHpa, pressureAnomalyFt, pressureProfile, _iterator97, _step97, _loop14, _ret5, sample, _t40;
+            var hourlyVars, levels, term, hours, url, res, _window$vpRecordOpenM, _window4, data, idx, lowPct, midPct, highPct, totalCloudPct, mslPressureHpa, pressureAnomalyFt, pressureProfile, _iterator98, _step98, _loop14, _ret5, sample, _t40;
             return _regenerator().w(function (_context46) {
               while (1) switch (_context46.p = _context46.n) {
                 case 0:
@@ -8829,7 +8829,7 @@ function _vpFetchOpenMeteoPoint() {
                     _context46.n = 15;
                     break;
                   }
-                  _iterator97 = _createForOfIteratorHelper(levels);
+                  _iterator98 = _createForOfIteratorHelper(levels);
                   _context46.p = 7;
                   _loop14 = /*#__PURE__*/_regenerator().m(function _loop14() {
                     var _vpGetHourlyAt5, _vpGetHourlyAt6;
@@ -8837,7 +8837,7 @@ function _vpFetchOpenMeteoPoint() {
                     return _regenerator().w(function (_context45) {
                       while (1) switch (_context45.n) {
                         case 0:
-                          level = _step97.value;
+                          level = _step98.value;
                           if (!includeContour) {
                             _context45.n = 2;
                             break;
@@ -8890,9 +8890,9 @@ function _vpFetchOpenMeteoPoint() {
                       }
                     }, _loop14);
                   });
-                  _iterator97.s();
+                  _iterator98.s();
                 case 8:
-                  if ((_step97 = _iterator97.n()).done) {
+                  if ((_step98 = _iterator98.n()).done) {
                     _context46.n = 11;
                     break;
                   }
@@ -8913,10 +8913,10 @@ function _vpFetchOpenMeteoPoint() {
                 case 12:
                   _context46.p = 12;
                   _t40 = _context46.v;
-                  _iterator97.e(_t40);
+                  _iterator98.e(_t40);
                 case 13:
                   _context46.p = 13;
-                  _iterator97.f();
+                  _iterator98.f();
                   return _context46.f(13);
                 case 14:
                   pressureProfile.sort((a, b) => a.geopotentialFt - b.geopotentialFt);
@@ -12575,7 +12575,7 @@ function renderVerticalProfile(canvasId) {
   ctx.fillStyle = '#fff';
   ctx.font = gaEfbProfileFont(vpCanvasFont(ctx, 'bold 10px Arial'));
   ctx.textAlign = 'right';
-  var altStep = maxAlt > 6000 ? 2000 : maxAlt > 3000 ? 1000 : 500;
+  var altStep = vpAltAxisStep(maxAlt, plotH);
   for (var alt = 0; alt <= maxAlt; alt += altStep) {
     var _y5 = yOf(alt);
     if (_y5 < padTop - 5 || _y5 > padTop + plotH + 5) continue;
@@ -13611,7 +13611,7 @@ function renderMapProfileFrames(timeMs) {
     // damit Hindernisse/Linears dahinter liegen dürfen.
 
     bgCtx.textAlign = 'right';
-    var altStep = maxAlt > 6000 ? 2000 : maxAlt > 3000 ? 1000 : 500;
+    var altStep = vpAltAxisStep(maxAlt, plotH);
     for (var alt = 0; alt <= maxAlt; alt += altStep) {
       var _y7 = yOf(alt);
       if (_y7 < padTop - 3 || _y7 > padTop + plotH + 3) continue;
@@ -15476,6 +15476,31 @@ document.addEventListener('DOMContentLoaded', () => {
   updateTrafficProfileBtn();
   ensureWeatherRefreshTimer();
 });
+// Abstand der Höhenbeschriftung: bisherige Stufen, bei hohen Profilen (Jet,
+// FL410) oder flacher Zeichenfläche gröber, damit die Zahlen nicht übereinander
+// liegen (mindestens 14 px zwischen zwei Beschriftungen).
+function vpAltAxisStep(maxAlt, plotH) {
+  var step = maxAlt > 6000 ? 2000 : maxAlt > 3000 ? 1000 : 500;
+  var steps = [500, 1000, 2000, 5000, 10000];
+  var h = Number(plotH) || 0;
+  if (h > 0 && maxAlt > 0) {
+    var _iterator79 = _createForOfIteratorHelper(steps),
+      _step79;
+    try {
+      for (_iterator79.s(); !(_step79 = _iterator79.n()).done;) {
+        var s = _step79.value;
+        if (s < step) continue;
+        step = s;
+        if (s / maxAlt * h >= 14) break;
+      }
+    } catch (err) {
+      _iterator79.e(err);
+    } finally {
+      _iterator79.f();
+    }
+  }
+  return step;
+}
 // Reiseflughöhe auf den Bereich des Höhenschiebers begrenzen; der folgt der
 // Gattung des aktiven Flugzeug-Presets (app.js applyMainPerfSliderRanges).
 // Bereich je Gattung des aktiven Presets: im Web vom Hoehenschieber, im EFB (ohne Schieber) aus dem
@@ -16201,11 +16226,11 @@ function vpBlendHdgWeatherZones(prevZones, nextZones, alpha) {
   return nextZones.map(nz => {
     var best = null;
     var bestD = Infinity;
-    var _iterator79 = _createForOfIteratorHelper(prevZones),
-      _step79;
+    var _iterator80 = _createForOfIteratorHelper(prevZones),
+      _step80;
     try {
-      for (_iterator79.s(); !(_step79 = _iterator79.n()).done;) {
-        var pz = _step79.value;
+      for (_iterator80.s(); !(_step80 = _iterator80.n()).done;) {
+        var pz = _step80.value;
         var d = Math.abs((pz.distNM || 0) - (nz.distNM || 0));
         if (d < bestD) {
           bestD = d;
@@ -16213,9 +16238,9 @@ function vpBlendHdgWeatherZones(prevZones, nextZones, alpha) {
         }
       }
     } catch (err) {
-      _iterator79.e(err);
+      _iterator80.e(err);
     } finally {
-      _iterator79.f();
+      _iterator80.f();
     }
     if (!best || bestD > maxMatchDeltaMin || nz.wxSource === 'dwd' && best.contourValidAt !== nz.contourValidAt) return nz;
     var out = _objectSpread({}, nz);
@@ -16736,11 +16761,11 @@ function computeHdgLandmarks(lat, lon, hdg, gs) {
   var found = [];
 
   // Städte
-  var _iterator80 = _createForOfIteratorHelper(cities),
-    _step80;
+  var _iterator81 = _createForOfIteratorHelper(cities),
+    _step81;
   try {
-    for (_iterator80.s(); !(_step80 = _iterator80.n()).done;) {
-      var c = _step80.value;
+    for (_iterator81.s(); !(_step81 = _iterator81.n()).done;) {
+      var c = _step81.value;
       if (!c.lat || !c.lon) continue;
       if (typeof calcNav !== 'function') break;
       var nav = calcNav(lat, lon, c.lat, c.lon);
@@ -16766,15 +16791,15 @@ function computeHdgLandmarks(lat, lon, hdg, gs) {
 
     // Airports
   } catch (err) {
-    _iterator80.e(err);
+    _iterator81.e(err);
   } finally {
-    _iterator80.f();
+    _iterator81.f();
   }
-  var _iterator81 = _createForOfIteratorHelper(airports),
-    _step81;
+  var _iterator82 = _createForOfIteratorHelper(airports),
+    _step82;
   try {
-    for (_iterator81.s(); !(_step81 = _iterator81.n()).done;) {
-      var a = _step81.value;
+    for (_iterator82.s(); !(_step82 = _iterator82.n()).done;) {
+      var a = _step82.value;
       if (!a.lat || !a.lon) continue;
       if (typeof calcNav !== 'function') break;
       var _nav = calcNav(lat, lon, a.lat, a.lon);
@@ -16797,9 +16822,9 @@ function computeHdgLandmarks(lat, lon, hdg, gs) {
 
     // Sortieren nach Entfernung, max. 12 Landmarks
   } catch (err) {
-    _iterator81.e(err);
+    _iterator82.e(err);
   } finally {
-    _iterator81.f();
+    _iterator82.f();
   }
   found.sort((a, b) => b.pop - a.pop);
   vpHdgLandmarks = found.slice(0, 12);
@@ -16812,11 +16837,11 @@ function computeHdgObstacles(lat, lon, hdg, gs) {
   var totalMin = VP_HDG_LOOKBACK_MIN + VP_HDG_LOOKAHEAD_MIN;
   var totalNM = gs * (totalMin / 60);
   var backNM = gs * (VP_HDG_LOOKBACK_MIN / 60);
-  var _iterator82 = _createForOfIteratorHelper(vpObstacles),
-    _step82;
+  var _iterator83 = _createForOfIteratorHelper(vpObstacles),
+    _step83;
   try {
-    for (_iterator82.s(); !(_step82 = _iterator82.n()).done;) {
-      var obs = _step82.value;
+    for (_iterator83.s(); !(_step83 = _iterator83.n()).done;) {
+      var obs = _step83.value;
       if (!obs.lat || !obs.lon) continue;
       if (typeof calcNav !== 'function') break;
       var nav = calcNav(lat, lon, obs.lat, obs.lon);
@@ -16836,9 +16861,9 @@ function computeHdgObstacles(lat, lon, hdg, gs) {
       }));
     }
   } catch (err) {
-    _iterator82.e(err);
+    _iterator83.e(err);
   } finally {
-    _iterator82.f();
+    _iterator83.f();
   }
 }
 
@@ -16848,11 +16873,11 @@ function computeHdgLinearFeatures(lat, lon, hdg, gs) {
   if (!vpLinearFeatures || vpLinearFeatures.length === 0) return;
   var totalMin = VP_HDG_LOOKBACK_MIN + VP_HDG_LOOKAHEAD_MIN;
   var totalNM = gs * (totalMin / 60);
-  var _iterator83 = _createForOfIteratorHelper(vpLinearFeatures),
-    _step83;
+  var _iterator84 = _createForOfIteratorHelper(vpLinearFeatures),
+    _step84;
   try {
-    for (_iterator83.s(); !(_step83 = _iterator83.n()).done;) {
-      var lin = _step83.value;
+    for (_iterator84.s(); !(_step84 = _iterator84.n()).done;) {
+      var lin = _step84.value;
       if (!lin.lat || !lin.lon) continue;
       if (typeof calcNav !== 'function') break;
       var nav = calcNav(lat, lon, lin.lat, lin.lon);
@@ -16869,9 +16894,9 @@ function computeHdgLinearFeatures(lat, lon, hdg, gs) {
       }));
     }
   } catch (err) {
-    _iterator83.e(err);
+    _iterator84.e(err);
   } finally {
-    _iterator83.f();
+    _iterator84.f();
   }
 }
 
@@ -16921,12 +16946,12 @@ function _profileIdxScore(ed, i, lat, lon, hdg) {
 function _getAirspaceColorForPredPoint(pt) {
   if (typeof activeAirspaces === 'undefined' || !activeAirspaces.length) return null;
   if (typeof getAirspaceVerticalBandFt === 'undefined' || typeof isPointInsideAirspace === 'undefined') return null;
-  var _iterator84 = _createForOfIteratorHelper(activeAirspaces),
-    _step84;
+  var _iterator85 = _createForOfIteratorHelper(activeAirspaces),
+    _step85;
   try {
-    for (_iterator84.s(); !(_step84 = _iterator84.n()).done;) {
+    for (_iterator85.s(); !(_step85 = _iterator85.n()).done;) {
       var _pt$terrainFt;
-      var as = _step84.value;
+      var as = _step85.value;
       if (!as.geometry || !as.lowerLimit || !as.upperLimit) continue;
       if (as.type === 33) continue; // FIS überspringen
       var terrainBase = Number((_pt$terrainFt = pt.terrainFt) !== null && _pt$terrainFt !== void 0 ? _pt$terrainFt : window.lastLiveTerrainFt) || 0;
@@ -16936,9 +16961,9 @@ function _getAirspaceColorForPredPoint(pt) {
       if (isPointInsideAirspace(as, pt.lat, pt.lon)) return typeof getAirspaceStyle === 'function' ? getAirspaceStyle(as).color : '#f2c12e';
     }
   } catch (err) {
-    _iterator84.e(err);
+    _iterator85.e(err);
   } finally {
-    _iterator84.f();
+    _iterator85.f();
   }
   return null;
 }

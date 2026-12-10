@@ -27,19 +27,13 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-10 · Höhenprofil: Beschriftung bei hohen Reiseflughöhen (EFB-Paket, Web v2666)
-- **Artefakt:** EFB-Paket (über `sync-efb-web-assets.js` beim Tracker-Build)
-- **Dateien:** `profile.js` (`vpAltAxisStep`), `styles.css` (Abschnitt „Lange Leistungswerte“)
-- **Was:** Die Höhenachse des Profils wählt den Beschriftungsabstand so, dass mindestens 14 px zwischen zwei
-  Zahlen liegen (500/1000/2000/5000/10000 ft). Bisher lagen bei FL410 alle 2000-ft-Marken übereinander.
-  Unter 6000 ft bleibt es wie bisher.
-- **Warum:** Seit Tracker v700 erlaubt das EFB Reiseflughöhen bis 45 000 ft (Jet-Presets).
-- **Tests:** Web im Vorschaufenster, Handy und Desktop: Achse 10k/20k/30k/40k bei FL410, 4500 ft unverändert.
-- **Doku beim Release:** keine
-- **Pruefen im Feld:** EFB-Profil mit Jet-Preset und FL410 (Coherent): Achse lesbar, ALT-Wert im Profilkopf
-  vollständig.
-
 ## Ausgeliefert
+
+### 2026-12-10 · Tracker v701 Alpha – Start mit vier- bis achtstelliger PIN
+
+- Der Windows-Tracker verwendet beim Start dieselbe PIN-Prüfung wie die Desktop-App. EFB-Assets 70101, Web v2667.
+- Übernimmt die bereits im Web ausgelieferte Höhenprofil-Korrektur ins EFB mit besserem Abstand der Höhenmarken und Platz für fünfstellige Höhen und dreistellige GPH-Werte.
+- Details und Prüfstand in `docs/Tracker-v701-Release.md`.
 
 - Ausgeliefert: Tracker v700 Alpha (10.12.2026), Web v2665.
 

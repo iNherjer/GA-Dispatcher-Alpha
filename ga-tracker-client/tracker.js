@@ -121,6 +121,7 @@ function shutdownTracker(reason) {
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { void shutdownTracker(signal); });
 const { verifyTrackerCredentials } = require('./tracker-auth.js');
+const { isValidPilotPin } = require('./desktop/lib/pilot-pin-policy.js');
 const { createTrackerRelayHello } = require('./tracker-efb-relay-core.js');
 const {
   DEFAULT_EFB_HTTP_PORT,
@@ -203,8 +204,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v700';
-const TRACKER_VERSION_CODE = 700;
+const TRACKER_VERSION = 'v701';
+const TRACKER_VERSION_CODE = 701;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -8405,7 +8406,7 @@ function main() {
       const voiceCredentials = voiceApiKey && ['gemini', 'openai'].includes(voiceProvider)
         ? { provider: voiceProvider, apiKey: voiceApiKey, geminiPlan: String(credentials?.voice?.geminiPlan || '').trim().toLowerCase() }
         : null;
-      if (!syncId || !/^\d{4}$/.test(pin)) {
+      if (!syncId || !isValidPilotPin(pin)) {
         trackerWarn("⚠️  Keine gültigen Zugangsdaten vom Desktop-Programm empfangen.");
         rl.close();
         return;
