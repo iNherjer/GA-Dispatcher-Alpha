@@ -177,6 +177,8 @@ function normalizeMapContext(parts) {
     destinationIcao: cleanText(source.destinationIcao || parts.state.currentDestICAO || parts.state.mDestICAO, 20),
     tasKts: finite(source.tasKts),
     profileCruiseFt: finite(source.profileCruiseFt),
+    profileAltMinFt: finite(source.profileAltMinFt),
+    profileAltMaxFt: finite(source.profileAltMaxFt),
     profileClimbFpm: finite(source.profileClimbFpm),
     profileDescentFpm: finite(source.profileDescentFpm),
     position: cleanText(source.position, 60),

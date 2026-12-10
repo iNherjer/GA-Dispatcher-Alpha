@@ -27,11 +27,44 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-(keine)
-
 ## Ausgeliefert
 
-- Ausgeliefert: Tracker v699 Alpha (10.12.2026), Web v2662.
+- Ausgeliefert: Tracker v700 Alpha (10.12.2026), Web v2664.
+
+### 2026-12-10 · Funk-Lage und nächste Plätze zentral im Tracker, Reiseflughöhe je Gattung im EFB (Tracker v700 Alpha, Web v2664)
+- Neu `radio-frequency-core.js` (gemeinsamer Kern): Funk-Liste der Route und aktuell zuständige Frequenz.
+  - Die Regeln sind dieselben wie im Radio-Menü (`checklists.js`) und in der Web-Telemetrie (`sync.js`
+    `getCurrentFrequencyInfo`): Kontrollzone vor C/D vor TMZ/RMZ vor TMA, mit Höhenband, sonst FIS.
+  - Abgleich auf echten Lufträumen: 46 von 46 Punkten liefern denselben Wert wie die Web-Funktion.
+- Neu `tracker-radio-service.js`: Der Tracker baut die Liste aus seiner Luftfahrt-Datenbank (dieselbe, aus der das
+  Radio-Menü im EFB liest) und rechnet die aktuelle Frequenz alle 5 s aus der Sim-Position. Dazu kommt die
+  Frequenz an jedem Wegpunkt.
+  - Logs: `RADIO_LIST source=tracker …`, `RADIO_CURRENT kind=… freq=… space=…` (ohne Koordinaten).
+- Pax: Der Funk-Blick (`check_radio`) zeigt oben „Jetzt zuständig“ und „Am nächsten Wegpunkt“.
+  Im Prompt steht davon nichts, bis er nachschaut.
+  - Trockenprobe mit echter KI: 14 von 14 Fällen je Modell (Flash-Lite, 3 Flash Preview, 3.8 Flash).
+- Der EFB-Weg aus v699 ist wieder entfernt: `gaRadioListSnapshot`, Push alle 30 s und `/api/v1/pax/radio-list`.
+- Anzeigen lesen den Tracker-Wert:
+  - EFB: Infofenster und Fortschrittsleiste, über das Kartenpaket `/api/v1/map` (`context.frequency`,
+    `context.radioCurrent`). Fehlende Wegpunkt-Frequenzen, z. B. bei im EFB gesetzten Wegpunkten, füllt der Tracker.
+  - Web: Das Statuspaket alle 5 s trägt `trackerRadio`. `getCurrentFrequencyInfo` nimmt den Tracker-Wert, solange er
+    frisch ist und zur Live-Position passt; sonst rechnet die Web-App wie bisher selbst.
+  - Radio-Menü (Web und EFB): Die zuständige Zeile ist mit „Jetzt zuständig“ markiert. Geprüft im Web-Vorschaufenster:
+    Nur FIS Langen 128,950 war markiert, nicht der Stuttgarter Luftraum D mit derselben Frequenz.
+- Nächste Plätze (Nearest) im Tracker:
+  - Gleiche Regel wie das Nearest-Menü (50 NM, nach Entfernung). Für den Pax ohne Hubschrauberlandeplätze,
+    geschlossene Plätze und Wasserflugplätze.
+  - Neu geholt alle 30 s oder nach 2 NM; Log `RADIO_NEAREST count=… first=ICAO nm=…`.
+  - Pax-Blick `check_nearest`: Er „schaut auf die Karte“ und nennt Richtung von der Flugrichtung aus (Worte und
+    Uhrzeit), Entfernung, Piste und Frequenz. Ist es ernst, spricht er ruhig und knapp.
+  - Trockenprobe mit Notfall-Fragen und Rollen Laie/Fluglehrer: Flash-Lite 13/13, 3 Flash Preview 12/13,
+    3.8 Flash 13/13. Der Fehlgriff war „Schöne Landschaft“ → hinausschauen, die alte Regel.
+  - Die Anzeige im Nearest-Menü rechnet weiter im Browser, aus derselben Datenbank und mit derselben Regel.
+- Reiseflughöhe je Gattung im EFB (Nachtrag zu Web v2663, `docs/EFB-Development-Plan.md`): Das EFB übernimmt
+  den Höhenbereich des aktiven Presets aus der Web-App statt fest 1500–13 500 ft. Ein Jet mit FL410 geht nicht mehr
+  verloren. Die Electron-Tests efb-field-regression und efb-font-audio sind grün; efb-display und efb-profile
+  waren schon auf HEAD rot.
+- Release-Doku: `docs/Tracker-v700-Release.md`.
 
 ### 2026-12-10 · Fixes aus dem Testflug-Log vom 10.12. (Tracker v699 Alpha)
 - `tracker-pax-speech.js`: Bei `mission_revision_conflict` (Checkpoint hob die Revision während der Erkennung an)

@@ -29,6 +29,7 @@ function formatAsLimit(lim) {
     return lim.value + ' ' + u + r;
 }
 (function () {
+    var profileAltRangeKey = '';
     var routeKey = '', lastMotion = null, airspaceKey = '', airspacePending = false, spaceRetryAt = 0;
     var airportPromise = null, airportLoadedAt = 0, predictionPending = false, predictionAt = 0, predictionLayer = null;
     // Coherent may have fetch but no AbortController or ReadableStream. Local
@@ -278,7 +279,10 @@ function formatAsLimit(lim) {
         panel.appendChild(card); document.body.appendChild(panel); input.focus();
     }
     document.addEventListener('DOMContentLoaded', function() {
-    window.promptForAlt = function() { editProfileNumber('altMapInput','Reiseflughöhe (ft MSL)',1500,13500,500,syncAltFromInput); };
+    window.promptForAlt = function() {
+        var range = typeof window.vpProfileAltRange === 'function' ? window.vpProfileAltRange() : [1500, 45000];
+        editProfileNumber('altMapInput','Reiseflughöhe (ft MSL)',range[0],range[1],500,syncAltFromInput);
+    };
     window.promptForRate = function() { editProfileNumber('rateMapInput','Steig- und Sinkrate (ft/min)',200,1500,100,syncRateFromInput); };
     });
     window.gaEfbProfile = {
@@ -297,6 +301,15 @@ function formatAsLimit(lim) {
             vpMapProfileVisible = !document.body.classList.contains('profile-hidden');
             var context=snapshot && snapshot.context || {};
             if(Number.isFinite(context.tasKts)&&context.tasKts>0)gaProfileDataProvider.tasKts=context.tasKts;
+            // Hoehenbereich je Gattung aus der Web-App (v700); bei Wechsel die Reiseflughoehe hineinholen.
+            if(Number.isFinite(context.profileAltMinFt)&&Number.isFinite(context.profileAltMaxFt)&&context.profileAltMaxFt>=context.profileAltMinFt) {
+                var rangeKey=context.profileAltMinFt+'-'+context.profileAltMaxFt;
+                if(rangeKey!==profileAltRangeKey) {
+                    profileAltRangeKey=rangeKey;window.gaProfileAltRange=[context.profileAltMinFt,context.profileAltMaxFt];
+                    var altNode=document.getElementById('altMapInput'), altNow=altNode&&parseInt(altNode.textContent,10);
+                    if(altNow&&typeof vpClampGlobalAlt==='function'&&vpClampGlobalAlt(altNow)!==altNow)syncAltFromInput(vpClampGlobalAlt(altNow));
+                }
+            }
             var route=snapshot && snapshot.route, points=route && route.waypoints || [];
             var key=[context.departureIcao,context.destinationIcao,points.map(function(p){return p.lat+','+p.lon+','+airportElevation(p,p.icao || p.name);}).join('|')].join(':');
             if(key!==routeKey) {
@@ -308,7 +321,8 @@ function formatAsLimit(lim) {
                 if(window.gaChecklistRefreshRouteWeather)window.gaChecklistRefreshRouteWeather();
                 var planned=snapshot && snapshot.profile;
                 var alt=document.getElementById('altMapInput');
-                if(alt)alt.textContent=Number(localStorage.getItem('ga_perf_alt')) || context.profileCruiseFt || planned && planned.cruiseAltitudeFt || 4500;
+                var altStart=Number(localStorage.getItem('ga_perf_alt')) || context.profileCruiseFt || planned && planned.cruiseAltitudeFt || 4500;
+                if(alt)alt.textContent=typeof vpClampGlobalAlt==='function'?vpClampGlobalAlt(altStart):altStart;
                 vpClimbRate=Number(localStorage.getItem('ga_perf_rate')) || context.profileClimbFpm || 500;
                 vpDescentRate=Number(localStorage.getItem('ga_perf_rate')) || context.profileDescentFpm || 500;
                 document.getElementById('rateMapInput').textContent=vpClimbRate;

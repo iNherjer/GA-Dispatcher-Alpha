@@ -527,6 +527,7 @@
     "cl.radio.noPosition": "No current aircraft position",
     "cl.radio.airportsAlong": "Airports along the route",
     "cl.radio.offRoute": "{nm} NM off route",
+    "cl.radio.now": "Current station",
     "cl.radio.freqOnDemand": "Frequencies are loaded when needed.",
     "cl.radio.navaid": "Navaid",
     "cl.place.noMapPosition": "No map position",

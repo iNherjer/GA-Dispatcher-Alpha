@@ -2548,14 +2548,19 @@ test('intercom v699: route line from the EFB route, radio list and mission statu
   const manager = committedManager(t, bundle);
   const logs = [];
   const radio = require('./tracker-pax-lookups').normalizeRadioList({ schema: 'ga.radio-list.v1', generatedAt: Date.now(),
-    dep: { icao: 'EDTF', name: 'Freiburg', freqs: [{ label: 'TWR', value: '118.255' }] }, enroute: [], airports: [], navaids: [] });
+    dep: { icao: 'EDTF', name: 'Freiburg', freqs: [{ label: 'TWR', value: '118.255' }] }, enroute: [], airports: [], navaids: [],
+    current: { kind: 'fis', frequency: '128.950', station: 'LANGEN INFORMATION', name: 'FIS LANGEN', at: Date.now() + 200000 },
+    waypoints: [{ lat: 48.2, lon: 8.2, name: 'Titisee', frequency: { label: 'FIS', value: '128.950' } }],
+    nearest: { at: Date.now() + 200000, airports: [{ icao: 'EDTF', name: 'Freiburg', kind: 'Flugplatz', lat: 48.02, lon: 7.83,
+      runways: [{ designator: '16/34', meters: 1680, surface: 'Asphalt' }], frequency: { label: 'FREIBURG RADIO', value: '118.255' } }] } }, Date.now() + 200000);
   let runtime;
-  const decide = { radio: /Frequenz/, status: /Auftrag/ };
+  const decide = { radio: /Frequenz/, status: /Auftrag/, nearest: /naechste Flugplatz/ };
   const options = { authorityManager: manager, enabled: true, log: line => logs.push(line), getPaxRadioList: () => radio,
     playBoardingVoice: request => {
       const payload = request.effect.payload;
       const free = payload.action === 'pax_free_question' && Array.isArray(payload.paxActions);
-      const id = free && decide.radio.test(payload.question || '') && payload.paxActions.includes('check_radio') ? 'check_radio'
+      const id = free && decide.nearest.test(payload.question || '') && payload.paxActions.includes('check_nearest') ? 'check_nearest'
+        : free && decide.radio.test(payload.question || '') && payload.paxActions.includes('check_radio') ? 'check_radio'
         : free && decide.status.test(payload.question || '') && payload.paxActions.includes('check_mission_status') ? 'check_mission_status' : '';
       if (id) runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: [id] });
       return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
@@ -2585,12 +2590,16 @@ test('intercom v699: route line from the EFB route, radio list and mission statu
   assert.equal((await ask('route-q', 'Wie weit ist es noch?')).ok, true);
   const plain = lastFree().payload;
   assert.match(plain.prompt, /Route \(laut Navigation im Cockpit\): Naechster Wegpunkt: Titisee in [\d,]+ NM \(etwa \d+ Minuten\), danach EDTD\. Entlang der Route noch \d+ NM\./);
+  assert.ok(!/128,950/.test(plain.prompt), 'radio only after a look');
   assert.ok(plain.paxActions.includes('check_radio') && plain.paxActions.includes('check_mission_status'));
   assert.ok(!plain.paxActions.includes('check_manifest'), 'only the pax on the manifest');
   assert.equal((await ask('radio-q', 'Welche Frequenz hat Freiburg Turm?')).ok, true);
-  assert.match(lastFree().payload.prompt, /FUNK-LISTE \(du hast eben draufgeschaut\):\nFunk-Liste \(Radio-Menue\):\n- Start: EDTF Freiburg: TWR 118,255/);
+  assert.match(lastFree().payload.prompt, /FUNK-LISTE \(du hast eben draufgeschaut\):\nFunk-Liste \(Radio-Menue\):\n- Jetzt zustaendig \(eure Position\): LANGEN INFORMATION 128,950 \(FIS LANGEN\)\n- Am naechsten Wegpunkt \(Titisee\): FIS 128,950\n- Start: EDTF Freiburg: TWR 118,255/);
   assert.equal((await ask('status-q', 'Wie weit sind wir mit dem Auftrag?')).ok, true);
   assert.match(lastFree().payload.prompt, /MISSIONSSTATUS \(du hast eben draufgeschaut\):\nMissionsstatus \(Missionsmenue\):/);
-  assert.ok(logs.some(line => /^PAX_LOOKUP id=check_radio ok=1/.test(line)) && logs.some(line => /^PAX_LOOKUP id=check_mission_status ok=1/.test(line)));
-  assert.ok(!logs.some(line => /118/.test(line)), 'no radio content in the log');
+  assert.equal((await ask('nearest-q', 'Wo ist der naechste Flugplatz?')).ok, true);
+  assert.match(lastFree().payload.prompt, /NAECHSTE PLAETZE \(du hast eben draufgeschaut\):\nNaechste Plaetze \(Karte, von eurer Position aus, der naechste zuerst\):\n- EDTF Freiburg \(Flugplatz\): [\d,]+ NM, [a-z ]+ \(etwa \d+ Uhr\), Piste 16\/34 1680 m Asphalt/);
+  assert.ok(logs.some(line => /^PAX_LOOKUP id=check_radio ok=1/.test(line)) && logs.some(line => /^PAX_LOOKUP id=check_mission_status ok=1/.test(line))
+    && logs.some(line => /^PAX_LOOKUP id=check_nearest ok=1/.test(line)));
+  assert.ok(!logs.some(line => /118|Freiburg/.test(line)), 'no radio or airport content in the log');
 });

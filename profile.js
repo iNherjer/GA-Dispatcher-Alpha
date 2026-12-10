@@ -11838,11 +11838,19 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 // Reiseflughöhe auf den Bereich des Höhenschiebers begrenzen; der folgt der
 // Gattung des aktiven Flugzeug-Presets (app.js applyMainPerfSliderRanges).
-function vpClampGlobalAlt(val) {
+// Bereich je Gattung des aktiven Presets: im Web vom Hoehenschieber, im EFB (ohne Schieber) aus dem
+// Kartenpaket (window.gaProfileAltRange); ohne Angabe 1500-45000 ft.
+function vpProfileAltRange() {
     const slider = document.getElementById('altSlider');
-    const min = parseInt(slider?.min, 10) || 1500;
-    const max = parseInt(slider?.max, 10) || 13500;
-    return Math.max(min, Math.min(max, val));
+    const sent = Array.isArray(window.gaProfileAltRange) ? window.gaProfileAltRange : [];
+    const min = parseInt(slider?.min, 10) || Number(sent[0]) || 1500;
+    const max = parseInt(slider?.max, 10) || Number(sent[1]) || 45000;
+    return [min, Math.max(min, max)];
+}
+window.vpProfileAltRange = vpProfileAltRange;
+function vpClampGlobalAlt(val) {
+    const range = vpProfileAltRange();
+    return Math.max(range[0], Math.min(range[1], val));
 }
 function vpChangeAlt(delta) {
     let val = parseInt(document.getElementById('altMapInput').textContent) || 4500;

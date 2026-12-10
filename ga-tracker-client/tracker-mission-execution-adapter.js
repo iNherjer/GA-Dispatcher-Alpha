@@ -167,7 +167,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     const index = nav.selectedWaypointIndex;
     const next = plan.waypoints[index] || {};
     const after = plan.waypoints[index + 1] || null;
+    // Frequenz am naechsten Wegpunkt aus der Funk-Lage des Trackers (gleiche Route, Abgleich ueber die Lage).
+    const radioWaypoints = Array.isArray(observations.paxRadioList?.waypoints) ? observations.paxRadioList.waypoints : [];
+    const nextRadio = radioWaypoints.find(wp => Math.abs(wp.lat - Number(next.lat)) < 0.002 && Math.abs(wp.lon - Number(next.lon)) < 0.002);
     observations.paxRoute = { runId: snapshot.runId, nextName: next.name || '', nextIndex: index, lastIndex: plan.waypoints.length - 1,
+      nextFreq: nextRadio?.frequency || null,
       nextNm: nav.distanceToNextNm, afterName: after?.name || '', remainingNm: nav.remainingDistanceNm,
       crossTrackNm: Math.abs(Number(nav.crossTrackNm) || 0), totalNm: plan.legs.at(-1)?.endDistanceNm || 0,
       tasKts: Number(plan.tasKts) > 0 ? Number(plan.tasKts) : null, at: observedAt };
@@ -1479,9 +1483,17 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         const control = authorityManager.getPublicSnapshot?.()?.execution || null;
         return paxLookups.missionStatusText(missionViewCore.projectTrackerEfbMissionView(run, null, null, control));
       }
+      if (id === 'check_nearest') {
+        // Richtung und Entfernung von der aktuellen Position und Flugrichtung aus (Lage nur im Speicher).
+        return paxLookups.nearestText(observations.paxRadioList, observations.latestTelemetry || {});
+      }
       if (id === 'check_radio') {
         const list = observations.paxRadioList;
-        return paxLookups.radioListUsable(list, now()) ? paxLookups.radioListText(list) : '';
+        // Frequenz am naechsten Wegpunkt steht mit dabei, wenn die Route bekannt ist (v700).
+        const route = paxRouteFacts();
+        const next = route && route.nextFreq && Number(route.crossTrackNm) <= paxIntentCore.ROUTE_OFF_NM
+          ? { name: route.nextName, frequency: route.nextFreq } : null;
+        return paxLookups.radioListUsable(list, now()) ? paxLookups.radioListText(list, { next }) : '';
       }
     } catch (error) { log(`PAX_LOOKUP id=${id} error=${cleanString(error?.message, 120)}`); }
     return '';

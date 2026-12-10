@@ -59,7 +59,10 @@ test('UI preferences survive restart, initialize only missing fields and merge c
   control=createDisplaySettingsControl(options);
   assert.deepEqual(control.snapshot().ui,{telemetry:false,currentInfo:false,nextLeg:false,profileVisible:false,profileAltitudeFt:5500,profileRateFpm:600,profileMode:'ROUTE'});
   assert.equal(control.snapshot().fontScaleVr,2);assert.equal(config.private,'preserved');
-  for(const ui of [{telemetry:'false'},{token:false},{profileMode:'wrong'},{telemetry:false,private:true},{profileAltitudeFt:14000},{profileRateFpm:'600'},[]])assert.equal(control.update({ui}).ok,false);
+  // Jets (Web v2663): FL410 bleibt gespeichert.
+  assert.equal(control.update({ui:{profileAltitudeFt:41000}}).ok,true);assert.equal(control.snapshot().ui.profileAltitudeFt,41000);
+  control.update({ui:{profileAltitudeFt:5500}});
+  for(const ui of [{telemetry:'false'},{token:false},{profileMode:'wrong'},{telemetry:false,private:true},{profileAltitudeFt:46000},{profileRateFpm:'600'},[]])assert.equal(control.update({ui}).ok,false);
 });
 
 

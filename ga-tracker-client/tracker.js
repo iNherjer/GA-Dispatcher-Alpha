@@ -203,8 +203,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v699';
-const TRACKER_VERSION_CODE = 699;
+const TRACKER_VERSION = 'v700';
+const TRACKER_VERSION_CODE = 700;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -572,8 +572,13 @@ function readActiveRunView(manager, options = {}) {
 // gesetzt vom Szenen-Controller, gelesen vom Missionsablauf (tracker-ground-spot.js).
 let missionSceneObjectsProvider = null;
 // Funk-Liste aus dem EFB fuer den Pax (v699): nur im Speicher, nie in Cloud oder Relay.
-let paxRadioListLatest = null;
-let paxRadioListLogKey = '';
+// Funk-Lage zentral im Tracker (v700, tracker-radio-service.js); der Pax liest daraus ueber den Mission-Worker.
+let trackerRadioService = null;
+const readPaxRadioList = () => (trackerRadioService
+  ? require('./tracker-pax-lookups.js').normalizeRadioList(trackerRadioService.snapshot()) : null);
+// Aktuell zustaendige Frequenz fuer Web (Statuspaket) und EFB (Kartenpaket), tracker-radio-service.js.
+const trackerRadioWire = () => (trackerRadioService ? trackerRadioService.wire() : null);
+const withTrackerRadioContext = projected => (trackerRadioService ? trackerRadioService.mapContext(projected) : projected);
 
 function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg = null, getGroundTrafficSnapshot = null, missionAuthority = null, missionShadow = null, onExecutionAck = null, onPayloadSnapshot = null, missionTransfer = null) {
   const missions = new Map();
@@ -5161,7 +5166,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     playComplianceVoice: request => missionComplianceVoice.dispatch(request),
     recordAuthoritySanction: complianceSanctions.record,
     getSceneObjects: () => (missionSceneObjectsProvider ? missionSceneObjectsProvider() : []),
-    getPaxRadioList: () => paxRadioListLatest,
+    getPaxRadioList: readPaxRadioList,
     onAuthorityChanged: (reason, snapshot) => broadcastMissionAuthorityUpdate(
       `execution:${reason}`, {}, { ok: true, status: snapshot?.state?.phase || 'updated' }),
     log: debugLog
@@ -5299,7 +5304,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     requireCockpitReady: true, independentStartReadiness: true,
     surroundings: require('./tracker-surroundings.js').createSurroundings({ log: debugLog }),
     getSceneObjects: () => (missionSceneObjectsProvider ? missionSceneObjectsProvider() : []),
-    getPaxRadioList: () => paxRadioListLatest,
+    getPaxRadioList: readPaxRadioList,
     paxNotesDirectory: path.join(TRACKER_DATA_DIR, 'pax-notes'),
     getAudioSettings: () => trackerAudioControl?.snapshot().settings || null,
     authorityManager: missionAuthorityManager,
@@ -5818,6 +5823,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
   let _lastPayloadSnapshot = null;
   let _efbHttpServer = null;
   const navigationData = createNavigationData({ directory: path.join(TRACKER_DATA_DIR, 'navigation-cache') });
+  trackerRadioService = require('./tracker-radio-service.js').createTrackerRadioService({
+    data: navigationData, getRoute: () => getCockpitMap(), log: debugLog });
   let warningRouteAt = 0, warningRoute = null;
   const navigationWarnings = TRACKER_AUDIO_OUTPUT_ENABLED && TRACKER_NAVIGATION_PLAYER_READY ? createNavigationWarnings({
     data: navigationData, voice: trackerVoiceService, getSettings: () => trackerAudioControl.snapshot().settings,
@@ -5840,7 +5847,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     if (typeof patch.cleanupLegacyCloudRun === 'function') cleanupLegacyCloudRun = patch.cleanupLegacyCloudRun;
     if (typeof patch.clearClosedMissionScenes === 'function') clearClosedMissionScenes = patch.clearClosedMissionScenes;
     if (Object.hasOwn(patch, 'simulatorConnected')) {
-      if (_simulatorConnected && patch.simulatorConnected !== true) navigationWarnings?.reset();
+      if (_simulatorConnected && patch.simulatorConnected !== true) { navigationWarnings?.reset(); trackerRadioService?.reset(); }
       _simulatorConnected = patch.simulatorConnected === true;
       if (!_simulatorConnected) { cleanupLegacyCloudRun = null; clearClosedMissionScenes = null; }
     }
@@ -5856,6 +5863,12 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     if (Object.hasOwn(patch, 'snapshot')) {
       _lastEfbSnapshot = patch.snapshot && typeof patch.snapshot === 'object' ? patch.snapshot : null;
       _efbHttpServer?.notifyFlight();
+    }
+    if (patch.snapshot && !patch.localOnly && trackerRadioService) {
+      try {
+        const point = patch.snapshot, flight = point.flight || {};
+        trackerRadioService.observe({ lat: point.lat, lon: point.lon, alt: point.alt, agl: flight.aglFt });
+      } catch (error) { debugLog(`RADIO_CURRENT error=${String(error?.message || error).slice(0, 120)}`); }
     }
     if (patch.snapshot && !patch.localOnly && navigationWarnings) {
       const run = missionAuthorityManager.getActiveRun();
@@ -6004,7 +6017,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
         checklistCloudLastSuccessAt: _checklistCloudLastSuccessAt || null
       }),
       getSnapshot: () => _lastEfbSnapshot,
-      getMapSnapshot: getCockpitMap,
+      getMapSnapshot: () => withTrackerRadioContext(getCockpitMap()),
       getMissionSnapshot: () => {
         const authoritySnapshot = cloudAuthoritySnapshot();
         const executionControl = authoritySnapshot.execution || null;
@@ -6080,18 +6093,6 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       setVoicePlan: plan => trackerVoiceService.setGeminiPlan(plan),
       setVoiceSttPin: value => trackerVoiceService.setSttPin(value),
       // Pax-Gespraech E4: Intercom der Desktop-App.
-      paxRadioList: raw => {
-        const lookups = require('./tracker-pax-lookups.js');
-        const list = lookups.normalizeRadioList(raw);
-        if (!list) return { ok: false, error: 'invalid_radio_list' };
-        paxRadioListLatest = list;
-        const logKey = `${list.enroute.length}|${list.airports.length}|${list.navaids.length}|${lookups.frequencyCount(list)}`;
-        if (logKey !== paxRadioListLogKey) {
-          paxRadioListLogKey = logKey;
-          debugLog(`PAX_RADIO_LIST enroute=${list.enroute.length} airports=${list.airports.length} navaids=${list.navaids.length} freqs=${lookups.frequencyCount(list)}`);
-        }
-        return { ok: true };
-      },
       paxSpeech: (() => {
         const paxSpeech = require('./tracker-pax-speech').createPaxSpeech({
           voiceService: trackerVoiceService,
@@ -6966,6 +6967,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
           : null,
         trackerMissionAuthority: cloudAuthoritySnapshot(),
         trackerAudio: audioSnapshot(),
+        trackerRadio: trackerRadioWire(),
         trackerNavigation: cockpitTools.version(),
         sentAt: Date.now()
       }));

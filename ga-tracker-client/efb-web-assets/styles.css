@@ -5057,6 +5057,15 @@ body.theme-ops1940 .route-weather-source {
     padding: 10px;
 }
 
+/* Radio-Menue: aktuell zustaendige Stelle (v700). */
+.route-tool-radio-current {
+    border: 1px solid var(--drawer-good);
+}
+.route-tool-radio-now {
+    color: var(--drawer-good);
+    font-weight: 700;
+}
+
 .route-tool-locatable-row,
 .route-tool-warning-row {
     display: grid;

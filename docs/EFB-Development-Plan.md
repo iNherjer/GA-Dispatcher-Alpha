@@ -41,6 +41,19 @@ wird im EFB-Profil also nicht übernommen oder auf 13 500 ft begrenzt.
 
 TAS/GPH betreffen das EFB nicht, es hat keine Preset-UI.
 
+**Umgesetzt für Tracker v700 (10.12.2026, Release offen):**
+- Punkt 1: `normalizeUi` nimmt `profileAltitudeFt` bis 45 000 an; der Test prüft 41 000 (gültig) und 46 000 (verworfen).
+- Punkt 3: Die Web-App schickt `profileAltMinFt`/`profileAltMaxFt` (vom Höhenschieber, also je Gattung) im
+  Kartenprofil mit. Der Tracker reicht sie im Kartenpaket ans EFB weiter (`tracker-efb-map-snapshot-core.js`,
+  `efb-app/map-shell-core.js`). Die Tabelle selbst wird nicht kopiert.
+- Punkt 2 und 4: `profile.js` hat jetzt `vpProfileAltRange()`. Sie liest im Web den Schieber und im EFB
+  `window.gaProfileAltRange`; ohne Angabe gilt 1500–45 000. `vpClampGlobalAlt` und `promptForAlt` in der
+  Profil-Brücke nutzen sie.
+- Wechselt der Bereich (anderes Preset in der Web-App), holt das EFB die Reiseflughöhe hinein, wie das Web.
+  Das gilt auch für den gespeicherten Startwert bei neuer Route.
+- Punkt 5: Das Höhenfeld (`.vp-ctrl-val`) hat keine feste Breite, fünf Stellen passen. Im Sim ist das noch
+  ungeprüft, die EFB-NAVCOM ebenfalls.
+
 ## Kartensuche und Was-ist-hier-Panel im EFB (25.11.2026) – Tracker v664 Alpha (26.11.2026)
 
 Die Lupe aus dem Web-Kartentisch (Web v2545) und „Was ist hier?“ als festes Panel

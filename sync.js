@@ -1607,6 +1607,9 @@ function _buildMissionAuthorityMapProfile() {
             destinationIcao: typeof currentDestICAO !== 'undefined' ? currentDestICAO : '',
             tasKts: parseInt(document.getElementById('tasSlider')?.value || 115),
             profileCruiseFt: parseInt(document.getElementById('altMapInput')?.textContent || document.getElementById('altSlider')?.value || 4500),
+            // Hoehenbereich der Gattung des aktiven Presets (Web v2663) fuers EFB, das die Tabelle nicht kennt.
+            profileAltMinFt: parseInt(document.getElementById('altSlider')?.min, 10) || null,
+            profileAltMaxFt: parseInt(document.getElementById('altSlider')?.max, 10) || null,
             profileClimbFpm: typeof vpClimbRate === 'number' ? vpClimbRate : 500,
             profileDescentFpm: typeof vpDescentRate === 'number' ? vpDescentRate : 500
         }
@@ -18935,6 +18938,13 @@ function _rememberTrackerTelemetryMode(pkt) {
 function _markTrackerHeartbeat(pkt) {
     lastTrackerHeartbeatAt = Date.now();
     if (pkt?.trackerAudio) window.dispatchEvent(new CustomEvent('ga:tracker-audio-state', { detail: pkt.trackerAudio }));
+    if (Object.prototype.hasOwnProperty.call(pkt || {}, 'trackerRadio')) {
+        const current = pkt.trackerRadio?.current;
+        const keyOf = c => (c?.frequency ? `${c.name || ''}|${c.frequency}` : '');
+        const before = keyOf(window.gaTrackerRadioCurrent);
+        window.gaTrackerRadioCurrent = current?.frequency ? { ...current, receivedAt: Date.now() } : null;
+        if (keyOf(current) !== before) window.gaChecklistRadioCurrentChanged?.();
+    }
     _rememberTrackerTelemetryMode(pkt);
     _syncTrackerMissionInterruption('tracker-heartbeat');
     const reportedCapabilities = _trackerCapabilitiesFromPacket(pkt);
@@ -19703,7 +19713,21 @@ function pickCurrentAirspaceFrequency(lat, lon, alt) {
     };
 }
 
+// Mit verbundenem Tracker gilt seine Funk-Lage (v700, radio-frequency-core.js, gleiche Regeln wie hier),
+// solange sie frisch ist und zur Live-Position passt; sonst rechnet die Web-App selbst.
+function trackerCurrentFrequency(lat, lon) {
+    const tracker = window.gaTrackerRadioCurrent;
+    const live = window.lastLiveGpsPos || {};
+    if (!tracker?.frequency || Date.now() - (Number(tracker.receivedAt) || 0) > 20000) return null;
+    if (!(Math.abs(Number(live.lat) - lat) < 0.02 && Math.abs(Number(live.lon) - lon) < 0.02)) return null;
+    const color = tracker.kind === 'fis' ? '#66cccc'
+        : ((typeof getAirspaceStyle === 'function') ? getAirspaceStyle({ type: tracker.type, icaoClass: tracker.icaoClass, name: tracker.name }).color : '#9fd3ff');
+    return { value: tracker.value || `${tracker.label || 'INFO'}: ${tracker.frequency}`, source: tracker.source || '', color };
+}
+
 function getCurrentFrequencyInfo(lat, lon, alt) {
+    const trackerFreq = trackerCurrentFrequency(lat, lon);
+    if (trackerFreq) return trackerFreq;
     const airspaceFreq = pickCurrentAirspaceFrequency(lat, lon, alt);
     if (airspaceFreq) return airspaceFreq;
     const fis = getRegionalFisFrequency(lat, lon);

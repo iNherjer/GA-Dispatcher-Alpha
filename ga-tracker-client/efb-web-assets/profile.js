@@ -14529,7 +14529,7 @@ function initAltWaypoints() {
       if (seg.segIdx >= 0 && seg.segIdx < vpSegmentAlts.length) {
         vpSegmentAlts[seg.segIdx] = _newAlt;
       } else if (seg.segIdx === -1) {
-        var newGlobalAlt = Math.max(1500, Math.min(13500, _newAlt));
+        var newGlobalAlt = vpClampGlobalAlt(_newAlt);
         var altMap = document.getElementById('altMapInput');
         if (altMap && altMap.textContent != newGlobalAlt) {
           altMap.textContent = newGlobalAlt;
@@ -15476,9 +15476,25 @@ document.addEventListener('DOMContentLoaded', () => {
   updateTrafficProfileBtn();
   ensureWeatherRefreshTimer();
 });
+// Reiseflughöhe auf den Bereich des Höhenschiebers begrenzen; der folgt der
+// Gattung des aktiven Flugzeug-Presets (app.js applyMainPerfSliderRanges).
+// Bereich je Gattung des aktiven Presets: im Web vom Hoehenschieber, im EFB (ohne Schieber) aus dem
+// Kartenpaket (window.gaProfileAltRange); ohne Angabe 1500-45000 ft.
+function vpProfileAltRange() {
+  var slider = document.getElementById('altSlider');
+  var sent = Array.isArray(window.gaProfileAltRange) ? window.gaProfileAltRange : [];
+  var min = parseInt(slider === null || slider === void 0 ? void 0 : slider.min, 10) || Number(sent[0]) || 1500;
+  var max = parseInt(slider === null || slider === void 0 ? void 0 : slider.max, 10) || Number(sent[1]) || 45000;
+  return [min, Math.max(min, max)];
+}
+window.vpProfileAltRange = vpProfileAltRange;
+function vpClampGlobalAlt(val) {
+  var range = vpProfileAltRange();
+  return Math.max(range[0], Math.min(range[1], val));
+}
 function vpChangeAlt(delta) {
   var val = parseInt(document.getElementById('altMapInput').textContent) || 4500;
-  val = Math.max(1500, Math.min(13500, val + delta));
+  val = vpClampGlobalAlt(val + delta);
   syncAltFromInput(val);
 }
 function syncAltFromInput(val) {
@@ -15802,7 +15818,7 @@ window.promptForAlt = function () {
   var res = prompt(_vpUiPhrase('Gewünschte Flughöhe (ALT) eingeben:'), current);
   if (res !== null && !isNaN(parseInt(res))) {
     var val = parseInt(res);
-    val = Math.max(1500, Math.min(13500, val));
+    val = vpClampGlobalAlt(val);
     syncAltFromInput(val);
   }
 };

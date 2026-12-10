@@ -127,12 +127,13 @@ test('map snapshot rejects runs without a persisted route bundle', () => {
 
 test('App theme and flight performance survive Tracker and EFB projection', () => {
   const run = activeRun();
-  Object.assign(run.resumeBundle.mapProfile.context, { theme:'retro',tasKts:132,profileCruiseFt:4100,profileClimbFpm:600,profileDescentFpm:700 });
+  Object.assign(run.resumeBundle.mapProfile.context, { theme:'retro',tasKts:132,profileCruiseFt:4100,profileAltMinFt:1500,profileAltMaxFt:45000,profileClimbFpm:600,profileDescentFpm:700 });
   const tracker = projectTrackerMapSnapshot(run);
   const efb = require('./efb-app/map-shell-core').normalizeTrackerMapSnapshot(tracker);
   assert.equal(efb.context.theme,'retro');
   assert.equal(efb.context.tasKts,132);
   assert.equal(efb.context.profileCruiseFt,4100);
+  assert.equal(efb.context.profileAltMaxFt,45000);
   assert.equal(efb.context.profileClimbFpm,600);
   assert.equal(efb.context.profileDescentFpm,700);
 });

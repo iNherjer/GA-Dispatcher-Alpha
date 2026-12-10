@@ -3159,11 +3159,32 @@ ${routeLines}`;
         `;
     }
 
+    // Aktuell zustaendige Stelle (v700): vom Tracker (EFB und Web mit Tracker), sonst aus der Web-Rechnung.
+    function radioCurrentStation() {
+        const tracker = window.gaTrackerRadioCurrent;
+        if (tracker?.frequency && Date.now() - (Number(tracker.receivedAt) || 0) < 20000) return tracker;
+        const pos = getLiveAircraftPosition();
+        if (!pos || typeof getCurrentFrequencyInfo !== 'function') return null;
+        const info = getCurrentFrequencyInfo(pos.lat, pos.lon, Number(window.lastLiveGpsPos?.alt));
+        const match = /(\d{3}[.,]\d{1,3})/.exec(String(info?.value || ''));
+        return match ? { frequency: match[1].replace(',', '.'), name: '' } : null;
+    }
+    function radioRowIsCurrent(row, current) {
+        if (!current) return false;
+        const same = (a, b) => Number(String(a).replace(',', '.').replace(/\s*MHz$/i, '')) === Number(String(b).replace(',', '.'));
+        if (!(row.frequencies || []).some(f => same(f.value, current.frequency))) return false;
+        return !current.name || String(row.title || '').trim().toUpperCase() === String(current.name).trim().toUpperCase();
+    }
+    window.gaChecklistRadioCurrentChanged = function() {
+        if (isDrawerOpen() && state.view === 'radio') render();
+    };
+
     function renderRadioTool() {
         setTitle('Radio');
         const entry = toolState.radio;
         const data = entry.data;
         const airRows = airspaceFreqRows(data?.radioAirspaces || activeAirspaces);
+        const currentStation = radioCurrentStation();
         bodyEl.innerHTML = `
             <div class="route-tool-radio-page">
             ${toolTopline('radio')}
@@ -3172,11 +3193,11 @@ ${routeLines}`;
             <div class="route-tool-section">
                 <div class="route-tool-section-title">Enroute / FIS</div>
                 ${airRows.length ? airRows.map(r => `
-                    <div class="route-tool-row route-tool-radio-airspace">
+                    <div class="route-tool-row route-tool-radio-airspace${radioRowIsCurrent(r, currentStation) ? ' route-tool-radio-current' : ''}">
                         <div class="radio-airspace-heading">
                             <div class="route-tool-row-main">
                                 <div class="route-tool-row-title">${escapeHtml(r.title)}</div>
-                                <div class="route-tool-row-meta">${escapeHtml(r.meta)}</div>
+                                <div class="route-tool-row-meta">${radioRowIsCurrent(r, currentStation) ? `<b class="route-tool-radio-now">${escapeHtml(tx('cl.radio.now', 'Jetzt zuständig'))}</b> · ` : ''}${escapeHtml(r.meta)}</div>
                             </div>
                             ${locateButton('locate-radio-airspace', `data-as-idx="${escapeAttr(r.idx)}"`, 'Luftraum auf Karte zeigen')}
                         </div>
@@ -5229,36 +5250,6 @@ ${routeLines}`;
         renderMissionTool();
         bodyEl.scrollTop = scrollTop;
     }, 1000);
-
-    // Funk-Liste fuer den Pax im Tracker (v699, User 10.12.2026): derselbe Inhalt wie das Radio-Menue, als reine
-    // Daten. Das EFB loest den Aufbau selbst aus (auch ohne geoeffnetes Menue) und schickt das Ergebnis an den Tracker.
-    window.gaRadioListSnapshot = async function(force = false) {
-        const entry = toolState.radio;
-        // Im Hintergrund nur bei neuer Route neu laden (nicht nach Ablauf der 4-min-Frische), damit das EFB keine
-        // zusaetzlichen OpenAIP-Abrufe erzeugt; Platzfrequenzen fuellen sich ueber den Frequenzspeicher nach.
-        if (force === true || !(entry && entry.data && entry.key === getRouteKey())) {
-            try { await ensureRadioTool(force === true); } catch (_) {}
-        }
-        const data = entry && entry.data;
-        if (!data) return null;
-        const freq = rows => (Array.isArray(rows) ? rows : [])
-            .map(row => ({ label: String(row && (row.label || row.name) || 'Freq').slice(0, 60), value: String(row && row.value || '').slice(0, 40) }))
-            .filter(row => row.value).slice(0, 8);
-        const airport = apt => apt && apt.icao ? { icao: String(apt.icao).slice(0, 8), name: String(apt.name || '').slice(0, 80), freqs: freq(getFreqLines(apt.icao)) } : null;
-        return {
-            schema: 'ga.radio-list.v1',
-            routeKey: String(entry.key || '').slice(0, 400),
-            generatedAt: data.generatedAt || Date.now(),
-            dep: airport(data.dep),
-            dest: airport(data.dest),
-            enroute: airspaceFreqRows(data.radioAirspaces || activeAirspaces).slice(0, 12)
-                .map(row => ({ title: String(row.title || '').slice(0, 80), meta: String(row.meta || '').slice(0, 80), freqs: freq(row.frequencies) })),
-            airports: (data.airports || []).slice(0, 10).map(apt => ({ ...airport(apt), routeDistNm: Math.round(Number(apt.routeDist) * 10) / 10 })),
-            navaids: (data.navaids || []).slice(0, 12).map(nav => ({ type: String(nav.typeLabel || 'Funkfeuer').replace(/^DVOR/, 'VOR').slice(0, 30),
-                ident: String(nav.ident || '').slice(0, 10), name: String(nav.name || '').slice(0, 60), freq: String(nav.freq || '').slice(0, 20),
-                routeDistNm: Math.round(Number(nav.routeDist) * 10) / 10 }))
-        };
-    };
 
     window.gaChecklistRefresh = function() {
         if (!bodyEl || !isDrawerOpen() || state.view === 'editor' || state.view === 'import') return;

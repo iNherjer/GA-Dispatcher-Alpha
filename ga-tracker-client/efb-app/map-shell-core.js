@@ -445,6 +445,8 @@ function normalizeTrackerMapSnapshot(value) {
       destinationIcao: String(contextSource.destinationIcao || '').slice(0, 20),
       tasKts: finite(contextSource.tasKts),
       profileCruiseFt: finite(contextSource.profileCruiseFt),
+      profileAltMinFt: finite(contextSource.profileAltMinFt),
+      profileAltMaxFt: finite(contextSource.profileAltMaxFt),
       profileClimbFpm: finite(contextSource.profileClimbFpm),
       profileDescentFpm: finite(contextSource.profileDescentFpm),
       position: String(contextSource.position || '').slice(0, 60),
@@ -453,7 +455,12 @@ function normalizeTrackerMapSnapshot(value) {
         .filter(item => item && Number.isFinite(item.lat) && Number.isFinite(item.lon))
         .map(item => ({ lat: item.lat, lon: item.lon, name: String(item.name || '').slice(0, 100), frequency: String(item.frequency || '').slice(0, 100) })),
       frequency: String(contextSource.frequency || '').slice(0, 40),
-      frequencySource: String(contextSource.frequencySource || '').slice(0, 80)
+      frequencySource: String(contextSource.frequencySource || '').slice(0, 80),
+      // Aktuell zustaendige Stelle vom Tracker (v700), fuer die Markierung im Radio-Menue.
+      radioCurrent: contextSource.radioCurrent && contextSource.radioCurrent.frequency ? {
+        frequency: String(contextSource.radioCurrent.frequency).slice(0, 30), station: String(contextSource.radioCurrent.station || '').slice(0, 60),
+        name: String(contextSource.radioCurrent.name || '').slice(0, 80), kind: contextSource.radioCurrent.kind === 'airspace' ? 'airspace' : 'fis',
+        approx: contextSource.radioCurrent.approx === true } : null
     },
     missionGeometry: {
       target: normalizeMapPoint(geometrySource.target),

@@ -932,15 +932,3 @@ test('intercom recording passes only the desktop microphone measurements on to t
   assert.deepEqual(calls[1].options, { test: false }, 'anything but plain numbers is ignored');
   assert.deepEqual(calls[2].options, { test: false }, 'older desktop apps send nothing');
 });
-
-test('radio list from the EFB is accepted only from the local page (v699)', async t => {
-  const received = [];
-  const server = createTrackerEfbHttpServer({ port: 0, paxRadioList: list => { received.push(list); return list?.schema === 'ga.radio-list.v1' ? { ok: true } : { ok: false }; },
-    hello: createTrackerEfbHttpHello({ trackerVersion: 'v699', trackerVersionCode: 699 }) });
-  t.after(() => server.stop()); const address = await server.start();
-  const send = (body, origin) => request(address, '/api/v1/pax/radio-list', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) }, body: JSON.stringify(body) });
-  assert.equal((await send({ schema: 'ga.radio-list.v1', enroute: [] })).statusCode, 200);
-  assert.equal((await send({ schema: 'ga.radio-list.v1' }, 'https://untrusted.example')).statusCode, 403);
-  assert.equal((await send({ schema: 'x' }, 'http://127.0.0.1:8080')).statusCode, 400);
-  assert.equal(received.length, 2);
-});

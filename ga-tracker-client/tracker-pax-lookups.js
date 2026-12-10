@@ -21,7 +21,75 @@ function cleanAirport(apt) {
     ...(routeDistNm != null ? { routeDistNm: Math.max(0, Math.round(routeDistNm * 10) / 10) } : {}) };
 }
 
-// Liste aus dem EFB (checklists.js gaRadioListSnapshot); alles Unbekannte faellt weg.
+function cleanCurrent(current) {
+  if (!current || typeof current !== 'object' || !text(current.frequency, 30)) return null;
+  return { kind: current.kind === 'airspace' ? 'airspace' : 'fis', frequency: text(current.frequency, 30), label: text(current.label, 20),
+    station: text(current.station, 60), name: text(current.name, 80), approx: current.approx === true, at: finite(current.at) };
+}
+
+// Naechste Plaetze aus dem Tracker (v700); Lage bleibt nur im Speicher, ins Log kommt sie nie.
+const NEAREST_MAX_AGE_MS = 5 * 60 * 1000;
+function cleanNearest(nearest, now) {
+  if (!nearest || typeof nearest !== 'object' || !Array.isArray(nearest.airports)) return null;
+  const at = finite(nearest.at);
+  if (at != null && now - at > NEAREST_MAX_AGE_MS) return null;
+  const airports = nearest.airports.slice(0, 10).map(apt => ({
+    icao: text(apt && apt.icao, 8), name: text(apt && apt.name, 60), kind: text(apt && apt.kind, 40),
+    lat: finite(apt && apt.lat), lon: finite(apt && apt.lon),
+    runways: (Array.isArray(apt && apt.runways) ? apt.runways : []).slice(0, 3).map(rwy => ({
+      designator: text(rwy && rwy.designator, 20), meters: finite(rwy && rwy.meters), surface: text(rwy && rwy.surface, 20) })),
+    frequency: apt && apt.frequency && text(apt.frequency.value, 30) ? { label: text(apt.frequency.label, 40), value: text(apt.frequency.value, 30) } : null
+  })).filter(apt => apt.lat != null && apt.lon != null && (apt.icao || apt.name));
+  return airports.length ? { at, airports } : null;
+}
+
+const toRad = deg => deg * Math.PI / 180;
+function distanceBearing(from, to) {
+  const dLat = toRad(to.lat - from.lat), dLon = toRad(to.lon - from.lon);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(from.lat)) * Math.cos(toRad(to.lat)) * Math.sin(dLon / 2) ** 2;
+  const nm = 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const y = Math.sin(dLon) * Math.cos(toRad(to.lat));
+  const x = Math.cos(toRad(from.lat)) * Math.sin(toRad(to.lat)) - Math.sin(toRad(from.lat)) * Math.cos(toRad(to.lat)) * Math.cos(dLon);
+  return { nm, bearing: (Math.atan2(y, x) * 180 / Math.PI + 360) % 360 };
+}
+// Richtung relativ zur Flugrichtung, als Worte und als Uhrzeit (12 Uhr = voraus).
+function relativeDirection(bearing, heading) {
+  if (!Number.isFinite(heading)) return '';
+  const rel = (bearing - heading + 360) % 360;
+  const clock = Math.round(rel / 30) % 12 || 12;
+  const words = rel < 22.5 || rel >= 337.5 ? 'vor euch' : rel < 67.5 ? 'rechts vorne' : rel < 112.5 ? 'rechts' : rel < 157.5 ? 'rechts hinten'
+    : rel < 202.5 ? 'hinter euch' : rel < 247.5 ? 'links hinten' : rel < 292.5 ? 'links' : 'links vorne';
+  return `${words} (etwa ${clock} Uhr)`;
+}
+
+function nearestUsable(list) {
+  return Boolean(list && list.nearest && list.nearest.airports.length);
+}
+
+// Die naechsten Plaetze von der aktuellen Position aus (wie die Nearest-Liste im Menue), hoechstens 5.
+function nearestText(list, position) {
+  if (!nearestUsable(list) || !position || !Number.isFinite(Number(position.lat)) || !Number.isFinite(Number(position.lon))) return '';
+  const here = { lat: Number(position.lat), lon: Number(position.lon) };
+  const heading = Number(position.hdg);
+  const rows = list.nearest.airports.map(apt => ({ apt, ...distanceBearing(here, apt) })).sort((a, b) => a.nm - b.nm).slice(0, 5);
+  const lines = rows.map(({ apt, nm, bearing }) => {
+    const runway = apt.runways[0];
+    const runwayText = runway ? `, Piste ${runway.designator || '?'}${runway.meters ? ` ${runway.meters} m` : ''}${runway.surface ? ` ${runway.surface}` : ''}` : '';
+    const direction = nm < 1 ? 'hier, ihr seid praktisch am Platz' : relativeDirection(bearing, heading);
+    return `- ${apt.icao ? `${apt.icao} ` : ''}${apt.name}${apt.kind ? ` (${apt.kind})` : ''}: ${String(Math.round(nm * 10) / 10).replace('.', ',')} NM${direction ? `, ${direction}` : ''}${runwayText}${apt.frequency ? `, ${apt.frequency.label} ${apt.frequency.value.replace('.', ',')}` : ''}`;
+  });
+  return lines.length ? `Naechste Plaetze (Karte, von eurer Position aus, der naechste zuerst):\n${lines.join('\n')}` : '';
+}
+
+// Gesprochene Fassung der aktuell zustaendigen Stelle, z. B. „LANGEN INFORMATION 128,950 (FIS LANGEN)“.
+function currentText(current) {
+  if (!current) return '';
+  const station = current.station || current.label || 'Frequenz';
+  const where = current.name && current.name.toUpperCase() !== station.toUpperCase() ? ` (${current.name})` : '';
+  return `${station} ${current.frequency.replace('.', ',')}${where}${current.approx ? ', geschaetzt: naechstgelegener FIS-Sektor' : ''}`;
+}
+
+// Liste aus dem Tracker (radio-frequency-core.js, frueher aus dem EFB) (checklists.js gaRadioListSnapshot); alles Unbekannte faellt weg.
 function normalizeRadioList(raw, now = Date.now()) {
   if (!raw || typeof raw !== 'object' || raw.schema !== RADIO_LIST_SCHEMA) return null;
   const list = {
@@ -37,7 +105,16 @@ function normalizeRadioList(raw, now = Date.now()) {
     airports: (Array.isArray(raw.airports) ? raw.airports : []).slice(0, 10).map(cleanAirport).filter(Boolean),
     navaids: (Array.isArray(raw.navaids) ? raw.navaids : []).slice(0, 12).map(nav => ({
       type: text(nav && nav.type, 30) || 'Funkfeuer', ident: text(nav && nav.ident, 10), name: text(nav && nav.name, 60),
-      freq: text(nav && nav.freq, 20), routeDistNm: finite(nav && nav.routeDistNm) })).filter(nav => nav.freq && (nav.ident || nav.name))
+      freq: text(nav && nav.freq, 20), routeDistNm: finite(nav && nav.routeDistNm) })).filter(nav => nav.freq && (nav.ident || nav.name)),
+    // Seit v700 rechnet der Tracker selbst: aktuell zustaendige Frequenz und Frequenz je Wegpunkt.
+    // Aktuelle Frequenz nur, solange sie frisch ist (Telemetrie laeuft).
+    current: (cur => (cur && (cur.at == null || now - cur.at <= 60000) ? cur : null))(cleanCurrent(raw.current)),
+    waypoints: (Array.isArray(raw.waypoints) ? raw.waypoints : []).slice(0, 128).map(wp => ({
+      lat: finite(wp && wp.lat), lon: finite(wp && wp.lon), name: text(wp && wp.name, 60),
+      frequency: wp && wp.frequency && text(wp.frequency.value, 30)
+        ? { label: text(wp.frequency.label, 40) || 'Freq', value: text(wp.frequency.value, 30), source: text(wp.frequency.source, 80) } : null }))
+      .filter(wp => wp.lat != null && wp.lon != null),
+    nearest: cleanNearest(raw.nearest, now)
   };
   return list;
 }
@@ -45,7 +122,7 @@ function normalizeRadioList(raw, now = Date.now()) {
 function frequencyCount(list) {
   if (!list) return 0;
   const airport = apt => (apt ? apt.freqs.length : 0);
-  return airport(list.dep) + airport(list.dest) + list.enroute.reduce((sum, row) => sum + row.freqs.length, 0)
+  return (list.current ? 1 : 0) + airport(list.dep) + airport(list.dest) + list.enroute.reduce((sum, row) => sum + row.freqs.length, 0)
     + list.airports.reduce((sum, apt) => sum + airport(apt), 0) + list.navaids.length;
 }
 
@@ -56,9 +133,15 @@ function radioListUsable(list, now = Date.now()) {
 const freqText = freqs => freqs.map(row => `${row.label} ${row.value.replace('.', ',')}`).join(', ');
 const nm = value => (value == null ? '' : ` (${String(value).replace('.', ',')} NM neben der Route)`);
 
-function radioListText(list) {
+function radioListText(list, extra = {}) {
   if (!list) return '';
   const lines = [];
+  if (list.current) lines.push(`Jetzt zustaendig (eure Position): ${currentText(list.current)}`);
+  const next = extra && extra.next;
+  if (next && next.frequency && text(next.frequency.value, 30)) {
+    const name = text(next.name, 60);
+    lines.push(`Am naechsten Wegpunkt${name && !/^WP\s*\d+$/i.test(name) ? ` (${name})` : ''}: ${text(next.frequency.label, 40) || 'Frequenz'} ${text(next.frequency.value, 30).replace('.', ',')}`);
+  }
   const airport = (label, apt) => {
     if (apt && apt.freqs.length) lines.push(`${label}: ${apt.icao}${apt.name ? ` ${apt.name}` : ''}: ${freqText(apt.freqs)}`);
   };
@@ -92,4 +175,4 @@ function missionStatusText(projected) {
   return lines.length ? `Missionsstatus (Missionsmenue):\n${lines.map(line => `- ${line}`).join('\n')}` : '';
 }
 
-module.exports = { RADIO_LIST_SCHEMA, RADIO_LIST_MAX_AGE_MS, normalizeRadioList, radioListUsable, radioListText, frequencyCount, missionStatusText };
+module.exports = { nearestText, nearestUsable, relativeDirection, currentText, RADIO_LIST_SCHEMA, RADIO_LIST_MAX_AGE_MS, normalizeRadioList, radioListUsable, radioListText, frequencyCount, missionStatusText };

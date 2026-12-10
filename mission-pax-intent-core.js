@@ -349,7 +349,9 @@ function situation(context = {}, facts = {}, state = 'enroute', options = {}) {
   // Belegte Zusatzfakten aus dem Tracker: Schnee/Eis unter dem Flugzeug, Wolken/Boeen der passenden Platzmeldung.
   if (options.withWeatherFacts === true && typeof fd.weatherFacts === 'string' && fd.weatherFacts.trim()) weather.push(fd.weatherFacts.trim().slice(0, 200));
   if (weather.length) lines.push(`Wetter jetzt: ${weather.join(', ')}.`);
-  if (options.withRoute === true) { const line = routeLine(facts, state); if (line) lines.push(line); }
+  if (options.withRoute === true) {
+    const line = routeLine(facts, state); if (line) lines.push(line);
+  }
   const comfort = facts.comfortSummary || {};
   // Uebelkeit (tracker-pax-nausea-core): Zustand jetzt mit Richtung, nur auf Nachfrage; sonst die Flugbewertung.
   const feeling = typeof facts.nauseaFeeling === 'string' ? facts.nauseaFeeling.trim() : '';
@@ -396,8 +398,11 @@ const PAX_LOOKUPS = Object.freeze({
   check_mission_status: { title: 'MISSIONSSTATUS', where: 'auf den Missionsstatus im Missionsmenue',
     when: 'der Pilot nach dem Stand eures Auftrags fragt: wie weit ihr damit seid, was schon erledigt ist oder was als Naechstes zu erledigen ist (nicht, wenn er dich nach deiner eigenen Arbeit, deinem Anlass oder deinen Plaenen fragt)',
     answer: 'nur was zu seiner Frage passt, in deinen eigenen Worten und ohne Prozentzahlen. Steht etwas nicht darauf, sag das ehrlich.' },
+  check_nearest: { title: 'NAECHSTE PLAETZE', where: 'auf die Karte nach den naechsten Flugplaetzen',
+    when: 'der Pilot wissen will, wo der naechste oder ein naher Flugplatz liegt, etwa fuer eine Landung oder einen Notfall',
+    answer: 'den passenden Platz mit Richtung von euch aus, Entfernung und, wenn es um eine Landung geht, der Piste. Ist es ernst, sprich ruhig und knapp.' },
   check_radio: { title: 'FUNK-LISTE', where: 'auf die Funk-Liste im Radio-Menue',
-    when: 'der Pilot eine Funkfrequenz wissen will (Turm, Info, Flugplatz, Funkfeuer) oder fragt, wen man auf der Strecke rufen kann',
+    when: 'der Pilot eine Funkfrequenz wissen will (Turm, Info, Flugplatz, Funkfeuer, die gerade zustaendige Stelle oder die am naechsten Wegpunkt) oder fragt, wen man rufen kann',
     answer: 'nur die Station, nach der er fragt, mit Namen und Frequenz. Steht sie nicht auf der Liste, sag das ehrlich und rate keine Frequenz.' }
 });
 const LOOKUP_ACTIONS = Object.freeze(['look_outside', ...Object.keys(PAX_LOOKUPS)]);
