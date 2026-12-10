@@ -39,3 +39,12 @@ der früher das Fenster auslöste, `CHILD_PROCESS_GONE type=Utility name=Audio S
 - `npm test` (194, davon 3 übersprungen), neu `tests/desktop-log.test.js`.
 - macOS-Lauf der echten App in leerem Datenordner: Start, zweiter Start (`SHOW_WINDOW source=second-instance`),
   Beenden mit allen Schritten im Log. Kein Windows-Test.
+
+## Artefakt
+
+- `VFR-Multitool-Tracker-Setup-1.7.17.exe` aus Commit `e24ce1574` (Tag `tracker-desktop-v1.7.17`), 100607651 Bytes,
+  SHA-512 `BMk2Uwsg/hmSVTI6ez/y8bQXpDo+f2ufRvR5/mBvi8wIGtgFtetvnwNJx2hGXjfhI4bGG8FTkYRzS1lP7FLDWA==`,
+  SHA-256 `2e9a13acea6017a939490f71a3517c99c0176eff6c73fe05255813a4c7c251b9`;
+  Build-Prüfung „packed runtime dependencies verified count=16“.
+- Öffentlicher Download bytegenau geprüft; alpha.yml/latest.yml und Download-Knopf seit Web v2660 (10.12.2026).
+  Kein Windows-Test.

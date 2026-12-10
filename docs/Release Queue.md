@@ -31,6 +31,10 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+### 2026-12-10 · Desktop hängt nicht mehr im Tray fest – Desktop 1.7.17
+- Beenden höchstens 15 s, zweiter Tray-Klick beendet sofort, Server trennen offene Verbindungen, Fehler im
+  Hauptprozess nur ins Log statt blockierendem Fenster, neues `desktop-log.txt`. Doku `docs/Tracker-Desktop-1.7.17-Release.md`.
+- Ausgeliefert: Desktop 1.7.17 für alle (10.12.2026), Web v2660. Offene Tracker-Einträge oben bleiben offen (nur Desktop).
 ### 2026-12-10 · Pax merkt sich Dinge auf Zuruf, Blick aufs Ladungsmanifest, Rollfeld-Diagnose GROUND_SPOT/GROUND_PICKUP – Tracker v698 Alpha
 - `tracker-pax-notes-store.js` (neu), `tracker-ground-spot.js` (neu), `tracker-surroundings.js` (aeroway),
   `tracker-mission-execution-adapter.js`, `-runtime.js`, `-worker.js`, `-process.js`, `tracker.js`, `tracker-voice-service.js`;
