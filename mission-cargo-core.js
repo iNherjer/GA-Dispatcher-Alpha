@@ -2238,6 +2238,8 @@ function _missionCargoResetPayloadPlanForMissionKey(manifestKey = '') {
         window.missionCargoStatus.payloadFinalizeSeq = Number(window.missionCargoStatus.payloadFinalizeSeq || 0) + 1;
     }
     window.missionCargoStatus.payloadMissionKey = manifestKey;
+    window.missionCargoStatus.pilotWeightPrepared = false;
+    window.missionCargoStatus.pilotWeightStatus = null;
     window.missionCargoStatus.payloadBaseline = null;
     window.missionCargoStatus.payloadLayout = null;
     window.missionCargoStatus.payloadPlan = null;
@@ -3512,7 +3514,9 @@ function _missionCargoPayloadRequestedWeights(manifest = null) {
 }
 
 function _missionCargoPayloadSummaryHtml(mode = 'load') {
-    const snapshot = _missionCargoNormalizePayloadSnapshot(window.aircraftPayloadStatus?.snapshot);
+    const trackerSnapshot = window.gaTrackerExecutionHandlesMission?.() === true
+        ? window.gaTrackerExecutionControl?.payload?.weightAndBalance : null;
+    const snapshot = _missionCargoNormalizePayloadSnapshot(window.aircraftPayloadStatus?.snapshot || trackerSnapshot);
     if (!snapshot) {
         const trackerConnected = !!window.liveTrackerConnected;
         const fd = window.lastLiveFlightData || {};
@@ -3544,6 +3548,14 @@ function _missionCargoPayloadSummaryHtml(mode = 'load') {
     const missionExtra = Number.isFinite(Number(plan?.missionWeightLbs))
         ? Number(plan.missionWeightLbs)
         : requestedWeights.missionWeightLbs;
+    const pilot = _missionCargoPayloadCore()?.pilotSeat(snapshot);
+    const pilotLabel = _missionCargoEscape(window.GAI18n?.t('mission.payload.pilotWeight', null, 'Pilotengewicht') || 'Pilotengewicht');
+    const pilotMetric = pilot ? `<span><small>${pilotLabel}</small><strong>${Math.round(pilot.weightLbs)} lbs</strong></span>` : '';
+    const pilotLine = pilot ? `<div>${pilotLabel} ${Math.round(pilot.weightLbs)} lbs</div>` : '';
+    const pilotWeightStatus = snapshot.pilotWeightStatus || window.missionCargoStatus.pilotWeightStatus
+        || trackerSnapshot?.pilotWeightStatus;
+    const pilotWarning = _missionCargoPayloadCore()?.pilotWeightWarning(pilotWeightStatus);
+    const pilotWarningHtml = pilotWarning ? `<div class="mission-cargo-payload-message is-warn">${_missionCargoEscape(window.GAI18n?.t(pilotWarning.key, null, pilotWarning.text) || pilotWarning.text)}</div>` : '';
     const paxPart = Number.isFinite(paxWeight) ? `Pax ${Math.round(paxWeight)} lbs` : 'Pax n/a';
     const cargoPart = Number.isFinite(cargoWeight) ? `Cargo ${Math.round(cargoWeight)} lbs` : 'Cargo n/a';
     if (snapshot.payloadAdapter === MISSION_CARGO_PA24_ADAPTER) {
@@ -3560,13 +3572,15 @@ function _missionCargoPayloadSummaryHtml(mode = 'load') {
             <div class="mission-cargo-payload-summary is-pa24">
                 <div class="mission-cargo-payload-metrics">
                     <span><small>Max. Gewicht</small><strong>${Number.isFinite(maximumWeight) ? Math.round(maximumWeight) : '—'} lbs</strong></span>
+                    ${pilotMetric}
                     <span><small>PAX</small><strong>${Number.isFinite(paxWeight) ? Math.round(paxWeight) : '—'} lbs</strong></span>
                     <span><small>Payload</small><strong>${Number.isFinite(cargoWeight) ? Math.round(cargoWeight) : '—'} lbs</strong></span>
                     <span><small>Fuel</small><strong>${Number.isFinite(fuelWeight) ? Math.round(fuelWeight) : '—'} lbs</strong></span>
                     <span class="is-half"><small>Gesamt</small><strong>${Number.isFinite(totalWeight) ? Math.round(totalWeight) : '—'} lbs</strong></span>
                     <span class="is-half"><small>Leer</small><strong>${Number.isFinite(emptyWeight) ? Math.round(emptyWeight) : '—'} lbs</strong></span>
                 </div>
-                ${_missionCargoPayloadStatusMessageHtml()}
+                ${pilotWarningHtml}
+            ${_missionCargoPayloadStatusMessageHtml()}
             </div>`;
     }
     const stationRows = (plan?.stations || snapshot.stations || []).map((row) => {
@@ -3584,10 +3598,12 @@ function _missionCargoPayloadSummaryHtml(mode = 'load') {
     return `
         <div class="mission-cargo-payload-summary">
             <div>Sim aktuell: Gesamt ${Number.isFinite(Number(snapshot.totalWeightLbs)) ? Math.round(snapshot.totalWeightLbs) : '-'} lbs · Leer ${Number.isFinite(Number(snapshot.emptyWeightLbs)) ? Math.round(snapshot.emptyWeightLbs) : '-'} lbs · Fuel ${Number.isFinite(fuelWeight) ? Math.round(fuelWeight) : '-'} lbs</div>
+            ${pilotLine}
             <div>${distributionText}</div>
             <div>Mission-Plan (${mode === 'unload' ? 'Entladen' : 'Verladen'}): ${paxPart} · ${cargoPart}${missionExtra == null ? '' : ` · Zusatz ${Math.round(missionExtra)} lbs`}</div>
             <div>Stationen: ${stationRows || '-'}</div>
-            ${_missionCargoPayloadStatusMessageHtml()}
+            ${pilotWarningHtml}
+                ${_missionCargoPayloadStatusMessageHtml()}
         </div>`;
 }
 
@@ -3600,6 +3616,7 @@ async function _missionCargoRefreshPayloadSnapshot(options = {}) {
     }
     return window.trackerPayloadGet({
         maxStations: Math.max(4, Math.min(20, Math.round(Number(options?.maxStations ?? 12) || 12))),
+        preparePilotWeight: options.preparePilotWeight === true,
         timeoutMs: Number(options?.timeoutMs) || 12000
     });
 }
@@ -3707,11 +3724,25 @@ async function _missionCargoRunPayloadSync(reason = 'cargo-sync', revision = 0) 
         }
         const manifest = _missionCargoEnsureManifest();
         _missionCargoResetPayloadPlanForMissionKey(manifest?.key || '');
-        if (!window.missionCargoStatus.payloadBaseline) {
-            const getAck = await _missionCargoRefreshPayloadSnapshot({ force: true, maxStations: 20, timeoutMs: 12000 });
-            if (getAck?.status !== 'ok' && !window.aircraftPayloadStatus?.snapshot) {
+        const preparePilotWeight = window.missionCargoStatus.pilotWeightPrepared !== true;
+        if (preparePilotWeight || !window.missionCargoStatus.payloadBaseline) {
+            const getAck = await _missionCargoRefreshPayloadSnapshot({
+                force: true, maxStations: 20, timeoutMs: 12000, preparePilotWeight
+            });
+            if (!_missionCargoPayloadSyncIsCurrentRevision(revision)) {
+                return { status: 'superseded', reason: 'newer_payload_state_pending', revision };
+            }
+            if (getAck?.status !== 'ok' && (preparePilotWeight || !window.aircraftPayloadStatus?.snapshot)) {
                 window.missionCargoStatus.payloadNeedsSync = true;
                 return getAck || { status: 'no_snapshot' };
+            }
+            if (getAck?.status === 'ok' && preparePilotWeight) {
+                window.missionCargoStatus.pilotWeightPrepared = true;
+                window.missionCargoStatus.pilotWeightStatus = getAck.pilotWeightStatus || null;
+                if (['applied', 'unverified'].includes(getAck.pilotWeightStatus) && window.missionCargoStatus.payloadBaseline) {
+                    const core = _missionCargoPayloadCore();
+                    window.missionCargoStatus.payloadBaseline = core.carryPilotWeight(window.missionCargoStatus.payloadBaseline, getAck);
+                }
             }
         }
         _missionCargoMergeFuelIntoCurrentSnapshot(window.lastLiveFlightData);

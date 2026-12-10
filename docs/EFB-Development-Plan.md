@@ -1,3 +1,26 @@
+## 10.12.2026 – Pilotengewicht im Pilotenprofil
+
+Die Web-App speichert ein optionales Pilotengewicht in kg unter „Pilot Identity & Sync“.
+Der einzelne Cloud-Profilwert `pilotWeightKg` wird separat gespeichert. Ein leeres Feld
+speichert `null` und verwendet beim nächsten Flug das vorhandene Sim-Gewicht. Der Tracker
+liest den Profilwert bei der ersten Sim-Beladung der Mission. Ein manuelles Speichern
+während des Flugs führt daher zu keiner Gewichtsänderung im laufenden Flug.
+
+Der Tracker verwendet das zurückgelesene Pilotengewicht in der W&B-Basis für Web und EFB.
+Bei Standardflugzeugen bestätigt er anhand des Stationsnamens, dass Station 1 der
+Pilotensitz ist. Bei der A2A Comanche ermittelt er den aktiven Charakter über
+`L:Seat1Character` und schreibt dessen `L:Character<ID>Weight`. Die Änderung setzt
+ein stehendes Flugzeug am Boden voraus. Der Tracker bestätigt Gewicht und Änderung
+des Gesamtgewichts anhand wiederholter Sim-Abfragen. Die Missionszuladung wird
+auf Basis der tatsächlich beobachteten Werte berechnet.
+
+Der Windows-Livetest in der Comanche bestätigte die Änderung von 173 auf 178 lb
+auf Station 1 und ein um 5 lb höheres Gesamtgewicht in Accu-Sim und MSFS. Der
+Ausgangswert wurde danach wiederhergestellt. Ein Feldtest mit der integrierten
+Tracker-Version und einem MSFS-Standardflugzeug steht aus. Web und Tracker-EXE
+werden gemeinsam im nächsten freigegebenen Alpha-Release ausgeliefert. Das
+SDK-Community-Paket kann die aktualisierten Tracker-Web-Assets weiter laden.
+
 ## 10.12.2026 – Kettensymbol zwischen Satellit und Radar
 
 Im EFB-Karten-Layermenü verschoben negative Ränder im Host-CSS das bereits

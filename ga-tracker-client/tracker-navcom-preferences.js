@@ -6,7 +6,7 @@ const preferences = require('../navcom-preferences-core');
 // Bounded JSON transport, including POST bodies. Credentials stay in headers.
 function requestJson(url, init = {}) {
   return new Promise((resolve, reject) => {
-    const request = https.request(url, { method: init.method || 'GET', headers: init.headers, timeout: 15000 }, response => {
+    const request = https.request(url, { method: init.method || 'GET', headers: init.headers, timeout: init.timeoutMs ?? 15000 }, response => {
       const chunks = []; let bytes = 0;
       response.on('data', chunk => {
         bytes += chunk.length;

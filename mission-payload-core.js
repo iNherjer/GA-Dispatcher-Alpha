@@ -84,6 +84,8 @@
             payloadAdapter: String(raw.payloadAdapter || 'msfs_payload_stations'),
             aircraft: raw.aircraft && typeof raw.aircraft === 'object' ? Object.assign({}, raw.aircraft) : null,
             pa24: pa24,
+            ...(typeof raw.pilotStationName === 'string' ? { pilotStationName: raw.pilotStationName } : {}),
+            ...(typeof raw.pilotWeightStatus === 'string' ? { pilotWeightStatus: raw.pilotWeightStatus } : {}),
             totalWeightLbs: Number.isFinite(Number(raw.totalWeightLbs)) ? Number(raw.totalWeightLbs) : null,
             emptyWeightLbs: Number.isFinite(Number(raw.emptyWeightLbs)) ? Number(raw.emptyWeightLbs) : null,
             fuelWeightLbs: Number.isFinite(Number(rawFuel)) ? Number(rawFuel) : null,
@@ -92,6 +94,65 @@
             sampledStationCount: Math.max(stationCount, Math.min(20, Math.round(Number(raw.sampledStationCount || stationCount)))),
             stations: stations
         };
+    }
+
+    function normalizePilotWeightKg(value) {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 20 || value > 225) return null;
+        return Math.round(value * 10) / 10;
+    }
+
+    function pilotSeat(snapshot) {
+        var station = snapshot && Array.isArray(snapshot.stations)
+            ? snapshot.stations.find(function (row) { return row.index === 1; }) : null;
+        if (!station || !Number.isFinite(station.weightLbs)) return null;
+        if (snapshot.payloadAdapter === PA24_ADAPTER) {
+            var pa24 = snapshot.pa24;
+            var character = pa24 && Number(pa24.seats && pa24.seats[1]);
+            if (!Number.isInteger(character) || character < 1 || character > 4 || station.weightLbs <= 0) return null;
+            var shared = snapshot.stations.some(function (row) {
+                return row.index >= 2 && row.index <= 4 && row.weightLbs > 0.05 && pa24.seats[row.index] === character;
+            });
+            if (shared) return null;
+            return { weightLbs: station.weightLbs, character: character };
+        }
+        // The layout uses station 1. Confirm that role before changing its weight.
+        if (!/^(?:pilot(?: seat| left|ensitz)?|captain(?: seat)?|tt:menu\.payload\.(?:pilot|captain))$/i.test(String(snapshot.pilotStationName || '').trim().split(',').pop())) return null;
+        return { weightLbs: station.weightLbs, character: null };
+    }
+
+    function pilotWeightWarning(status) {
+        if (status === 'station_unconfirmed') return {
+            key: 'mission.payload.pilotWeightStation',
+            text: 'Der Tracker konnte den Pilotensitz nicht bestätigen. Das Gewicht aus dem Simulator wird verwendet.'
+        };
+        if (status === 'unverified') return {
+            key: 'mission.payload.pilotWeightUnverified',
+            text: 'Der Simulator hat das Profilgewicht nicht bestätigt. Bitte das Pilotengewicht im Flugzeug prüfen.'
+        };
+        return null;
+    }
+
+    function carryPilotWeight(baseline, live) {
+        var next = pilotSeat(live);
+        if (!next || !baseline || !live.aircraft?.title
+            || baseline.payloadAdapter !== live.payloadAdapter
+            || baseline.aircraft?.title !== live.aircraft.title
+            || baseline.payloadStationCount !== live.payloadStationCount) return baseline;
+        var copy = normalizeSnapshot(baseline);
+        var delta = next.weightLbs - copy.stations[0].weightLbs;
+        copy.stations[0].weightLbs = next.weightLbs;
+        copy.pilotStationName = live.pilotStationName;
+        copy.pilotWeightStatus = live.pilotWeightStatus;
+        function adjust(value) { return value === null ? null : Math.round((value + delta) * 10) / 10; }
+        copy.totalWeightLbs = adjust(copy.totalWeightLbs);
+        copy.payloadWeightLbs = adjust(copy.payloadWeightLbs);
+        if (copy.pa24) {
+            copy.pa24.seats[1] = next.character;
+            copy.pa24.characterWeights[next.character] = live.pa24.characterWeights[next.character];
+            copy.pa24.totalWeightLbs = adjust(copy.pa24.totalWeightLbs);
+            copy.pa24.payloadWeightLbs = adjust(copy.pa24.payloadWeightLbs);
+        }
+        return copy;
     }
 
     function buildLayout(snapshot) {
@@ -223,6 +284,12 @@
         var occupiedSeats = new Set();
         var occupiedCharacters = new Set();
         var changedSeats = new Set();
+        var pilot = pilotSeat(snapshot);
+        if (pilot && pilot.character !== 1) {
+            occupiedCharacters.add(pilot.character);
+            state.pilotCharacter = pilot.character;
+            state.characterWeights[1] = snapshot.pa24.characterWeights[1];
+        }
         var baselineByStation = new Map(snapshot.stations.map(function (row) { return [Number(row.index), Number(row.weightLbs || 0)]; }));
         [2, 3, 4].forEach(function (seat) {
             var character = Math.round(Number(state.seats[seat] || 0));
@@ -245,7 +312,7 @@
             var preferredCharacter = seat;
             var character = !occupiedCharacters.has(preferredCharacter)
                 ? preferredCharacter
-                : [2, 3, 4].find(function (candidate) { return !occupiedCharacters.has(candidate); });
+                : (state.pilotCharacter ? [2, 3, 4, 1] : [2, 3, 4]).find(function (candidate) { return !occupiedCharacters.has(candidate); });
             if (!Number.isFinite(character)) return { ok: false, error: 'pa24_no_free_character' };
             state.seats[seat] = character;
             state.characterWeights[character] = weight;
@@ -388,8 +455,11 @@
             if (snapshot.totalWeightLbs !== null) snapshot.totalWeightLbs = Math.max(0, snapshot.totalWeightLbs - removed);
             if (snapshot.payloadWeightLbs !== null) snapshot.payloadWeightLbs = Math.max(0, snapshot.payloadWeightLbs - removed);
             if (snapshot.pa24) {
-                snapshot.pa24.seats = { 2: 0, 3: 0, 4: 0 };
+                var pilotCharacter = snapshot.pa24.seats[1];
+                var pilotWeight = snapshot.pa24.characterWeights[pilotCharacter];
+                snapshot.pa24.seats = { 1: pilotCharacter, 2: 0, 3: 0, 4: 0 };
                 snapshot.pa24.characterWeights = { 2: 0, 3: 0, 4: 0 };
+                if (pilotCharacter > 0) snapshot.pa24.characterWeights[pilotCharacter] = pilotWeight;
                 snapshot.pa24.baggageWeightLbs = 0;
             }
             options = Object.assign({}, options, { includeInheritedPersistent: true });
@@ -884,6 +954,8 @@
             maximumWeightLbs: summaryNumber(plan && plan.grossWeightLbs) !== null
                 ? summaryNumber(plan.grossWeightLbs)
                 : summaryNumber(snapshot.pa24 && snapshot.pa24.grossWeightLbs),
+            pilotWeightLbs: summaryNumber(pilotSeat(snapshot)?.weightLbs),
+            pilotWeightWarning: pilotWeightWarning(snapshot.pilotWeightStatus),
             totalWeightLbs: summaryNumber(snapshot.totalWeightLbs),
             emptyWeightLbs: summaryNumber(snapshot.emptyWeightLbs),
             fuelWeightLbs: summaryNumber(snapshot.fuelWeightLbs),
@@ -922,6 +994,7 @@
         buildPa24PlanFromManifest: buildPa24PlanFromManifest,
         buildPlanFromManifest: buildPlanFromManifest,
         buildRestorePlan: buildRestorePlan,
+        carryPilotWeight: carryPilotWeight,
         comparePa24State: comparePa24State,
         comparePayloadStations: comparePayloadStations,
         detachInheritedEquipmentFromBaseline: detachInheritedEquipmentFromBaseline,
@@ -932,6 +1005,9 @@
         normalizeOutcomePlan: normalizeOutcomePlan,
         normalizeOutcomeVerification: normalizeOutcomeVerification,
         normalizeSnapshot: normalizeSnapshot,
+        normalizePilotWeightKg: normalizePilotWeightKg,
+        pilotSeat: pilotSeat,
+        pilotWeightWarning: pilotWeightWarning,
         pa24StateFromSnapshot: pa24StateFromSnapshot,
         payloadSyncDelayMs: payloadSyncDelayMs,
         payloadRequestedWeights: payloadRequestedWeights,

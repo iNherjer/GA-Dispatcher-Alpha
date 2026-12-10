@@ -133,6 +133,7 @@ const missionExecutionCore = require('../mission-execution-core.js');
 const { createTrackerMissionShadow } = require('./tracker-mission-shadow.js');
 const { createTrackerMissionProcess } = require('./tracker-mission-process.js');
 const { createTrackerMissionExecutionRuntime } = require('./tracker-mission-execution-runtime.js');
+const { createPilotWeightPreparation } = require('./tracker-pilot-weight.js');
 const { createTrackerMissionPayloadHandler } = require('./tracker-mission-payload-handler.js');
 const { createMissionVoiceScopeGuard, createMissionVoiceLanguage } = require('./tracker-mission-voice-scope.js');
 const { createTrackerMissionBoardingVoice } = require('./tracker-mission-boarding-voice.js');
@@ -1540,6 +1541,9 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
     for (let i = 1; i <= count; i += 1) {
       handle.addToDataDefinition(defId, `PAYLOAD STATION WEIGHT:${i}`, 'pounds', SimConnectDataType.FLOAT64);
     }
+    handle.addToDataDefinition(defId, 'PAYLOAD STATION NAME:1', null, SimConnectDataType.STRING256);
+    handle.addToDataDefinition(defId, 'SIM ON GROUND', 'Bool', SimConnectDataType.FLOAT64);
+    handle.addToDataDefinition(defId, 'GROUND VELOCITY', 'knots', SimConnectDataType.FLOAT64);
     PA24_PAYLOAD_LVARS.forEach((entry) => {
       handle.addToDataDefinition(defId, entry.name, entry.units, SimConnectDataType.FLOAT64);
     });
@@ -1637,7 +1641,14 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
       }
       seats[seat] = character;
     });
-    [2, 3, 4].forEach((character) => {
+    const pilotCharacter = Number(source.pilotCharacter || 0);
+    if (pilotCharacter && (!Number.isInteger(pilotCharacter) || pilotCharacter < 2 || pilotCharacter > 4
+        || Object.values(seats).includes(pilotCharacter))) {
+      throw new Error('pa24_pilot_character_conflict');
+    }
+    const passengerCharacters = [2, 3, 4].filter(character => character !== pilotCharacter);
+    if (pilotCharacter >= 2 && pilotCharacter <= 4 && Object.values(seats).includes(1)) passengerCharacters.push(1);
+    passengerCharacters.forEach((character) => {
       const weight = Number(weightsSource[character] ?? weightsSource[String(character)] ?? 0);
       if (!Number.isFinite(weight) || weight < 0 || weight > 500) {
         throw new Error(`pa24_invalid_character_weight_${character}`);
@@ -1660,6 +1671,7 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
     const previousState = previousRawState && typeof previousRawState === 'object'
       ? normalizePa24PayloadState({
         seats: previousRawState.seats,
+        pilotCharacter: rawState.pilotCharacter,
         characterWeights: previousRawState.characterWeights,
         baggageWeightLbs: previousRawState.baggageWeightLbs
       })
@@ -1678,7 +1690,7 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
       clearedSeats += 1;
     });
     if (clearedSeats > 0) await sleep(PA24_PAYLOAD_SEAT_SETTLE_MS);
-    [2, 3, 4].forEach((character) => {
+    Object.keys(state.characterWeights).map(Number).forEach((character) => {
       if (previousState
           && Math.abs(previousState.characterWeights[character] - state.characterWeights[character]) <= 0.05) {
         return;
@@ -1733,7 +1745,27 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
     return { status: 'ok', applied };
   };
 
+  const requestPilotProfile = require('./tracker-navcom-preferences').requestJson;
+  const pilotWeightProfile = require('../cloud-sync-client').create({
+    pilotId: syncId,
+    pin,
+    baseUrl: 'https://ga-proxy.einherjer.workers.dev/api/sync-v2/',
+    request: (url, init) => requestPilotProfile(url, { ...init, timeoutMs: 2000 })
+  });
+  const preparePilotPayload = createPilotWeightPreparation({
+    readWeightKg: async () => (await pilotWeightProfile.read(['field:pilotWeightKg'])).profile?.pilotWeightKg,
+    readSnapshot: requestPayloadSnapshot,
+    writePilot: (pilot, weightLbs) => {
+      if (pilot.character === null) return applyPayloadStations([{ index: 1, weightLbs }]);
+      if (!setNamedVarValue('L:Character' + pilot.character + 'Weight', weightLbs, 'number', 'pilot-weight')) {
+        throw new Error('pa24_pilot_weight_write_failed');
+      }
+    },
+    sleep,
+    log: debugLog
+  });
   const missionPayloadHandler = createTrackerMissionPayloadHandler({
+    preparePilotPayload,
     replaceNonPilotPayload: true,
     readSnapshot: (maxStations, options) => requestPayloadSnapshot(maxStations, options),
     applyStations: stations => applyPayloadStations(stations),
@@ -4225,6 +4257,9 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
           weightLbs: Number.isFinite(weight) ? Math.round(weight * 10) / 10 : null
         });
       }
+      const pilotStationName = readString();
+      const onGround = readFn() === 1;
+      const groundSpeedKts = Number(readFn());
       const pa24Raw = {};
       PA24_PAYLOAD_LVARS.forEach((entry) => {
         pa24Raw[entry.key] = Number(readFn());
@@ -4274,6 +4309,9 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
         payloadAdapter,
         aircraft,
         pa24,
+        pilotStationName,
+        onGround,
+        groundSpeedKts,
         totalWeightLbs: isPa24 && Number.isFinite(pa24?.totalWeightLbs)
           ? pa24.totalWeightLbs
           : (Number.isFinite(totalWeightLbs) ? Math.round(totalWeightLbs * 10) / 10 : null),
@@ -5029,7 +5067,8 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
         const commandId = command?.commandId || null;
         const maxStations = clampPayloadStationCount(command?.maxStations ?? command?.stationCount ?? 12, 12);
         debugLog(`COMMAND aircraft_payload_get maxStations=${maxStations}`);
-        requestPayloadSnapshot(maxStations)
+        const read = command?.preparePilotWeight === true ? preparePilotPayload : requestPayloadSnapshot;
+        read(maxStations)
           .then((snapshot) => {
             sendAck({
               type: 'aircraft_payload_get_ack',

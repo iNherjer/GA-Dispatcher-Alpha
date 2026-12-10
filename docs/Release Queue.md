@@ -27,6 +27,27 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+## Lokal vorbereitet für einen freizugebenden Tracker-Release
+
+### 2026-12-10 · Pilotengewicht aus dem Pilotenprofil
+
+- **Artefakte** — Web-App und Tracker-EXE einschließlich EFB-Web-Assets.
+- **Änderung** — Optionales Eingabefeld in kg unter „Pilot Identity & Sync“.
+  Der Tracker übernimmt den Profilwert bei der ersten Beladung am Boden und
+  liest Pilotensitz und Gesamtgewicht zurück. W&B zeigt das beobachtete Gewicht.
+  Ein leeres Feld verwendet beim nächsten Flug den vorhandenen Sim-Wert.
+- **Nachweis** — Der isolierte Comanche-Livetest bestätigte 173 → 178 → 173 lb
+  auf dem Pilotensitz und die jeweils passende Änderung des Gesamtgewichts um
+  5 lb. Automatisierte Tests prüfen den
+  Standardschreibweg, die Accu-Sim-Charakterzuordnung und das Verhalten bei Abweichungen.
+- **Doku beim Release** — Tracker-Release-Notiz ergänzen. Der EFB-Entwicklungsplan
+  und der Mission Runtime Authority Contract sind im Kandidaten aktualisiert.
+- **Feldtest** — Übernahme und anschließende Anzeige in einem Standardflugzeug
+  und in der Comanche mit der integrierten Version prüfen. Danach einen Flug
+  mit leerem Profilfeld und eine weitere Beladung derselben Mission prüfen.
+- **Stand** — Lokaler Kandidat mit Änderungen an `tracker.js`. Die Auslieferung
+  folgt mit der ausdrücklichen Build-/Release-Freigabe nach Abschnitt 2b.
+
 ## Ausgeliefert
 
 - Ausgeliefert: Tracker v702 Alpha (10.12.2026), Web v2671.

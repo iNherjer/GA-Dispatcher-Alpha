@@ -992,6 +992,16 @@
         // Settings > Pilot identity & sync
         'settings.pilot.help': 'Help for pilot identity and sync',
         'settings.pilot.idPlaceholder': 'Pilot ID',
+        'settings.pilot.weightLabel': 'Pilot weight (kg)',
+        'settings.pilot.weightSave': 'Save',
+        'settings.pilot.weightHint': 'Include clothing and personal equipment. Leave blank to use the simulator weight.',
+        'settings.pilot.weightInvalid': 'Enter 20 to 225 kg, with up to one decimal place.',
+        'settings.pilot.weightSaved': 'Pilot weight saved.',
+        'settings.pilot.weightReadError': 'Could not load the pilot weight. Please sign in again.',
+        'settings.pilot.weightSaveError': 'Could not save the pilot weight. Please try again.',
+        'mission.payload.pilotWeight': 'Pilot weight',
+        'mission.payload.pilotWeightStation': 'The tracker could not confirm the pilot seat. The simulator weight is used.',
+        'mission.payload.pilotWeightUnverified': 'The simulator did not confirm the profile weight. Check the pilot weight in the aircraft.',
         'settings.pilot.missionStatus': '🎯 Mission status',
 
         // Settings > Crew board

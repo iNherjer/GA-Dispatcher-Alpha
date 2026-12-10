@@ -312,7 +312,10 @@ function projectTrackerEfbMissionView(activeRun, flightSnapshot, technicalSnapsh
         ...control,
         payload: payloadCore.projectOutcome({
           ...object(control.payload),
-          weightAndBalance: payloadSnapshot
+          weightAndBalance: {
+            ...payloadSnapshot,
+            pilotWeightStatus: payloadSnapshot.pilotWeightStatus || control.payload?.weightAndBalance?.pilotWeightStatus
+          }
         })
       }
     : control;

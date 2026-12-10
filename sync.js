@@ -11204,7 +11204,8 @@ window.trackerPayloadGet = async function(options = {}) {
     const maxStations = Math.max(1, Math.min(20, Math.round(Number(options?.maxStations ?? 12) || 12)));
     const commandId = window.sendTrackerCommand({
         type: 'aircraft_payload_get',
-        maxStations
+        maxStations,
+        ...(options.preparePilotWeight === true ? { preparePilotWeight: true } : {})
     });
     if (!commandId) return { status: 'not_sent' };
     window.aircraftPayloadStatus.lastCommandAt = Date.now();
@@ -12027,6 +12028,8 @@ function _handleTrackerAck(ack) {
         if (ack.status === 'ok') {
             window.aircraftPayloadStatus.snapshot = {
                 payloadAdapter: String(ack.payloadAdapter || 'msfs_payload_stations'),
+                pilotStationName: ack.pilotStationName,
+                pilotWeightStatus: ack.pilotWeightStatus,
                 aircraft: ack.aircraft && typeof ack.aircraft === 'object' ? { ...ack.aircraft } : null,
                 pa24: ack.pa24 && typeof ack.pa24 === 'object' ? JSON.parse(JSON.stringify(ack.pa24)) : null,
                 totalWeightLbs: Number.isFinite(Number(ack.totalWeightLbs)) ? Number(ack.totalWeightLbs) : null,
@@ -16223,12 +16226,79 @@ async function triggerLoginFlow(isAutoLogin = false) {
     }
 }
 
+let pilotWeightProfileSession = null;
+
+async function updatePilotWeightProfile(isLoggedIn) {
+    const input = document.getElementById('pilotWeightInput');
+    const save = document.getElementById('pilotWeightSave');
+    const status = document.getElementById('pilotWeightStatus');
+    if (!input || !save || !status) return;
+    if (isLoggedIn && pilotWeightProfileSession?.id === getSyncId() && pilotWeightProfileSession?.pin === getSyncPin()) return;
+    pilotWeightProfileSession = null;
+    input.disabled = save.disabled = true;
+    input.value = '';
+    status.textContent = '';
+    if (!isLoggedIn) return;
+
+    const session = { id: getSyncId(), pin: getSyncPin(), client: _syncProfileClient() };
+    pilotWeightProfileSession = session;
+    try {
+        const result = await session.client.read(['field:pilotWeightKg']);
+        if (pilotWeightProfileSession !== session) return;
+        const weight = window.GAMissionPayloadCore.normalizePilotWeightKg(result.profile?.pilotWeightKg);
+        input.value = weight === null ? '' : String(weight);
+    } catch (_) {
+        if (pilotWeightProfileSession !== session) return;
+        pilotWeightProfileSession = null;
+        status.textContent = _syncUiText('settings.pilot.weightReadError', null, 'Pilotengewicht konnte nicht geladen werden. Bitte erneut anmelden.');
+        return;
+    }
+    input.disabled = save.disabled = false;
+}
+
+async function savePilotWeight() {
+    const session = pilotWeightProfileSession;
+    const input = document.getElementById('pilotWeightInput');
+    const save = document.getElementById('pilotWeightSave');
+    const status = document.getElementById('pilotWeightStatus');
+    if (!session || session.saving || input.disabled) return;
+    const raw = input.valueAsNumber;
+    const weight = window.GAMissionPayloadCore.normalizePilotWeightKg(raw);
+    if (!input.validity.valid || (input.value !== '' && weight === null)) {
+        status.textContent = _syncUiText('settings.pilot.weightInvalid', null, 'Bitte 20 bis 225 kg mit höchstens einer Nachkommastelle eingeben.');
+        return;
+    }
+    session.saving = true;
+    save.disabled = true;
+    status.textContent = '';
+    try {
+        const profile = await session.client.read(['field:pilotWeightKg']);
+        if (!profile.migrated) {
+            const response = await fetch(SYNC_URL + encodeURIComponent(session.id), { headers: { 'X-Pilot-PIN': session.pin } });
+            if (!response.ok) throw new Error('pilot_profile_unavailable');
+            const legacy = await response.json();
+            if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) throw new Error('pilot_profile_invalid');
+            if (pilotWeightProfileSession !== session) return;
+            await session.client.write(legacy, { expectedRevision: 0, legacyTime: legacy.lastModified || 0 });
+        }
+        if (pilotWeightProfileSession !== session) return;
+        await session.client.patchFields({ pilotWeightKg: weight });
+        if (pilotWeightProfileSession === session) status.textContent = _syncUiText('settings.pilot.weightSaved', null, 'Pilotengewicht gespeichert.');
+    } catch (_) {
+        if (pilotWeightProfileSession === session) status.textContent = _syncUiText('settings.pilot.weightSaveError', null, 'Pilotengewicht konnte nicht gespeichert werden. Bitte erneut versuchen.');
+    } finally {
+        session.saving = false;
+        if (pilotWeightProfileSession === session) save.disabled = false;
+    }
+}
+
 function setSyncLoginState(isLoggedIn) {
     const led = document.getElementById('loginLed');
     const txt = document.getElementById('loginText');
     const syncStatus = document.getElementById('syncStatus');
     const syncId = getSyncId();
     const loginBtn = document.getElementById('loginSyncBtn');
+    void updatePilotWeightProfile(isLoggedIn);
 
     if (isLoggedIn) {
         if (led) { led.style.background = "#00ff41"; led.style.boxShadow = "0 0 8px #00ff41"; }

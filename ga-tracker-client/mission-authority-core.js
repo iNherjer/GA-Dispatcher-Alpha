@@ -138,6 +138,8 @@ function normalizePayloadRecoveryBaseline(value) {
       type: cleanString(aircraft.type, 120) || null
     } : null,
     pa24: normalized.pa24 ? jsonClone(normalized.pa24) : null,
+    ...(normalized.pilotStationName ? { pilotStationName: cleanString(normalized.pilotStationName, 240) } : {}),
+    ...(normalized.pilotWeightStatus ? { pilotWeightStatus: cleanString(normalized.pilotWeightStatus, 60) } : {}),
     totalWeightLbs: Number.isFinite(Number(normalized.totalWeightLbs)) ? Number(normalized.totalWeightLbs) : null,
     emptyWeightLbs: Number.isFinite(Number(normalized.emptyWeightLbs)) ? Number(normalized.emptyWeightLbs) : null,
     fuelWeightLbs: Number.isFinite(Number(normalized.fuelWeightLbs)) ? Number(normalized.fuelWeightLbs) : null,

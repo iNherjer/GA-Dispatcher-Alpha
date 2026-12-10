@@ -964,6 +964,15 @@
         <button class="btn-preset sync-req-btn" id="loginSyncBtn" style="width: 100%; margin-top: 8px; margin-bottom: 12px; height: 42px; background: #333; color: #4caf50; font-weight: bold;" onclick="triggerLoginFlow()">
             🔑 Login
         </button>
+        <label for="pilotWeightInput" data-i18n="settings.pilot.weightLabel">Pilotengewicht (kg)</label>
+        <div class="settings-form-row">
+            <input id="pilotWeightInput" type="number" inputmode="decimal" min="20" max="225" step="0.1"
+                aria-describedby="pilotWeightHint pilotWeightStatus" style="flex: 1; margin: 0;" disabled>
+            <button type="button" class="btn-preset" id="pilotWeightSave" onclick="savePilotWeight()"
+                data-i18n="settings.pilot.weightSave" disabled>Speichern</button>
+        </div>
+        <small id="pilotWeightHint" data-i18n="settings.pilot.weightHint">Mit Kleidung und persönlicher Ausrüstung. Leer lassen, um das Gewicht aus dem Simulator zu verwenden.</small>
+        <div id="pilotWeightStatus" role="status"></div>
         <div class="tracker-download" style="margin: 0 0 12px 0; display: flex; justify-content: center;">
             <a href="https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/tracker-desktop-v1.7.17/VFR-Multitool-Tracker-Setup-1.7.17.exe" class="btn-preset" style="font-size: 0.85em; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; padding: 8px 16px; background: rgba(77, 166, 255, 0.1); border: 1px solid var(--blue); color: var(--blue); border-radius: 6px; font-weight: bold; transition: all 0.2s; width: 100%; justify-content: center;">
                 <span>📥</span> Tracker Desktop 1.7.17 installieren

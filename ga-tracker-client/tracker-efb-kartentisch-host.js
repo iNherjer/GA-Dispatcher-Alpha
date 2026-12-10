@@ -1459,9 +1459,15 @@
         ? Math.round(Number(value))
         : '&mdash;';
     };
+    var pilotLabel = drawerEscape(_hK('mission.payload.pilotWeight', 'Pilotengewicht'));
+    var pilotWeight = pounds(summary.pilotWeightLbs);
+    var pilotWarning = summary.pilotWeightWarning;
+    if (pilotWarning) status += '<div class="mission-cargo-payload-message is-warn">'
+      + drawerEscape(_hK(pilotWarning.key, pilotWarning.text)) + '</div>';
     if (summary.isPa24 === true) {
       return '<div class="mission-cargo-payload-summary is-pa24"><div class="mission-cargo-payload-metrics">'
         + '<span><small>Max. Gewicht</small><strong>' + pounds(summary.maximumWeightLbs) + ' lbs</strong></span>'
+        + (pilotWeight === '&mdash;' ? '' : '<span><small>' + pilotLabel + '</small><strong>' + pilotWeight + ' lbs</strong></span>')
         + '<span><small>PAX</small><strong>' + pounds(summary.paxWeightLbs) + ' lbs</strong></span>'
         + '<span><small>Payload</small><strong>' + pounds(summary.cargoWeightLbs) + ' lbs</strong></span>'
         + '<span><small>Fuel</small><strong>' + pounds(summary.fuelWeightLbs) + ' lbs</strong></span>'
@@ -1484,6 +1490,7 @@
     return '<div class="mission-cargo-payload-summary">'
       + '<div>Sim aktuell: Gesamt ' + pounds(summary.totalWeightLbs) + ' lbs &middot; Leer ' + pounds(summary.emptyWeightLbs)
       + ' lbs &middot; Fuel ' + pounds(summary.fuelWeightLbs) + ' lbs</div>'
+      + (pilotWeight === '&mdash;' ? '' : '<div>' + pilotLabel + ' ' + pilotWeight + ' lbs</div>')
       + '<div>Nutzlaststationen: ' + drawerEscape(summary.payloadStationCount || 0) + ' &middot; Verteilung: Copilot S'
       + drawerEscape(summary.copilotIndex || '-') + ' &middot; Ruecksitze ' + drawerEscape(list(summary.rearSeatIndices))
       + ' &middot; Cargo ' + drawerEscape(list(summary.cargoIndices)) + '</div>'

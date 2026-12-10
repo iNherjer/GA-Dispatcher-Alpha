@@ -53,6 +53,7 @@ function supersededResult(details = {}) {
 }
 
 function createTrackerMissionPayloadHandler(options = {}) {
+  const preparePilotPayload = typeof options.preparePilotPayload === 'function' ? options.preparePilotPayload : null;
   const readSnapshot = typeof options.readSnapshot === 'function' ? options.readSnapshot : null;
   const applyStations = typeof options.applyStations === 'function' ? options.applyStations : null;
   const applyPa24State = typeof options.applyPa24State === 'function' ? options.applyPa24State : null;
@@ -113,13 +114,15 @@ function createTrackerMissionPayloadHandler(options = {}) {
     };
   };
 
-  const resolvePayloadBaseline = async (request = {}) => {
+  const resolvePayloadBaseline = async (request, isCurrent) => {
     let currentRecovery = null;
     if (getRecovery) currentRecovery = await getRecovery(recoveryRequest(request, 'get'));
     const currentBaseline = payloadCore.normalizeSnapshot(safeObject(currentRecovery).baseline);
     if (currentBaseline) return { baseline: currentBaseline, currentRecovery, source: 'current-recovery' };
 
-    const liveBaseline = payloadCore.normalizeSnapshot(await readSnapshot(20));
+    const liveBaseline = payloadCore.normalizeSnapshot(await (preparePilotPayload
+      ? preparePilotPayload(20, isCurrent)
+      : readSnapshot(20)));
     if (!liveBaseline) return { baseline: null, currentRecovery: null, source: 'none' };
     let prior = null;
     if (getPreviousRecovery) {
@@ -128,9 +131,12 @@ function createTrackerMissionPayloadHandler(options = {}) {
     }
     if (prior) {
       log(`MISSION_PAYLOAD_BASELINE_CARRYOVER mission=${cleanString(request.missionId) || 'none'} previous=${prior.missionId || 'unknown'}`);
-      return { baseline: prior.baseline, currentRecovery: null, source: 'previous-recovery', previous: prior };
+      const baseline = liveBaseline.pilotWeightStatus === 'applied' || liveBaseline.pilotWeightStatus === 'unverified'
+        ? payloadCore.carryPilotWeight(prior.baseline, liveBaseline)
+        : prior.baseline;
+      return { baseline, currentRecovery: null, source: 'previous-recovery', previous: prior, pilotWeightStatus: liveBaseline.pilotWeightStatus };
     }
-    return { baseline: liveBaseline, currentRecovery: null, source: 'live-snapshot' };
+    return { baseline: liveBaseline, currentRecovery: null, source: 'live-snapshot', pilotWeightStatus: liveBaseline.pilotWeightStatus };
   };
 
   const runPayloadSync = async (request = {}, syncContext = {}) => {
@@ -155,7 +161,7 @@ function createTrackerMissionPayloadHandler(options = {}) {
 
     let baselineResolution;
     try {
-      baselineResolution = await resolvePayloadBaseline(request);
+      baselineResolution = await resolvePayloadBaseline(request, isCurrent);
     } catch (error) {
       return warningResult(error?.code || error?.message || error, { sideEffect: false });
     }
@@ -202,7 +208,7 @@ function createTrackerMissionPayloadHandler(options = {}) {
     });
     if (plan?.error) {
       log(`MISSION_PAYLOAD_WARNING mission=${cleanString(request.missionId) || 'none'} error=${plan.error} adapter=${plan.payloadAdapter || baseline.payloadAdapter}`);
-      return warningResult(plan.error, { sideEffect: false, payloadPlan: plan });
+      return warningResult(plan.error, { sideEffect: false, payloadPlan: plan, snapshot: baseline });
     }
     if (!plan || !Array.isArray(plan.stations) || !plan.stations.length) {
       return warningResult('no_plan', { sideEffect: false });
@@ -319,6 +325,8 @@ function createTrackerMissionPayloadHandler(options = {}) {
       applied,
       snapshot: lastSnapshot
     };
+    const pilotWeightStatus = baselineResolution.pilotWeightStatus || baseline.pilotWeightStatus;
+    if (pilotWeightStatus && result.snapshot) result.snapshot.pilotWeightStatus = pilotWeightStatus;
     result.payloadOutcome = payloadOutcome(result);
     return result;
   };

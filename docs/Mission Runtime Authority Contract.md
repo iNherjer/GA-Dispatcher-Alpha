@@ -1714,6 +1714,15 @@ bleibt ausgeschlossen. [Bedienung](Tracker%20v409%20Mission%20Authority%20Switch
   versehentlichen Sim-Beladung. Die originale Baseline bleibt fuer Recovery erhalten;
   bestehende Wiederherstellung bei Abort/Reset bleibt bestehen. Standalone-Aufrufer
   ohne diese Optionen behalten ihre bisherige additive Payload-Policy.
+- Pilotengewicht (Kandidat vom 10.12.2026): Der Tracker übernimmt ein
+  optionales persönliches Profilgewicht bei der ersten Beladung am stehenden
+  Flugzeug. Die Übernahme erfolgt vor dem Erfassen der Recovery-Basis. Bei
+  einer vom vorherigen Lauf übernommenen Basis ersetzt der aktuelle
+  Pilotenwert nur den Pilotenanteil. Das Profilgewicht gehört zur persönlichen
+  Flugzeugbeladung und zählt weder als Missionszuladung noch zur Pax-Zahl.
+  Missionsänderungen und der reguläre Rückbau verwenden den erfassten Stand.
+  Bei einer unklaren Station oder abweichendem Sim-Readback zeigt W&B den
+  beobachteten Wert und den Hinweis zur Übernahme.
 - PA24: bei Ersatzpolicy volle Sitz-/Charakter-/Gepaeckwerte schreiben. Die originale
   Recovery-Baseline ist kein gueltiger Vergleich fuer spaetere Schreiboptimierungen.
   Bestehende Readback-/Stabilisierungspruefungen bleiben aktiv; reale Ueberladung
