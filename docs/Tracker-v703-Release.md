@@ -23,3 +23,10 @@ Die EFB-Asset-Revision ist 70301, der Web-Cache v2672.
   - danach ein Flug mit leerem Profilfeld;
   - eine weitere Beladung derselben Mission.
 - Logs: `PILOT_WEIGHT status=…`, `VOICE_FILLER_PREPARED`, `RADIO_LIST … reason=route_changed`.
+
+## Veröffentlichung
+
+- Alpha-Kanal aktiv, Web-Cache v2673.
+- Öffentlicher Windows-Download bytegenau mit dem Build abgeglichen. Größe 177.589.370 Byte.
+- SHA-256 `ac9542a618c3d1646b7849ff09e1a5acf504f2b4aa0cc66eb4fac7c8137f2da6`.
+- [GitHub-Release v703](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v703)
