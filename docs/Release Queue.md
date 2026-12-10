@@ -27,6 +27,18 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-10 · Kettensymbol zwischen Satellit und Radar im EFB zentriert
+
+- **Artefakt** — Tracker-EXE (EFB-Host-CSS)
+- **Datei** — `ga-tracker-client/tracker-efb-kartentisch-host.css`
+- **Änderung** — Der EFB-Host entfernt den zusätzlichen Randversatz des Kettensymbols.
+  Der Flex-Fallback ohne Grid verankert die Kette bei einem Viertel der Reihenbreite.
+- **Tests** — Die Mitte wurde in Chromium in 12 Grid- und simulierten Flex-Varianten
+  geprüft. Die 25 Tests in `ga-tracker-client/tracker-efb-web-client.test.js` sind grün.
+- **Doku beim Release** — Der EFB-Entwicklungsplan ist aktualisiert. Tracker-Release-Notiz ergänzen.
+- **Im Simulator prüfen** — Karten-Layermenü öffnen und die Kette zwischen Satellit
+  und Radar öffnen und schließen. Das Symbol soll in beiden Zuständen mittig sitzen.
+
 ## Ausgeliefert
 
 - Ausgeliefert: Tracker v701 Alpha (10.12.2026), Web v2668.

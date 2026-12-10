@@ -1,3 +1,15 @@
+## 10.12.2026 – Kettensymbol zwischen Satellit und Radar
+
+Im EFB-Karten-Layermenü verschoben negative Ränder im Host-CSS das bereits
+per `transform` zentrierte Kettensymbol um weitere 11 CSS-Pixel nach links
+und nach oben. Der Host setzt die Ränder auf null. Für den Flex-Fallback
+ohne Grid liegt der Anker bei einem Viertel der Reihenbreite.
+
+Chromium misst in beiden Layouts bei drei Reihenbreiten und zwei
+UI-Skalierungen jeweils null Versatz. Die Korrektur ist für den nächsten
+freigegebenen Tracker-Build in der Release-Queue vorgemerkt. Im Simulator
+noch prüfen, ob das Symbol bei offener und geschlossener Kette mittig sitzt.
+
 ## Offen: Reiseflughöhe je Flugzeuggattung im EFB (Roadmap, 10.12.2026)
 
 **Stand Web (v2663):** TAS, GPH und Reiseflughöhe haben je Gattung des aktiven
