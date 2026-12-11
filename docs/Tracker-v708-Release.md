@@ -21,3 +21,10 @@ Die EFB-Asset-Revision ist 70801, der Web-Cache v2682. Web und EFB zeigen nichts
   - Nachsatz mit Gesprächsbezug 9/9
 - Im MSFS noch nicht geprüft.
 - Feldtest: Frequenz-Bitte mit Nachsatz, schnelle Frage während einer Antwort; Logs `PAX_TASK`, `PAX_NOT_UNDERSTOOD`.
+
+## Veröffentlichung
+
+- Alpha-Kanal aktiv, Web-Cache v2683.
+- Öffentlicher Windows-Download bytegenau mit dem Build abgeglichen. Größe 177.706.376 Byte.
+- SHA-256 `014208d28da48ebf46b29ae1bf48159806871b0f500cc23efd83926419ddb561`.
+- [GitHub-Release v708](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v708)
