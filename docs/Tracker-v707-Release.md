@@ -27,3 +27,10 @@ Die EFB-Asset-Revision ist 70701, der Web-Cache v2680. Web und EFB zeigen nichts
 - Im MSFS noch nicht geprüft.
 - Feldtest: schnelle Fragen hintereinander, eine Frequenz-Bitte bei offener Aufgabe, Tank-Ungleichgewicht, Logs
   `VOICE_TTS_ATTEMPT`, `PAX_TASK`.
+
+## Veröffentlichung
+
+- Alpha-Kanal aktiv, Web-Cache v2681.
+- Öffentlicher Windows-Download bytegenau mit dem Build abgeglichen. Größe 177.704.991 Byte.
+- SHA-256 `16c1a247da5e64eda03a880e765bd4c4a78b57e90d697d0e420ed614f2efd865`.
+- [GitHub-Release v707](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v707)
