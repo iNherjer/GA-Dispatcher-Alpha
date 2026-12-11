@@ -65,6 +65,12 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     ...(typeof options.getPaxRadioList === 'function' ? { getPaxRadioList: options.getPaxRadioList } : {}),
     ...(typeof options.paxNotesDirectory === 'string' ? { paxNotesDirectory: options.paxNotesDirectory } : {}),
     ...(options.paxNotes ? { paxNotes: options.paxNotes } : {}),
+    // Geplante Aufgaben (docs/Pax Tasks.md): Ablage, Planer und Funk-Standby aus dem Hauptprozess, Luftraum-Vorausschau.
+    ...(typeof options.paxTasksDirectory === 'string' ? { paxTasksDirectory: options.paxTasksDirectory } : {}),
+    ...(options.paxTasks ? { paxTasks: options.paxTasks } : {}),
+    ...(typeof options.planPaxTask === 'function' ? { planPaxTask: options.planPaxTask } : {}),
+    ...(typeof options.tunePaxRadio === 'function' ? { tunePaxRadio: options.tunePaxRadio } : {}),
+    ...(options.airspaceAhead ? { airspaceAhead: options.airspaceAhead } : {}),
     // Such-Aktion (v688): zweite Antwort sofort abarbeiten, nicht erst beim naechsten Telemetrie-Takt.
     onPaxSpeechQueued: () => { if (effectRunner) effectRunner.drain().catch(error => log(`MISSION_PAX_LOOK_ERROR error=${error?.message || error}`)); },
     now: options.now,

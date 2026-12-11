@@ -1,0 +1,90 @@
+# Pax-Aufgaben (geplante Aufgaben per Intercom)
+
+Stand 11.12.2026, Tracker v705 Alpha (Kandidat). Ersetzt die zurückgenommenen „Pax Reminders“ (9ec49e60a/a63da2df2).
+
+Der Pilot gibt dem Passagier über die Intercom frei formulierte Aufträge. Der Pax macht daraus eine Aufgabe:
+**Auslöser × Vorlauf × Werkzeugkette**. Er kann Aufgaben ändern und streichen und unterscheidet einmalige
+von dauerhaften Aufgaben. Bedienwünsche im Cockpit lehnt er ehrlich ab. Die einzige Ausnahme ist der
+Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
+
+## Ablauf
+
+1. **Erkennung.** Die Intercom-Antwort kann die stumme Aktion `[AKTION: task]` wählen; die Regel steht in
+   `mission-pax-intent-core.js`. Parallel dazu läuft ein kleiner Ja/Nein-Abruf (`detectPrompt`, Flash-Lite,
+   JSON-Boolean, höchstens 2,5 s). Er entscheidet nur dann, wenn die Intercom **keine eigene Aktion** gewählt
+   hat. Wählt sie remember, check_radio, look_outside oder eine andere Aktion, gilt diese, und auf den Abruf
+   wird nicht gewartet.
+   - Grund (Live-Probe 11.12.2026): Die Intercom allein erkannte 8–10 von 12 Aufträgen und sagte sonst nur
+     „mach ich“, ohne etwas einzuplanen. Der Abruf allein meldete dagegen Fehlalarme bei Fragen.
+     Zusammen ergab das 23/23 in zwei Läufen.
+2. **Planer.** `tracker-voice-service.planPaxTask` ist ein Gemini-JSON-Abruf mit `responseSchema` aus
+   `mission-pax-task-registry.schema(capabilities)`. Er versucht zuerst Flash-Lite und danach
+   gemini-3-flash-preview mit `thinkingLevel: minimal`, je höchstens 5 s. Der Abruf läuft im Hauptprozess und
+   erreicht ihn per IPC `planPaxTask`. Bei OpenAI oder ohne Schlüssel ist der Planer nicht verfügbar
+   (`planner_unavailable`).
+3. **Prüfen und Anlegen.** `mission-pax-task-engine.apply()` prüft den Plan. Unvollständige Pläne führen zu
+   einer Rückfrage (`askBackText`), Unerlaubtes zu einer Ablehnung.
+   - Eine Frequenz vom Planer gilt nur, wenn sie wörtlich in der Bitte steht. Sonst wird sie nachgeschaut.
+   - Wiederholung (`repeat`) gilt nur, wenn die Worte des Piloten zitiert werden. Es gibt keine Wortlisten.
+4. **Zusage.** Zusage, Rückfrage oder Absage wird als `pax_query`-Cue mit `fallbackText` und `afterEffectId`
+   gesprochen. In englischen Missionen bleibt der Text deutsch und wird im Voice-Layer übersetzt.
+5. **Fälligkeit.** `paxTasks.observe()` läuft im Telemetrietakt.
+   - Die Laufzeit zählt nur ohne Pause und ohne Menü, höchstens 30 s pro Takt.
+   - Fällige Aufgaben kommen in eine Warteschlange mit höchstens 8 Einträgen.
+   - Gesprochen wird frühestens 8 s nach der letzten Pax-Rede (gemessen in Beobachtungszeit) und nur, wenn
+     `canSpeak()` es erlaubt.
+   - Erst danach laufen die Werkzeuge, dann folgt die fällige Ansage (`pax_task_due`).
+
+## Bausteine
+
+- **Auslöser.** Welche angeboten werden, hängt von den Fähigkeiten ab (`capabilities`); fehlende Fähigkeiten
+  entfernen auch die Schemafelder.
+  - `now`, `time`, `clock` (umgerechnet auf Laufzeit), `waypoint` (feuert im Vorlauf oder wenn der Wegpunkt
+    schon passiert ist), `destination`, `landing`
+  - `airspace`: Luftraum voraus; Horizont aus dem Vorlauf, Standard 120 s, höchstens 600 s. Luftrauminfo gibt
+    es nur auf Nachfrage.
+  - `flight_value`: Höhe, Fahrt usw.
+  - `fuel`: Menge in gal/l/lbs/kg oder Restflugzeit in min. Ohne Zahl fragt der Pax nach. Die Restflugzeit
+    kommt aus `createFuelRate` (Fenster 600 s, mindestens 300 s; Nachtanken setzt zurück). Treibstoff dürfen
+    alle Pax sehen (User 10.12.2026).
+  - `weather`: rain, snow, cloud, poor_visibility, strong_wind aus Sim-Variablen. Vereisung gibt es nicht,
+    weil es keine Sim-Variable dafür gibt.
+  - `route_fraction`
+- **Werkzeuge.**
+  - `remind`
+  - `radio_lookup`: Funk-Liste aus dem EFB
+  - `radio_standby`: über `tunePaxRadio` → cockpitTools `radio_tune` slot standby; nur COM 118–136,99;
+    Auswahl über `pickStandbyFrequency`
+  - `manifest_lookup`, `mission_status`, `nearest_airports`
+  - `look_outside` ist in v1 aus.
+
+## Speicher und Datenschutz
+
+- `pax-notes/pax-tasks.json` enthält `{runId, t, engine}` und wird höchstens alle 15 s geschrieben.
+  Die Aufgaben überstehen einen Tracker-Neustart im selben Lauf und werden beim Missionsende gelöscht.
+- Logs (`PAX_TASK plan|due|spoken|detect|planner|radio_standby`) enthalten nur Zustände, Zahlen und Modelle.
+  Worte des Piloten, Koordinaten und Namen kommen nie in die Logs.
+
+## Akzeptierte Modellschwächen
+
+- Die Zusage sagt manchmal „ist eingestellt“, bevor der Standby wirklich gesetzt ist.
+- „Behalt den Sprit im Auge“ ändert gelegentlich eine bestehende Aufgabe, statt eine neue anzulegen.
+- Ein Planer-Wert „kein Auftrag“ wurde erprobt und verworfen: Er schluckte Sofort-Bitten.
+
+Solche Ausreißer korrigiert der Pilot per Intercom. Wir schärfen dafür keine Prompts nach.
+
+## Backlog
+
+- Eigene Orte und Grenzen als Auslöser (Datenvorrat)
+- Instrumentenüberwachung (Ladedruck, Fuel Flow)
+- `look_outside` als Werkzeug
+- Desktop-Hinweis „Der Pax antwortet noch“
+
+## Prüfstand und Tests
+
+- Tests:
+  - `mission-pax-task-engine.test.js`
+  - `tracker-pax-tasks-store.test.js`
+  - Pax-Aufgaben-Fälle in `tracker-voice-service.test.js`, `tracker-pax-lookups.test.js` und
+    `tracker-mission-execution-runtime.test.js`
+- Trockenläufe und Live-Proben liegen lokal unter `analysis/pax-task-lab-2026-12-10/` (nicht committet).

@@ -1057,6 +1057,16 @@ persistiert. Mehrere Interfaces duerfen ihn sehen, aber nur das als
 Ein Ownerwechsel erzeugt keine zweite Synthese und keinen zweiten
 Missionsfortschritt.
 
+### 8.1 Pax-Aufgaben (seit Tracker v705 Alpha, Kandidat)
+
+Geplante Pax-Aufgaben (`docs/Pax Tasks.md`) gehören allein dem Tracker:
+- Erkennung, Planung, Prüfung, Fälligkeit und Werkzeuge laufen im Missionsprozess bzw. im Hauptprozess.
+- Planer-Abruf und Standby-Tuning laufen per IPC `planPaxTask` / `tunePaxRadio`.
+- Der Speicher liegt pro Lauf in `pax-notes/pax-tasks.json`.
+- App und EFB zeigen nichts davon an und entscheiden nichts.
+- Der Pax bedient im Cockpit nur den Standby-Kanal von COM, und zwar über denselben `radio_tune`-Pfad wie die
+  UI. Alles andere lehnt er ab.
+
 ## 9. APT als erster vertikaler Schnitt
 
 Die erste Tracker-Authority umfasst nicht nur einen Teil des APT-Ablaufs,

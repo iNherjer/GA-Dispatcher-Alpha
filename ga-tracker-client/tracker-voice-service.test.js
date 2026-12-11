@@ -1173,3 +1173,50 @@ test('lookup filler (v702): the boarding greeting prepares the first filler of t
   assert.equal(tts.length, 3, 'the first look already finds its filler on the PC');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('pax tasks: the planner asks Flash-Lite for JSON with the schema, falls back once, logs no prompt text', async () => {
+  const calls = [];
+  const logs = [];
+  const registry = require('../mission-pax-task-registry.js');
+  const plan = { op: 'create', feasible: true, reason: 'ok', trigger: 'time', minutes: 5, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'Tank', spoken: 'Mach ich.' };
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'gemini-secret', log: line => logs.push(line),
+    fetchRemote: async (url, options) => {
+      calls.push({ url, body: JSON.parse(options.body) });
+      if (calls.length === 1) return { ok: false, status: 503, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(plan) }] } }] }) };
+    } });
+  const result = await service.planPaxTask({ prompt: 'Der Pilot sagt zu dir: „Erinner mich in 5 Minuten an den Tank“', schema: registry.schema({}) });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.plan, plan);
+  assert.match(calls[0].url, /gemini-3\.5-flash-lite:generateContent$/);
+  assert.match(calls[1].url, /gemini-3-flash-preview:generateContent$/);
+  assert.equal(calls[0].body.generationConfig.responseMimeType, 'application/json');
+  assert.ok(calls[0].body.generationConfig.responseSchema.properties.trigger);
+  assert.equal(calls[1].body.generationConfig.thinkingConfig.thinkingLevel, 'minimal');
+  assert.ok(logs.some(line => /^PAX_TASK planner model=gemini-3\.5-flash-lite status=503 ms=\d+$/.test(line)));
+  assert.ok(!logs.some(line => /Tank|gemini-secret/.test(line)));
+  const openai = createTrackerVoiceService({ provider: 'openai', apiKey: 'x', fetchRemote: async () => { throw new Error('no call'); } });
+  assert.deepEqual(await openai.planPaxTask({ prompt: 'x', schema: {} }), { ok: false, error: 'planner_unavailable' });
+});
+
+test('pax tasks: the yes/no probe turns an answer without own action into a silent task decision; an own action of the intercom wins', async () => {
+  const logs = [];
+  const run = async (answer, probe) => {
+    const decisions = [];
+    const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', log: line => logs.push(line),
+      fetchRemote: async (url, options) => {
+        const body = JSON.parse(options.body);
+        const text = body.generationConfig?.responseSchema ? JSON.stringify({ task: probe }) : answer;
+        return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text }] } }] }) };
+      } });
+    const id = `run-t:${Math.random().toString(36).slice(2)}`;
+    service.request({ effectId: id, kind: 'direct', prompt: 'Pilot: Sag Bescheid wenn es regnet', paxMenuRequest: true, paxActions: ['remember', 'task', 'look_outside'],
+      taskProbe: 'Ist das ein Auftrag?', synthesizeAudio: false, onTextReady: info => { if (info.actions.length) decisions.push(info.actions); } });
+    await service.wait(id);
+    return decisions;
+  };
+  assert.deepEqual(await run('Mach ich, Chef.', true), [['task']], 'empty promise becomes a task decision');
+  assert.deepEqual(await run('Mach ich, Chef.', false), [], 'no task: the answer is spoken');
+  assert.deepEqual(await run('Freiburg 118,255, notiert.\n[AKTION: remember]', true), [['remember']], 'the intercom chose remember');
+  assert.ok(logs.some(line => /^PAX_TASK detect effectId=run-t:\S+ task=1 status=200 ms=\d+$/.test(line)), logs.join('|'));
+});

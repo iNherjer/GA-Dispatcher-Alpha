@@ -175,4 +175,41 @@ function missionStatusText(projected) {
   return lines.length ? `Missionsstatus (Missionsmenue):\n${lines.map(line => `- ${line}`).join('\n')}` : '';
 }
 
-module.exports = { nearestText, nearestUsable, relativeDirection, currentText, RADIO_LIST_SCHEMA, RADIO_LIST_MAX_AGE_MS, normalizeRadioList, radioListUsable, radioListText, frequencyCount, missionStatusText };
+// Geplante Aufgaben (docs/Pax Tasks.md): Frequenz fuer „auf Standby stellen“ aus der Funk-Liste waehlen.
+// station: was der Planer nennt („Ziel“, „Langen Information“, „Freiburg Turm“). Nur COM-Frequenzen; ohne
+// eindeutigen Treffer null (dann stellt der Pax nichts ein und sagt das).
+const LABEL_WORDS = [[/turm|tower|twr/i, /TWR|TOWER|TURM/i], [/info|information/i, /INFO|AFIS|INFORMATION/i], [/ground|rollkontrolle|gnd/i, /GND|GROUND|ROLL/i],
+  [/atis/i, /ATIS/i], [/approach|anflug|app\b|radar/i, /APP|APPROACH|RADAR|ANFLUG/i], [/fis|langen|muenchen|münchen|bremen/i, /FIS|INFO|INFORMATION/i]];
+function pickStandbyFrequency(list, station, extra = {}) {
+  if (!list) return null;
+  const want = String(station || '').toLowerCase();
+  const com = value => { const v = Number(String(value || '').replace(',', '.')); return v >= 118 && v <= 136.99 ? v.toFixed(3) : null; };
+  const pickIn = (freqs, name) => {
+    const rows = (Array.isArray(freqs) ? freqs : []).map(row => ({ label: text(row && row.label, 40), value: com(row && row.value) })).filter(row => row.value);
+    if (!rows.length) return null;
+    const byLabel = LABEL_WORDS.find(([asked]) => asked.test(want));
+    const row = (byLabel && rows.find(item => byLabel[1].test(item.label))) || rows.find(item => !/ATIS/i.test(item.label)) || rows[0];
+    return { station: [name, row.label].filter(Boolean).join(' '), value: row.value };
+  };
+  const airportName = apt => [apt.icao, apt.name].filter(Boolean).join(' ');
+  if (/ziel|destination|zielplatz/.test(want) && list.dest) return pickIn(list.dest.freqs, airportName(list.dest));
+  if (/\bstart\b|abflug|departure/.test(want) && list.dep) return pickIn(list.dep.freqs, airportName(list.dep));
+  if (/zustaendig|zuständig|aktuell|current/.test(want) && list.current) {
+    const value = com(list.current.frequency);
+    return value ? { station: text(list.current.station || list.current.name, 60) || 'aktuell zustaendig', value } : null;
+  }
+  const tokens = want.split(/[^a-z0-9äöüß]+/i).filter(token => token.length > 3 && !/^(turm|tower|info|information|ground|frequenz|approach|anflug|radar)$/.test(token));
+  const hit = hay => tokens.length && tokens.some(token => String(hay || '').toLowerCase().includes(token));
+  const airports = [list.dest, list.dep, ...(Array.isArray(list.airports) ? list.airports : [])].filter(Boolean);
+  const airport = airports.find(apt => hit(`${apt.icao} ${apt.name}`));
+  if (airport) return pickIn(airport.freqs, airportName(airport));
+  const enroute = (Array.isArray(list.enroute) ? list.enroute : []).find(row => hit(`${row.title} ${row.meta}`) || (!tokens.length && /fis|info/.test(want)));
+  if (enroute) return pickIn(enroute.freqs, enroute.title);
+  if (/wegpunkt|waypoint/.test(want) && extra.next && extra.next.frequency) {
+    const value = com(extra.next.frequency.value);
+    return value ? { station: text(extra.next.frequency.label, 40) || 'naechster Wegpunkt', value } : null;
+  }
+  return null;
+}
+
+module.exports = { pickStandbyFrequency, nearestText, nearestUsable, relativeDirection, currentText, RADIO_LIST_SCHEMA, RADIO_LIST_MAX_AGE_MS, normalizeRadioList, radioListUsable, radioListText, frequencyCount, missionStatusText };

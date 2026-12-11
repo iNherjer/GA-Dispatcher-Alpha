@@ -434,6 +434,8 @@ function lookupFiller(language, random = Math.random) {
   return list[Math.min(list.length - 1, Math.floor(Math.max(0, Number(random()) || 0) * list.length))];
 }
 const isLookupAction = id => LOOKUP_ACTIONS.includes(id);
+// Stumme Entscheidungen: die Antwort erzeugt danach die Mission (Blicke, Hinausschauen, geplante Aufgaben).
+const isSilentAction = id => isLookupAction(id) || id === 'task';
 
 const PAX_ACTIONS = Object.freeze({
   watch_airspace: `Bittet dich der Pilot, nach anderen Flugzeugen oder Verkehr Ausschau zu halten oder ihm Verkehr zu melden, haenge eine eigene letzte Zeile an, genau so: [${PAX_ACTION_MARK}: watch_airspace]. Sonst keine solche Zeile.`,
@@ -445,6 +447,9 @@ const PAX_ACTIONS = Object.freeze({
   // Gezielte Blicke in unsere Daten (Katalog PAX_LOOKUPS, v699): nur die Entscheidung, die Antwort folgt mit den Daten.
   ...Object.fromEntries(Object.entries(PAX_LOOKUPS).map(([id, entry]) => [id,
     `Nur wenn ${entry.when}: Dann schaust du erst ${entry.where} und antwortest gleich danach. Schreib jetzt also keinen Satz, sondern nur diese eine Zeile: [${PAX_ACTION_MARK}: ${id}].`])),
+  // Geplante Aufgaben (docs/Pax Tasks.md, User 10./11.12.2026): nur die Entscheidung; den Plan macht ein eigener
+  // Abruf (mission-pax-task-*.js), die Mission antwortet danach mit der Zusage, Rueckfrage oder Ablehnung.
+  task: `Gibt dir der Pilot eine Aufgabe fuer spaeter oder fuer laufend (dich erinnern, Bescheid sagen, sobald etwas eintritt, einen Wert im Blick behalten, dann etwas nachschauen), bittet er dich, das Funkgeraet einzustellen oder sonst etwas im Cockpit zu bedienen, oder will er eine deiner Aufgaben aendern oder streichen: Dann schreib keinen Satz, sondern nur diese eine Zeile: [${PAX_ACTION_MARK}: task]. Fragt er nur, was du dir vorgenommen hast, antworte normal.`,
   look_outside: `Nur wenn der Pilot dich jetzt etwas fragt, das gerade draussen zu sehen ist (ein Ort, Gebaeude, Turm, Kirche, Burg, See, Fluss, Berg, eine Strasse oder ein Flugplatz), oder dich bittet, jetzt hinauszuschauen (nicht: nach Verkehr oder anderen Flugzeugen Ausschau halten): Dann schaust du erst hinaus und antwortest gleich danach. Schreib jetzt also keinen Satz, sondern nur diese eine Zeile: [${PAX_ACTION_MARK}: look_outside]. Erzaehlt der Pilot nur von einem Ort, spricht er ueber Plaene fuer spaeter, ueber die Kabine oder das Gepaeck, dann antworte normal und ohne solche Zeile.`
 });
 // Trennt die Schlusszeile(n) [AKTION: id] vom gesprochenen Text; nur erlaubte Aktionen zaehlen.
@@ -505,6 +510,9 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   const notes = insult ? [] : (Array.isArray(facts.notes) ? facts.notes : []).filter(note => note && (note.question || note.answer)).slice(-12);
   const notesBlock = notes.length ? `\n\nDEINE NOTIZEN (hat dir der Pilot in diesem Flug zum Merken gegeben; nutze sie, wenn er danach fragt oder sie zur Frage passen; bei Widerspruch gilt die spaetere):\n${notes
     .map(note => `- Er: „${String(note.question || '').slice(0, 240)}“ / du: „${String(note.answer || '').slice(0, 240)}“`).join('\n')}` : '';
+  // Geplante Aufgaben (mission-pax-task-engine.js): Kurzbeschreibungen, Inhalt vom Piloten nur als Daten.
+  const tasks = insult ? [] : (Array.isArray(facts.paxTasks) ? facts.paxTasks : []).map(line => String(line || '').trim()).filter(Boolean).slice(0, 8);
+  const tasksBlock = tasks.length ? `\n\nDEINE AUFGABEN (hast du dem Piloten zugesagt; nutze sie, wenn er danach fragt):\n${tasks.map((line, index) => `${index + 1}. ${line.slice(0, 240)}`).join('\n')}` : '';
   // E3b: Landschaftsfrage. Mit Kartentreffer nennt der Pax ihn, ohne vermutet
   // er hoerbar unsicher wie ein normaler Mensch (User-Entscheidung 2026-12-03).
   const landscape = facts.landscape && typeof facts.landscape.text === 'string' ? facts.landscape : null;
@@ -534,7 +542,7 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   const prompt = base ? `${base}
 
 LAGE (nur diese Fakten gelten, alles andere ist dir unbekannt):
-${situation(context, facts, state, { withWeatherFacts: true, withRoute: true })}${landscapeBlock}${poolBlock}${notesBlock}${lookupEntry ? `\n\n${lookupEntry.title} (du hast eben draufgeschaut):\n${lookupData}` : ''}
+${situation(context, facts, state, { withWeatherFacts: true, withRoute: true })}${landscapeBlock}${poolBlock}${notesBlock}${tasksBlock}${lookupEntry ? `\n\n${lookupEntry.title} (du hast eben draufgeschaut):\n${lookupData}` : ''}
 
 ${insult ? 'Der Pilot hat gerade etwas Beleidigendes zu dir gesagt (der Wortlaut wird nicht wiedergegeben). Reagiere knapp in deiner Rolle, gekraenkt oder irritiert, ohne zu belehren und ohne zurueckzubeleidigen.'
   : lookupEntry ? `Der Pilot hat dich gefragt: „${question}“${spoken ? `\n${SPOKEN_HINT}` : ''}\nDu hast eben ${lookupEntry.where} geschaut. Antworte ihm jetzt direkt daraus: ${lookupEntry.answer}`
@@ -583,6 +591,7 @@ module.exports = {
   PAX_LOOKUPS,
   LOOKUP_ACTIONS,
   isLookupAction,
+  isSilentAction,
   cargoWithoutWeight,
   PAX_LOOKUP_FILLERS,
   lookupFiller,

@@ -7,6 +7,7 @@ const boardingVoiceCore = require('../mission-boarding-voice-core.js');
 const { createGeminiModelRouter } = require('./tracker-gemini-model-router.js');
 const ANSWER_TABLE_ATTEMPT_MS = 25000;
 const paxIntentCore = require('../mission-pax-intent-core.js');
+const paxTaskPrompts = require('../mission-pax-task-prompts.js');
 const nauseaCore = require('./tracker-pax-nausea-core.js');
 const warningCore = require('../navigation-warning-core.js');
 const { normalizeMissionVoiceScope } = require('./tracker-mission-voice-scope.js');
@@ -122,6 +123,8 @@ function normalizeVoiceRequest(value = {}) {
     kind,
     paxMenuRequest,
     paxActions,
+    // Geplante Aufgaben: Ja/Nein-Abruf parallel zur Intercom-Antwort (nur mit erlaubter Aktion task).
+    taskProbe: paxActions.includes('task') && typeof value.taskProbe === 'string' ? value.taskProbe.slice(0, 4000) : '',
     deferPlayback: value.deferPlayback === true,
     synthesizeAudio: kind !== 'cargo' && value.synthesizeAudio !== false,
     taskDomain,
@@ -287,6 +290,60 @@ async function generateGeminiText({ apiKey, request, fetchRemote, router = null,
     } catch (_) { router?.report(model, status, now() - attemptAt, purpose); }
   }
   return { generatedText: '', textModel: '' };
+}
+
+// Geplante Aufgaben des Pax (docs/Pax Tasks.md): Planer-Abruf mit JSON-Schema. Flash-Lite zuerst (Teststand
+// 10./11.12.2026: Median ~1 s; 3.8 Flash Median 8 s), Preview ohne Denken als Rueckfall. Nie Pilotenworte im Log.
+const PAX_TASK_PLANNER_MODELS = Object.freeze([
+  Object.freeze({ model: 'gemini-3.5-flash-lite', thinkingLevel: '' }),
+  Object.freeze({ model: 'gemini-3-flash-preview', thinkingLevel: 'minimal' })
+]);
+const PAX_TASK_PLANNER_ATTEMPT_MS = 5000;
+const PAX_TASK_DETECT_MS = 2500;
+// Ja/Nein „ist das ein Auftrag?“; true/false, null ohne Antwort (dann gilt die Intercom-Antwort).
+async function detectPaxTaskGemini({ apiKey, prompt, fetchRemote, now = Date.now }) {
+  const startedAt = now();
+  try {
+    const result = await timedAttempt(PAX_TASK_DETECT_MS, async signal => {
+      const response = await fetchRemote('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', responseSchema: paxTaskPrompts.DETECT_SCHEMA, temperature: 0 } }),
+        ...(signal ? { signal } : {})
+      });
+      if (!response?.ok) return { task: null, status: String(response?.status || 'error') };
+      try { const parsed = JSON.parse(geminiCandidateText(await response.json()).text); return { task: typeof parsed?.task === 'boolean' ? parsed.task : null, status: '200' }; }
+      catch (_) { return { task: null, status: 'json' }; }
+    });
+    return result?.timedOut ? { task: null, status: 'timeout', ms: now() - startedAt } : { ...result, ms: now() - startedAt };
+  } catch (_) { return { task: null, status: 'error', ms: now() - startedAt }; }
+}
+async function planPaxTaskGemini({ apiKey, prompt, schema, fetchRemote, now = Date.now, log = () => {} }) {
+  for (const entry of PAX_TASK_PLANNER_MODELS) {
+    const startedAt = now();
+    let status = 'error';
+    try {
+      const result = await timedAttempt(PAX_TASK_PLANNER_ATTEMPT_MS, async signal => {
+        const response = await fetchRemote(`https://generativelanguage.googleapis.com/v1beta/models/${entry.model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2,
+              ...(entry.thinkingLevel ? { thinkingConfig: { thinkingLevel: entry.thinkingLevel } } : {}) } }),
+          ...(signal ? { signal } : {})
+        });
+        status = String(response?.status || (response?.ok ? 200 : 'error'));
+        if (!response?.ok) return null;
+        const raw = geminiCandidateText(await response.json()).text;
+        try { return { plan: JSON.parse(raw) }; } catch (_) { status = 'json'; return null; }
+      });
+      if (result?.timedOut) status = 'timeout';
+      log(`PAX_TASK planner model=${entry.model} status=${status} ms=${now() - startedAt}`);
+      if (result?.plan && typeof result.plan === 'object') return { ok: true, plan: result.plan, model: entry.model, ms: now() - startedAt };
+    } catch (_) { log(`PAX_TASK planner model=${entry.model} status=${status} ms=${now() - startedAt}`); }
+  }
+  return { ok: false, error: 'planner_failed' };
 }
 
 // Pax-Gespraech E4: Spracherkennung fuers Intercom (docs/Pax Conversation Plan.md).
@@ -474,6 +531,9 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
       || { text: request.text, textModel: '' };
   }
   let generated = { generatedText: '', textModel: '' };
+  // Geplante Aufgaben: Ja/Nein-Abruf laeuft parallel zur Antwort an (nur Gemini, nur wenn jemand die Entscheidung abnimmt).
+  const taskProbe = request.taskProbe && provider !== 'openai' && typeof request.onTextReady === 'function'
+    ? detectPaxTaskGemini({ apiKey, prompt: request.taskProbe, fetchRemote }) : null;
   if (request.prompt) {
     try {
       generated = provider === 'openai'
@@ -493,7 +553,15 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
   // gesprochen (kein Fuellsatz mehr); die Mission erzeugt sofort die eigentliche Antwort mit den Kartentreffern.
   // Nur wenn jemand die Entscheidung abnimmt (onTextReady), sonst gilt der Text wie bisher.
   // Gleiches gilt fuer alle gezielten Blicke aus dem Katalog (PAX_LOOKUPS, v698/v699).
-  if (paxActions.some(paxIntentCore.isLookupAction) && typeof request.onTextReady === 'function') {
+  // Hat die Intercom keine eigene Aktion gewaehlt, entscheidet der Ja/Nein-Abruf, ob es
+  // ein Auftrag war; sonst gilt die Wahl der Intercom und auf den Abruf wird nicht gewartet.
+  if (taskProbe && !paxActions.length) {
+    const probe = await taskProbe;
+    if (typeof request.onTaskProbe === 'function') { try { request.onTaskProbe(probe); } catch (_) {} }
+    if (probe.task === true) paxActions = ['task'];
+  }
+  // Geplante Aufgaben (docs/Pax Tasks.md): auch `task` ist nur die Entscheidung; die Mission plant und antwortet.
+  if (paxActions.some(paxIntentCore.isSilentAction) && typeof request.onTextReady === 'function') {
     return { text: '', textModel: generated.textModel, paxActions, decisionOnly: true,
       discardedText: boardingVoiceCore.normalizeSpokenText(generated.generatedText) || '' };
   }
@@ -1156,6 +1224,7 @@ function createTrackerVoiceService(options = {}) {
 
   async function produce(record, request) {
     try {
+      if (request.taskProbe) request.onTaskProbe = probe => log(`PAX_TASK detect effectId=${record.effectId} task=${probe?.task === true ? 1 : probe?.task === false ? 0 : '-'} status=${probe?.status || '-'} ms=${probe?.ms ?? '-'}`);
       const resolvedText = request.kind === 'poi' && record.textReady
         ? { text: record.text, textModel: record.textModel }
         : request.kind === 'cargo' ? { text: '', textModel: '' }
@@ -1735,6 +1804,14 @@ function createTrackerVoiceService(options = {}) {
     return { text: String(generated.generatedText || '').trim(), textModel: generated.textModel || '' };
   }
 
+  // Geplante Aufgaben: Plan als JSON (Schema aus mission-pax-task-registry.js). Kein Job, kein TTS.
+  async function planPaxTask(input = {}) {
+    const prompt = String(input.prompt || '');
+    if (!apiKey || provider === 'openai' || !canGenerateVoice()) return { ok: false, error: 'planner_unavailable' };
+    if (!prompt.trim() || prompt.length > 24000 || !input.schema || typeof input.schema !== 'object') return { ok: false, error: 'planner_request_invalid' };
+    return planPaxTaskGemini({ apiKey, prompt, schema: input.schema, fetchRemote, now, log });
+  }
+
   // Intercom (E4): WAV -> Text mit dem Schluessel des Piloten. Kein Job, kein TTS.
   async function transcribe(input = {}) {
     const audio = Buffer.isBuffer(input.audio) ? input.audio : input.audio instanceof Uint8Array ? Buffer.from(input.audio) : null;
@@ -1756,6 +1833,7 @@ function createTrackerVoiceService(options = {}) {
   return Object.freeze({
     enqueueWarning,
     generateText,
+    planPaxTask,
     setGeminiPlan: plan => modelRouter.setPlan(plan),
     setSttPin: value => (typeof modelRouter.setSttPin === 'function' ? modelRouter.setSttPin(value) : ''),
     geminiPlan: () => modelRouter.plan(),

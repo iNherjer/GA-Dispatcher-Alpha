@@ -5195,6 +5195,12 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     storageFile: path.join(TRACKER_DATA_DIR, 'compliance-sanctions-v1.json'),
     pilotId: String(syncId), pin: String(pin), log: debugLog
   });
+  // Geplante Aufgaben des Pax (docs/Pax Tasks.md): Planer-Abruf und Funk-Standby leben im Hauptprozess; beide
+  // werden weiter unten gesetzt (Voice-Service, Cockpit-Werkzeuge) und erst im Flug aufgerufen.
+  let paxTaskPlanner = null;
+  let paxTaskRadio = null;
+  const planPaxTask = request => (paxTaskPlanner ? paxTaskPlanner(request) : Promise.resolve({ ok: false, error: 'planner_unavailable' }));
+  const tunePaxRadio = payload => (paxTaskRadio ? paxTaskRadio(payload) : Promise.resolve({ ok: false, error: 'radio_unavailable' }));
   const missionProcess = TRACKER_APT_EXECUTION_ENABLED ? await createTrackerMissionProcess({
     authority: authorityOptions, enabled: true, pilotId: syncId, requireCockpitReady: true, independentStartReadiness: true,
     flightLogDirectory: TRACKER_FLIGHT_LOG_DIR,
@@ -5207,6 +5213,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     recordAuthoritySanction: complianceSanctions.record,
     getSceneObjects: () => (missionSceneObjectsProvider ? missionSceneObjectsProvider() : []),
     getPaxRadioList: readPaxRadioList,
+    planPaxTask,
+    tunePaxRadio,
     onAuthorityChanged: (reason, snapshot) => broadcastMissionAuthorityUpdate(
       `execution:${reason}`, {}, { ok: true, status: snapshot?.state?.phase || 'updated' }),
     log: debugLog
@@ -5301,6 +5309,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     storageFile: TRACKER_VOICE_CACHE_FILE,
     log: debugLog
   });
+  paxTaskPlanner = request => trackerVoiceService.planPaxTask(request);
   const trackerVoiceState = trackerVoiceService.publicState();
   if (trackerVoiceState.provider === 'gemini') debugLog(`VOICE_GEMINI_PLAN plan=${trackerVoiceService.geminiPlan()} source=start`);
   if (trackerVoiceState.provider === 'gemini' && trackerVoiceService.sttPin()) debugLog(`VOICE_STT_PIN model=${trackerVoiceService.sttPin()} source=env`);
@@ -5346,6 +5355,9 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     getSceneObjects: () => (missionSceneObjectsProvider ? missionSceneObjectsProvider() : []),
     getPaxRadioList: readPaxRadioList,
     paxNotesDirectory: path.join(TRACKER_DATA_DIR, 'pax-notes'),
+    paxTasksDirectory: path.join(TRACKER_DATA_DIR, 'pax-notes'),
+    planPaxTask,
+    tunePaxRadio,
     getAudioSettings: () => trackerAudioControl?.snapshot().settings || null,
     authorityManager: missionAuthorityManager,
     enabled: TRACKER_APT_EXECUTION_ENABLED,
@@ -5736,6 +5748,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
   const broadcastNavigation = () => sendHomebaseAck({ type: 'navigation_route_changed', navigation: cockpitTools.navigation() });
   const executeNavigationRelay = require('./tracker-cockpit-tools').createNavigationRelay(cockpitTools, broadcastNavigation);
   const executeRadioRelay = require('./tracker-radio-relay').createRadioRelay(payload => cockpitTools.execute({intent:'radio_tune',payload}));
+  // Pax stellt nur den STANDBY-Slot ein, ueber denselben Weg wie das UI (mit Rueckmeldung).
+  paxTaskRadio = payload => cockpitTools.execute({ intent: 'radio_tune', payload: { kind: 'COM', index: payload?.index === 2 ? 2 : 1, slot: 'standby', value: payload?.value } });
   trackerCockpitControl = createTrackerCockpitControl({
     executeTool: async request => {
       if (request.intent === 'refresh_checklists') {
@@ -7937,6 +7951,10 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     inCloud: Number.isFinite(inCloud) ? inCloud > 0.5 : null,
                     turbulencePct: Number.isFinite(turbulencePct) ? Math.round(turbulencePct) : null,
                     weatherFacts: paxWeatherFactsText,
+                    // Geplante Aufgaben des Pax (docs/Pax Tasks.md): Kraftstoff-Schwelle und Restflugzeit.
+                    fuelWeightLbs: fuelData.fuelWeightLbs,
+                    fuelTotalGallons: fuelData.fuelTotalGallons,
+                    fuelWeightPerGallonLbs: fuelData.fuelWeightPerGallonLbs,
                     simPaused,
                     simPausedA: Number.isFinite(Number(simPausedA)) ? Number(simPausedA) : null,
                     simPausedB: Number.isFinite(Number(simPausedB)) ? Number(simPausedB) : null,

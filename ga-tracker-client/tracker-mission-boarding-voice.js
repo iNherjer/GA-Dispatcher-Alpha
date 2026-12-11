@@ -188,7 +188,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
         }
       }
       recipe = { ...recipe, ...flightContext, enabled: true, kind: payload.kind, ...(payload.kind === 'pax_query' ? { paxMenuRequest: true } : {}),
-        ...(payload.kind === 'pax_query' && Array.isArray(payload.paxActions) && payload.paxActions.length ? { paxActions: payload.paxActions } : {}), prompt: payload.prompt, fallbackText: payload.fallbackText || '', label: payload.label, playCue: false,
+        ...(payload.kind === 'pax_query' && Array.isArray(payload.paxActions) && payload.paxActions.length ? { paxActions: payload.paxActions } : {}),
+        ...(payload.kind === 'pax_query' && typeof payload.taskProbe === 'string' && payload.taskProbe ? { taskProbe: payload.taskProbe } : {}), prompt: payload.prompt, fallbackText: payload.fallbackText || '', label: payload.label, playCue: false,
         ...(['pax_distress', 'cargo_distress'].includes(payload.kind) && payload.ttsStyle ? { ttsStyle: String(payload.ttsStyle) } : {}) };
     }
     if (request.effect?.type === 'voice.approach') {
@@ -305,6 +306,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
         kind: recipe.kind || 'boarding',
         ...(recipe.paxMenuRequest === true ? { paxMenuRequest: true } : {}),
         ...(Array.isArray(recipe.paxActions) && recipe.paxActions.length ? { paxActions: recipe.paxActions } : {}),
+        ...(typeof recipe.taskProbe === 'string' && recipe.taskProbe ? { taskProbe: recipe.taskProbe } : {}),
         // Such-Aktion: Die KI-Entscheidung (look_outside) geht sofort an die Mission, die dann die Antwort erzeugt.
         ...(onPaxTextReady && request.effect?.payload?.kind === 'pax_query' && Array.isArray(recipe.paxActions) && recipe.paxActions.length ? {
           onTextReady: ({ text, actions }) => { if (actions.length) onPaxTextReady({ missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId, text, actions }); }

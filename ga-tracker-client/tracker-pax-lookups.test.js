@@ -40,3 +40,17 @@ test('mission status reads the EFB mission menu without percentages', () => {
   assert.doesNotMatch(text, /66/);
   assert.equal(lookups.missionStatusText(null), '');
 });
+
+test('pax tasks: standby frequency from the radio list (destination, station words, label), only COM, else null', () => {
+  const { normalizeRadioList, pickStandbyFrequency } = require('./tracker-pax-lookups');
+  const list = normalizeRadioList({ schema: 'ga.radio-list.v1', generatedAt: Date.now(),
+    dep: { icao: 'EDTF', name: 'Freiburg', freqs: [{ label: 'ATIS', value: '127.180' }, { label: 'TWR', value: '118.255' }] },
+    dest: { icao: 'EDTD', name: 'Donaueschingen', freqs: [{ label: 'INFO', value: '124.230' }] },
+    enroute: [{ title: 'Langen Information', meta: 'FIS', freqs: [{ label: 'FIS', value: '128.950' }] }], airports: [],
+    navaids: [{ type: 'VOR', ident: 'TGO', name: 'Tango', freq: '112.500' }], waypoints: [] }, Date.now());
+  assert.deepEqual(pickStandbyFrequency(list, 'Ziel'), { station: 'EDTD Donaueschingen INFO', value: '124.230' });
+  assert.deepEqual(pickStandbyFrequency(list, 'Freiburg Turm'), { station: 'EDTF Freiburg TWR', value: '118.255' });
+  assert.deepEqual(pickStandbyFrequency(list, 'Langen Information'), { station: 'Langen Information FIS', value: '128.950' });
+  assert.equal(pickStandbyFrequency(list, 'Tango'), null, 'navaids are no COM frequency');
+  assert.equal(pickStandbyFrequency(list, 'Stuttgart'), null);
+});

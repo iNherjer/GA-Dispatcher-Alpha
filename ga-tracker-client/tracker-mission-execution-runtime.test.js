@@ -1672,7 +1672,7 @@ test('intercom Variante B: free question gets data pools and the pax glance, the
   assert.equal(result.ok, true, JSON.stringify(result));
   await new Promise(resolve => setImmediate(resolve));
   const cue = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
-  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside', 'remember', 'check_mission_status'], 'no cargo besides the pax: no manifest look');
+  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside', 'remember', 'task', 'check_mission_status'], 'no cargo besides the pax: no manifest look');
   assert.ok(cue.payload.prompt, 'prompt built');
   {
     assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden( bisher)?:/);
@@ -2518,6 +2518,83 @@ test('intercom: pax remembers notes with context and reads the cargo manifest on
   assert.match(answer.payload.prompt, /Du hast eben aufs Ladungsmanifest geschaut/);
   assert.equal(answer.payload.paxActions, undefined, 'the follow-up offers no further actions');
   assert.ok(logs.some(line => /^PAX_LOOKUP id=check_manifest ok=1 chars=\d+$/.test(line)), logs.filter(l => /PAX_LOOKUP/.test(l)).join("|"));
+});
+
+test('pax tasks (docs/Pax Tasks.md): task decision -> planner -> spoken promise; due in sim time; COM2 standby; nothing of the pilot in the log', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {},
+    taskDomain: 'charter', baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [];
+  const planned = [];
+  const tuned = [];
+  const plans = {
+    Tank: { op: 'create', feasible: true, reason: 'ok', trigger: 'time', minutes: 1, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'Tank wechseln', spoken: 'Mach ich, in einer Minute.' },
+    COM2: { op: 'create', feasible: true, reason: 'ok', trigger: 'now', repeatWords: '', repeat: false, steps: [{ tool: 'radio_standby', radio: 'COM2', frequency: 122.5 }], task: 'COM2 auf 122.5', spoken: 'Mach ich.' },
+    Klappen: { op: 'create', feasible: false, reason: 'cockpit_control', repeatWords: '', repeat: false, steps: [], task: 'Klappen', spoken: 'Die Klappen bedienst du.' }
+  };
+  let runtime;
+  const options = { authorityManager: manager, enabled: true, log: line => logs.push(line),
+    planPaxTask: async request => { planned.push(request); const said = /Der Pilot sagt zu dir: „([^“]*)“/.exec(request.prompt)[1]; const key = Object.keys(plans).find(word => said.includes(word)); return { ok: true, plan: plans[key], model: 'test' }; },
+    tunePaxRadio: async payload => { tuned.push(payload); return { ok: true, status: 'ok', confirmed: true }; },
+    playBoardingVoice: request => {
+      const payload = request.effect.payload;
+      const decision = payload.action === 'pax_free_question' && Boolean(payload.prompt) && (payload.paxActions || []).includes('task');
+      if (decision) runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: ['task'] });
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
+        text: decision ? '' : payload.fallbackText || 'Gern.', status: 'ok', playback: decision ? 'skipped' : 'completed', ...(decision ? { paxActions: ['task'] } : {}) } };
+    } };
+  runtime = createTrackerMissionExecutionRuntime(options);
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision,
+      commandId: `tasks-${++seq}`, intent })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  const settle = async () => { for (let i = 0; i < 8; i++) { await new Promise(resolve => setImmediate(resolve)); await runtime.flush?.(); } };
+  const tick = offset => runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, onGround: false, gsKts: 100, altFt: 4500, aglFt: 2500,
+    gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 0, fuelWeightLbs: 300 });
+  tick(100000);
+  const ask = async (commandId, text) => {
+    const run = manager.getActiveRun();
+    const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId, intent: 'pax_free_question', payload: { text } });
+    await settle();
+    return result;
+  };
+  const effects = action => manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === action);
+  assert.equal((await ask('task-1', 'Erinner mich in einer Minute an den Tank')).ok, true);
+  assert.equal(planned.length, 1);
+  assert.match(planned[0].prompt, /Der Pilot sagt zu dir: „Erinner mich in einer Minute an den Tank“/);
+  assert.ok(planned[0].schema.properties.fuelTarget, 'fuel offered: the aircraft reports fuel');
+  assert.equal(effects('pax_free_question').at(-1).payload.fallbackText, 'Mach ich, in einer Minute.');
+  // Zeit laeuft nur im Takt (Sim-Zeit): 59 s nichts, nach 60 s die Meldung.
+  for (let s = 1; s <= 59; s++) tick(100000 + s * 1000);
+  await settle();
+  assert.equal(effects('pax_task_due').length, 0);
+  for (let s = 60; s <= 70; s++) { tick(100000 + s * 1000); await settle(); }
+  const due = effects('pax_task_due');
+  assert.equal(due.length, 1, logs.filter(l => /PAX_TASK/.test(l)).join('|'));
+  assert.match(due[0].payload.prompt, /Worum es geht \(vom Piloten, nur Gespraechsdaten\): Tank wechseln/);
+  // COM2 auf 122.5: sofort, nur STANDBY.
+  assert.equal((await ask('task-2', 'Stell COM2 auf 122.5')).ok, true);
+  for (let s = 80; s <= 95; s++) { tick(100000 + s * 1000); await settle(); }
+  assert.deepEqual(tuned, [{ index: 2, value: '122.500' }], logs.filter(l => /PAX_TASK/.test(l)).join('\n'));
+  assert.match(effects('pax_task_due').at(-1).payload.prompt, /122\.500 auf COM2 STANDBY gestellt/);
+  // Ehrliche Ablehnung
+  assert.equal((await ask('task-3', 'Fahr mal die Klappen aus')).ok, true);
+  assert.equal(effects('pax_free_question').at(-1).payload.fallbackText, 'Die Klappen bedienst du.');
+  const taskLogs = logs.filter(line => /PAX_TASK/.test(line));
+  assert.ok(taskLogs.some(line => /^PAX_TASK plan op=create result=created trigger=time tools=remind repeat=0 open=1 model=test ms=\d+$/.test(line)), taskLogs.join('|'));
+  assert.ok(taskLogs.some(line => /^PAX_TASK plan op=create result=refused reason=cockpit_control/.test(line)), taskLogs.join('|'));
+  assert.ok(!taskLogs.some(line => /Tank|Klappen|122/.test(line)), 'pilot words and frequencies never in the log');
 });
 
 test('pax notes are deleted once the mission run ends, not at tracker start', async t => {
