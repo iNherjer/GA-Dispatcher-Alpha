@@ -489,7 +489,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     if ((missionId && missionId !== snapshot.missionId) || (runId && runId !== snapshot.runId)) {
       return errorResult('mission_run_conflict', { activeRun: authorityManager.getActiveRun() });
     }
-    if (Object.hasOwn(request, 'expectedRevision')
+    // Freie Frage und „nicht verstanden“ haengen nicht am Missionsstand (Feldtest 11.12.2026: unter Last gingen
+    // Fragen mit mission_revision_conflict verloren); Mission und Lauf muessen trotzdem stimmen (oben geprueft).
+    const conversationOnly = [paxIntentCore.FREE_QUESTION, paxIntentCore.NOT_UNDERSTOOD].includes(cleanString(request.intent || request.action, 80).toLowerCase())
+      && Boolean(missionId) && Boolean(runId);
+    if (Object.hasOwn(request, 'expectedRevision') && !conversationOnly
         && Number(request.expectedRevision) !== snapshot.authorityRevision
         && !(options.allowIntentRevisionRebase === true && authorityManager.canRebaseIntentRevision?.(request) === true)) {
       return {
@@ -544,9 +548,10 @@ function createTrackerMissionExecutionAdapter(options = {}) {
           && !locationCore.resolveAptDestination(validated.snapshot.location,sample).atDestination) return errorResult('bush_target_required');
     }
     // Neue Pax-Gespraechsfragen teilen das Tor der bestehenden Pax-Fragen.
-    const paxConversation = ((paxIntentCore.isConversationIntent(intent) || intent === paxIntentCore.FREE_QUESTION)
+    const freeLike = intent === paxIntentCore.FREE_QUESTION || intent === paxIntentCore.NOT_UNDERSTOOD;
+    const paxConversation = ((paxIntentCore.isConversationIntent(intent) || freeLike)
       && validated.snapshot.view.allowedActions.includes('pax_weather'))
-      || (intent === paxIntentCore.FREE_QUESTION && paxIntentCore.boardedTalkOpen(validated.snapshot.state));
+      || (freeLike && paxIntentCore.boardedTalkOpen(validated.snapshot.state));
     if (!(['close_cargo_window', 'open_cargo_window'].includes(intent) && !validated.snapshot.state.flags.closed)
         && !paxConversation
         && !validated.snapshot.view.allowedActions.includes(intent)) {
@@ -988,6 +993,20 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         activeRun: authorityManager.getActiveRun(),
         view: snapshot.view
       });
+    }
+    if (intent === paxIntentCore.NOT_UNDERSTOOD) {
+      // Hoechstens alle 15 s, nie bei schweigendem Pax (Abwehr); Satz fest und gespeichert (tracker-voice-service.js).
+      const context = authorityManager.getExecutionPaxQueryContext?.() || {};
+      const flightState = paxIntentCore.flightState(snapshot.state, observations.latestTelemetry || {}, observations.latestDestination || {});
+      if (paxGuard.silent(snapshot.runId)) return errorResult('pax_silent');
+      const last = observations.paxNotUnderstood?.runId === snapshot.runId ? observations.paxNotUnderstood.at : -Infinity;
+      if (now() - last < 15000) return errorResult('pax_not_understood_recent');
+      const set = safeObject(request.payload).reason === 'answering' ? 'say_again' : 'not_understood';
+      const cue = paxIntentCore.renderNotUnderstood(context, flightState, set);
+      if (!cue) return errorResult('pax_query_not_available');
+      observations.paxNotUnderstood = { runId: snapshot.runId, at: now() };
+      log(`PAX_NOT_UNDERSTOOD reason=${cleanString(safeObject(request.payload).reason, 40) || '-'} set=${set}`);
+      return submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
     }
     if (intent === paxIntentCore.FREE_QUESTION) return (async () => {
       const context = authorityManager.getExecutionPaxQueryContext?.() || {};
@@ -1830,6 +1849,12 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       fuelWeightLbs: finite(sample.fuelWeightLbs),
       fuelTotalGallons: finite(sample.fuelTotalGallons),
       fuelWeightPerGallonLbs: finite(sample.fuelWeightPerGallonLbs),
+      fuelDensityLbsPerGal: finite(sample.fuelDensityLbsPerGal),
+      fuelCapacityGal: finite(sample.fuelCapacityGal),
+      fuelLeftGal: finite(sample.fuelLeftGal),
+      fuelRightGal: finite(sample.fuelRightGal),
+      fuelLeftCapacityGal: finite(sample.fuelLeftCapacityGal),
+      fuelRightCapacityGal: finite(sample.fuelRightCapacityGal),
       simPaused: sample.simPaused === true,
       inMenuOrMap: sample.inMenuOrMap === true,
       parkingBrake: typeof sample.parkingBrake === 'boolean' ? sample.parkingBrake : (fullPoi && sample.parkingBrake === 1 ? true : null)

@@ -70,8 +70,11 @@ function dueFacts(due = {}, input = {}) {
   if (info.distNm != null) lines.push(`Jetzt noch ${Math.round(info.distNm)} NM, etwa ${Math.max(1, Math.round(info.minutes || 0))} Minuten.`);
   if (info.fuel) {
     const f = info.fuel;
-    const amount = f.gal != null ? `${Math.round(f.gal)} Gallonen` : f.lbs != null ? `${Math.round(f.lbs)} Pfund` : '';
-    lines.push(`Tankanzeige jetzt: ${amount || 'unbekannt'}${f.enduranceMin != null ? `, das reicht beim jetzigen Verbrauch noch etwa ${Math.round(f.enduranceMin)} Minuten` : ''}.`);
+    const amount = f.gal != null ? `${Math.round(f.gal)} Gallonen` : f.lbs != null ? `${Math.round(f.lbs)} Pfund (${Math.round(f.lbs / 6)} Gallonen)` : '';
+    const side = f.tank === 'left' ? 'linker Tank' : f.tank === 'right' ? 'rechter Tank' : '';
+    const tank = side && f.tankGal != null ? ` ${side}: ${Math.round(f.tankGal)} Gallonen${f.tankPercent != null ? `, etwa ${Math.round(f.tankPercent)} % voll` : ''};`
+      : f.tankPercent != null ? ` etwa ${Math.round(f.tankPercent)} % der Tankgroesse;` : '';
+    lines.push(`Tankanzeige jetzt:${tank} insgesamt ${amount || 'unbekannt'}${f.enduranceMin != null ? `, das reicht beim jetzigen Verbrauch noch etwa ${Math.round(f.enduranceMin)} Minuten` : ''}.`);
   }
   const tools = (Array.isArray(input.tools) ? input.tools : []).filter(item => item && item.text);
   if (tools.length) lines.push(`Was du gerade eben dafuer nachgeschaut oder getan hast:\n${tools.map(item => `- ${clip(item.text, 1600)}`).join('\n')}`);

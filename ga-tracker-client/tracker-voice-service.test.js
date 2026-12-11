@@ -908,7 +908,7 @@ test('look_outside (v702): the decision speaks only a fixed filler, stored per v
     assert.equal(ready.filler, true);
     assert.equal(ready.audioAvailable, true);
     assert.deepEqual(ready.paxActions, ['look_outside']);
-    assert.equal(calls.length - before, 2, `one text call plus the filler TTS, no translation (${language})`);
+    assert.equal(calls.length - before, 3, `one text call plus the filler TTS and the stored not-understood line (11.12.2026), no translation (${language})`);
   }
   assert.ok(logs.some(line => /VOICE_FILLER(_PREPARED| hit=0) .*lang=de/.test(line)), logs.join('\n'));
   // Dieselbe Stimme spaeter (auch nach Neustart): Fuellsatz vom PC, kein TTS-Abruf.
@@ -1160,17 +1160,17 @@ test('lookup filler (v702): the boarding greeting prepares the first filler of t
   await service.wait('run-1:board');
   for (let i = 0; i < 20 && !logs.some(line => /VOICE_FILLER_PREPARED/.test(line)); i++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(logs.some(line => /VOICE_FILLER_PREPARED .*lang=de/.test(line)), logs.join('\n'));
-  assert.equal(tts.length, 2, 'greeting plus one filler');
+  assert.equal(tts.length, 3, 'greeting plus one filler plus the not-understood line (11.12.2026)');
   // Zweite Begruessung derselben Stimme: nichts Neues.
   service.request({ effectId: 'run-2:board', kind: 'boarding', language: 'de', text: 'Hallo nochmal.', speaker: { gender: 'female' } });
   await service.wait('run-2:board');
   await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(tts.length, 3, 'only the greeting');
+  assert.equal(tts.length, 4, 'only the greeting');
   service.request({ effectId: 'run-2:look', kind: 'direct', paxMenuRequest: true, paxActions: ['check_radio'], language: 'de',
     prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });
   const look = await service.wait('run-2:look');
   assert.equal(look.filler, true);
-  assert.equal(tts.length, 3, 'the first look already finds its filler on the PC');
+  assert.equal(tts.length, 4, 'the first look already finds its filler on the PC');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -1237,4 +1237,26 @@ test('pax tasks: a silent task decision plays no "let me check" filler', async (
   assert.notEqual(ready.filler, true);
   assert.equal(ready.text, '');
   assert.equal(ready.audioAvailable, false, 'nothing is played; the filler may only be prepared in the background for later questions');
+});
+
+test('not understood (11.12.2026): a stored fixed line of the pax voice, synthesized once, then from the PC without any AI call', async () => {
+  const calls = [], logs = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-phrase-'));
+  const options = { provider: 'gemini', apiKey: 'k', random: () => 0, storageFile: path.join(dir, 'voice-cache.json'), log: line => logs.push(String(line)),
+    fetchRemote: async url => { calls.push(url); if (/tts/.test(url)) return geminiAudioResponse(); throw new Error('no text call expected'); } };
+  const request = id => ({ effectId: id, kind: 'direct', paxMenuRequest: true, language: 'de', prompt: null, fallbackText: 'Entschuldige, das hab ich gerade nicht mitbekommen.',
+    storedPhrase: 'not_understood', speaker: { gender: 'female' } });
+  let service = createTrackerVoiceService(options);
+  service.request(request('run-12:sorry-1'));
+  const first = await service.wait('run-12:sorry-1');
+  assert.equal(first.status, 'ready');
+  assert.equal(first.text, 'Entschuldige, das hab ich gerade nicht mitbekommen.');
+  assert.equal(first.audioAvailable, true);
+  service = createTrackerVoiceService(options);
+  const before = calls.length;
+  service.request(request('run-12:sorry-2'));
+  const again = await service.wait('run-12:sorry-2');
+  assert.equal(again.audioAvailable, true);
+  assert.equal(calls.length - before, 0, 'from the PC');
+  assert.ok(logs.some(line => /^VOICE_PHRASE set=not_understood hit=1 /.test(line)), logs.join('\n'));
 });

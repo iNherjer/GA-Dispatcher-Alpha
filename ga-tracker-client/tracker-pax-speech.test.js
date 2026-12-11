@@ -163,7 +163,7 @@ test('a transcription that arrives after the desktop gave up is not submitted',a
   submitIntent:async request=>{submitted.push(request);return {ok:true};},log:line=>logs.push(line),now:()=>clock});
  const result=await speech.handle(wav(800));
  assert.deepEqual({ok:result.ok,error:result.error},{ok:false,error:'transcription_failed'});
- assert.equal(submitted.length,0);
+ assert.deepEqual(submitted.map(item=>[item.intent,item.payload.reason]),[['pax_not_understood','stt']],'the question itself is not submitted; the pax says she missed it (11.12.2026)');
  assert.match(logs[0],/status=transcription_failed late=1/);
 });
 
@@ -361,7 +361,7 @@ test('pax speech resubmits once with the fresh revision after a revision conflic
  const result=await speech.handle(wav(1200));
  assert.equal(result.ok,true);
  assert.deepEqual(submitted.map(item=>item.expectedRevision),[4,5]);
- assert.match(submitted[1].commandId,/-r$/);
+ assert.match(submitted[1].commandId,/-r1$/);
 });
 
 test('a question while the pax is still answering is held until the answer is done, then asked with the fresh revision (field test 10.12.2026, v704)',async()=>{
@@ -382,6 +382,29 @@ test('a question while the pax keeps answering reports pax_answering before the 
   getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:[],paxFreeQuestion:false,paxAnswering:true}),
   submitIntent:async request=>{submitted.push(request);return {ok:true};},now:()=>clock,wait:async ms=>{clock+=ms;}});
  const result=await speech.handle(wav(1200));
- assert.equal(result.error,'pax_answering');assert.equal(submitted.length,0);
+ assert.equal(result.error,'pax_answering');
+ assert.deepEqual(submitted.map(item=>[item.intent,item.payload.reason]),[['pax_not_understood','answering']],'only the say-again line (11.12.2026)');
  assert.ok(clock-1000<LATE_AFTER_MS);
+});
+
+test('a lost question makes the pax say she did not catch it; noise, silence and closed questions stay quiet (field test 11.12.2026)',async()=>{
+ const submitted=[],logs=[];let revision=4;
+ const make=(transcribe,view={allowedActions:['pax_weather'],paxFreeQuestion:true})=>createPaxSpeech({voiceService:{transcribe},
+  getActiveRun:()=>({missionId:'m',runId:'r',revision}),getExecutionView:()=>view,wait:async()=>{},log:line=>logs.push(line),
+  submitIntent:async request=>{submitted.push(request);if(request.intent==='pax_not_understood')return {ok:true};revision++;return {ok:false,error:'mission_revision_conflict'};}});
+ const lost=await make(async()=>({ok:true,text:'Wie geht es dir?'})).handle(wav(1200));
+ assert.equal(lost.error,'mission_revision_conflict');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(submitted.map(item=>item.intent),['pax_free_question','pax_free_question','pax_free_question','pax_not_understood'],'three attempts, then the apology');
+ assert.deepEqual(submitted[3].payload,{reason:'conflict'});
+ assert.ok(logs.some(line=>/^PAX_SPEECH_NOT_UNDERSTOOD reason=conflict ok=1$/.test(line)));
+ submitted.length=0;
+ await make(async()=>({ok:false,error:'transcription_failed',sttReason:'timeout'})).handle(wav(1200));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(submitted.map(item=>[item.intent,item.payload.reason]),[['pax_not_understood','stt']]);
+ submitted.length=0;
+ await make(async()=>({ok:true,text:''})).handle(wav(1200));
+ await make(async()=>({ok:true,text:'Hallo'}),{allowedActions:[],paxFreeQuestion:false}).handle(wav(1200));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(submitted.filter(item=>item.intent==='pax_not_understood').length,0,'nothing heard / closed: quiet');
 });

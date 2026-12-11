@@ -2680,3 +2680,43 @@ test('intercom v699: route line from the EFB route, radio list and mission statu
     && logs.some(line => /^PAX_LOOKUP id=check_nearest ok=1/.test(line)));
   assert.ok(!logs.some(line => /118|Freiburg/.test(line)), 'no radio or airport content in the log');
 });
+
+test('lost intercom question (field test 11.12.2026): free questions ignore a stale revision; pax_not_understood speaks a stored line, at most every 15 s', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [], played = [];
+  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
+    playBoardingVoice: request => { const payload = request.effect.payload;
+      if (payload.kind === 'pax_query') played.push(payload);
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding', text: 'Ok.', status: 'ok', playback: 'completed' } }; } });
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `lost-${++seq}`, intent })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  runtime.observeTelemetry({ observedAt: epoch + 100000, lat: 48.2, lon: 8.3, hdg: 0, onGround: false, altFt: 3000, gsKts: 90, aglFt: 2000, gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 5 });
+  for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.paxFreeQuestion; i++) await new Promise(resolve => setImmediate(resolve));
+  const stale = manager.getActiveRun().revision - 1;
+  const send = (intent, payload) => { const run = manager.getActiveRun();
+    return runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: stale, commandId: `lost-${++seq}`, intent, payload }); };
+  assert.equal((await send('pax_free_question', { text: 'Wie geht es dir?' })).ok, true, 'stale revision does not drop a question');
+  assert.equal((await send('pax_wellbeing', {})).error, 'mission_revision_conflict', 'other intents keep the revision check');
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await send('pax_not_understood', { reason: 'conflict' })).ok, true);
+  assert.equal((await send('pax_not_understood', { reason: 'stt' })).error, 'pax_not_understood_recent');
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+  const sorry = manager.getExecutionSnapshot().state.effects.find(effect => effect.payload?.storedPhrase);
+  assert.equal(sorry.payload.storedPhrase, 'not_understood');
+  assert.equal(sorry.payload.prompt, null);
+  assert.ok(logs.some(line => /^PAX_NOT_UNDERSTOOD reason=conflict set=not_understood$/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
+  runtime.detachSimulator();
+});

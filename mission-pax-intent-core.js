@@ -397,6 +397,14 @@ function situation(context = {}, facts = {}, state = 'enroute', options = {}) {
 
 // E6: harte Grenze (Drohung, Sexuelles, Hass, Selbstgefaehrdung) - kein KI-Abruf, fester Satz.
 const GUARDED_QUESTION = '[unfreundliche Bemerkung]';
+// Frage ging verloren (Erkennung zu spaet/fehlgeschlagen, Missionsstand gewechselt) oder kam, waehrend der Pax sprach.
+const NOT_UNDERSTOOD = 'pax_not_understood';
+function renderNotUnderstood(context = {}, state = 'enroute', set = 'not_understood') {
+  if (!freeQuestionAvailable(context, state)) return null;
+  const phrases = PAX_FIXED_PHRASES[set] || PAX_FIXED_PHRASES.not_understood;
+  return { kind: 'pax_query', action: FREE_QUESTION, prompt: null, label: 'Antwort', question: '[Frage nicht angekommen]', delayMs: 0,
+    fallbackText: phrases.de[0], storedPhrase: PAX_FIXED_PHRASES[set] ? set : 'not_understood' };
+}
 function renderGuardedDeflection(context = {}, state = 'enroute') {
   if (!freeQuestionAvailable(context, state)) return null;
   return { kind: 'pax_query', action: FREE_QUESTION, prompt: null, label: 'Frage', question: GUARDED_QUESTION, delayMs: 0,
@@ -432,6 +440,19 @@ const LOOKUP_ACTIONS = Object.freeze(['look_outside', ...Object.keys(PAX_LOOKUPS
 const PAX_LOOKUP_FILLERS = Object.freeze({
   de: Object.freeze(['Moment, ich schau kurz nach.', 'Sekunde, ich guck mal.', 'Warte, ich schau mal.']),
   en: Object.freeze(['One moment, let me check.', 'Hang on, let me have a look.', 'Just a second, I\'ll check.'])
+});
+// Feste Saetze, wenn eine Intercom-Frage verloren ging (Feldtest 11.12.2026): je Stimme auf dem PC gespeichert wie
+// der Fuellsatz, damit sie auch unter Last sofort kommen. not_understood: Frage kam nicht an; say_again: Frage kam,
+// waehrend der Pax noch sprach.
+const PAX_FIXED_PHRASES = Object.freeze({
+  not_understood: Object.freeze({
+    de: Object.freeze(['Entschuldige, das hab ich gerade nicht mitbekommen.', 'Sorry, das hab ich nicht verstanden. Sagst du es nochmal?']),
+    en: Object.freeze(['Sorry, I didn\'t catch that.', 'Sorry, I missed that. Say again?'])
+  }),
+  say_again: Object.freeze({
+    de: Object.freeze(['Was hattest du gerade gesagt?', 'Entschuldige, ich hab geredet. Was wolltest du sagen?']),
+    en: Object.freeze(['What were you saying?', 'Sorry, I was talking. What did you say?'])
+  })
 });
 function lookupFiller(language, random = Math.random) {
   const list = PAX_LOOKUP_FILLERS[language === 'en' ? 'en' : 'de'];
@@ -596,6 +617,9 @@ module.exports = {
   LOOKUP_ACTIONS,
   isLookupAction,
   isSilentAction,
+  PAX_FIXED_PHRASES,
+  NOT_UNDERSTOOD,
+  renderNotUnderstood,
   cargoWithoutWeight,
   PAX_LOOKUP_FILLERS,
   lookupFiller,

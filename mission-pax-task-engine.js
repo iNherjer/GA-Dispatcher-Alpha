@@ -6,7 +6,8 @@
 //   { t (s Laufzeit ohne Pause), clockS (Sim-Ortszeit s des Tages|null), altFt, gsKt, vsFpm, onGround, landed,
 //     waypoints: [Name], waypointsNm: [NM bis dorthin|null wenn vorbei], nextIndex, destination, destNm|null,
 //     routeFraction|null, airspacesAhead: [{ id, kind, name, seconds, lower, upper, frequencies }],
-//     weather: { rain, snow, cloud, poor_visibility, strong_wind }, fuel: { lbs, gal, enduranceMin } }
+//     weather: { rain, snow, cloud, poor_visibility, strong_wind },
+//     fuel: { lbs, gal, lbsPerGal, enduranceMin, capGal, leftGal, rightGal, leftCapGal, rightCapGal } }
 
 const DEFAULT_TOLERANCE = Object.freeze({ altitude: 200, speed: 10, vertical_speed: 500 });
 const HYSTERESIS = Object.freeze({ altitude: 60, speed: 3, vertical_speed: 150 });
@@ -78,15 +79,27 @@ function clockToSeconds(clock, state) {
   return wait > 12 * 3600 ? null : wait; // weiter als 12 h: eher missverstanden
 }
 
-// Kraftstoff: Grenze in Pfund (Menge) oder Minuten (Restflugzeit).
+// Kraftstoff: Grenze in Pfund (Menge), Minuten (Restflugzeit) oder Prozent der Tankgroesse.
 function fuelLimit(measure, target, unit, state) {
   if (measure === 'endurance') return { measure, limit: target, unit: 'min' };
+  if (measure === 'percent') return { measure, limit: target, unit: '%' };
   const perGal = num(state.fuel?.lbsPerGal) || AVGAS_LBS_PER_GAL;
   const lbs = unit === 'kg' ? target * LBS_PER_KG : unit === 'gal' ? target * perGal : unit === 'l' ? target / L_PER_GAL * perGal : target;
   return { measure, limit: lbs, unit: unit || 'lbs', target };
 }
+// Menge (gal) und Groesse (gal) eines Tanks; total = alle zusammen.
+function fuelTank(tank, state) {
+  const f = state.fuel || {};
+  const perGal = num(f.lbsPerGal) || AVGAS_LBS_PER_GAL;
+  if (tank === 'left') return { gal: num(f.leftGal), cap: num(f.leftCapGal) };
+  if (tank === 'right') return { gal: num(f.rightGal), cap: num(f.rightCapGal) };
+  return { gal: num(f.gal) ?? (num(f.lbs) != null ? f.lbs / perGal : null), cap: num(f.capGal) };
+}
 function fuelNow(task, state) {
   if (task.fuelMeasure === 'endurance') return num(state.fuel?.enduranceMin);
+  const tank = fuelTank(task.fuelTank, state);
+  if (task.fuelMeasure === 'percent') return tank.gal != null && tank.cap > 0 ? tank.gal / tank.cap * 100 : null;
+  if (task.fuelTank === 'left' || task.fuelTank === 'right') return tank.gal != null ? tank.gal * (num(state.fuel?.lbsPerGal) || AVGAS_LBS_PER_GAL) : null;
   return num(state.fuel?.lbs);
 }
 
@@ -149,13 +162,16 @@ function buildTask(plan, request, state, previous = null) {
       // Restflugzeit kommt vom Planer oft als minutes statt target (Trockenlauf 11.12.2026).
       const given = [src.fuelTarget, src.target].map(num).find(value => value != null);
       const minutesOnly = given == null && num(src.minutes) != null;
-      const measure = src.fuelMeasure === 'endurance' || src.fuelUnit === 'min' || minutesOnly ? 'endurance' : 'quantity';
+      const measure = src.fuelMeasure === 'percent' ? 'percent'
+        : src.fuelMeasure === 'endurance' || src.fuelUnit === 'min' || minutesOnly ? 'endurance' : 'quantity';
       const target = minutesOnly ? num(src.minutes) : given ?? null;
-      if (target == null || target <= 0) return { error: 'fuel_threshold_missing' };
+      if (target == null || target <= 0 || (measure === 'percent' && target >= 100)) return { error: 'fuel_threshold_missing' };
       const limit = fuelLimit(measure, target, measure === 'endurance' ? 'min' : (src.fuelUnit === 'min' ? 'lbs' : src.fuelUnit), state);
       task.fuelMeasure = measure; task.fuelLimit = limit.limit; task.fuelTarget = target; task.fuelUnit = limit.unit;
+      task.fuelTank = measure !== 'endurance' && (src.fuelTank === 'left' || src.fuelTank === 'right') ? src.fuelTank : 'total';
       const now = fuelNow(task, state);
-      if (measure === 'quantity' && now == null) return { error: 'fuel_unavailable' };
+      // Einzeltank oder Tankgroesse unbekannt (Flugzeug meldet sie nicht): ehrlich nachfragen statt raten.
+      if (measure !== 'endurance' && now == null) return { error: task.fuelTank !== 'total' ? 'fuel_tank_unavailable' : measure === 'percent' ? 'fuel_capacity_unavailable' : 'fuel_unavailable' };
       if (now != null && now <= limit.limit) return { error: 'fuel_already_below' };
       task.armed = now != null; break;
     }
@@ -194,7 +210,7 @@ function buildTask(plan, request, state, previous = null) {
 
 // Nur die Felder des Plans, die fuer eine spaetere Aenderung gebraucht werden (ohne spoken).
 function sanitizePlan(src) {
-  const keep = ['trigger', 'minutes', 'clock', 'waypoint', 'airspaceKinds', 'value', 'condition', 'target', 'tolerance', 'fuelMeasure', 'fuelUnit', 'fuelTarget',
+  const keep = ['trigger', 'minutes', 'clock', 'waypoint', 'airspaceKinds', 'value', 'condition', 'target', 'tolerance', 'fuelMeasure', 'fuelUnit', 'fuelTarget', 'fuelTank',
     'weather', 'fraction', 'leadMinutes', 'leadNm', 'repeat', 'repeatWords', 'steps', 'task'];
   return JSON.parse(JSON.stringify(Object.fromEntries(keep.filter(key => src[key] != null).map(key => [key, src[key]]))));
 }
@@ -217,7 +233,12 @@ function describe(task, state = {}, options = {}) {
         : task.condition === 'reach' ? `${l} erreicht ${task.target} ${u}` : `${l} ${task.condition === 'below' ? 'unter' : 'ueber'} ${task.target} ${u}`;
       break;
     }
-    case 'fuel': when = task.fuelMeasure === 'endurance' ? `Sprit reicht nur noch ${task.fuelTarget} Min` : `Sprit unter ${task.fuelTarget} ${task.fuelUnit}`; break;
+    case 'fuel': {
+      const tank = task.fuelTank === 'left' ? ' im linken Tank' : task.fuelTank === 'right' ? ' im rechten Tank' : '';
+      when = task.fuelMeasure === 'endurance' ? `Sprit reicht nur noch ${task.fuelTarget} Min`
+        : task.fuelMeasure === 'percent' ? `Sprit${tank} unter ${task.fuelTarget} % der Tankgroesse` : `Sprit${tank} unter ${task.fuelTarget} ${task.fuelUnit}`;
+      break;
+    }
     case 'weather': when = `wenn ${WEATHER_LABEL[task.weather]} aufkommt`; break;
     case 'route_fraction': when = `nach ${Math.round(task.fraction * 100)} % der Strecke`; break;
     case 'landing': when = 'nach der Landung'; break;
@@ -350,7 +371,11 @@ function createEngine(options = {}) {
           if (now > task.fuelLimit) { task.armed = true; task.badSinceS = null; break; }
           if (!task.armed) break;
           if (task.badSinceS == null) task.badSinceS = t;
-          if (t - task.badSinceS >= DEBOUNCE_S * 2) info = { fuel: { lbs: num(state.fuel?.lbs), gal: num(state.fuel?.gal), enduranceMin: num(state.fuel?.enduranceMin) } };
+          if (t - task.badSinceS >= DEBOUNCE_S * 2) {
+            const tank = fuelTank(task.fuelTank, state);
+            info = { fuel: { lbs: num(state.fuel?.lbs), gal: num(state.fuel?.gal), enduranceMin: num(state.fuel?.enduranceMin),
+              tank: task.fuelTank || 'total', tankGal: tank.gal, tankPercent: tank.gal != null && tank.cap > 0 ? tank.gal / tank.cap * 100 : null } };
+          }
           break;
         }
         case 'weather': {
@@ -418,6 +443,8 @@ const ASK_BACK = Object.freeze({
     fuel_threshold_missing: 'Ab wie viel Sprit soll ich dir Bescheid sagen?',
     fuel_unavailable: 'Die Tankanzeige kann ich von hier nicht ablesen.',
     fuel_already_below: 'So wenig haben wir doch jetzt schon. Meinst du einen anderen Wert?',
+    fuel_tank_unavailable: 'Die einzelnen Tanks kann ich hier nicht ablesen, nur die Gesamtmenge. Ab wie viel soll ich mich melden?',
+    fuel_capacity_unavailable: 'Wie gross die Tanks sind, sehe ich hier nicht. Sag mir lieber eine Menge, ab der ich mich melden soll.',
     weather_invalid: 'Auf welches Wetter soll ich achten?',
     fraction_invalid: 'Ab welchem Teil der Strecke genau?',
     fraction_passed: 'Das Stueck haben wir schon hinter uns.',
@@ -443,6 +470,8 @@ const ASK_BACK = Object.freeze({
     fuel_threshold_missing: 'How low should the fuel get before I tell you?',
     fuel_unavailable: 'I cannot read the fuel gauge from here.',
     fuel_already_below: 'We are already below that. Do you mean a different value?',
+    fuel_tank_unavailable: 'I can only read the total, not the single tanks. At what amount should I tell you?',
+    fuel_capacity_unavailable: 'I cannot see how big the tanks are. Give me an amount instead and I will tell you.',
     weather_invalid: 'What kind of weather should I look out for?',
     fraction_invalid: 'After which part of the trip exactly?',
     fraction_passed: 'We are already past that part.',

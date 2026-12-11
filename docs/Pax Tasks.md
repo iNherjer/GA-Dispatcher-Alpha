@@ -50,7 +50,11 @@ Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
   - `landing`: am Boden nach dem Flug und unter 30 kt, also nach dem Ausrollen und vor dem Abschied an der Parkposition
   - `fuel`: Menge in gal/l/lbs/kg oder Restflugzeit in min. Ohne Zahl fragt der Pax nach. Die Restflugzeit
     kommt aus `createFuelRate` (Fenster 600 s, mindestens 300 s; Nachtanken setzt zurück). Treibstoff dürfen
-    alle Pax sehen (User 10.12.2026).
+    alle Pax sehen (User 10.12.2026). Seit v706 auch Prozent der Tankgröße (`fuelMeasure: percent`, „halb voll“ = 50)
+    und ein einzelner Tank (`fuelTank: left|right`, sonst `total`). Dafür liest der Tracker die optionalen
+    SimVars FUEL TOTAL/LEFT/RIGHT CAPACITY und FUEL LEFT/RIGHT QUANTITY (PA-24: Flügel- plus Spitzentank je Seite).
+    Meldet das Flugzeug keine Einzeltanks oder Tankgrößen, fragt der Pax ehrlich nach einer Menge
+    (`fuel_tank_unavailable`, `fuel_capacity_unavailable`). Endurance gilt immer für alle Tanks.
   - `weather`: rain, snow, cloud, poor_visibility, strong_wind aus Sim-Variablen. Vereisung gibt es nicht,
     weil es keine Sim-Variable dafür gibt.
   - `route_fraction`
@@ -66,6 +70,24 @@ Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
 
 Fragt der Pilot nach dem Treibstoff, schaut der Pax per Blick `check_fuel` auf die Tankanzeige: Menge und, sobald im
 Flug gemessen, die Restflugzeit beim jetzigen Verbrauch (Feldtest 11.12.2026: ohne Blick suchte er im Manifest).
+
+Seit v706 nennt die Tankanzeige auch den Füllstand in Prozent und, wenn das Flugzeug sie meldet, den linken und rechten Tank.
+
+## Verlorene Fragen („nicht verstanden“, v706)
+
+Feldtest 11.12.2026: Unter Last ging eine Intercom-Frage manchmal verloren, und der Pax schwieg. Seit v706 gilt:
+
+- Freie Fragen (`pax_free_question`) prüfen die Missionsrevision nicht mehr. Mission und Lauf müssen weiter stimmen.
+  Die Antwort hängt nicht am Missionsstand. Der Desktop versucht es bei einem Revisionskonflikt trotzdem bis zu dreimal.
+- Ging die Frage trotzdem verloren, reicht `tracker-pax-speech.js` das Intent `pax_not_understood` ein. Gründe dafür sind
+  Revisionskonflikt, Erkennung fehlgeschlagen oder zu spät, oder ein Fehler. Der Pax sagt dann einen festen Satz
+  (`PAX_FIXED_PHRASES.not_understood`). Kam die Frage, während er noch sprach, sagt er `say_again`.
+- Der Satz kommt ohne KI-Text. Er wird je Stimme auf dem PC gespeichert (Füllsatz-Speicher) und zusammen mit dem
+  ersten Füllsatz vorbereitet. Log: `VOICE_PHRASE`, `PAX_NOT_UNDERSTOOD`, `PAX_SPEECH_NOT_UNDERSTOOD`.
+- In diesen Fällen bleibt der Pax still: bei Stille, Rauschen oder nichts erkannt, bei geschlossener Frage, ohne Pax und bei
+  schweigendem Pax (Abwehr). Der Adapter lässt höchstens alle 15 s eine solche Meldung zu.
+- Bekannte Grenze: Vor dem Missionsstart erreicht die Telemetrie die Aufgabenlogik nicht. Eine im Stand gesetzte
+  Zeit-Erinnerung meldet sich deshalb erst nach dem Start.
 
 ## Speicher und Datenschutz
 

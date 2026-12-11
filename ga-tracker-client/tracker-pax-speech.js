@@ -10,6 +10,10 @@ const MIN_WAV_BYTES = 44 + 16000 * 2 * 0.3; // 0,3 s bei 16 kHz mono
 const MAX_WAV_BYTES = 44 + 16000 * 2 * 15;  // 15 s
 // Knapp unter dem 25-s-Limit des Desktops (desktop/lib/tracker-process.js).
 const LATE_AFTER_MS = 23000;
+const SUBMIT_ATTEMPTS = 3;
+const SUBMIT_RETRY_MS = 300;
+// Verlorene Frage -> fester Satz des Pax (Grund fuer das Log und die Satzwahl).
+const LOST_REASONS = Object.freeze({ mission_revision_conflict: 'conflict', transcription_failed: 'stt', pax_speech_failed: 'error', pax_answering: 'answering' });
 const HINTS_WAIT_MS = 300;
 // Pax antwortet noch (Feldtest 10.12.2026: unter Last kam die Abspiel-Bestaetigung bis zu 24 s spaet):
 // die erkannte Frage so lange zurueckhalten, hoechstens bis kurz vor dem Desktop-Limit.
@@ -70,6 +74,18 @@ function createPaxSpeech(options = {}) {
   const wait = typeof options.wait === 'function' ? options.wait : ms => new Promise(resolve => setTimeout(resolve, ms));
   let busy = false, counter = 0;
 
+  // Frage ging verloren (Feldtest 11.12.2026: der Pax schwieg): der Pax sagt es mit einem festen, gespeicherten Satz.
+  // Nicht bei Stille, Rauschen, geschlossener Frage oder fehlendem Pax; der Missionsadapter drosselt und prueft das Tor.
+  function tellNotUnderstood(reason) {
+    const run = getActiveRun();
+    if (!submitIntent || !run?.missionId || !run?.runId) return;
+    counter += 1;
+    Promise.resolve(submitIntent({ commandId: `pax-speech-lost-${now()}-${counter}`, intent: 'pax_not_understood', payload: { reason },
+      missionId: run.missionId, runId: run.runId, expectedRevision: Number.isFinite(run.revision) ? run.revision : run.authorityRevision }))
+      .then(result => log(`PAX_SPEECH_NOT_UNDERSTOOD reason=${reason} ok=${result?.ok === true ? 1 : 0}${result?.ok ? '' : ` error=${result?.error || '-'}`}`))
+      .catch(() => {});
+  }
+
   // options.test: nur erkennen und zeigen, wohin die Frage ginge; nie einreichen (Mikrofon-Test).
   async function handle(audio, options = {}) {
     const test = options.test === true;
@@ -78,6 +94,7 @@ function createPaxSpeech(options = {}) {
     const mic = options.mic && Number.isFinite(options.mic.waitMs) ? options.mic : null;
     let stats = '';
     const done = (result) => {
+      if (!test && !result.ok && LOST_REASONS[result.error]) tellNotUnderstood(LOST_REASONS[result.error]);
       log(`PAX_SPEECH${test ? '_TEST' : ''} status=${result.ok ? 'ok' : result.error}${result.late ? ' late=1' : ''}${result.sttReason ? ` stt=${result.sttReason}` : ''}${result.freeClosed ? ' free=closed' : ''}${result.answeringWaitMs ? ` answeringWaitMs=${result.answeringWaitMs}` : ''} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}${stats}`);
       return result;
     };
@@ -158,9 +175,12 @@ function createPaxSpeech(options = {}) {
       let result = await submit(current);
       // Feldtest 10.12.2026: Ein Checkpoint hob die Revision genau waehrend der Erkennung an, die Frage ging
       // verloren. Die Frage gehoert dem Piloten, nicht dem Missionsstand: einmal mit frischer Revision nachreichen.
-      if (result?.error === 'mission_revision_conflict') {
+      // Feldtest 11.12.2026: unter Last reichte ein Versuch nicht; bis zu drei, jeweils mit frischer Revision.
+      for (let attempt = 1; attempt < SUBMIT_ATTEMPTS && result?.error === 'mission_revision_conflict'; attempt++) {
+        await wait(SUBMIT_RETRY_MS);
         const again = getActiveRun();
-        if (again?.missionId === current.missionId && again?.runId === current.runId) result = await submit(again, '-r');
+        if (again?.missionId !== current.missionId || again?.runId !== current.runId) break;
+        result = await submit(again, `-r${attempt}`);
       }
       if (!result?.ok) return done({ ok: false, error: result?.error || 'intent_rejected', transcript, intent: matched.intent, matchedBy: matched.matchedBy, answeringWaitMs });
       return done({ ok: true, transcript, intent: matched.intent, matchedBy: matched.matchedBy, answeringWaitMs });

@@ -205,8 +205,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v705';
-const TRACKER_VERSION_CODE = 705;
+const TRACKER_VERSION = 'v706';
+const TRACKER_VERSION_CODE = 706;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -255,6 +255,22 @@ const PA24_FUEL_TANK_LVARS = [
   { key: 'FuelLeftTipTank', name: 'L:FuelLeftTipTank' },
   { key: 'FuelRightTipTank', name: 'L:FuelRightTipTank' }
 ];
+
+// Pax-Aufgaben (docs/Pax Tasks.md): Tankgroesse und linker/rechter Tank in Gallonen. Comanche: Fluegel- plus
+// Spitzentank je Seite aus den Accu-Sim-LVars; Groessen aus den Standard-SimVars. Fehlt ein Wert, bleibt er null.
+function resolveFuelTanks(raw = {}, isPa24 = false) {
+  const gal = value => (Number.isFinite(Number(value)) && Number(value) >= 0 ? Math.round(Number(value) * 10) / 10 : null);
+  const sum = (...values) => (values.every(value => gal(value) == null) ? null : gal(values.reduce((total, value) => total + (gal(value) || 0), 0)));
+  const capacity = gal(raw.fuelCapacityGal);
+  return {
+    fuelCapacityGal: capacity > 0 ? capacity : null,
+    fuelLeftGal: isPa24 ? sum(raw.FuelLeftWingTank, raw.FuelLeftTipTank) : gal(raw.fuelLeftGal),
+    fuelRightGal: isPa24 ? sum(raw.FuelRightWingTank, raw.FuelRightTipTank) : gal(raw.fuelRightGal),
+    fuelLeftCapacityGal: gal(raw.fuelLeftCapacityGal) > 0 ? gal(raw.fuelLeftCapacityGal) : null,
+    fuelRightCapacityGal: gal(raw.fuelRightCapacityGal) > 0 ? gal(raw.fuelRightCapacityGal) : null,
+    fuelDensityLbsPerGal: Number(raw.fuelWeightPerGallonLbs) > 0 ? Number(raw.fuelWeightPerGallonLbs) : null
+  };
+}
 
 function resolveFuelWeightData(standardFuelWeightLbs, fuelWeightPerGallonLbs, pa24Raw = {}, isPa24 = false) {
   if (!isPa24) {
@@ -5763,7 +5779,9 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     getExecutionAuthority: () => missionAuthorityManager.getActiveRun()?.executionAuthority || 'web',
     getMissionRun: () => missionAuthorityManager.getActiveRun(),
     validateIntentInExecutor: Boolean(missionProcess),
-    canRebaseIntentRevision: request => missionAuthorityManager.canRebaseIntentRevision(request),
+    // Freie Frage und „nicht verstanden“ haengen nicht am Missionsstand (Mission/Lauf prueft der Aufrufer).
+    canRebaseIntentRevision: request => ['pax_free_question', 'pax_not_understood'].includes(request.intent)
+      || missionAuthorityManager.canRebaseIntentRevision(request),
     executeIntent: async request => {
       const run = missionAuthorityManager.getActiveRun();
       const legacyCloudAbort = TRACKER_APT_EXECUTION_ENABLED && run && run.executionAuthority !== 'tracker'
@@ -7698,6 +7716,12 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       addOptionalVar('AIRCRAFT WIND Y', 'knots', 'windYKts');
       // Piste oder Rollweg fuer den Pax-Lagezettel (User 04.12.2026); ebenfalls am Ende.
       addOptionalVar('ON ANY RUNWAY', 'Bool', 'onAnyRunway');
+      // Pax-Aufgaben (v706): Tankgroesse und linker/rechter Tank; am Ende, damit kein frueheres Feld rutscht.
+      addOptionalVar('FUEL TOTAL CAPACITY', 'gallons', 'fuelCapacityGal');
+      addOptionalVar('FUEL LEFT QUANTITY', 'gallons', 'fuelLeftGal');
+      addOptionalVar('FUEL RIGHT QUANTITY', 'gallons', 'fuelRightGal');
+      addOptionalVar('FUEL LEFT CAPACITY', 'gallons', 'fuelLeftCapacityGal');
+      addOptionalVar('FUEL RIGHT CAPACITY', 'gallons', 'fuelRightCapacityGal');
 
       handle.requestDataOnSimObject(
         REQ_ID,
@@ -7955,6 +7979,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     fuelWeightLbs: fuelData.fuelWeightLbs,
                     fuelTotalGallons: fuelData.fuelTotalGallons,
                     fuelWeightPerGallonLbs: fuelData.fuelWeightPerGallonLbs,
+                    ...resolveFuelTanks(raw, missionSmokeController.getPayloadAdapter() === 'pa24_accusim'),
                     simPaused,
                     simPausedA: Number.isFinite(Number(simPausedA)) ? Number(simPausedA) : null,
                     simPausedB: Number.isFinite(Number(simPausedB)) ? Number(simPausedB) : null,

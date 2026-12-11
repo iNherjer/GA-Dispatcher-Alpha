@@ -1767,6 +1767,15 @@ dürfen neuere Bestätigungen nicht überschreiben. Das Zusatzfeld betrifft den
 Loopback-Transport und vergrößert keine regelmäßigen Worker-Telemetriepakete.
 
 
+### 2026-12-11 – v706: Freie Pax-Fragen ohne Revisionspruefung
+
+`pax_free_question` und `pax_not_understood` pruefen `expectedRevision` nicht mehr, weder am Executor
+(Adapter `validateSnapshot`) noch am Eingang (`canRebaseIntentRevision` in tracker.js). Mission und Lauf muessen
+weiter stimmen. Beide Intents aendern keinen Missionsfortschritt, sie fordern nur eine Pax-Stimme an.
+Fachliche Tore wie `freeQuestionAvailable`, Abwehr und Drossel pruefen weiter den frischen Stand.
+Hintergrund: Im Feldtest am 11.12.2026 gingen unter Last Fragen mit `mission_revision_conflict` verloren
+(docs/Pax Tasks.md).
+
 ### 2026-09-17 – v427: Revisionspruefung am Executor und weniger Publikationsarbeit
 
 Bei aktivem Missionsprozess reicht Cockpit-Control die originale Client-Revision

@@ -125,6 +125,8 @@ function normalizeVoiceRequest(value = {}) {
     paxActions,
     // Geplante Aufgaben: Ja/Nein-Abruf parallel zur Intercom-Antwort (nur mit erlaubter Aktion task).
     taskProbe: paxActions.includes('task') && typeof value.taskProbe === 'string' ? value.taskProbe.slice(0, 4000) : '',
+    // Fester gespeicherter Satz statt KI-Text (paxIntentCore.PAX_FIXED_PHRASES), z. B. „nicht verstanden“.
+    storedPhrase: typeof value.storedPhrase === 'string' && Object.hasOwn(paxIntentCore.PAX_FIXED_PHRASES, value.storedPhrase) ? value.storedPhrase : '',
     deferPlayback: value.deferPlayback === true,
     synthesizeAudio: kind !== 'cargo' && value.synthesizeAudio !== false,
     taskDomain,
@@ -1128,10 +1130,12 @@ function createTrackerVoiceService(options = {}) {
   // Laenger wartet niemand auf einen neuen Fuellsatz; er wird dann fuers naechste Mal fertig erzeugt.
   const fillerFirstWaitMs = Number(options.fillerFirstWaitMs) > 0 ? Number(options.fillerFirstWaitMs) : 4000;
   const fillerRandom = typeof options.random === 'function' ? options.random : Math.random;
-  function fillerTools(request) {
+  function fillerTools(request, set = '') {
     const language = request.language === 'en' ? 'en' : 'de';
-    const phrases = paxIntentCore.PAX_LOOKUP_FILLERS[language];
-    const text = paxIntentCore.lookupFiller(language, fillerRandom);
+    const fixed = set && paxIntentCore.PAX_FIXED_PHRASES[set] ? paxIntentCore.PAX_FIXED_PHRASES[set][language] : null;
+    const phrases = fixed || paxIntentCore.PAX_LOOKUP_FILLERS[language];
+    const text = fixed ? fixed[Math.min(fixed.length - 1, Math.floor(Math.max(0, Number(fillerRandom()) || 0) * fixed.length))]
+      : paxIntentCore.lookupFiller(language, fillerRandom);
     const firstModel = provider === 'openai' ? '' : (request.ttsModels.length ? request.ttsModels[0] : boardingVoiceCore.GEMINI_TTS_MODELS[0]);
     const voice = provider === 'openai' ? String(request.voiceName || request.speaker?.voice || '')
       : String(boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName, { model: firstModel, language })[0] || '');
@@ -1185,9 +1189,13 @@ function createTrackerVoiceService(options = {}) {
     const { language, phrases, text, voice, readStored, synthesize } = tools;
     const id = `${voice}|${language}`;
     if (fillerKnown.has(id) || fillerPreparing.has(id)) return;
-    if (phrases.some(phrase => readStored(phrase))) { fillerKnown.add(id); return; }
+    // Mit dem Fuellsatz auch den „nicht verstanden“-Satz dieser Stimme anlegen (er soll sofort kommen).
+    const sorry = fillerTools(request, 'not_understood');
+    const sorryJob = sorry.phrases.some(phrase => sorry.readStored(phrase)) ? null : () => sorry.synthesize(sorry.text).catch(error => log(`VOICE_FILLER_ERROR prepare=1 set=not_understood code=${error?.code || error?.message || error}`));
+    if (phrases.some(phrase => readStored(phrase))) { fillerKnown.add(id); if (sorryJob) sorryJob(); return; }
     const startedAt = now();
     const job = synthesize(text)
+      .then(result => { if (sorryJob) sorryJob(); return result; })
       .then(result => { fillerKnown.add(id); log(`VOICE_FILLER_PREPARED voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} bytes=${result.audio.length}`); })
       .catch(error => log(`VOICE_FILLER_ERROR prepare=1 code=${error?.code || error?.message || error}`))
       .finally(() => fillerPreparing.delete(id));
@@ -1222,8 +1230,31 @@ function createTrackerVoiceService(options = {}) {
     return result;
   }
 
+  // Fester Satz (nicht verstanden): gespeichert sofort, sonst einmal erzeugen und fuers naechste Mal ablegen.
+  async function storedPhraseAudio(request) {
+    const { language, phrases, text, voice, startedAt, readStored, synthesize } = fillerTools(request, request.storedPhrase);
+    const stored = readStored(text) || phrases.map(readStored).find(Boolean);
+    log(`VOICE_PHRASE set=${request.storedPhrase} hit=${stored ? 1 : 0} voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt}`);
+    return stored || synthesize(text);
+  }
+
   async function produce(record, request) {
     try {
+      let phrase = null;
+      if (request.storedPhrase && request.synthesizeAudio !== false && canGenerateVoice()) {
+        try { phrase = await storedPhraseAudio(request); } catch (error) { log(`VOICE_PHRASE_ERROR effectId=${record.effectId} code=${error?.code || error?.message || error}`); }
+      }
+      // Ohne Audio (Fehler, Stimmen aus): normaler Weg mit dem Rueckfall-Text.
+      if (phrase) {
+        if (record.cancelled === true) return publicRecord(record);
+        record.text = phrase.text; record.audio = phrase.audio; record.contentType = phrase.contentType;
+        record.model = phrase.model; record.voiceName = phrase.voiceName;
+        totalAudioBytes += phrase.audio.length;
+        record.status = 'ready';
+        record.updatedAt = now();
+        persist();
+        return publicRecord(record);
+      }
       if (request.taskProbe) request.onTaskProbe = probe => log(`PAX_TASK detect effectId=${record.effectId} task=${probe?.task === true ? 1 : probe?.task === false ? 0 : '-'} status=${probe?.status || '-'} ms=${probe?.ms ?? '-'}`);
       const resolvedText = request.kind === 'poi' && record.textReady
         ? { text: record.text, textModel: record.textModel }

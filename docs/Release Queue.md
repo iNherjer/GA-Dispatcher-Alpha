@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- Bereit, Build wartet auf User-OK: Tracker v706 Alpha (11.12.2026), Web v2678. Inhalt: Feldtest-Nachzug Pax-Aufgaben, Tanks und „nicht verstanden“, siehe `docs/Tracker-v706-Release.md`.
 - Ausgeliefert: Tracker v705 Alpha (11.12.2026), Web v2676 – Pax-Aufgaben, siehe `docs/Tracker-v705-Release.md` (direkt, ohne Warteschlangen-Eintrag).
 - Ausgeliefert: Tracker v704 Alpha (10.12.2026), Web v2674 – siehe `docs/Tracker-v704-Release.md` (direkt, ohne Warteschlangen-Eintrag).
 - Ausgeliefert: Tracker v703 Alpha (10.12.2026), Web v2673.

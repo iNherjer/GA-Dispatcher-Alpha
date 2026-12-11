@@ -65,7 +65,9 @@ function createPaxTasksRuntime(deps = {}) {
       airspacesAhead: [],
       weather: { rain: precip === 4 || precip === 12, snow: precip === 8 || precip === 12, cloud: fd.inCloud === true,
         poor_visibility: finite(fd.visKm) != null && fd.visKm < 5, strong_wind: (finite(fd.windKts) || 0) >= 20 || (finite(fd.windGustKts) || 0) >= 25 },
-      fuel: { lbs, gal: finite(fd.fuelTotalGallons), lbsPerGal: finite(fd.fuelWeightPerGallonLbs), enduranceMin: lbs != null ? entry.fuelRate.enduranceMin(lbs) : null }
+      fuel: { lbs, gal: finite(fd.fuelTotalGallons), lbsPerGal: finite(fd.fuelWeightPerGallonLbs) ?? finite(fd.fuelDensityLbsPerGal),
+        enduranceMin: lbs != null ? entry.fuelRate.enduranceMin(lbs) : null, capGal: finite(fd.fuelCapacityGal),
+        leftGal: finite(fd.fuelLeftGal), rightGal: finite(fd.fuelRightGal), leftCapGal: finite(fd.fuelLeftCapacityGal), rightCapGal: finite(fd.fuelRightCapacityGal) }
     };
   }
 
@@ -91,12 +93,15 @@ function createPaxTasksRuntime(deps = {}) {
     if (f.lbs == null || f.lbs <= 0) return '';
     // Standardflugzeuge liefern nur das Gewicht (resolveFuelWeightData): in Gallonen umrechnen wie die Aufgaben (AvGas 6 lbs/gal).
     const gal = f.gal != null ? f.gal : f.lbs / (f.lbsPerGal || 6);
-    const amount = `${Math.round(gal)} Gallonen (${Math.round(gal * 3.785)} Liter, ${Math.round(f.lbs)} Pfund)`;
+    const pct = (value, cap) => (value != null && cap > 0 ? `, etwa ${Math.round(value / cap * 100)} % voll` : '');
+    const amount = `${Math.round(gal)} Gallonen (${Math.round(gal * 3.785)} Liter, ${Math.round(f.lbs)} Pfund)${pct(gal, f.capGal)}`;
+    const sides = f.leftGal != null && f.rightGal != null
+      ? ` Linker Tank ${Math.round(f.leftGal)} Gallonen${pct(f.leftGal, f.leftCapGal)}, rechter Tank ${Math.round(f.rightGal)} Gallonen${pct(f.rightGal, f.rightCapGal)}.` : '';
     const endurance = f.enduranceMin != null
       ? `Beim jetzigen Verbrauch reicht das noch etwa ${Math.round(f.enduranceMin)} Minuten.`
       : 'Wie lange das reicht, laesst sich erst nach einigen Minuten im Flug am Verbrauch ablesen.';
     const dest = s.destNm != null ? ` Bis zum Ziel sind es noch ${Math.round(s.destNm)} NM.` : '';
-    return `Tankanzeige: ${amount} an Bord. ${endurance}${dest}`;
+    return `Tankanzeige: ${amount} an Bord.${sides} ${endurance}${dest}`;
   }
 
   // Fuer den Intercom-Prompt: Liste DEINE AUFGABEN (deutsche Kurzbeschreibung).

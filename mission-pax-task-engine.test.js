@@ -191,3 +191,23 @@ test('route triggers (destination, waypoint, route fraction) never fire on the g
   assert.equal(engine.tick(ground).length, 0);
   assert.equal(engine.tick({ ...ground, onGround: false, gsKt: 100, flown: true }).length, 2, 'airborne: both due');
 });
+
+test('fuel by tank and percent: "half full", "left tank half empty"; unknown tank sizes ask back honestly', () => {
+  const engine = createEngine();
+  const full = state({ fuel: { lbs: 360, gal: 60, capGal: 60, leftGal: 30, rightGal: 30, leftCapGal: 30, rightCapGal: 30 } });
+  let r = engine.apply(plan({ trigger: 'fuel', fuelMeasure: 'percent', fuelTarget: 50 }), 'x', full);
+  assert.equal(r.kind, 'created');
+  assert.match(engine.describe(r.task, full), /Sprit unter 50 % der Tankgroesse/);
+  r = engine.apply(plan({ trigger: 'fuel', fuelMeasure: 'percent', fuelTarget: 50, fuelTank: 'left' }), 'x', full);
+  assert.match(engine.describe(r.task, full), /Sprit im linken Tank unter 50 %/);
+  const s = { ...full, fuel: { ...full.fuel, lbs: 270, gal: 45, leftGal: 14, rightGal: 31 } };
+  let due = [];
+  for (let t = 0; t <= 30 && !due.length; t += 5) due = engine.tick({ ...s, t });
+  assert.equal(due.length, 1, 'left tank below half fires, total still 75 %');
+  assert.equal(due[0].task.fuelTank, 'left');
+  assert.equal(Math.round(due[0].info.fuel.tankPercent), 47);
+  const noCap = state({ fuel: { lbs: 360, gal: 60 } });
+  assert.equal(engine.apply(plan({ trigger: 'fuel', fuelMeasure: 'percent', fuelTarget: 50 }), 'x', noCap).error, 'fuel_capacity_unavailable');
+  assert.equal(engine.apply(plan({ trigger: 'fuel', fuelMeasure: 'quantity', fuelTarget: 10, fuelUnit: 'gal', fuelTank: 'right' }), 'x', noCap).error, 'fuel_tank_unavailable');
+  assert.match(askBackText('fuel_tank_unavailable'), /Gesamtmenge/);
+});

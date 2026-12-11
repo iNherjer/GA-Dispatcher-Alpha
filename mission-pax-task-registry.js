@@ -12,7 +12,7 @@ const TRIGGERS = Object.freeze([
   { id: 'destination', text: 'vor dem Ziel der Mission' },
   { id: 'airspace', text: 'vor dem Einflug in einen Luftraum: airspaceKinds', capability: 'airspace' },
   { id: 'flight_value', text: 'ein Flugwert: value = altitude (Hoehe ft) | speed (Fahrt kt) | vertical_speed (Steig-/Sinkrate ft/min); condition = reach (Wert erreichen: target) | below (unter target) | above (ueber target) | hold (vom jetzigen Wert um mehr als tolerance abweichen; ohne Zahl leer lassen)' },
-  { id: 'fuel', text: 'der Kraftstoff: fuelMeasure = quantity (Menge an Bord) | endurance (Restflugzeit in Minuten); fuelUnit = gal | l | lbs | kg | min; fuelTarget = die Zahl der Grenze, die der Pilot nennt; nennt er keine Zahl, fuelTarget leer lassen', capability: 'fuel' },
+  { id: 'fuel', text: 'der Kraftstoff: fuelMeasure = quantity (Menge an Bord) | endurance (Restflugzeit in Minuten) | percent (Fuellstand in Prozent der Tankgroesse: halb = 50, ein Viertel = 25); fuelUnit = gal | l | lbs | kg | min; fuelTarget = die Zahl der Grenze, die der Pilot nennt; nennt er keine Zahl, fuelTarget leer lassen; fuelTank = total (alle Tanks zusammen, wenn er keinen bestimmten meint) | left | right', capability: 'fuel' },
   { id: 'weather', text: 'eine Wetteraenderung draussen: weather = rain | snow | cloud (ihr fliegt in Wolken) | poor_visibility | strong_wind', capability: 'weather' },
   { id: 'route_fraction', text: 'nach einem Anteil der Strecke: fraction 0..1 (Halbzeit = 0.5)', capability: 'route' },
   { id: 'landing', text: 'nach der Landung (wenn ihr steht)' }
@@ -34,7 +34,8 @@ const AIRSPACE_KINDS = Object.freeze(['alle', 'ctr', 'c', 'd', 'tmz', 'rmz', 'sp
 const WEATHER = Object.freeze(['rain', 'snow', 'cloud', 'poor_visibility', 'strong_wind']);
 const VALUES = Object.freeze(['altitude', 'speed', 'vertical_speed']);
 const CONDITIONS = Object.freeze(['reach', 'below', 'above', 'hold']);
-const FUEL_MEASURES = Object.freeze(['quantity', 'endurance']);
+const FUEL_MEASURES = Object.freeze(['quantity', 'endurance', 'percent']);
+const FUEL_TANKS = Object.freeze(['total', 'left', 'right']);
 const FUEL_UNITS = Object.freeze(['gal', 'l', 'lbs', 'kg', 'min']);
 const REASONS = Object.freeze(['ok', 'cockpit_control', 'not_allowed', 'not_possible', 'unclear']);
 
@@ -61,6 +62,7 @@ function schema(capabilities = {}) {
     fuelMeasure: { type: 'string', enum: FUEL_MEASURES.slice(), nullable: true },
     fuelUnit: { type: 'string', enum: FUEL_UNITS.slice(), nullable: true },
     fuelTarget: { type: 'number', nullable: true },
+    fuelTank: { type: 'string', enum: FUEL_TANKS.slice(), nullable: true },
     weather: { type: 'string', enum: WEATHER.slice(), nullable: true },
     fraction: { type: 'number', nullable: true },
     leadMinutes: { type: 'number', nullable: true },
@@ -76,7 +78,7 @@ function schema(capabilities = {}) {
     task: { type: 'string' },
     spoken: { type: 'string' }
   };
-  if (!capabilities.fuel) { delete props.fuelMeasure; delete props.fuelUnit; delete props.fuelTarget; }
+  if (!capabilities.fuel) { delete props.fuelMeasure; delete props.fuelUnit; delete props.fuelTarget; delete props.fuelTank; }
   if (!capabilities.airspace) delete props.airspaceKinds;
   if (!capabilities.weather) delete props.weather;
   if (!capabilities.route) delete props.fraction;
@@ -94,5 +96,5 @@ function catalogText(capabilities = {}) {
     + `WERKZEUGE (steps, in der Reihenfolge, in der du sie ausfuehrst):\n${tools}`;
 }
 
-module.exports = { TRIGGERS, TOOLS, LEAD_TRIGGERS, OPS, AIRSPACE_KINDS, WEATHER, VALUES, CONDITIONS, FUEL_MEASURES, FUEL_UNITS, REASONS,
+module.exports = { TRIGGERS, TOOLS, LEAD_TRIGGERS, OPS, AIRSPACE_KINDS, WEATHER, VALUES, CONDITIONS, FUEL_MEASURES, FUEL_UNITS, FUEL_TANKS, REASONS,
   triggerIds, toolIds, schema, catalogText };
