@@ -127,3 +127,17 @@ Solche Ausreißer korrigiert der Pilot per Intercom. Wir schärfen dafür keine 
   - Pax-Aufgaben-Fälle in `tracker-voice-service.test.js`, `tracker-pax-lookups.test.js` und
     `tracker-mission-execution-runtime.test.js`
 - Trockenläufe und Live-Proben liegen lokal unter `analysis/pax-task-lab-2026-12-10/` (nicht committet).
+
+## Feldtest 11.12.2026 abends (v706)
+
+- **Frequenz-Bitte an alte Aufgabe gehängt:** Der Planer machte aus „Frequenz von Winzeln ins Standby“ eine Änderung
+  (`op=change`) der offenen 3000-ft-Erinnerung.
+  - Regel jetzt: `op=change` nur, wenn der Pilot ausdrücklich eine seiner Aufgaben anders haben will; ein ähnliches
+    Thema allein ist eine neue Aufgabe.
+  - Auslöser und Zeitpunkt kommen nur aus seinen jetzigen Worten; ohne Zeitpunkt gilt `trigger=now`.
+  - Frequenz-Bitten gehen immer in den STANDBY-Slot. Vorher wurde „Stell COM2 auf …“ einmal als Cockpit-Bedienung
+    abgelehnt.
+  - Probe: 9/9 Frequenz-Bitten sofort und neu. Echte Änderungen 6/6 und Streichen 3/3 weiter richtig.
+- **Antwort nach dem Füllsatz fehlte (Rucksack):** Der TTS-Abruf hing still über 75 s. Intercom-Antworten haben jetzt
+  15 s je Versuch. Danach kommt ein zweiter Versuch mit demselben Modell, damit die Bibliotheksstimme bleibt; erst dann
+  kommen andere Modelle. Log `VOICE_TTS_ATTEMPT … status=timeout intercom=1`.

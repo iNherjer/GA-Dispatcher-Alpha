@@ -28,6 +28,9 @@ const DEFAULT_MAX_PROVIDER_CONCURRENCY = 2;
 // Jeder TTS-Versuch hat darum ein Zeitlimit, und kein Auftrag haelt einen Platz laenger als
 // DEFAULT_JOB_SLOT_MAX_MS (Sicherheitsnetz auch fuer OpenAI, Uebersetzung und statische Clips).
 const TTS_ATTEMPT_MS = 40000;
+// Intercom-Antworten (Feldtest 11.12.2026, v706): ein TTS-Abruf hing still >75 s, die Antwort fiel weg. Normal sind
+// 3-14 s. Darum kurzer Versuch und zuerst ein zweiter Versuch mit demselben Modell (Bibliotheksstimme bleibt).
+const PAX_TTS_ATTEMPT_MS = 15000;
 const DEFAULT_JOB_SLOT_MAX_MS = 150000;
 const DEFAULT_MAX_NEW_JOBS_PER_MINUTE = 60;
 const STATIC_SURVEY_CLIP_KEYS = new Set(['scan_survey_area_entered', 'orbit_survey_area_entered',
@@ -685,8 +688,11 @@ async function synthesizeGeminiModel({ apiKey, request, fetchRemote, model, sign
   throw voiceError('voice_provider_error', 502, `Gemini TTS ${model} antwortete ohne Audio${lastStatus ? ` (HTTP ${lastStatus})` : ''}.`);
 }
 
-async function synthesizeGemini({ apiKey, request, fetchRemote, attemptMs = TTS_ATTEMPT_MS }) {
-  const models = request.ttsModels.length ? request.ttsModels : boardingVoiceCore.GEMINI_TTS_MODELS;
+async function synthesizeGemini({ apiKey, request, fetchRemote, attemptMs = TTS_ATTEMPT_MS, log = () => {} }) {
+  const baseModels = request.ttsModels.length ? request.ttsModels : boardingVoiceCore.GEMINI_TTS_MODELS;
+  const intercom = request.paxMenuRequest === true;
+  const models = intercom ? [baseModels[0], ...baseModels] : baseModels;
+  if (intercom) attemptMs = Math.min(attemptMs, PAX_TTS_ATTEMPT_MS);
   // Kein Wettlauf, wenn die Person eine Bibliotheksstimme hat: das schnellere Ersatzmodell spraeche sonst
   // mit einer anderen Stimme.
   const libraryFirst = models[0] === boardingVoiceCore.LIBRARY_TTS_MODEL
@@ -697,6 +703,7 @@ async function synthesizeGemini({ apiKey, request, fetchRemote, attemptMs = TTS_
       try {
         const result = await timedAttempt(attemptMs, signal => synthesizeGeminiModel({ apiKey, request, fetchRemote, model, signal }));
         if (result?.timedOut) {
+          log(`VOICE_TTS_ATTEMPT model=${model} status=timeout ms=${attemptMs}${intercom ? ' intercom=1' : ''}`);
           lastError = voiceError('voice_provider_timeout', 504, `Gemini TTS ${model} antwortete nicht rechtzeitig.`);
           continue;
         }
@@ -1355,7 +1362,7 @@ function createTrackerVoiceService(options = {}) {
       }
       const result = provider === 'openai'
         ? await synthesizeOpenAi({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs })
-        : await synthesizeGemini({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs });
+        : await synthesizeGemini({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs, log });
       if (record.cancelled === true) return publicRecord(record);
       record.audio = result.audio;
       record.contentType = result.contentType;

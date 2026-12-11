@@ -1270,3 +1270,19 @@ test('weather change / time shift voice (field tests 05./11.12.2026): at most fo
   assert.deepEqual(limitEnvironmentText('Wir müssen uns den Standort genau ansehen. '.repeat(40), fallback), { text: fallback, reason: 'too_long' });
   assert.equal(limitEnvironmentText('„Oh!“ Das war schnell. Eins. Zwei. Drei.', fallback).text, '„Oh!“ Das war schnell. Eins. Zwei.');
 });
+
+test('intercom TTS (field test 11.12.2026, v706): a silent attempt is retried with the same model, so the library voice stays', async () => {
+  const logs = [], models = [];
+  let calls = 0;
+  const service = createTrackerVoiceService({
+    provider: 'gemini', apiKey: 'k', audioCueDirectory: false, ttsAttemptMs: 60, log: line => logs.push(String(line)),
+    fetchRemote: async (url, options) => { models.push(/models\/([^:]+):/.exec(url)[1]); calls++; return calls === 1 ? neverAnswers(options) : geminiAudioResponse(); }
+  });
+  service.request({ effectId: 'run-i:answer', kind: 'direct', paxMenuRequest: true, text: 'Die Kamera ist an Bord.', speaker: { gender: 'male' },
+    ttsModels: ['tts-a', 'tts-b'] });
+  const job = await service.wait('run-i:answer');
+  assert.equal(job.status, 'ready');
+  assert.equal(models.length, 2);
+  assert.equal(models[1], models[0], 'same model again');
+  assert.ok(logs.some(line => line === `VOICE_TTS_ATTEMPT model=${models[0]} status=timeout ms=60 intercom=1`), logs.join('\n'));
+});

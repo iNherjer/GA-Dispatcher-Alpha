@@ -11,7 +11,7 @@ const clip = (value, max) => String(value == null ? '' : value).replace(/\s+/g, 
 // base: Rolle/Flug wie im Intercom (context.baseContext); situationText: LAGE; routeText: nummerierte Wegpunkte.
 function plannerPrompt(input = {}) {
   const capabilities = input.capabilities || {};
-  const radioLine = capabilities.radio ? 'Funkgeraet: COM1 und COM2; du darfst nur den STANDBY-Slot einstellen.' : '';
+  const radioLine = capabilities.radio ? 'Funkgeraet: COM1 und COM2. Frequenzen, um die er dich bittet, stellst du in den STANDBY-Slot; aktiv schaltet er selbst.' : '';
   return `${input.base || ''}
 
 LAGE (nur diese Fakten gelten):
@@ -24,8 +24,8 @@ Der Pilot sagt zu dir: „${clip(input.question, 400)}“
 ${input.spoken ? SPOKEN_NOTE : ''}
 
 Er hat dir eine Aufgabe gegeben, oder er will eine deiner Aufgaben aendern oder streichen.
-- op=create: eine neue Aufgabe, jetzt oder spaeter.
-- op=change: eine deiner Aufgaben korrigieren oder aendern (ref = ihre Nummer). Gib dann die korrigierte Aufgabe vollstaendig an.
+- op=create: eine neue Aufgabe, jetzt oder spaeter. Ausloeser und Zeitpunkt kommen nur aus dem, was er jetzt sagt; nennt er keinen, gilt trigger=now.
+- op=change: er sagt ausdruecklich, dass eine deiner Aufgaben anders sein soll (ref = ihre Nummer). Gib dann die korrigierte Aufgabe vollstaendig an. Ein aehnliches Thema allein ist eine neue Aufgabe.
 - op=cancel: eine Aufgabe streichen (ref = Nummer, ref 0 = alle).
 Du kannst nur, was unter WERKZEUGE steht, ausgeloest durch einen AUSLOESER.
 ${registry.catalogText(capabilities)}
