@@ -71,8 +71,10 @@ function dueFacts(due = {}, input = {}) {
   if (info.fuel) {
     const f = info.fuel;
     const amount = f.gal != null ? `${Math.round(f.gal)} Gallonen` : f.lbs != null ? `${Math.round(f.lbs)} Pfund (${Math.round(f.lbs / 6)} Gallonen)` : '';
-    const side = f.tank === 'left' ? 'linker Tank' : f.tank === 'right' ? 'rechter Tank' : '';
-    const tank = side && f.tankGal != null ? ` ${side}: ${Math.round(f.tankGal)} Gallonen${f.tankPercent != null ? `, etwa ${Math.round(f.tankPercent)} % voll` : ''};`
+    const side = f.imbalance ? '' : f.tank === 'left' ? 'linker Tank' : f.tank === 'right' ? 'rechter Tank' : '';
+    const tank = f.imbalance && f.leftGal != null && f.rightGal != null
+      ? ` linker Tank ${Math.round(f.leftGal)} Gallonen, rechter Tank ${Math.round(f.rightGal)} Gallonen, Unterschied ${Math.round(Math.abs(f.leftGal - f.rightGal))} Gallonen;`
+      : side && f.tankGal != null ? ` ${side}: ${Math.round(f.tankGal)} Gallonen${f.tankPercent != null ? `, etwa ${Math.round(f.tankPercent)} % voll` : ''};`
       : f.tankPercent != null ? ` etwa ${Math.round(f.tankPercent)} % der Tankgroesse;` : '';
     lines.push(`Tankanzeige jetzt:${tank} insgesamt ${amount || 'unbekannt'}${f.enduranceMin != null ? `, das reicht beim jetzigen Verbrauch noch etwa ${Math.round(f.enduranceMin)} Minuten` : ''}.`);
   }

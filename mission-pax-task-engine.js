@@ -84,8 +84,12 @@ function fuelLimit(measure, target, unit, state) {
   if (measure === 'endurance') return { measure, limit: target, unit: 'min' };
   if (measure === 'percent') return { measure, limit: target, unit: '%' };
   const perGal = num(state.fuel?.lbsPerGal) || AVGAS_LBS_PER_GAL;
-  const lbs = unit === 'kg' ? target * LBS_PER_KG : unit === 'gal' ? target * perGal : unit === 'l' ? target / L_PER_GAL * perGal : target;
-  return { measure, limit: lbs, unit: unit || 'lbs', target };
+  // Ohne Einheit: beim Tankunterschied Gallonen (so lesen Piloten die Anzeige), sonst Pfund wie bisher.
+  const u = unit || (measure === 'imbalance' ? 'gal' : 'lbs');
+  const lbs = u === 'kg' ? target * LBS_PER_KG : u === 'gal' ? target * perGal : u === 'l' ? target / L_PER_GAL * perGal : target;
+  // Ungleichgewicht: faellig, wenn der Unterschied die Grenze erreicht. Negiert, damit fuer alle Masse gilt:
+  // faellig, sobald der Wert auf oder unter die Grenze faellt.
+  return { measure, limit: measure === 'imbalance' ? -lbs : lbs, unit: u, target };
 }
 // Menge (gal) und Groesse (gal) eines Tanks; total = alle zusammen.
 function fuelTank(tank, state) {
@@ -97,6 +101,12 @@ function fuelTank(tank, state) {
 }
 function fuelNow(task, state) {
   if (task.fuelMeasure === 'endurance') return num(state.fuel?.enduranceMin);
+  if (task.fuelMeasure === 'imbalance') {
+    const left = num(state.fuel?.leftGal), right = num(state.fuel?.rightGal);
+    if (left == null || right == null) return null;
+    const diff = task.fuelTank === 'left' ? right - left : task.fuelTank === 'right' ? left - right : Math.abs(left - right);
+    return -diff * (num(state.fuel?.lbsPerGal) || AVGAS_LBS_PER_GAL);
+  }
   const tank = fuelTank(task.fuelTank, state);
   if (task.fuelMeasure === 'percent') return tank.gal != null && tank.cap > 0 ? tank.gal / tank.cap * 100 : null;
   if (task.fuelTank === 'left' || task.fuelTank === 'right') return tank.gal != null ? tank.gal * (num(state.fuel?.lbsPerGal) || AVGAS_LBS_PER_GAL) : null;
@@ -162,17 +172,19 @@ function buildTask(plan, request, state, previous = null) {
       // Restflugzeit kommt vom Planer oft als minutes statt target (Trockenlauf 11.12.2026).
       const given = [src.fuelTarget, src.target].map(num).find(value => value != null);
       const minutesOnly = given == null && num(src.minutes) != null;
-      const measure = src.fuelMeasure === 'percent' ? 'percent'
+      const measure = ['percent', 'imbalance'].includes(src.fuelMeasure) ? src.fuelMeasure
         : src.fuelMeasure === 'endurance' || src.fuelUnit === 'min' || minutesOnly ? 'endurance' : 'quantity';
       const target = minutesOnly ? num(src.minutes) : given ?? null;
       if (target == null || target <= 0 || (measure === 'percent' && target >= 100)) return { error: 'fuel_threshold_missing' };
       const limit = fuelLimit(measure, target, measure === 'endurance' ? 'min' : (src.fuelUnit === 'min' ? 'lbs' : src.fuelUnit), state);
       task.fuelMeasure = measure; task.fuelLimit = limit.limit; task.fuelTarget = target; task.fuelUnit = limit.unit;
-      task.fuelTank = measure !== 'endurance' && (src.fuelTank === 'left' || src.fuelTank === 'right') ? src.fuelTank : 'total';
+      // Ungleichgewicht in beide Richtungen (Probe 11.12.2026: die Seite verwechselte der Planer oft); die Meldung nennt
+      // beide Tankstaende, so hoert der Pilot, welcher leerer ist.
+      task.fuelTank = !['endurance', 'imbalance'].includes(measure) && (src.fuelTank === 'left' || src.fuelTank === 'right') ? src.fuelTank : 'total';
       const now = fuelNow(task, state);
       // Einzeltank oder Tankgroesse unbekannt (Flugzeug meldet sie nicht): ehrlich nachfragen statt raten.
-      if (measure !== 'endurance' && now == null) return { error: task.fuelTank !== 'total' ? 'fuel_tank_unavailable' : measure === 'percent' ? 'fuel_capacity_unavailable' : 'fuel_unavailable' };
-      if (now != null && now <= limit.limit) return { error: 'fuel_already_below' };
+      if (measure !== 'endurance' && now == null) return { error: task.fuelTank !== 'total' || measure === 'imbalance' ? 'fuel_tank_unavailable' : measure === 'percent' ? 'fuel_capacity_unavailable' : 'fuel_unavailable' };
+      if (now != null && now <= limit.limit) return { error: measure === 'imbalance' ? 'fuel_imbalance_already' : 'fuel_already_below' };
       task.armed = now != null; break;
     }
     case 'weather': if (!WEATHER_LABEL[src.weather]) return { error: 'weather_invalid' }; task.weather = src.weather; task.armed = !state.weather?.[src.weather]; break;
@@ -235,7 +247,9 @@ function describe(task, state = {}, options = {}) {
     }
     case 'fuel': {
       const tank = task.fuelTank === 'left' ? ' im linken Tank' : task.fuelTank === 'right' ? ' im rechten Tank' : '';
-      when = task.fuelMeasure === 'endurance' ? `Sprit reicht nur noch ${task.fuelTarget} Min`
+      const imbalance = task.fuelTank === 'left' ? `linker Tank ${task.fuelTarget} ${task.fuelUnit} leerer als der rechte`
+        : task.fuelTank === 'right' ? `rechter Tank ${task.fuelTarget} ${task.fuelUnit} leerer als der linke` : `Tanks ${task.fuelTarget} ${task.fuelUnit} auseinander`;
+      when = task.fuelMeasure === 'imbalance' ? imbalance : task.fuelMeasure === 'endurance' ? `Sprit reicht nur noch ${task.fuelTarget} Min`
         : task.fuelMeasure === 'percent' ? `Sprit${tank} unter ${task.fuelTarget} % der Tankgroesse` : `Sprit${tank} unter ${task.fuelTarget} ${task.fuelUnit}`;
       break;
     }
@@ -374,7 +388,8 @@ function createEngine(options = {}) {
           if (t - task.badSinceS >= DEBOUNCE_S * 2) {
             const tank = fuelTank(task.fuelTank, state);
             info = { fuel: { lbs: num(state.fuel?.lbs), gal: num(state.fuel?.gal), enduranceMin: num(state.fuel?.enduranceMin),
-              tank: task.fuelTank || 'total', tankGal: tank.gal, tankPercent: tank.gal != null && tank.cap > 0 ? tank.gal / tank.cap * 100 : null } };
+              tank: task.fuelTank || 'total', tankGal: tank.gal, tankPercent: tank.gal != null && tank.cap > 0 ? tank.gal / tank.cap * 100 : null,
+              ...(task.fuelMeasure === 'imbalance' ? { imbalance: true, leftGal: num(state.fuel?.leftGal), rightGal: num(state.fuel?.rightGal) } : {}) } };
           }
           break;
         }
@@ -445,6 +460,7 @@ const ASK_BACK = Object.freeze({
     fuel_already_below: 'So wenig haben wir doch jetzt schon. Meinst du einen anderen Wert?',
     fuel_tank_unavailable: 'Die einzelnen Tanks kann ich hier nicht ablesen, nur die Gesamtmenge. Ab wie viel soll ich mich melden?',
     fuel_capacity_unavailable: 'Wie gross die Tanks sind, sehe ich hier nicht. Sag mir lieber eine Menge, ab der ich mich melden soll.',
+    fuel_imbalance_already: 'So weit auseinander sind die Tanks jetzt schon. Meinst du einen anderen Wert?',
     weather_invalid: 'Auf welches Wetter soll ich achten?',
     fraction_invalid: 'Ab welchem Teil der Strecke genau?',
     fraction_passed: 'Das Stueck haben wir schon hinter uns.',
@@ -472,6 +488,7 @@ const ASK_BACK = Object.freeze({
     fuel_already_below: 'We are already below that. Do you mean a different value?',
     fuel_tank_unavailable: 'I can only read the total, not the single tanks. At what amount should I tell you?',
     fuel_capacity_unavailable: 'I cannot see how big the tanks are. Give me an amount instead and I will tell you.',
+    fuel_imbalance_already: 'The tanks are already that far apart. Do you mean a different value?',
     weather_invalid: 'What kind of weather should I look out for?',
     fraction_invalid: 'After which part of the trip exactly?',
     fraction_passed: 'We are already past that part.',

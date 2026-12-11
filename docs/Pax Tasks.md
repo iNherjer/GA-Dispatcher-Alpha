@@ -55,6 +55,8 @@ Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
     SimVars FUEL TOTAL/LEFT/RIGHT CAPACITY und FUEL LEFT/RIGHT QUANTITY (PA-24: Flügel- plus Spitzentank je Seite).
     Meldet das Flugzeug keine Einzeltanks oder Tankgrößen, fragt der Pax ehrlich nach einer Menge
     (`fuel_tank_unavailable`, `fuel_capacity_unavailable`). Endurance gilt immer für alle Tanks.
+    Seit v707 gibt es `fuelMeasure: imbalance`, den Unterschied zwischen linkem und rechtem Tank, Standard in Gallonen.
+    Er gilt in beide Richtungen, weil der Planer die Seite oft verwechselte; die Meldung nennt beide Tankstände.
   - `weather`: rain, snow, cloud, poor_visibility, strong_wind aus Sim-Variablen. Vereisung gibt es nicht,
     weil es keine Sim-Variable dafür gibt.
   - `route_fraction`

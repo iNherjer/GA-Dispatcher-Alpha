@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- Ausgeliefert: Tracker v707 Alpha (11.12.2026), Web v2680 – Intercom-TTS-Neuversuch, Frequenz-Bitten als neue Aufgabe, Tank-Ungleichgewicht, siehe `docs/Tracker-v707-Release.md` (direkt, ohne Warteschlangen-Eintrag).
 - Ausgeliefert: Tracker v706 Alpha (11.12.2026), Web v2678 – Feldtest-Nachzug Pax-Aufgaben, Tanks, „nicht verstanden“, Boden-Timer, Wetter-Ansage begrenzt, A2A-Tank-Diagnose, siehe `docs/Tracker-v706-Release.md` (direkt, ohne Warteschlangen-Eintrag).
 - Ausgeliefert: Tracker v705 Alpha (11.12.2026), Web v2676 – Pax-Aufgaben, siehe `docs/Tracker-v705-Release.md` (direkt, ohne Warteschlangen-Eintrag).
 - Ausgeliefert: Tracker v704 Alpha (10.12.2026), Web v2674 – siehe `docs/Tracker-v704-Release.md` (direkt, ohne Warteschlangen-Eintrag).

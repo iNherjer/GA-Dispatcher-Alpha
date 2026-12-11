@@ -211,3 +211,25 @@ test('fuel by tank and percent: "half full", "left tank half empty"; unknown tan
   assert.equal(engine.apply(plan({ trigger: 'fuel', fuelMeasure: 'quantity', fuelTarget: 10, fuelUnit: 'gal', fuelTank: 'right' }), 'x', noCap).error, 'fuel_tank_unavailable');
   assert.match(askBackText('fuel_tank_unavailable'), /Gesamtmenge/);
 });
+
+test('fuel imbalance (field test 11.12.2026): "left tank ten gallons emptier than the right" fires on the difference, not on the amount', () => {
+  const engine = createEngine();
+  const s = (left, right) => state({ fuel: { lbs: (left + right) * 6, gal: left + right, leftGal: left, rightGal: right } });
+  const r = engine.apply(plan({ trigger: 'fuel', fuelMeasure: 'imbalance', fuelTarget: 10, fuelTank: 'left' }), 'x', s(33, 33));
+  assert.equal(r.kind, 'created');
+  assert.match(engine.describe(r.task, s(33, 33)), /Tanks 10 gal auseinander/, 'either direction (the planner mixes up the side)');
+  let due = [];
+  for (let t = 0; t <= 30 && !due.length; t += 5) due = engine.tick({ ...s(28, 33), t });
+  assert.equal(due.length, 0, 'five gallons apart: quiet');
+  for (let t = 35; t <= 70 && !due.length; t += 5) due = engine.tick({ ...s(22, 33), t });
+  assert.equal(due.length, 1, 'eleven gallons apart: due');
+  assert.equal(due[0].info.fuel.imbalance, true);
+  const other = createEngine();
+  assert.equal(other.apply(plan({ trigger: 'fuel', fuelMeasure: 'imbalance', fuelTarget: 10, fuelTank: 'right' }), 'x', s(33, 33)).kind, 'created');
+  let otherSide = [];
+  for (let t = 0; t <= 40 && !otherSide.length; t += 5) otherSide = other.tick({ ...s(20, 33), t });
+  assert.equal(otherSide.length, 1, 'the other side running low counts too');
+  assert.deepEqual([otherSide[0].info.fuel.leftGal, otherSide[0].info.fuel.rightGal], [20, 33], 'both tanks in the message');
+  assert.equal(createEngine().apply(plan({ trigger: 'fuel', fuelMeasure: 'imbalance', fuelTarget: 5 }), 'x', s(20, 33)).error, 'fuel_imbalance_already');
+  assert.equal(createEngine().apply(plan({ trigger: 'fuel', fuelMeasure: 'imbalance', fuelTarget: 5 }), 'x', state({ fuel: { lbs: 300, gal: 50 } })).error, 'fuel_tank_unavailable');
+});
