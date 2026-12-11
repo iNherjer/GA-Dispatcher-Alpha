@@ -38,7 +38,7 @@ Details stehen in `docs/Pax Tasks.md`.
   Flugzeuge eine eigene Tankquelle wie die Comanche brauchen.
 - **Neue Logs:** `VOICE_PHRASE`, `PAX_NOT_UNDERSTOOD`, `PAX_SPEECH_NOT_UNDERSTOOD`, `VOICE_TEXT_LIMITED`, `FUEL_A2A_DIAG`.
 
-Die EFB-Asset-Revision ist 70601, der Web-Cache v2678. Web und EFB zeigen nichts Neues an.
+Die EFB-Asset-Revision ist 70601, der Web-Cache v2678 (Aktivierung v2679). Web und EFB zeigen nichts Neues an.
 
 ## Prüfung
 
@@ -58,3 +58,10 @@ Die EFB-Asset-Revision ist 70601, der Web-Cache v2678. Web und EFB zeigen nichts
 
 - Tankquelle für die A2A Aerostar 600 (Flügel- plus Rumpftank) und die Legacy RG550 erst nach `FUEL_A2A_DIAG`-Logs.
   Bis dahin nutzen beide die Standard-SimVars.
+
+## Veröffentlichung
+
+- Alpha-Kanal aktiv, Web-Cache v2679.
+- Öffentlicher Windows-Download bytegenau mit dem Build abgeglichen. Größe 177.702.100 Byte.
+- SHA-256 `3ed5e915aa528921859801f3617803ed2a26989d3851473844cc93524a0b7eff`.
+- [GitHub-Release v706](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v706)
