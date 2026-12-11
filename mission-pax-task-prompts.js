@@ -5,13 +5,13 @@
 const registry = require('./mission-pax-task-registry.js');
 const engineCore = require('./mission-pax-task-engine.js');
 
-const SPOKEN_NOTE = '(Gesprochen und per Spracherkennung mitgeschrieben; einzelne Woerter koennen fehlen.)';
+const SPOKEN_NOTE = '(Gesprochen und per Spracherkennung mitgeschrieben; einzelne Woerter oder Namen koennen fehlen oder falsch geschrieben sein.)';
 const clip = (value, max) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
 
 // base: Rolle/Flug wie im Intercom (context.baseContext); situationText: LAGE; routeText: nummerierte Wegpunkte.
 function plannerPrompt(input = {}) {
   const capabilities = input.capabilities || {};
-  const radioLine = capabilities.radio ? 'Funkgeraet: COM1 und COM2. Frequenzen, um die er dich bittet, stellst du in den STANDBY-Slot; aktiv schaltet er selbst.' : '';
+  const radioLine = capabilities.radio ? 'Funkgeraet: COM1 und COM2. Soll eine Frequenz eingestellt werden, legst du sie in den STANDBY-Slot; aktiv schaltet er selbst.' : '';
   return `${input.base || ''}
 
 LAGE (nur diese Fakten gelten):
@@ -19,7 +19,7 @@ ${[input.situationText, input.routeText, radioLine].filter(Boolean).join('\n')}
 
 DEINE AUFGABEN (vom Piloten, nummeriert):
 ${input.listText || '(keine)'}
-
+${input.talkText ? `\nZULETZT IM GESPRAECH (bezieht er sich darauf, ist das dort Besprochene sein Wunsch):\n${input.talkText}\n` : ''}
 Der Pilot sagt zu dir: „${clip(input.question, 400)}“
 ${input.spoken ? SPOKEN_NOTE : ''}
 
@@ -36,6 +36,15 @@ Regeln:
 - Ist unklar, was er will: feasible=false, reason=unclear.
 - spoken: was du ihm jetzt sagst, ein kurzer Satz in deiner Rolle, natuerlich gesprochen. Sag nur zu, was im Plan steht. Bei einer dauerhaften Aufgabe hoerbar, dass du ab jetzt laufend aufpasst; sonst, dass du einmal Bescheid sagst. Bei feasible=false ehrlich und freundlich, warum nicht, und was du stattdessen tun kannst, wenn es passt.
 - task: worum es geht, kurz in seinen Worten.${input.language === 'en' ? '\nLanguage: write spoken and task in natural English.' : ''}`;
+}
+
+// Letzte Wechsel aus dem Intercom fuer den Planer (Feldtest 11.12.2026: „na gut, dann mach das bitte“ nach einer
+// Absage wurde ohne Bezug zu einer leeren Erinnerung). Nur Zeilen der letzten 10 min, hoechstens drei.
+const TALK_MAX_AGE_MS = 10 * 60 * 1000;
+function talkText(conversation, nowMs) {
+  return (Array.isArray(conversation) ? conversation : [])
+    .filter(row => row && row.answer && !(Number.isFinite(nowMs) && Number.isFinite(row.at) && nowMs - row.at > TALK_MAX_AGE_MS))
+    .slice(-3).map(row => `- Pilot: „${clip(row.question, 200)}“\n- Du: „${clip(row.answer, 300)}“`).join('\n');
 }
 
 // Kleiner Ja/Nein-Abruf parallel zur Intercom-Antwort (Probe 11.12.2026: die Intercom allein erkannte 8-10 von 12
@@ -110,4 +119,4 @@ function dueFallback(due = {}, language = 'de') {
   return what ? `Kurze Erinnerung: ${what}.` : 'Kurze Erinnerung, wie besprochen.';
 }
 
-module.exports = { plannerPrompt, detectPrompt, DETECT_SCHEMA, duePrompt, dueFacts, dueFallback, speakable };
+module.exports = { talkText, plannerPrompt, detectPrompt, DETECT_SCHEMA, duePrompt, dueFacts, dueFallback, speakable };

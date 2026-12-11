@@ -143,3 +143,20 @@ Solche Ausreißer korrigiert der Pilot per Intercom. Wir schärfen dafür keine 
 - **Antwort nach dem Füllsatz fehlte (Rucksack):** Der TTS-Abruf hing still über 75 s. Intercom-Antworten haben jetzt
   15 s je Versuch. Danach kommt ein zweiter Versuch mit demselben Modell, damit die Bibliotheksstimme bleibt; erst dann
   kommen andere Modelle. Log `VOICE_TTS_ATTEMPT … status=timeout intercom=1`.
+
+## Feldtest 11.12.2026 spät (v707)
+
+- **„Frequenz eindrehen“ abgelehnt:** Der Planer lehnte ab (`not_possible`); der Pax sagte „Eindrehen musst du selbst“.
+  - Funkzeile jetzt: „Soll eine Frequenz eingestellt werden, legst du sie in den STANDBY-Slot“.
+  - Der Hinweis zur Spracherkennung nennt auch falsch erkannte Namen (STT hörte „Winsen“ statt „Winzeln“).
+  - Probe: 6/6 Standby, der Ort wird teils aus der Route richtig gestellt.
+- **„Na gut, dann mach das bitte“ ohne Bezug:** Der Planer sah nur diesen Satz und legte eine leere Sofort-Erinnerung an.
+  Die spätere Meldung behauptete dann, die Frequenz liege im Standby.
+  - Der Planer bekommt jetzt die letzten drei Intercom-Wechsel der letzten 10 min (`talkText`).
+  - Probe: 9/9 Funk-Aufgabe mit Lookup und Standby.
+- **„Moment, ich rede noch“ fiel weg:** Solange eine Pax-Antwort aussteht, sperrt die Mission `pax_weather`, und damit
+  auch `pax_not_understood` (`mission_intent_not_allowed_in_state`). Gerade dann soll der Hinweis aber kommen.
+  - Der Hinweis hat jetzt ein eigenes Tor: Mission aktiv, kein Abschied.
+- **Google-Störung ab 11:18Z:** TTS und STT liefen bei allen Modellen in Zeitlimits, ohne HTTP-Fehler (kein 429).
+  - Das war kein Kontingent-Limit.
+  - Die Desktop-Meldung „überlastet“ ist `stt=busy` (Zeitlimits).

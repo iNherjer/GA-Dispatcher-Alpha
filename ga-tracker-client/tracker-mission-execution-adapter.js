@@ -549,9 +549,14 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     }
     // Neue Pax-Gespraechsfragen teilen das Tor der bestehenden Pax-Fragen.
     const freeLike = intent === paxIntentCore.FREE_QUESTION || intent === paxIntentCore.NOT_UNDERSTOOD;
+    // „Nicht verstanden“/„Moment, ich rede noch“ gerade dann, wenn eine Antwort noch aussteht (Feldtest 11.12.2026,
+    // v707: die haengende Antwort sperrte pax_weather, der Hinweis fiel mit mission_intent_not_allowed_in_state weg).
+    const st = validated.snapshot.state;
+    const lostOpen = intent === paxIntentCore.NOT_UNDERSTOOD && st.flags.active && !st.flags.closingPending
+      && !st.flags.farewellStarted && !st.flags.farewellCompleted && st.phase !== 'closing';
     const paxConversation = ((paxIntentCore.isConversationIntent(intent) || freeLike)
       && validated.snapshot.view.allowedActions.includes('pax_weather'))
-      || (freeLike && paxIntentCore.boardedTalkOpen(validated.snapshot.state));
+      || (freeLike && paxIntentCore.boardedTalkOpen(validated.snapshot.state)) || lostOpen;
     if (!(['close_cargo_window', 'open_cargo_window'].includes(intent) && !validated.snapshot.state.flags.closed)
         && !paxConversation
         && !validated.snapshot.view.allowedActions.includes(intent)) {

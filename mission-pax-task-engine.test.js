@@ -233,3 +233,15 @@ test('fuel imbalance (field test 11.12.2026): "left tank ten gallons emptier tha
   assert.equal(createEngine().apply(plan({ trigger: 'fuel', fuelMeasure: 'imbalance', fuelTarget: 5 }), 'x', s(20, 33)).error, 'fuel_imbalance_already');
   assert.equal(createEngine().apply(plan({ trigger: 'fuel', fuelMeasure: 'imbalance', fuelTarget: 5 }), 'x', state({ fuel: { lbs: 300, gal: 50 } })).error, 'fuel_tank_unavailable');
 });
+
+test('planner sees the last intercom exchanges (field test 11.12.2026 evening): "na gut, dann mach das bitte" has a referent', () => {
+  const prompts = require('./mission-pax-task-prompts.js');
+  const now = 20 * 60 * 1000;
+  const rows = [{ question: 'alt', answer: 'zu alt', at: 1 }, { question: 'Dreh mir Winzeln rein', answer: 'Auf Standby lege ich sie dir gern.', at: now - 60000 }];
+  const talk = prompts.talkText(rows, now);
+  assert.doesNotMatch(talk, /zu alt/, 'older than 10 min drops out');
+  assert.match(talk, /Pilot: „Dreh mir Winzeln rein“\n- Du: „Auf Standby lege ich sie dir gern\.“/);
+  const prompt = prompts.plannerPrompt({ question: 'Na gut, dann mach das bitte.', talkText: talk, capabilities: { radio: true } });
+  assert.match(prompt, /ZULETZT IM GESPRAECH[^\n]*\n- Pilot: „Dreh mir Winzeln rein“/);
+  assert.doesNotMatch(prompts.plannerPrompt({ question: 'x', capabilities: {} }), /ZULETZT IM GESPRAECH/);
+});

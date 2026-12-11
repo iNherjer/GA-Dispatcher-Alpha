@@ -2721,6 +2721,43 @@ test('lost intercom question (field test 11.12.2026): free questions ignore a st
   runtime.detachSimulator();
 });
 
+test('say-again while the answer still hangs (field test 11.12.2026 evening, v707): pax_not_understood passes the state gate', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [], played = [];
+  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
+    playBoardingVoice: request => { const payload = request.effect.payload;
+      if (payload.kind === 'pax_query') played.push(payload);
+      if (payload.kind === 'pax_query' && !payload.storedPhrase) return new Promise(() => {});
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding', text: 'Ok.', status: 'ok', playback: 'completed' } }; } });
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `lost-${++seq}`, intent })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  runtime.observeTelemetry({ observedAt: epoch + 100000, lat: 48.2, lon: 8.3, hdg: 0, onGround: false, altFt: 3000, gsKts: 90, aglFt: 2000, gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 5 });
+  for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.paxFreeQuestion; i++) await new Promise(resolve => setImmediate(resolve));
+  const stale = manager.getActiveRun().revision - 1;
+  const send = (intent, payload) => { const run = manager.getActiveRun();
+    return runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: stale, commandId: `lost-${++seq}`, intent, payload }); };
+  assert.equal((await send('pax_free_question', { text: 'Wie geht es dir?' })).ok, true);
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(manager.getExecutionSnapshot().view.allowedActions.includes('pax_weather'), false, 'the hanging answer closes the normal pax questions');
+  const result = await send('pax_not_understood', { reason: 'answering' });
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  assert.ok(logs.some(line => /^PAX_NOT_UNDERSTOOD reason=answering set=say_again$/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
+  runtime.detachSimulator();
+});
+
 test('pax tasks on the ground before the start (User 11.12.2026): a timer set while boarded is spoken while still standing', async t => {
   const bundle = aptBundle();
   bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
