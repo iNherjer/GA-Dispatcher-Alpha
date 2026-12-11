@@ -28,8 +28,9 @@ Details stehen in `docs/Pax Tasks.md`.
 - **Am Boden vor dem Start:** Timer laufen, sobald der Pax sitzt, und die Tankanzeige geht auch im Stand. Freie
   Fragen vor dem Start werden jetzt wirklich gesprochen. Seit v691 nahm die Mission sie an, die Sprachausgabe schloss
   sie aber still ab.
-- **Wetterwechsel- und Zeitsprung-Ansage:** Eine kleine Anekdote zum Wetter ist erlaubt (User 11.12.2026). Die
-  Vorgabe sagt jetzt „kurz, beim Wetter bleiben“, der Code kürzt auf höchstens vier Sätze. Mehr als 1200 Zeichen
+- **Wetterwechsel- und Zeitsprung-Ansage:** Die Vorgabe sagt jetzt „Bleib kurz und beim Wetter.“ statt „höchstens
+  zwei Sätze“. Eine Anekdote wird nicht ausdrücklich erwähnt, damit die KI sie nicht als Aufforderung liest
+  (User 11.12.2026). Etwas Geschichte am Rand ist in Ordnung, solange sie passt. Der Code kürzt auf höchstens vier Sätze. Mehr als 1200 Zeichen
   bedeutet, dass das Modell die Vorgabe ignoriert hat; dann kommt der feste Rückfallsatz. Im Feldtest 11.12. hatte eine Ansage mit 1675 Zeichen zum
   Missionsthema das Intercom etwa 65 s blockiert. Log `VOICE_TEXT_LIMITED`.
 - **Diagnose A2A Aerostar 600 und Legacy RG550:** Die Zeile `FUEL_A2A_DIAG` erscheint alle 5 min, wenn eine
