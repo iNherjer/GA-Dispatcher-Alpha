@@ -1,0 +1,68 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createPaxTasksRuntime } = require('./tracker-pax-tasks-runtime');
+
+function setup(overrides = {}) {
+  const logs = []; const submitted = [];
+  const fd = { onGround: false, gsKts: 100, altFt: 4500, lat: 48, lon: 8, fuelWeightLbs: 240 };
+  let speak = true; let airborne = true;
+  let plan = { op: 'create', feasible: true, reason: 'ok', trigger: 'landing', repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'Kamerakoffer', spoken: 'Mach ich.' };
+  const deps = {
+    log: line => logs.push(line), now: () => 0,
+    planPaxTask: async () => ({ ok: true, plan, model: 'm' }),
+    telemetry: () => fd, route: () => ({ plan: null, facts: null }), context: () => ({ baseContext: '' }),
+    flightState: () => 'enroute', situation: () => '', lookupData: () => '', radioList: () => null, pickFrequency: () => null,
+    canSpeak: () => speak, submit: (snapshot, cue, eventId) => { submitted.push({ cue, eventId }); return { ok: true }; },
+    speechQueued: () => {}, hadAirborne: () => airborne, ...overrides
+  };
+  const runtime = createPaxTasksRuntime(deps);
+  return { runtime, fd, logs, submitted, setSpeak: v => { speak = v; }, setPlan: p => { plan = p; } };
+}
+const snap = { runId: 'run-1' };
+
+test('landing reminder fires after the rollout (<30 kt), before the full stop at parking', async () => {
+  const { runtime, fd, submitted } = setup();
+  await runtime.decide(snap, { effectId: 'e1', question: 'Nach der Landung an die Kamerakoffer erinnern' });
+  submitted.length = 0;
+  runtime.observe(snap, 1000);
+  Object.assign(fd, { onGround: true, gsKts: 60 });
+  runtime.observe(snap, 2000);
+  assert.equal(submitted.length, 0, 'still rolling out fast');
+  fd.gsKts = 20;
+  runtime.observe(snap, 12000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].cue.action, 'pax_task_due');
+});
+
+test('a due message that cannot be spoken for 3 minutes of run time is dropped, not spoken late', async () => {
+  const { runtime, fd, logs, submitted, setSpeak } = setup();
+  await runtime.decide(snap, { effectId: 'e1', question: 'x' });
+  submitted.length = 0;
+  setSpeak(false);
+  Object.assign(fd, { onGround: true, gsKts: 10 });
+  let at = 1000;
+  runtime.observe(snap, at);
+  for (let i = 0; i < 20; i++) runtime.observe(snap, at += 10000); // 200 s Laufzeit
+  setSpeak(true);
+  runtime.observe(snap, at += 10000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(submitted.length, 0);
+  assert.ok(logs.some(line => /^PAX_TASK dropped trigger=landing reason=too_old ageS=\d+$/.test(line)), logs.join('|'));
+});
+
+test('a mission that ends while the planner runs gets no task and no file', async () => {
+  let release;
+  const saved = [];
+  const { runtime, submitted } = setup({
+    planPaxTask: () => new Promise(resolve => { release = resolve; }),
+    store: { load: () => ({ t: 0, engine: { tasks: [], nextId: 1 } }), save: (...args) => saved.push(args), clear: () => {} }
+  });
+  const pending = runtime.decide(snap, { effectId: 'e1', question: 'x' });
+  runtime.clear();
+  release({ ok: true, plan: { op: 'create', feasible: true, reason: 'ok', trigger: 'now', steps: [{ tool: 'remind' }], task: 'x', spoken: 'Mach ich.' } });
+  assert.deepEqual(await pending, { ok: false, status: 'stale' });
+  assert.equal(saved.length, 0);
+  assert.equal(submitted.length, 0);
+});

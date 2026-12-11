@@ -12,6 +12,8 @@ const radioCore = require('../radio-tuning-core.js');
 const SPEAK_GAP_MS = 8000;        // hoechstens eine Meldung je 8 s
 const MAX_QUEUE = 8;
 const TICK_MAX_S = 30;
+const DUE_MAX_AGE_S = 180;      // faellige Meldung verfaellt nach 3 min Laufzeit ohne Sprechgelegenheit
+const LANDED_MAX_GS_KT = 30;     // gelandet = am Boden nach dem Flug und ausgerollt (nicht erst im Stand: dort beginnt der Abschied)
 const TASK_DUE = 'pax_task_due';
 const DUE_QUESTION = '[Pax meldet sich]';
 
@@ -56,7 +58,7 @@ function createPaxTasksRuntime(deps = {}) {
     const gs = finite(fd.gsKts ?? fd.gs);
     return {
       t: entry.t, clockS: finite(fd.simLocalTimeSeconds), altFt: finite(fd.altFt ?? fd.mslFt ?? fd.alt), gsKt: gs, vsFpm: finite(fd.vsFpm), onGround,
-      landed: onGround && (gs == null || gs < 3) && deps.hadAirborne() === true,
+      landed: onGround && (gs == null || gs < LANDED_MAX_GS_KT) && deps.hadAirborne() === true,
       waypoints, waypointsNm, nextIndex, destination: waypoints.length ? waypoints[waypoints.length - 1] : '', destNm: destNm ?? null,
       routeFraction: totalNm && remainingNm != null ? Math.max(0, Math.min(1, 1 - remainingNm / totalNm)) : null,
       airspacesAhead: [],
@@ -111,6 +113,8 @@ function createPaxTasksRuntime(deps = {}) {
     try { planned = typeof deps.planPaxTask === 'function' ? await deps.planPaxTask({ prompt, schema: registry.schema(caps) }) : planned; }
     catch (error) { planned = { ok: false, error: clip(error?.message, 60) || 'planner_failed' }; }
     const ms = now() - startedAt;
+    // Mission in der Zwischenzeit beendet oder gewechselt: nichts anlegen, nichts schreiben.
+    if (run !== entry) { log(`PAX_TASK plan stale=1 ms=${ms}`); return { ok: false, status: 'stale' }; }
     let spoken;
     if (!planned || !planned.ok || !planned.plan) {
       log(`PAX_TASK plan ok=0 error=${clip(planned?.error, 60) || 'planner_failed'} ms=${ms}`);
@@ -192,9 +196,14 @@ function createPaxTasksRuntime(deps = {}) {
       const due = entry.engine.tick(s);
       for (const item of due) {
         log(`PAX_TASK due trigger=${item.task.trigger} tools=${item.task.steps.map(step => step.tool).join('>')}${item.info.airspace ? ` kind=${item.info.airspace.kind} inS=${item.info.airspace.seconds}` : ''} open=${entry.engine.list().length}`);
-        if (entry.queue.length < MAX_QUEUE) entry.queue.push({ task: JSON.parse(JSON.stringify(item.task)), info: item.info, state: s });
+        if (entry.queue.length < MAX_QUEUE) entry.queue.push({ task: JSON.parse(JSON.stringify(item.task)), info: item.info, state: s, dueT: entry.t });
       }
       persist(entry, due.length > 0);
+      // Zu lange nicht gesprochen (Menue, andere Ansagen, Abschied): Meldung waere veraltet, verwerfen.
+      while (entry.queue.length && entry.t - entry.queue[0].dueT > DUE_MAX_AGE_S) {
+        const dropped = entry.queue.shift();
+        log(`PAX_TASK dropped trigger=${dropped.task.trigger} reason=too_old ageS=${Math.round(entry.t - dropped.dueT)}`);
+      }
       // Abstand im Takt der Telemetrie (observedAt), nicht in Rechnerzeit.
       if (!entry.queue.length || entry.busy || observedAt - entry.lastSpokeAt < SPEAK_GAP_MS || !deps.canSpeak(snapshot)) return;
       const item = entry.queue.shift();

@@ -11,7 +11,7 @@ Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
 
 1. **Erkennung.** Die Intercom-Antwort kann die stumme Aktion `[AKTION: task]` wählen; die Regel steht in
    `mission-pax-intent-core.js`. Parallel dazu läuft ein kleiner Ja/Nein-Abruf (`detectPrompt`, Flash-Lite,
-   JSON-Boolean, höchstens 2,5 s). Er entscheidet nur dann, wenn die Intercom **keine eigene Aktion** gewählt
+   JSON-Boolean, höchstens 1,5 s). Er entscheidet nur dann, wenn die Intercom **keine eigene Aktion** gewählt
    hat. Wählt sie remember, check_radio, look_outside oder eine andere Aktion, gilt diese, und auf den Abruf
    wird nicht gewartet.
    - Grund (Live-Probe 11.12.2026): Die Intercom allein erkannte 8–10 von 12 Aufträgen und sagte sonst nur
@@ -34,16 +34,19 @@ Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
    - Gesprochen wird frühestens 8 s nach der letzten Pax-Rede (gemessen in Beobachtungszeit) und nur, wenn
      `canSpeak()` es erlaubt.
    - Erst danach laufen die Werkzeuge, dann folgt die fällige Ansage (`pax_task_due`).
+   - Kann der Pax 3 Minuten Laufzeit lang nicht sprechen, verfällt die Meldung (`PAX_TASK dropped`).
+   - Bei einer stummen `task`-Entscheidung spielt kein Füllsatz.
 
 ## Bausteine
 
 - **Auslöser.** Welche angeboten werden, hängt von den Fähigkeiten ab (`capabilities`); fehlende Fähigkeiten
   entfernen auch die Schemafelder.
   - `now`, `time`, `clock` (umgerechnet auf Laufzeit), `waypoint` (feuert im Vorlauf oder wenn der Wegpunkt
-    schon passiert ist), `destination`, `landing`
+    schon passiert ist), `destination`
   - `airspace`: Luftraum voraus; Horizont aus dem Vorlauf, Standard 120 s, höchstens 600 s. Luftrauminfo gibt
     es nur auf Nachfrage.
   - `flight_value`: Höhe, Fahrt usw.
+  - `landing`: am Boden nach dem Flug und unter 30 kt, also nach dem Ausrollen und vor dem Abschied an der Parkposition
   - `fuel`: Menge in gal/l/lbs/kg oder Restflugzeit in min. Ohne Zahl fragt der Pax nach. Die Restflugzeit
     kommt aus `createFuelRate` (Fenster 600 s, mindestens 300 s; Nachtanken setzt zurück). Treibstoff dürfen
     alle Pax sehen (User 10.12.2026).

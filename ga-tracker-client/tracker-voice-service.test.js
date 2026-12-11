@@ -1220,3 +1220,21 @@ test('pax tasks: the yes/no probe turns an answer without own action into a sile
   assert.deepEqual(await run('Freiburg 118,255, notiert.\n[AKTION: remember]', true), [['remember']], 'the intercom chose remember');
   assert.ok(logs.some(line => /^PAX_TASK detect effectId=run-t:\S+ task=1 status=200 ms=\d+$/.test(line)), logs.join('|'));
 });
+
+test('pax tasks: a silent task decision plays no "let me check" filler', async () => {
+  const calls = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-task-'));
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', random: () => 0, storageFile: path.join(dir, 'voice-cache.json'),
+    fetchRemote: async url => {
+      calls.push(url);
+      if (/tts/.test(url)) return geminiAudioResponse();
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '[AKTION: task]' }] } }] }) };
+    } });
+  service.request({ effectId: 'run-11:task', kind: 'direct', paxMenuRequest: true, paxActions: ['task'], language: 'de',
+    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });
+  const ready = await service.wait('run-11:task');
+  assert.equal(ready.decisionOnly, true);
+  assert.notEqual(ready.filler, true);
+  assert.equal(ready.text, '');
+  assert.equal(ready.audioAvailable, false, 'nothing is played; the filler may only be prepared in the background for later questions');
+});

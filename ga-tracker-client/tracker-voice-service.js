@@ -299,7 +299,7 @@ const PAX_TASK_PLANNER_MODELS = Object.freeze([
   Object.freeze({ model: 'gemini-3-flash-preview', thinkingLevel: 'minimal' })
 ]);
 const PAX_TASK_PLANNER_ATTEMPT_MS = 5000;
-const PAX_TASK_DETECT_MS = 2500;
+const PAX_TASK_DETECT_MS = 1500; // gemessen ~0,4 s; laenger soll keine Plauder-Antwort warten
 // Ja/Nein „ist das ein Auftrag?“; true/false, null ohne Antwort (dann gilt die Intercom-Antwort).
 async function detectPaxTaskGemini({ apiKey, prompt, fetchRemote, now = Date.now }) {
   const startedAt = now();
@@ -1240,7 +1240,8 @@ function createTrackerVoiceService(options = {}) {
         try { request.onTextReady({ text: '', actions: resolvedText.paxActions.slice() }); } catch (_) {}
         // Fuellsatz (v702): erst nachdem die Mission die Antwort angestossen hat, damit nichts auf ihn wartet.
         let filler = null;
-        if (request.synthesizeAudio !== false && canGenerateVoice()) {
+        // Bei geplanten Aufgaben kein „ich schau kurz nach“: die Zusage folgt nach ~1 s.
+        if (request.synthesizeAudio !== false && canGenerateVoice() && !resolvedText.paxActions.includes('task')) {
           try { filler = await fillerAudio(request); } catch (error) { log(`VOICE_FILLER_ERROR effectId=${record.effectId} code=${error?.code || error?.message || error}`); }
         }
         if (record.cancelled === true) return publicRecord(record);
