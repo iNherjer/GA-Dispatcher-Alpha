@@ -1261,12 +1261,12 @@ test('not understood (11.12.2026): a stored fixed line of the pax voice, synthes
   assert.ok(logs.some(line => /^VOICE_PHRASE set=not_understood hit=1 /.test(line)), logs.join('\n'));
 });
 
-test('weather change / time shift voice (field tests 05./11.12.2026): at most two sentences; far too long means the fallback line', () => {
+test('weather change / time shift voice (field tests 05./11.12.2026): at most four sentences; far too long means the fallback line', () => {
   const { limitEnvironmentText } = require('./tracker-voice-service.js');
   const fallback = 'Hoppla, das Wetter hat sich gerade deutlich verändert.';
-  assert.deepEqual(limitEnvironmentText('Mensch, schau mal raus! Eben war es noch diesig. Jetzt sieht man bis zum Nordpol. Wahnsinn.', fallback),
-    { text: 'Mensch, schau mal raus! Eben war es noch diesig.', reason: 'sentences' });
+  assert.deepEqual(limitEnvironmentText('Mensch, schau mal raus! Eben war es noch diesig. Jetzt sieht man bis zum Nordpol. Wie damals am Meer. Wahnsinn.', fallback),
+    { text: 'Mensch, schau mal raus! Eben war es noch diesig. Jetzt sieht man bis zum Nordpol. Wie damals am Meer.', reason: 'sentences' });
   assert.deepEqual(limitEnvironmentText('Huch, jetzt wird es windig.', fallback), { text: 'Huch, jetzt wird es windig.', reason: 'ok' });
-  assert.deepEqual(limitEnvironmentText('Wir müssen uns den Standort genau ansehen. '.repeat(20), fallback), { text: fallback, reason: 'too_long' });
-  assert.equal(limitEnvironmentText('„Oh!“ Das war schnell. Und noch was.', fallback).text, '„Oh!“ Das war schnell.');
+  assert.deepEqual(limitEnvironmentText('Wir müssen uns den Standort genau ansehen. '.repeat(40), fallback), { text: fallback, reason: 'too_long' });
+  assert.equal(limitEnvironmentText('„Oh!“ Das war schnell. Eins. Zwei. Drei.', fallback).text, '„Oh!“ Das war schnell. Eins. Zwei.');
 });

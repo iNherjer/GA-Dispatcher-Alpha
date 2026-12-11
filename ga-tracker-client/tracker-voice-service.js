@@ -256,14 +256,16 @@ async function generateOpenAiText({ apiKey, request, fetchRemote }) {
 }
 
 const ENVIRONMENT_VOICE_KINDS = new Set(['weather_preset', 'time_shift']);
-const ENVIRONMENT_MAX_CHARS = 600;
-// Hoechstens zwei Saetze; deutlich zu lang heisst: Vorgabe nicht befolgt -> fester Rueckfallsatz.
+const ENVIRONMENT_MAX_CHARS = 1200;
+const ENVIRONMENT_MAX_SENTENCES = 4;
+// Hoechstens vier Saetze (kleine Wetter-Anekdote erlaubt, User 11.12.2026); deutlich zu lang heisst: Vorgabe nicht befolgt
+// und die Sprachausgabe dauert zu lange -> fester Rueckfallsatz.
 function limitEnvironmentText(text, fallbackText) {
   const value = String(text || '').trim();
   const fallback = String(fallbackText || '').trim();
   if (value.length > ENVIRONMENT_MAX_CHARS && fallback) return { text: fallback, reason: 'too_long' };
   const sentences = value.match(/[^.!?…]+(?:[.!?…]+["“”»«']?|$)/g) || [value];
-  const kept = sentences.slice(0, 2).join('').trim();
+  const kept = sentences.slice(0, ENVIRONMENT_MAX_SENTENCES).join('').trim();
   return kept && kept.length < value.length ? { text: kept, reason: 'sentences' } : { text: value, reason: 'ok' };
 }
 
@@ -1301,8 +1303,8 @@ function createTrackerVoiceService(options = {}) {
         persist();
         return publicRecord(record);
       }
-      // Wetterwechsel/Zeitsprung: Vorgabe hoechstens zwei Saetze, das Modell lieferte trotzdem 899 und 1675 Zeichen
-      // (Feldtests 05./11.12.2026, einmal das Missionsthema statt des Wetters, ~65 s Intercom blockiert).
+      // Wetterwechsel/Zeitsprung: Das Modell lieferte 899 und 1675 Zeichen (Feldtests 05./11.12.2026, einmal das
+      // Missionsthema statt des Wetters, ~65 s Intercom blockiert): hoechstens vier Saetze, ueber 1200 Zeichen Rueckfall.
       const environmentText = ENVIRONMENT_VOICE_KINDS.has(request.kind) ? limitEnvironmentText(resolvedText.text, request.fallbackText) : null;
       if (environmentText && environmentText.text !== resolvedText.text) {
         log(`VOICE_TEXT_LIMITED effectId=${record.effectId} kind=${request.kind} chars=${String(resolvedText.text || '').length} to=${environmentText.text.length} reason=${environmentText.reason}`);
