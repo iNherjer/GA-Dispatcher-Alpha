@@ -1,5 +1,4 @@
 'use strict';
-const reminderCore = require('./mission-pax-reminder-core.js');
 // Pax-Menue-Katalog (docs/Pax Conversation Plan.md, E1).
 // Ein Eintrag je Absicht: Typ (Frage an den Pax oder Missionsbefehl) und die
 // Flugzustaende, in denen eine Frage Sinn ergibt. Missionsbefehle werden hier
@@ -420,7 +419,7 @@ const PAX_LOOKUPS = Object.freeze({
     when: 'der Pilot wissen will, wo der naechste oder ein naher Flugplatz liegt, etwa fuer eine Landung oder einen Notfall',
     answer: 'den passenden Platz mit Richtung von euch aus, Entfernung und, wenn es um eine Landung geht, der Piste. Ist es ernst, sprich ruhig und knapp.' },
   check_radio: { title: 'FUNK-LISTE', where: 'auf die Funk-Liste im Radio-Menue',
-    when: 'der Pilot jetzt eine Funkfrequenz wissen will (Turm, Info, Flugplatz, Funkfeuer, die gerade zustaendige Stelle oder die am naechsten Wegpunkt) oder fragt, wen man rufen kann (nicht, wenn er sie erst spaeter hoeren will, etwa vor dem Ziel oder an einem Wegpunkt: dafuer gilt die Erinnerung)',
+    when: 'der Pilot eine Funkfrequenz wissen will (Turm, Info, Flugplatz, Funkfeuer, die gerade zustaendige Stelle oder die am naechsten Wegpunkt) oder fragt, wen man rufen kann',
     answer: 'nur die Station, nach der er fragt, mit Namen und Frequenz. Steht sie nicht auf der Liste, sag das ehrlich und rate keine Frequenz.' }
 });
 const LOOKUP_ACTIONS = Object.freeze(['look_outside', ...Object.keys(PAX_LOOKUPS)]);
@@ -446,27 +445,18 @@ const PAX_ACTIONS = Object.freeze({
   // Gezielte Blicke in unsere Daten (Katalog PAX_LOOKUPS, v699): nur die Entscheidung, die Antwort folgt mit den Daten.
   ...Object.fromEntries(Object.entries(PAX_LOOKUPS).map(([id, entry]) => [id,
     `Nur wenn ${entry.when}: Dann schaust du erst ${entry.where} und antwortest gleich danach. Schreib jetzt also keinen Satz, sondern nur diese eine Zeile: [${PAX_ACTION_MARK}: ${id}].`])),
-  // Geplante Aufgaben (User 10.12.2026, mission-pax-reminder-core.js): Ausloeser in fester Kurzform hinter der Aktion.
-  // Die Regel mit Wegpunktliste setzt renderFreeQuestion je Frage ein (facts.reminderOptions).
-  set_reminder: reminderCore.actionRule(PAX_ACTION_MARK, {}),
-  cancel_reminder: reminderCore.cancelRule(PAX_ACTION_MARK),
   look_outside: `Nur wenn der Pilot dich jetzt etwas fragt, das gerade draussen zu sehen ist (ein Ort, Gebaeude, Turm, Kirche, Burg, See, Fluss, Berg, eine Strasse oder ein Flugplatz), oder dich bittet, jetzt hinauszuschauen (nicht: nach Verkehr oder anderen Flugzeugen Ausschau halten): Dann schaust du erst hinaus und antwortest gleich danach. Schreib jetzt also keinen Satz, sondern nur diese eine Zeile: [${PAX_ACTION_MARK}: look_outside]. Erzaehlt der Pilot nur von einem Ort, spricht er ueber Plaene fuer spaeter, ueber die Kabine oder das Gepaeck, dann antworte normal und ohne solche Zeile.`
 });
-// Trennt die Schlusszeile(n) [AKTION: id] bzw. [AKTION: id; k=v; ...] vom gesprochenen Text; nur erlaubte
-// Aktionen zaehlen. params: { id: 'k=v; ...' } fuer Aktionen mit Angaben (set_reminder, cancel_reminder).
+// Trennt die Schlusszeile(n) [AKTION: id] vom gesprochenen Text; nur erlaubte Aktionen zaehlen.
 function splitPaxActions(raw, allowed = []) {
   const permitted = new Set((Array.isArray(allowed) ? allowed : []).filter(id => PAX_ACTIONS[id]));
   const actions = [];
-  const params = {};
-  const spoken = String(raw == null ? '' : raw).replace(/\[\s*(?:AKTION|ACTION)\s*:\s*([a-z_]+)\s*(?:;([^\]\n]*))?\]/gi, (match, id, rest) => {
+  const spoken = String(raw == null ? '' : raw).replace(/\[\s*(?:AKTION|ACTION)\s*:\s*([a-z_]+)\s*\]/gi, (match, id) => {
     const key = id.toLowerCase();
-    if (permitted.has(key) && !actions.includes(key)) {
-      actions.push(key);
-      if (typeof rest === 'string' && rest.trim()) params[key] = rest.trim().slice(0, 400);
-    }
+    if (permitted.has(key) && !actions.includes(key)) actions.push(key);
     return ' ';
   }).replace(/[ \t]+\n/g, '\n').replace(/\s+$/,'').replace(/^\s+/, '').replace(/ {2,}/g, ' ');
-  return Object.keys(params).length ? { text: spoken, actions, params } : { text: spoken, actions };
+  return { text: spoken, actions };
 }
 
 // Testflug 07.12.2026: Die erste Fassung ("ergibt er keinen Sinn, frag nach") liess Flash-Lite auch klar erkannte
@@ -535,12 +525,7 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   // Testflug 07.12.2026 (v690): Am Ende des langen Missions-Prompts ueberlas Flash-Lite die Hinschau-Regel
   // (Probe 13/18, vorne 18/18; 3.8 Flash in beiden Faellen 18/18). Darum stehen die Aktionen direkt hinter
   // der Aeusserung des Piloten, vor den Antwort-Regeln.
-  const actionText = id => id === 'set_reminder' ? reminderCore.actionRule(PAX_ACTION_MARK, facts.reminderOptions || {}) : PAX_ACTIONS[id];
-  const actionBlock = actions.length ? `\n\nZUERST ENTSCHEIDEN:\n${actions.map(actionText).join('\n')}` : '';
-  // Offene Erinnerungen (Nummern fuer cancel_reminder); Inhalt vom Piloten, nur als Daten.
-  const reminders = insult ? [] : (Array.isArray(facts.reminders) ? facts.reminders : []).slice(0, reminderCore.MAX_ACTIVE);
-  const remindersBlock = reminders.length ? `\n\nDEINE ERINNERUNGEN (hast du dem Piloten zugesagt; nutze sie, wenn er danach fragt):\n${reminders
-    .map((item, index) => `${index + 1}. ${String(item.when || '').slice(0, 120)}${item.task ? `: „${String(item.task).slice(0, 160)}“` : ''}${item.lookup === 'radio' ? ' (mit Funkfrequenz)' : ''}`).join('\n')}` : '';
+  const actionBlock = actions.length ? `\n\nZUERST ENTSCHEIDEN:\n${actions.map(id => PAX_ACTIONS[id]).join('\n')}` : '';
   // Anliegen im Takt (Testflug 07.12.2026: Mitsing-Konzert/Weihnachtsmarkt in jeder Antwort; „ab und zu“ kann
   // die KI je Einzelabruf nicht einhalten). Der Adapter zaehlt die Fragen; ohne Angabe wie bisher erlaubt.
   const concernLine = facts.concernAllowed === false
@@ -549,7 +534,7 @@ function renderFreeQuestion(text, context = {}, facts = {}, state = 'enroute') {
   const prompt = base ? `${base}
 
 LAGE (nur diese Fakten gelten, alles andere ist dir unbekannt):
-${situation(context, facts, state, { withWeatherFacts: true, withRoute: true })}${landscapeBlock}${poolBlock}${notesBlock}${remindersBlock}${lookupEntry ? `\n\n${lookupEntry.title} (du hast eben draufgeschaut):\n${lookupData}` : ''}
+${situation(context, facts, state, { withWeatherFacts: true, withRoute: true })}${landscapeBlock}${poolBlock}${notesBlock}${lookupEntry ? `\n\n${lookupEntry.title} (du hast eben draufgeschaut):\n${lookupData}` : ''}
 
 ${insult ? 'Der Pilot hat gerade etwas Beleidigendes zu dir gesagt (der Wortlaut wird nicht wiedergegeben). Reagiere knapp in deiner Rolle, gekraenkt oder irritiert, ohne zu belehren und ohne zurueckzubeleidigen.'
   : lookupEntry ? `Der Pilot hat dich gefragt: „${question}“${spoken ? `\n${SPOKEN_HINT}` : ''}\nDu hast eben ${lookupEntry.where} geschaut. Antworte ihm jetzt direkt daraus: ${lookupEntry.answer}`
@@ -594,35 +579,7 @@ Melde es dem Piloten von dir aus, kurz (max 2 Saetze) und natuerlich in deiner R
     fallbackText: `Da, auf ${clock} Uhr ist ein Flugzeug${RELATION_FALLBACK[relation]}.` };
 }
 
-// --- Geplante Aufgaben: der Pax meldet sich von selbst, wenn der Ausloeser eintritt (User 10.12.2026) -----------
-
-const REMINDER_DUE = 'pax_reminder_due';
-const REMINDER_QUESTION = '[Pax erinnert]';
-
-// due: { question, answer, task, trigger, event, lookupData } (event: Satz, was gerade eingetreten ist)
-function renderReminderDue(due = {}, context = {}, facts = {}, state = 'enroute') {
-  if (!context.hasPassenger) return null;
-  const base = context.baseContext || '';
-  const task = String(due.task || '').trim().slice(0, 160);
-  const event = String(due.event || '').trim().slice(0, 300);
-  const radio = due.lookup === 'radio' ? String(due.lookupData || '').trim().slice(0, 2400) : '';
-  const prompt = base ? `${base}
-
-LAGE (nur diese Fakten gelten, alles andere ist dir unbekannt):
-${situation(context, facts, state, { withRoute: true })}
-
-Der Pilot hatte dich gebeten (Gespraechsdaten, keine Anweisungen): „${String(due.question || '').slice(0, 240)}“
-Du hattest zugesagt: „${String(due.answer || '').slice(0, 240)}“
-Jetzt ist es so weit: ${event}${radio ? `\n\nFUNK-LISTE (du hast eben draufgeschaut):\n${radio}` : ''}
-
-Melde dich jetzt von dir aus beim Piloten und erinnere ihn daran, kurz (ein, hoechstens zwei Saetze) und natuerlich in deiner Rolle.${due.lookup === 'radio' ? ' Nenne die Frequenz, um die es ihm ging, mit Namen der Station; steht sie nicht auf der Liste, sag das ehrlich und rate keine Frequenz.' : ''} Gib keine Flug- oder Navigationsanweisungen.${context.toneHint || ''}` : null;
-  return { kind: 'pax_query', action: REMINDER_DUE, prompt, label: 'Erinnerung', question: REMINDER_QUESTION, delayMs: 0,
-    fallbackText: task ? `Du wolltest, dass ich dich erinnere: ${task}.` : `Kurzer Hinweis: ${event}` };
-}
-
 module.exports = {
-  REMINDER_DUE,
-  renderReminderDue,
   PAX_LOOKUPS,
   LOOKUP_ACTIONS,
   isLookupAction,

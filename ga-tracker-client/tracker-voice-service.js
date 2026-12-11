@@ -7,7 +7,6 @@ const boardingVoiceCore = require('../mission-boarding-voice-core.js');
 const { createGeminiModelRouter } = require('./tracker-gemini-model-router.js');
 const ANSWER_TABLE_ATTEMPT_MS = 25000;
 const paxIntentCore = require('../mission-pax-intent-core.js');
-const reminderCore = require('../mission-pax-reminder-core.js');
 const nauseaCore = require('./tracker-pax-nausea-core.js');
 const warningCore = require('../navigation-warning-core.js');
 const { normalizeMissionVoiceScope } = require('./tracker-mission-voice-scope.js');
@@ -485,34 +484,10 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
   // Intercom Variante B: Aktionszeile [AKTION: …] abtrennen, bevor gesprochen wird. Immer entfernen,
   // auch ohne erlaubte Aktion, damit nie eine Steuerzeile vorgelesen wird.
   let paxActions = [];
-  let paxActionParams = null;
-  let reminderRejected = '';
   if (generated.generatedText && /\[\s*(?:AKTION|ACTION)\s*:/i.test(generated.generatedText)) {
     const split = paxIntentCore.splitPaxActions(generated.generatedText, request.paxActions);
     generated = { ...generated, generatedText: split.text };
     paxActions = split.actions;
-    paxActionParams = split.params || null;
-    // Geplante Aufgaben (v705): Nur eine pruefbare Zusage wird gesprochen. Passt der Ausloeser nicht, fragt der
-    // Pax nach, statt etwas zuzusagen, das der Tracker nicht ausloesen kann.
-    for (const id of ['set_reminder', 'cancel_reminder']) {
-      if (!paxActions.includes(id)) continue;
-      const checked = id === 'set_reminder'
-        ? reminderCore.parseReminder(paxActionParams?.[id], { syntaxOnly: true })
-        : reminderCore.parseCancel(paxActionParams?.[id], reminderCore.MAX_ACTIVE);
-      if (checked.ok) continue;
-      paxActions = paxActions.filter(action => action !== id);
-      if (paxActionParams) delete paxActionParams[id];
-      generated = { ...generated, generatedText: reminderCore.askBackText(checked.reason, request.language) };
-      reminderRejected = checked.reason;
-    }
-    // Erinnerung und Nachschauen zugleich (Probe 10.12.2026: „sag mir 10 NM vor dem Ziel dessen Frequenz“): Die
-    // Erinnerung gilt, die Frequenz holt der Pax beim Ausloesen; jetzt wird nicht nachgeschaut.
-    if (paxActions.includes('set_reminder') && paxActions.some(paxIntentCore.isLookupAction)) {
-      if (paxActions.includes('check_radio') && !/nachschauen\s*=/i.test(paxActionParams.set_reminder)) paxActionParams.set_reminder += '; nachschauen=funk';
-      paxActions = paxActions.filter(action => !paxIntentCore.isLookupAction(action));
-      if (!boardingVoiceCore.normalizeSpokenText(generated.generatedText)) generated = { ...generated, generatedText: reminderCore.confirmText(request.language) };
-    }
-    if (paxActionParams && !Object.keys(paxActionParams).length) paxActionParams = null;
   }
   // Such-Aktion (v690, User 07.12.2026): Mit look_outside ist der Text nur die Entscheidung der KI. Er wird nie
   // gesprochen (kein Fuellsatz mehr); die Mission erzeugt sofort die eigentliche Antwort mit den Kartentreffern.
@@ -536,7 +511,6 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
     if (translated) return translated;
   }
   return { text, textModel: generated.textModel, ...(paxActions.length ? { paxActions } : {}),
-    ...(paxActionParams ? { paxActionParams } : {}), ...(reminderRejected ? { reminderRejected } : {}),
     ...(generated.finishReason ? { finishReason: generated.finishReason } : {}),
     ...(generated.trimmedFromChars ? { trimmedFromChars: generated.trimmedFromChars } : {}) };
 }
@@ -1218,14 +1192,12 @@ function createTrackerVoiceService(options = {}) {
       record.text = resolvedText.text;
       record.textModel = resolvedText.textModel;
       if (Array.isArray(resolvedText.paxActions) && resolvedText.paxActions.length) record.paxActions = resolvedText.paxActions;
-      if (resolvedText.reminderRejected) log(`VOICE_PAX_REMINDER effectId=${record.effectId} status=ask_back reason=${resolvedText.reminderRejected}`);
       // Spoken text in the log (shortened), so passenger remarks can be checked against
       // SIM_WEATHER lines of the same minute (diagnostics, 26.11.2026).
       if (record.text) log(`VOICE_TEXT effectId=${record.effectId} kind=${request.kind || '-'} chars=${String(record.text).length}${resolvedText.finishReason ? ` finish=${resolvedText.finishReason}` : ''}${resolvedText.trimmedFromChars ? ` trimmedFrom=${resolvedText.trimmedFromChars}` : ''} text="${logText(record.text)}"`);
       // Aktionen ohne eigene Antwort (z. B. watch_airspace): Text steht, Sprachausgabe folgt.
       if (typeof request.onTextReady === 'function' && record.text) {
-        try { request.onTextReady({ text: record.text, actions: Array.isArray(record.paxActions) ? record.paxActions.slice() : [],
-          ...(resolvedText.paxActionParams ? { params: { ...resolvedText.paxActionParams } } : {}) }); } catch (_) {}
+        try { request.onTextReady({ text: record.text, actions: Array.isArray(record.paxActions) ? record.paxActions.slice() : [] }); } catch (_) {}
       }
       if (request.kind === 'poi' && typeof request.confirmTextReady === 'function') {
         // The mission owns this durable text checkpoint, before any audio work.

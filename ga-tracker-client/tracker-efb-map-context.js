@@ -726,13 +726,6 @@ function createTrackerEfbMapContextProvider(options = {}) {
 }
 
 module.exports = {
-  // Fuer die Luftraum-Vorausschau des Pax (tracker-pax-airspace-ahead.js).
-  pointInAirspace,
-  airspaceDescriptor,
-  normalizeLimit,
-  limitToFt,
-  formatLimit,
-  normalizeFrequencies,
   MAP_CONTEXT_SCHEMA,
   OPENAIP_SNAPSHOT_URL,
   HOSTED_AVIATION_LATEST_URL,

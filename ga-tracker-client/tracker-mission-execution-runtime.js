@@ -65,10 +65,6 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     ...(typeof options.getPaxRadioList === 'function' ? { getPaxRadioList: options.getPaxRadioList } : {}),
     ...(typeof options.paxNotesDirectory === 'string' ? { paxNotesDirectory: options.paxNotesDirectory } : {}),
     ...(options.paxNotes ? { paxNotes: options.paxNotes } : {}),
-    // Geplante Aufgaben (v705): Erinnerungen lokal, Luftraum-Vorausschau nur bei offener Luftraum-Erinnerung.
-    ...(typeof options.paxRemindersDirectory === 'string' ? { paxRemindersDirectory: options.paxRemindersDirectory } : {}),
-    ...(options.paxReminders ? { paxReminders: options.paxReminders } : {}),
-    ...(options.airspaceAhead ? { airspaceAhead: options.airspaceAhead } : {}),
     // Such-Aktion (v688): zweite Antwort sofort abarbeiten, nicht erst beim naechsten Telemetrie-Takt.
     onPaxSpeechQueued: () => { if (effectRunner) effectRunner.drain().catch(error => log(`MISSION_PAX_LOOK_ERROR error=${error?.message || error}`)); },
     now: options.now,

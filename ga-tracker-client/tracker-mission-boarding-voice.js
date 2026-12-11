@@ -307,8 +307,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
         ...(Array.isArray(recipe.paxActions) && recipe.paxActions.length ? { paxActions: recipe.paxActions } : {}),
         // Such-Aktion: Die KI-Entscheidung (look_outside) geht sofort an die Mission, die dann die Antwort erzeugt.
         ...(onPaxTextReady && request.effect?.payload?.kind === 'pax_query' && Array.isArray(recipe.paxActions) && recipe.paxActions.length ? {
-          onTextReady: ({ text, actions, params }) => { if (actions.length) onPaxTextReady({ missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId, text, actions,
-            ...(params && typeof params === 'object' ? { params } : {}) }); }
+          onTextReady: ({ text, actions }) => { if (actions.length) onPaxTextReady({ missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId, text, actions }); }
         } : {}),
         prompt: recipe.prompt,
         fallbackText: recipe.fallbackText,
