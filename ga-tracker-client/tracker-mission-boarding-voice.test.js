@@ -746,3 +746,20 @@ test('lookup filler (v702): a filler that did not play in time is dropped, never
  await handler.dispatch({...request(),effect:{effectId:'answer',type:'voice.flight',payload:{kind:'pax_query',action:'pax_free_question',prompt:'P',fallbackText:'Da.',question:'Welche Frequenz?',afterEffectId:'filler'}}});
  assert.deepEqual(events,['cancel:filler:filler_late','activate:answer']);
 });
+
+test('before the start (v706): a free question and a due pax task are spoken once the pax is seated; other flight remarks are not',async()=>{
+ const active=run();
+ active.resumeBundle.executionEffectPlan.effects['voice.approach']={context:{supported:true,mode:'passenger',taskDomain:'private_return',baseContext:'Rolle: Monteurin.',speaker:{name:'Mara',taskDomain:'private_return'},passenger:{name:'Mara'},audioEnabled:true}};
+ const calls=[];
+ const job={status:'ready',synthesizeAudio:false,audioAvailable:false,text:'Klar.',speaker:{taskDomain:'private_return'}};
+ const voiceService={publicState:()=>({configured:true}),request:v=>calls.push(v),wait:async()=>job,activatePlayback:()=>{},
+  waitForPlaybackClaim:async()=>({claimed:true,status:'completed'}),waitForPlayback:async()=>({status:'completed',completed:true})};
+ const snapshot=()=>({runId:active.runId,missionId:active.missionId,recipe:'apt',
+  state:{phase:'boarded',flags:{active:false,started:false},voice:{},effects:[]}});
+ const handler=createTrackerMissionBoardingVoice({authorityManager:{getActiveRun:()=>active,getExecutionSnapshot:snapshot},voiceService,getAudioPlaybackCandidates:()=>1});
+ await handler.dispatch({...request(),effect:{effectId:'q',type:'voice.flight',payload:{kind:'pax_query',action:'pax_free_question',prompt:'Antwort',fallbackText:'Ja.',question:'Wie geht es dir?'}}});
+ await handler.dispatch({...request(),effect:{effectId:'due',type:'voice.flight',payload:{kind:'pax_query',action:'pax_task_due',prompt:'Faellig',fallbackText:'Parkbremse.',question:'[Pax meldet sich]'}}});
+ await handler.dispatch({...request(),effect:{effectId:'comfort',type:'voice.flight',payload:{kind:'comfort',prompt:'Wackelig',fallbackText:'Huch.'}}});
+ assert.deepEqual(calls.map(call=>call.effectId),['q','due']);
+ assert.equal(calls[0].isPlaybackAllowed(),true,'playback scope lets the seated pax speak');
+});

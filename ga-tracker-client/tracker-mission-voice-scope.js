@@ -19,7 +19,10 @@ function normalizeMissionVoiceScope(raw) {
 function missionVoiceScope(request, policy = 'run') {
   const payload = request.effect?.payload || {};
   return normalizeMissionVoiceScope({ missionId: request.missionId, runId: request.runId, policy,
-    allowInactive: policy === 'poi' && !!payload.action, aptTraining: payload.aptTraining,
+    // Sitzender Pax vor dem Start: freie Frage und faellige Aufgabe (v706).
+    allowInactive: (policy === 'poi' && !!payload.action)
+      || (policy === 'flight' && payload.kind === 'pax_query' && ['pax_free_question', 'pax_task_due'].includes(payload.action)),
+    aptTraining: payload.aptTraining,
     trainingScope: payload.trainingScope, fireSearchHint: payload.fireSearchHint,
     sarSearchHint: payload.sarSearchHint, expiresAt: payload.expiresAt });
 }

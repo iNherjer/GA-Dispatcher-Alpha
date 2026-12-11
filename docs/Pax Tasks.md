@@ -86,8 +86,16 @@ Feldtest 11.12.2026: Unter Last ging eine Intercom-Frage manchmal verloren, und 
   ersten Füllsatz vorbereitet. Log: `VOICE_PHRASE`, `PAX_NOT_UNDERSTOOD`, `PAX_SPEECH_NOT_UNDERSTOOD`.
 - In diesen Fällen bleibt der Pax still: bei Stille, Rauschen oder nichts erkannt, bei geschlossener Frage, ohne Pax und bei
   schweigendem Pax (Abwehr). Der Adapter lässt höchstens alle 15 s eine solche Meldung zu.
-- Bekannte Grenze: Vor dem Missionsstart erreicht die Telemetrie die Aufgabenlogik nicht. Eine im Stand gesetzte
-  Zeit-Erinnerung meldet sich deshalb erst nach dem Start.
+
+## Am Boden vor dem Start (v706)
+
+Timer laufen auch am Boden, sobald der Pax sitzt (User 11.12.2026). Die Bodentelemetrie vor dem Start
+(`paxPreflightTelemetry`) speist nur die Aufgabenlogik und die Tankanzeige, den Flugschreiber nicht.
+- Die Mission nimmt vor dem Start neben der freien Frage auch `pax_task_due` an (`mission-execution-core.js`).
+- Die Sprachausgabe lässt beide für den sitzenden Pax zu: Scope `flight` mit `allowInactive` in
+  `tracker-mission-voice-scope.js` und Sitz-Ausnahme in `tracker-mission-boarding-voice.js`.
+- Bis v706 nahm die Mission freie Fragen vor dem Start an (seit v691), die Sprachausgabe schloss sie aber still ab.
+- Strecken-Auslöser bleiben bis zum Abheben gesperrt.
 
 ## Speicher und Datenschutz
 

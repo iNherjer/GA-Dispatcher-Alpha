@@ -1340,6 +1340,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     if (observations.runKey === runKey) return;
     observations.runKey = runKey;
     observations.preflightObservedAt = -1;
+    observations.paxPreflightTelemetry = null;
     observations.bushTelemetry = null;
     observations.groundTelemetry = null;
     observations.airborneCandidateAt = null;
@@ -1592,7 +1593,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     planPaxTask: typeof options.planPaxTask === 'function' ? options.planPaxTask : null,
     tunePaxRadio: typeof options.tunePaxRadio === 'function' ? options.tunePaxRadio : null,
     airspaceAhead: options.airspaceAhead && typeof options.airspaceAhead.check === 'function' ? options.airspaceAhead : null,
-    telemetry: () => observations.latestTelemetry || {},
+    // Vor dem Start (Pax sitzt, Mission noch nicht gestartet) laufen Timer und Tankanzeige mit der Bodentelemetrie
+    // (User 11.12.2026); der Flugschreiber bekommt sie weiterhin nicht.
+    telemetry: () => observations.latestTelemetry || observations.paxPreflightTelemetry || {},
     route: () => ({ plan: routeState.plan, facts: paxRouteFacts() }),
     destination: () => observations.latestDestination || {},
     context: () => authorityManager.getExecutionPaxQueryContext?.() || {},
@@ -1607,10 +1610,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       return paxLookups.pickStandbyFrequency(list, station, { next: route && route.nextFreq ? { name: route.nextName, frequency: route.nextFreq } : null });
     },
     canSpeak: snapshot => {
-      const telemetry = observations.latestTelemetry || {};
+      const telemetry = observations.latestTelemetry || observations.paxPreflightTelemetry || {};
+      const open = (snapshot.state.flags?.active === true && snapshot.view.allowedActions.includes('pax_weather'))
+        || paxIntentCore.boardedTalkOpen(snapshot.state);
       return (authorityManager.getExecutionPaxQueryContext?.() || {}).hasPassenger === true
-        && telemetry.simPaused !== true && telemetry.inMenuOrMap !== true && snapshot.state.flags?.active === true
-        && snapshot.view.allowedActions.includes('pax_weather')
+        && telemetry.simPaused !== true && telemetry.inMenuOrMap !== true && open
         && !snapshot.state.effects.some(effect => effect.type === 'voice.flight' && effect.status === 'requested')
         && !paxGuard.silent(snapshot.runId);
     },
@@ -1707,6 +1711,14 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         && Math.abs(sample.lat) <= 90 && Math.abs(sample.lon) <= 180
         ? { lat: sample.lat, lon: sample.lon, altFt: finite(sample.altFt), hdg: finite(sample.hdg) } : null;
       const onGround = typeof sample.onGround === 'boolean' ? sample.onGround : null;
+      // Nur fuer Pax-Aufgaben und Tankanzeige vor dem Start (keine Flugdaten, kein Recorder).
+      observations.paxPreflightTelemetry = { observedAt: at, onGround, gsKts: finite(sample.gsKts), altFt: finite(sample.altFt),
+        lat: finite(sample.lat), lon: finite(sample.lon), simPaused: sample.simPaused === true, inMenuOrMap: sample.inMenuOrMap === true,
+        simLocalTimeSeconds: finite(sample.simLocalTimeSeconds), fuelWeightLbs: finite(sample.fuelWeightLbs), fuelTotalGallons: finite(sample.fuelTotalGallons),
+        fuelWeightPerGallonLbs: finite(sample.fuelWeightPerGallonLbs), fuelDensityLbsPerGal: finite(sample.fuelDensityLbsPerGal),
+        fuelCapacityGal: finite(sample.fuelCapacityGal), fuelLeftGal: finite(sample.fuelLeftGal), fuelRightGal: finite(sample.fuelRightGal),
+        fuelLeftCapacityGal: finite(sample.fuelLeftCapacityGal), fuelRightCapacityGal: finite(sample.fuelRightCapacityGal) };
+      paxTasks.observe(snapshot, at);
       const groundStill = onGround === true && typeof sample.gsKts === 'number'
         && Number.isFinite(sample.gsKts) && sample.gsKts >= 0 && sample.gsKts <= GROUND_STILL_MAX_GS_KTS
         && sample.simPaused !== true && sample.inMenuOrMap !== true;

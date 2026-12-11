@@ -25,7 +25,16 @@ Details stehen in `docs/Pax Tasks.md`.
   - Veraltete Fälligkeiten verfallen nach 3 Minuten.
   - Späte Nachschau-Antworten kommen noch bis 2 Minuten.
   - Der Ja/Nein-Abruf wartet höchstens 2 s.
-- **Neue Logs:** `VOICE_PHRASE`, `PAX_NOT_UNDERSTOOD`, `PAX_SPEECH_NOT_UNDERSTOOD`.
+- **Am Boden vor dem Start:** Timer laufen, sobald der Pax sitzt, und die Tankanzeige geht auch im Stand. Freie
+  Fragen vor dem Start werden jetzt wirklich gesprochen. Seit v691 nahm die Mission sie an, die Sprachausgabe schloss
+  sie aber still ab.
+- **Wetterwechsel- und Zeitsprung-Ansage:** Höchstens zwei Sätze. Mehr als 600 Zeichen bedeutet, dass das Modell die
+  Vorgabe ignoriert hat; dann kommt der feste Rückfallsatz. Im Feldtest 11.12. hatte eine Ansage mit 1675 Zeichen zum
+  Missionsthema das Intercom etwa 65 s blockiert. Log `VOICE_TEXT_LIMITED`.
+- **Diagnose A2A Aerostar 600 und Legacy RG550:** Die Zeile `FUEL_A2A_DIAG` erscheint alle 5 min, wenn eine
+  A2A-Tank-LVar einen Wert hat. Sie zeigt LVars gegen Standard-SimVars. Erst danach entscheiden wir, ob diese
+  Flugzeuge eine eigene Tankquelle wie die Comanche brauchen.
+- **Neue Logs:** `VOICE_PHRASE`, `PAX_NOT_UNDERSTOOD`, `PAX_SPEECH_NOT_UNDERSTOOD`, `VOICE_TEXT_LIMITED`, `FUEL_A2A_DIAG`.
 
 Die EFB-Asset-Revision ist 70601, der Web-Cache v2678. Web und EFB zeigen nichts Neues an.
 
@@ -38,10 +47,12 @@ Die EFB-Asset-Revision ist 70601, der Web-Cache v2678. Web und EFB zeigen nichts
   - Tankfrage und Treibstoff-Aufgabe nach Tank
   - eine verlorene Frage (Satz „nicht verstanden“)
   - „10 Minuten vor Ziel“ erst nach dem Start
-  - Logs `PAX_TASK`, `VOICE_PHRASE`, `PAX_NOT_UNDERSTOOD`
+  - Timer im Stand vor dem Start
+  - eine freie Frage vor dem Start
+  - ein Flug mit Aerostar oder Legacy: Log `FUEL_A2A_DIAG`
+  - Logs `PAX_TASK`, `VOICE_PHRASE`, `PAX_NOT_UNDERSTOOD`, `VOICE_TEXT_LIMITED`
 
-## Bekannt, nicht in v706
+## Offen nach v706
 
-- Eine im Stand vor dem Missionsstart gesetzte Zeit-Erinnerung meldet sich erst nach dem Start.
-- Eine Wetter-Ansage (`weather_preset`) mit etwa 1675 Zeichen lief in einen TTS-Timeout und blockierte das Intercom
-  etwa 65 s. Das gehört zu einem anderen Bereich und ist hier nicht behoben.
+- Tankquelle für die A2A Aerostar 600 (Flügel- plus Rumpftank) und die Legacy RG550 erst nach `FUEL_A2A_DIAG`-Logs.
+  Bis dahin nutzen beide die Standard-SimVars.

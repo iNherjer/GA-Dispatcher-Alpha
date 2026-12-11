@@ -1141,9 +1141,10 @@
             return (phase === 'prepare' || phase === 'boarding') && !state.flags.active && !state.flags.closingPending;
         }
         // Freie Intercom-Frage ab dem echten Einsteigen (v691 boarded; seit 09.12.2026 schon in boarding, sobald
-        // der Pax sitzt und begruesst hat): nur die freie Frage, vor dem Start.
+        // der Pax sitzt und begruesst hat): nur die freie Frage, vor dem Start. Seit v706 auch eine faellige
+        // Pax-Aufgabe (Timer am Boden, User 11.12.2026; docs/Pax Tasks.md).
         if (event.type === 'APT_FLIGHT_VOICE_REQUESTED' && object(event.payload).kind === 'pax_query'
-            && object(event.payload).action === 'pax_free_question' && !state.flags.active
+            && ['pax_free_question', 'pax_task_due'].indexOf(object(event.payload).action) !== -1 && !state.flags.active
             && (phase === 'boarded' || (phase === 'boarding' && state.flags.boardingSceneConfirmed && state.flags.boardingVoiceComplete))) {
             return !state.flags.closingPending && !state.flags.farewellStarted && !state.flags.farewellCompleted;
         }

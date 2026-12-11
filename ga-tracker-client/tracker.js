@@ -256,6 +256,24 @@ const PA24_FUEL_TANK_LVARS = [
   { key: 'FuelRightTipTank', name: 'L:FuelRightTipTank' }
 ];
 
+// Weitere A2A-Tank-LVars (Forum: Bonanza-Kapazitaeten; Rumpftank der Aerostar geraten). Nur Diagnose, bis
+// Logs von Aerostar 600 und Legacy RG550 zeigen, welche Werte dort echt sind (11.12.2026).
+const A2A_FUEL_DIAG_LVARS = [
+  { key: 'FuelLeftWingTankCapacity', name: 'L:FuelLeftWingTankCapacity' },
+  { key: 'FuelRightWingTankCapacity', name: 'L:FuelRightWingTankCapacity' },
+  { key: 'FuelFuselageTank', name: 'L:FuelFuselageTank' },
+  { key: 'FuelCenterTank', name: 'L:FuelCenterTank' }
+];
+const A2A_FUEL_DIAG_INTERVAL_MS = 300000;
+// Eine Zeile alle 5 min, nur wenn eine A2A-Tank-LVar einen Wert hat (andere Flugzeuge bleiben bei 0).
+function a2aFuelDiagLine(raw = {}) {
+  const keys = [...PA24_FUEL_TANK_LVARS, ...A2A_FUEL_DIAG_LVARS].map(tank => tank.key);
+  if (!keys.some(key => Number(raw[key]) > 0)) return '';
+  const f = value => (Number.isFinite(Number(value)) ? Math.round(Number(value) * 10) / 10 : '-');
+  return `FUEL_A2A_DIAG ${keys.map(key => `${key}=${f(raw[key])}`).join(' ')} stdLbs=${f(raw.fuelWeightLbs)} lbsPerGal=${f(raw.fuelWeightPerGallonLbs)}`
+    + ` capGal=${f(raw.fuelCapacityGal)} leftGal=${f(raw.fuelLeftGal)} rightGal=${f(raw.fuelRightGal)} leftCap=${f(raw.fuelLeftCapacityGal)} rightCap=${f(raw.fuelRightCapacityGal)}`;
+}
+
 // Pax-Aufgaben (docs/Pax Tasks.md): Tankgroesse und linker/rechter Tank in Gallonen. Comanche: Fluegel- plus
 // Spitzentank je Seite aus den Accu-Sim-LVars; Groessen aus den Standard-SimVars. Fehlt ein Wert, bleibt er null.
 function resolveFuelTanks(raw = {}, isPa24 = false) {
@@ -7722,6 +7740,8 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       addOptionalVar('FUEL RIGHT QUANTITY', 'gallons', 'fuelRightGal');
       addOptionalVar('FUEL LEFT CAPACITY', 'gallons', 'fuelLeftCapacityGal');
       addOptionalVar('FUEL RIGHT CAPACITY', 'gallons', 'fuelRightCapacityGal');
+      // Diagnose A2A Accu-Sim 2.0 (Aerostar 600, Legacy RG550): Kandidaten nur fuers Log FUEL_A2A_DIAG.
+      A2A_FUEL_DIAG_LVARS.forEach((tank) => addOptionalVar(tank.name, 'number', tank.key));
 
       handle.requestDataOnSimObject(
         REQ_ID,
@@ -7812,6 +7832,10 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 raw,
                 missionSmokeController.getPayloadAdapter() === 'pa24_accusim'
               );
+              if (now - (runtimeState.a2aFuelDiagAt || 0) >= A2A_FUEL_DIAG_INTERVAL_MS) {
+                const fuelDiag = a2aFuelDiagLine(raw);
+                if (fuelDiag) { runtimeState.a2aFuelDiagAt = now; debugLog(`${fuelDiag} adapter=${missionSmokeController.getPayloadAdapter() || '-'}`); }
+              }
               const payloadStationCount = raw.payloadStationCount;
               const payloadWeightLbs = (Number.isFinite(totalWeightLbs) && Number.isFinite(emptyWeightLbs))
                 ? (totalWeightLbs - emptyWeightLbs)

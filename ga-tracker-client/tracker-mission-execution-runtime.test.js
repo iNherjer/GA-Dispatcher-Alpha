@@ -2720,3 +2720,47 @@ test('lost intercom question (field test 11.12.2026): free questions ignore a st
   assert.ok(logs.some(line => /^PAX_NOT_UNDERSTOOD reason=conflict set=not_understood$/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
   runtime.detachSimulator();
 });
+
+test('pax tasks on the ground before the start (User 11.12.2026): a timer set while boarded is spoken while still standing', async t => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
+  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
+  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {},
+    taskDomain: 'charter', baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const logs = [];
+  let runtime;
+  runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, log: line => logs.push(line),
+    planPaxTask: async () => ({ ok: true, model: 'test', plan: { op: 'create', feasible: true, reason: 'ok', trigger: 'time', minutes: 1, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'Parkbremse', spoken: 'Mach ich.' } }),
+    playBoardingVoice: request => {
+      const payload = request.effect.payload;
+      const decision = payload.action === 'pax_free_question' && Boolean(payload.prompt) && (payload.paxActions || []).includes('task');
+      if (decision) runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: ['task'] });
+      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
+        text: decision ? '' : payload.fallbackText || 'Gern.', status: 'ok', playback: decision ? 'skipped' : 'completed', ...(decision ? { paxActions: ['task'] } : {}) } };
+    } });
+  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
+  let seq = 0;
+  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load']) {
+    const run = manager.getActiveRun();
+    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `pre-${++seq}`, intent })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const epoch = Date.now();
+  const settle = async () => { for (let i = 0; i < 8; i++) { await new Promise(resolve => setImmediate(resolve)); await runtime.flush?.(); } };
+  const tick = offset => runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.1, lon: 8.2, onGround: true, gsKts: 0, altFt: 900, aglFt: 0,
+    gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 0, fuelWeightLbs: 300 });
+  tick(100000); await settle();
+  assert.equal(manager.getExecutionSnapshot().state.flags.active, false, 'not started');
+  const run = manager.getActiveRun();
+  assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: 'pre-q', intent: 'pax_free_question',
+    payload: { text: 'Erinner mich in einer Minute an die Parkbremse' } })).ok, true);
+  await settle();
+  for (let s = 1; s <= 75; s++) { tick(100000 + s * 1000); await settle(); }
+  const due = manager.getExecutionSnapshot().state.effects.filter(e => e.payload?.action === 'pax_task_due');
+  assert.equal(due.length, 1, logs.filter(l => /PAX_TASK/.test(l)).join('|'));
+  assert.equal(manager.getExecutionSnapshot().state.flags.active, false, 'still standing');
+});

@@ -255,6 +255,18 @@ async function generateOpenAiText({ apiKey, request, fetchRemote }) {
   return { generatedText: '', textModel: '' };
 }
 
+const ENVIRONMENT_VOICE_KINDS = new Set(['weather_preset', 'time_shift']);
+const ENVIRONMENT_MAX_CHARS = 600;
+// Hoechstens zwei Saetze; deutlich zu lang heisst: Vorgabe nicht befolgt -> fester Rueckfallsatz.
+function limitEnvironmentText(text, fallbackText) {
+  const value = String(text || '').trim();
+  const fallback = String(fallbackText || '').trim();
+  if (value.length > ENVIRONMENT_MAX_CHARS && fallback) return { text: fallback, reason: 'too_long' };
+  const sentences = value.match(/[^.!?…]+(?:[.!?…]+["“”»«']?|$)/g) || [value];
+  const kept = sentences.slice(0, 2).join('').trim();
+  return kept && kept.length < value.length ? { text: kept, reason: 'sentences' } : { text: value, reason: 'ok' };
+}
+
 // router (tracker-gemini-model-router.js): Reihenfolge je Tarif, ausgefallene Modelle ans Ende,
 // Intercom-/Menueantworten mit Zeitlimit je Versuch. Ohne router wie frueher.
 async function generateGeminiText({ apiKey, request, fetchRemote, router = null, now = Date.now, attemptTimeoutMs = null }) {
@@ -1256,7 +1268,7 @@ function createTrackerVoiceService(options = {}) {
         return publicRecord(record);
       }
       if (request.taskProbe) request.onTaskProbe = probe => log(`PAX_TASK detect effectId=${record.effectId} task=${probe?.task === true ? 1 : probe?.task === false ? 0 : '-'} status=${probe?.status || '-'} ms=${probe?.ms ?? '-'}`);
-      const resolvedText = request.kind === 'poi' && record.textReady
+      let resolvedText = request.kind === 'poi' && record.textReady
         ? { text: record.text, textModel: record.textModel }
         : request.kind === 'cargo' ? { text: '', textModel: '' }
         : await resolveRequestText({ provider, apiKey, request, fetchRemote, router: modelRouter });
@@ -1288,6 +1300,13 @@ function createTrackerVoiceService(options = {}) {
         record.updatedAt = now();
         persist();
         return publicRecord(record);
+      }
+      // Wetterwechsel/Zeitsprung: Vorgabe hoechstens zwei Saetze, das Modell lieferte trotzdem 899 und 1675 Zeichen
+      // (Feldtests 05./11.12.2026, einmal das Missionsthema statt des Wetters, ~65 s Intercom blockiert).
+      const environmentText = ENVIRONMENT_VOICE_KINDS.has(request.kind) ? limitEnvironmentText(resolvedText.text, request.fallbackText) : null;
+      if (environmentText && environmentText.text !== resolvedText.text) {
+        log(`VOICE_TEXT_LIMITED effectId=${record.effectId} kind=${request.kind} chars=${String(resolvedText.text || '').length} to=${environmentText.text.length} reason=${environmentText.reason}`);
+        resolvedText = { ...resolvedText, text: environmentText.text };
       }
       request = { ...request, text: resolvedText.text };
       record.text = resolvedText.text;
@@ -1892,6 +1911,7 @@ function createTrackerVoiceService(options = {}) {
 }
 
 module.exports = {
+  limitEnvironmentText,
   DEFAULT_MAX_NEW_JOBS_PER_MINUTE,
   DEFAULT_MAX_PENDING_JOBS,
   DEFAULT_MAX_PROVIDER_CONCURRENCY,

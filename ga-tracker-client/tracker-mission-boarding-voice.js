@@ -170,7 +170,11 @@ function createTrackerMissionBoardingVoice(options = {}) {
       if (!flightContext?.supported || !['comfort', 'wrong_start', 'off_destination', 'landing_roll', 'cargo_event', 'route_story', 'private_return_departure', 'pax_query', 'bush_story', 'weather_preset', 'time_shift', 'pax_distress', 'cargo_distress'].includes(payload.kind) || (!payload.prompt && !payload.fallbackText)) return completed(request);
       await new Promise(resolve => setTimeout(resolve, Math.max(0, Number(payload.delayMs) || 0)));
       const current = authorityManager.getExecutionSnapshot?.();
-      if (current && (current.runId !== run.runId || !current.state.flags.active || current.state.flags.closingPending || current.state.flags.farewellStarted)) return completed(request);
+      // Vor dem Start spricht der sitzende Pax nur auf freie Fragen und faellige Aufgaben (die Mission hat sie schon
+      // geprueft, mission-execution-core). Bis v706 wurden sie hier still abgeschlossen (Review 11.12.2026).
+      const seatedTalk = payload.kind === 'pax_query' && ['pax_free_question', 'pax_task_due'].includes(payload.action)
+        && current?.state?.flags?.started !== true && ['boarding', 'boarded'].includes(current?.state?.phase);
+      if (current && (current.runId !== run.runId || (!current.state.flags.active && !seatedTalk) || current.state.flags.closingPending || current.state.flags.farewellStarted)) return completed(request);
       if(payload.kind==='bush_story'){
         const bushPlan=bushNarrativeCore.normalizePlan(flightContext.bushNarrative);
         const event=bushPlan?.events.find(e=>e.id===payload.narrativeEventId);
