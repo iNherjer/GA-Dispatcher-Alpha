@@ -1057,7 +1057,7 @@ persistiert. Mehrere Interfaces duerfen ihn sehen, aber nur das als
 Ein Ownerwechsel erzeugt keine zweite Synthese und keinen zweiten
 Missionsfortschritt.
 
-### 8.1 Pax-Aufgaben (seit Tracker v705 Alpha, Kandidat)
+### 8.1 Pax-Aufgaben (seit Tracker v705 Alpha)
 
 Geplante Pax-Aufgaben (`docs/Pax Tasks.md`) gehören allein dem Tracker:
 - Erkennung, Planung, Prüfung, Fälligkeit und Werkzeuge laufen im Missionsprozess bzw. im Hauptprozess.

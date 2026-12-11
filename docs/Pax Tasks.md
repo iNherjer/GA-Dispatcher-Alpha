@@ -1,6 +1,6 @@
 # Pax-Aufgaben (geplante Aufgaben per Intercom)
 
-Stand 11.12.2026, Tracker v705 Alpha (Kandidat). Ersetzt die zurückgenommenen „Pax Reminders“ (9ec49e60a/a63da2df2).
+Stand 11.12.2026, Tracker v705 Alpha. Ersetzt die zurückgenommenen „Pax Reminders“ (9ec49e60a/a63da2df2).
 
 Der Pilot gibt dem Passagier über die Intercom frei formulierte Aufträge. Der Pax macht daraus eine Aufgabe:
 **Auslöser × Vorlauf × Werkzeugkette**. Er kann Aufgaben ändern und streichen und unterscheidet einmalige

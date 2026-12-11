@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- Ausgeliefert: Tracker v705 Alpha (11.12.2026), Web v2676 – Pax-Aufgaben, siehe `docs/Tracker-v705-Release.md` (direkt, ohne Warteschlangen-Eintrag).
 - Ausgeliefert: Tracker v704 Alpha (10.12.2026), Web v2674 – siehe `docs/Tracker-v704-Release.md` (direkt, ohne Warteschlangen-Eintrag).
 - Ausgeliefert: Tracker v703 Alpha (10.12.2026), Web v2673.
 
