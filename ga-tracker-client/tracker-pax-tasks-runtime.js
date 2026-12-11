@@ -89,7 +89,9 @@ function createPaxTasksRuntime(deps = {}) {
     const s = state(current(snapshot.runId));
     const f = s.fuel;
     if (f.lbs == null || f.lbs <= 0) return '';
-    const amount = f.gal != null ? `${Math.round(f.gal)} Gallonen (${Math.round(f.gal * 3.785)} Liter)` : `${Math.round(f.lbs)} Pfund`;
+    // Standardflugzeuge liefern nur das Gewicht (resolveFuelWeightData): in Gallonen umrechnen wie die Aufgaben (AvGas 6 lbs/gal).
+    const gal = f.gal != null ? f.gal : f.lbs / (f.lbsPerGal || 6);
+    const amount = `${Math.round(gal)} Gallonen (${Math.round(gal * 3.785)} Liter, ${Math.round(f.lbs)} Pfund)`;
     const endurance = f.enduranceMin != null
       ? `Beim jetzigen Verbrauch reicht das noch etwa ${Math.round(f.enduranceMin)} Minuten.`
       : 'Wie lange das reicht, laesst sich erst nach einigen Minuten im Flug am Verbrauch ablesen.';
