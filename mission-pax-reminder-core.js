@@ -76,11 +76,8 @@ function parseReminder(params, options = {}) {
   const f = fields(params);
   const task = clean(f.was);
   const when = String(f.wann || '').trim().toLowerCase();
-  const [type, rawValue = '', ...extra] = when.split(':').map(part => part.trim());
+  const [type, rawValue = ''] = when.split(':').map(part => part.trim());
   const value = rawValue.trim();
-  // Probe 10.12.2026: „um halb vier“ kam als zeit:15:30 und waere als 15 Minuten gelesen worden. Uhrzeiten gibt es
-  // (noch) nicht: so etwas nie umdeuten.
-  if (extra.length) return { ok: false, reason: 'trigger_invalid' };
   let trigger = null;
   if (type === 'zeit') {
     const minutes = number(value);

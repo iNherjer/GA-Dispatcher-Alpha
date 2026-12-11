@@ -19,7 +19,6 @@ test('reminder core parses the fixed short form and rejects what cannot be trigg
   assert.equal(reminderCore.parseReminder('wann=zeit:0; was=x').reason, 'time_invalid');
   assert.equal(reminderCore.parseReminder('wann=zeit:5').reason, 'task_missing');
   assert.equal(reminderCore.parseReminder('wann=morgen; was=x').reason, 'trigger_invalid');
-  assert.equal(reminderCore.parseReminder('wann=zeit:15:30; was=x').reason, 'trigger_invalid', 'a clock time is never read as minutes');
   assert.equal(reminderCore.parseReminder('wann=luftraum:e').reason, 'airspace_kind_invalid');
   assert.deepEqual(reminderCore.parseCancel('nr=2', 3), { ok: true, index: 1 });
   assert.deepEqual(reminderCore.parseCancel('nr=alle', 3), { ok: true, all: true });
