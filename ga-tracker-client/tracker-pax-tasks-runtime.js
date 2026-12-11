@@ -58,6 +58,7 @@ function createPaxTasksRuntime(deps = {}) {
     const gs = finite(fd.gsKts ?? fd.gs);
     return {
       t: entry.t, clockS: finite(fd.simLocalTimeSeconds), altFt: finite(fd.altFt ?? fd.mslFt ?? fd.alt), gsKt: gs, vsFpm: finite(fd.vsFpm), onGround,
+      flown: deps.hadAirborne() === true,
       landed: onGround && (gs == null || gs < LANDED_MAX_GS_KT) && deps.hadAirborne() === true,
       waypoints, waypointsNm, nextIndex, destination: waypoints.length ? waypoints[waypoints.length - 1] : '', destNm: destNm ?? null,
       routeFraction: totalNm && remainingNm != null ? Math.max(0, Math.min(1, 1 - remainingNm / totalNm)) : null,
@@ -80,6 +81,20 @@ function createPaxTasksRuntime(deps = {}) {
       manifest: Boolean(deps.lookupData('check_manifest', snapshot)),
       look: false // Hinausschauen bleibt die eigene Such-Aktion (Kartentreffer); als geplantes Werkzeug spaeter
     };
+  }
+
+  // Blick auf die Tankanzeige (Intercom-Frage nach dem Treibstoff): Menge und, wenn bekannt, Restflugzeit.
+  function fuelText(snapshot) {
+    if (!snapshot?.runId) return '';
+    const s = state(current(snapshot.runId));
+    const f = s.fuel;
+    if (f.lbs == null || f.lbs <= 0) return '';
+    const amount = f.gal != null ? `${Math.round(f.gal)} Gallonen (${Math.round(f.gal * 3.785)} Liter)` : `${Math.round(f.lbs)} Pfund`;
+    const endurance = f.enduranceMin != null
+      ? `Beim jetzigen Verbrauch reicht das noch etwa ${Math.round(f.enduranceMin)} Minuten.`
+      : 'Wie lange das reicht, laesst sich erst nach einigen Minuten im Flug am Verbrauch ablesen.';
+    const dest = s.destNm != null ? ` Bis zum Ziel sind es noch ${Math.round(s.destNm)} NM.` : '';
+    return `Tankanzeige: ${amount} an Bord. ${endurance}${dest}`;
   }
 
   // Fuer den Intercom-Prompt: Liste DEINE AUFGABEN (deutsche Kurzbeschreibung).
@@ -232,7 +247,7 @@ function createPaxTasksRuntime(deps = {}) {
     if (store) store.clear();
   }
 
-  return { decide, observe, listLines, clear, capabilities };
+  return { decide, observe, listLines, clear, capabilities, fuelText };
 }
 
 module.exports = { createPaxTasksRuntime, TASK_DUE };

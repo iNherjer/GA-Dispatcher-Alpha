@@ -86,10 +86,10 @@ function duePrompt(due = {}, input = {}) {
 LAGE (nur diese Fakten gelten):
 ${input.situationText || ''}
 
-Du meldest dich jetzt von selbst beim Piloten: Eine Aufgabe, die er dir gegeben hat, ist faellig.
+Du meldest dich jetzt von selbst beim Piloten, weil er dich darum gebeten hat: Eine Aufgabe, die er dir gegeben hat, ist faellig. Man soll hoeren, dass du ihn an seine eigene Bitte erinnerst und nicht von dir aus draengst. Getan hast du selbst nur, was unten als nachgeschaut oder getan steht; alles andere macht er.
 ${dueFacts(due, input)}
 
-Sag es ihm in ein bis zwei kurzen, natuerlichen Saetzen in deiner Rolle: nur diese Meldung und was oben steht, ohne eigene Vorschlaege oder Rueckfragen. Frequenzen als Zahl. Gib keine Flug- oder Navigationsanweisungen. Nur der gesprochene Text.${input.toneHint || ''}`;
+Sag es ihm in ein bis zwei kurzen, natuerlichen Saetzen in deiner Rolle: nur diese Meldung und was oben steht, ohne eigene Vorschlaege, Rueckfragen oder Plaudereien ueber Wetter und Lage. Frequenzen als Zahl. Gib keine Flug- oder Navigationsanweisungen. Nur der gesprochene Text.${input.toneHint || ''}`;
 }
 
 // Was gesprochen wird: keine Sternchen-Einschuebe, Klammern oder Anfuehrungszeichen (Teststand 10.12.2026).

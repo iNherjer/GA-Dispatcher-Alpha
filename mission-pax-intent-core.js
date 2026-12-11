@@ -412,6 +412,10 @@ const PAX_LOOKUPS = Object.freeze({
   check_manifest: { title: 'LADUNGSMANIFEST', where: 'aufs Ladungsmanifest',
     when: 'der Pilot wissen will, was an Ladung, Gepaeck oder Ausruestung dabei ist, ob etwas geladen ist, wie schwer es ist oder in welchem Zustand',
     answer: 'nur was zu seiner Frage passt: ob es an Bord ist und in welchem Zustand. Gewichte nennst du nur, wenn seine Frage nach Gewicht oder Schwere fragt. Steht etwas nicht auf der Liste, sag das ehrlich.' },
+  // Treibstoff darf jeder Pax sehen (User 10.12.2026); Feldtest 11.12.2026: ohne Blick suchte sie im Manifest.
+  check_fuel: { title: 'TANKANZEIGE', where: 'auf die Tankanzeige',
+    when: 'der Pilot wissen will, wie viel Treibstoff noch da ist oder ob er reicht',
+    answer: 'die Menge und, wenn es dasteht, wie lange sie noch reicht; fragt er, ob es reicht, sag das anhand dieser Werte und der Strecke ehrlich. Rechne nichts dazu, was nicht dasteht.' },
   check_mission_status: { title: 'MISSIONSSTATUS', where: 'auf den Missionsstatus im Missionsmenue',
     when: 'der Pilot nach dem Stand eures Auftrags fragt: wie weit ihr damit seid, was schon erledigt ist oder was als Naechstes zu erledigen ist (nicht, wenn er dich nach deiner eigenen Arbeit, deinem Anlass oder deinen Plaenen fragt)',
     answer: 'nur was zu seiner Frage passt, in deinen eigenen Worten und ohne Prozentzahlen. Steht etwas nicht darauf, sag das ehrlich.' },

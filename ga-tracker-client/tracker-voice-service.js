@@ -76,7 +76,7 @@ function normalizeVoiceRequest(value = {}) {
     : {};
   const paxMenuRequest = value.paxMenuRequest === true;
   const paxActions = (Array.isArray(value.paxActions) ? value.paxActions : [])
-    .map(id => String(id || '').trim()).filter(id => paxIntentCore.PAX_ACTIONS[id]).slice(0, 8);
+    .map(id => String(id || '').trim()).filter(id => paxIntentCore.PAX_ACTIONS[id]).slice(0, 12);
   const requestedKind = String(value.kind || '').trim().toLowerCase();
   const kind = ['poi', 'boarding', 'farewell', 'approach', 'cargo', 'comfort', 'wrong_start', 'off_destination', 'landing_roll', 'cargo_event', 'route_story', 'bush_story', 'weather_preset', 'time_shift', 'pax_distress', 'cargo_distress', 'premature_taxi'].includes(requestedKind) ? requestedKind : 'direct';
   const taskDomain = String(value.taskDomain || normalizedSpeaker.taskDomain || '').trim().toLowerCase().slice(0, 120);
@@ -299,7 +299,7 @@ const PAX_TASK_PLANNER_MODELS = Object.freeze([
   Object.freeze({ model: 'gemini-3-flash-preview', thinkingLevel: 'minimal' })
 ]);
 const PAX_TASK_PLANNER_ATTEMPT_MS = 5000;
-const PAX_TASK_DETECT_MS = 1500; // gemessen ~0,4 s; laenger soll keine Plauder-Antwort warten
+const PAX_TASK_DETECT_MS = 2000; // Mac ~0,4 s, Test-PC unter Last bis 1,4 s (Feldtest 11.12.2026: 4x Zeitgrenze bei 1,5 s)
 // Ja/Nein „ist das ein Auftrag?“; true/false, null ohne Antwort (dann gilt die Intercom-Antwort).
 async function detectPaxTaskGemini({ apiKey, prompt, fetchRemote, now = Date.now }) {
   const startedAt = now();

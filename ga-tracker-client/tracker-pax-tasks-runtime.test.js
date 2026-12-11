@@ -66,3 +66,16 @@ test('a mission that ends while the planner runs gets no task and no file', asyn
   assert.equal(saved.length, 0);
   assert.equal(submitted.length, 0);
 });
+
+test('fuel gauge lookup: amount always, endurance only once measured in flight', () => {
+  const { runtime, fd } = setup();
+  Object.assign(fd, { fuelWeightLbs: 240, fuelTotalGallons: 40, onGround: true, gsKts: 0 });
+  runtime.observe(snap, 1000);
+  assert.match(runtime.fuelText(snap), /^Tankanzeige: 40 Gallonen \(151 Liter\) an Bord\. Wie lange das reicht, laesst sich erst nach einigen Minuten im Flug/);
+  Object.assign(fd, { onGround: false, gsKts: 100 });
+  let at = 1000; let lbs = 240;
+  for (let i = 0; i < 40; i++) { fd.fuelWeightLbs = lbs -= 0.5; runtime.observe(snap, at += 10000); } // 3 lbs/min
+  assert.match(runtime.fuelText(snap), /reicht das noch etwa 7\d Minuten\./);
+  fd.fuelWeightLbs = 0;
+  assert.equal(runtime.fuelText(snap), '');
+});

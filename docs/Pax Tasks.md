@@ -11,7 +11,7 @@ Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
 
 1. **Erkennung.** Die Intercom-Antwort kann die stumme Aktion `[AKTION: task]` wählen; die Regel steht in
    `mission-pax-intent-core.js`. Parallel dazu läuft ein kleiner Ja/Nein-Abruf (`detectPrompt`, Flash-Lite,
-   JSON-Boolean, höchstens 1,5 s). Er entscheidet nur dann, wenn die Intercom **keine eigene Aktion** gewählt
+   JSON-Boolean, höchstens 2 s). Er entscheidet nur dann, wenn die Intercom **keine eigene Aktion** gewählt
    hat. Wählt sie remember, check_radio, look_outside oder eine andere Aktion, gilt diese, und auf den Abruf
    wird nicht gewartet.
    - Grund (Live-Probe 11.12.2026): Die Intercom allein erkannte 8–10 von 12 Aufträgen und sagte sonst nur
@@ -42,7 +42,8 @@ Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
 - **Auslöser.** Welche angeboten werden, hängt von den Fähigkeiten ab (`capabilities`); fehlende Fähigkeiten
   entfernen auch die Schemafelder.
   - `now`, `time`, `clock` (umgerechnet auf Laufzeit), `waypoint` (feuert im Vorlauf oder wenn der Wegpunkt
-    schon passiert ist), `destination`
+    schon passiert ist), `destination`. Wegpunkt, Ziel und Routenanteil lösen erst nach dem Abheben aus (Feldtest
+    11.12.2026: „10 Min vor Ziel“ kam im Stand)
   - `airspace`: Luftraum voraus; Horizont aus dem Vorlauf, Standard 120 s, höchstens 600 s. Luftrauminfo gibt
     es nur auf Nachfrage.
   - `flight_value`: Höhe, Fahrt usw.
@@ -60,6 +61,11 @@ Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
     Auswahl über `pickStandbyFrequency`
   - `manifest_lookup`, `mission_status`, `nearest_airports`
   - `look_outside` ist in v1 aus.
+
+## Tankanzeige im Gespräch
+
+Fragt der Pilot nach dem Treibstoff, schaut der Pax per Blick `check_fuel` auf die Tankanzeige: Menge und, sobald im
+Flug gemessen, die Restflugzeit beim jetzigen Verbrauch (Feldtest 11.12.2026: ohne Blick suchte er im Manifest).
 
 ## Speicher und Datenschutz
 

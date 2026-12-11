@@ -182,3 +182,12 @@ test('due facts say when nothing was set on the radio, speakable strips asides',
   assert.equal(prompts.speakable('Steht auf Standby. *(Gemeint ist COM2)* „Gut“'), 'Steht auf Standby. Gut');
   assert.match(prompts.plannerPrompt({ question: 'x', capabilities: { radio: true } }), /ausser dem Funkgeraet \(STANDBY\)/);
 });
+
+test('route triggers (destination, waypoint, route fraction) never fire on the ground before takeoff (field test 11.12.2026)', () => {
+  const engine = createEngine();
+  const ground = state({ onGround: true, gsKt: 0, flown: false, destNm: 5, waypointsNm: [null, 3, 5, 6, 7] });
+  engine.apply({ op: 'create', feasible: true, reason: 'ok', trigger: 'destination', leadMinutes: 10, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'Ziel', spoken: '' }, 'x', ground);
+  engine.apply({ op: 'create', feasible: true, reason: 'ok', trigger: 'waypoint', waypoint: 1, leadMinutes: 5, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'WP', spoken: '' }, 'x', ground);
+  assert.equal(engine.tick(ground).length, 0);
+  assert.equal(engine.tick({ ...ground, onGround: false, gsKt: 100, flown: true }).length, 2, 'airborne: both due');
+});

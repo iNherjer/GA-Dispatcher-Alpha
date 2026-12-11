@@ -59,6 +59,10 @@ function currentValue(value, state) {
   return null;
 }
 
+// Vor dem Abheben sind Strecken-Ausloeser nie faellig (Feldtest 11.12.2026: „10 Min vor Ziel“ kam im Stand, weil
+// die Restzeit am Boden mit der Mindestfahrt gerechnet wird).
+const beforeTakeoff = state => state.onGround === true && state.flown !== true;
+
 function leadNmFor(task, state) {
   if (num(task.leadNm) != null) return Math.max(0, task.leadNm);
   if (num(task.leadMinutes) != null) return Math.max(0, task.leadMinutes) * gsFor(state) / 60;
@@ -300,6 +304,7 @@ function createEngine(options = {}) {
         case 'time': if (t >= task.dueS) { info = {}; if (task.repeat) task.dueS += task.intervalS; } break;
         case 'clock': if (t >= task.dueS) info = {}; break;
         case 'waypoint': {
+          if (beforeTakeoff(state)) break;
           const dist = num(state.waypointsNm?.[task.waypoint]);
           const passed = num(state.nextIndex) != null && state.nextIndex > task.waypoint;
           const lead = leadNmFor(task, state);
@@ -307,6 +312,7 @@ function createEngine(options = {}) {
           break;
         }
         case 'destination': {
+          if (beforeTakeoff(state)) break;
           const dist = num(state.destNm);
           const lead = leadNmFor(task, state);
           if (dist != null && dist <= Math.max(lead ?? 0, 1)) info = { distNm: dist, minutes: dist / gsFor(state) * 60 };
@@ -353,7 +359,7 @@ function createEngine(options = {}) {
           else if (task.armed) { task.armed = false; info = {}; }
           break;
         }
-        case 'route_fraction': if (num(state.routeFraction) != null && state.routeFraction >= task.fraction) info = {}; break;
+        case 'route_fraction': if (!beforeTakeoff(state) && num(state.routeFraction) != null && state.routeFraction >= task.fraction) info = {}; break;
         case 'landing': if (state.landed) info = {}; break;
       }
       if (info) { task.fired++; due.push({ task, info }); }

@@ -1476,7 +1476,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
   // Gezielte Blicke in unsere Daten (Katalog PAX_LOOKUPS, v698/v699): Die KI hat nur entschieden nachzusehen
   // (stumm); jetzt antwortet der Pax mit den Daten als einzige gesprochene Antwort. Daten nur aus dem, was der
   // Pilot selbst sieht: Manifest, Missionsmenue (EFB-Ansicht), Funk-Liste aus dem Radio-Menue des EFB.
-  const LOOKUP_MAX_AGE_MS = 30000;
+  // Feldtest 11.12.2026: unter Last kam die Entscheidung 64 s nach der Frage; der Fuellsatz lief, die Antwort wurde
+  // verworfen. Bis 2 min nach der Frage wird deshalb noch geantwortet (neuere Fragen verdraengen weiter sofort).
+  const LOOKUP_MAX_AGE_MS = 120000;
   const getPaxRadioList = typeof options.getPaxRadioList === 'function' ? options.getPaxRadioList : () => null;
   function paxLookupData(id, current) {
     try {
@@ -1490,6 +1492,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         const control = authorityManager.getPublicSnapshot?.()?.execution || null;
         return paxLookups.missionStatusText(missionViewCore.projectTrackerEfbMissionView(run, null, null, control));
       }
+      if (id === 'check_fuel') return paxTasks.fuelText(current);
       if (id === 'check_nearest') {
         // Richtung und Entfernung von der aktuellen Position und Flugrichtung aus (Lage nur im Speicher).
         return paxLookups.nearestText(observations.paxRadioList, observations.latestTelemetry || {});
