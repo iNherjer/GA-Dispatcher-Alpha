@@ -33,3 +33,10 @@ Die EFB-Asset-Revision ist 70501, der Web-Cache v2676. Web und EFB zeigen nichts
   - Aufgabe ändern und streichen
   - Klappen-Bitte (Absage)
   - Logs `PAX_TASK`
+
+## Veröffentlichung
+
+- Alpha-Kanal aktiv, Web-Cache v2677.
+- Öffentlicher Windows-Download bytegenau mit dem Build abgeglichen. Größe 177.680.499 Byte.
+- SHA-256 `cd4c44dfb69b2b9bca603408c7d460b0dd805f58dce2f2aa9a1401aedbe7610c`.
+- [GitHub-Release v705](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v705)
