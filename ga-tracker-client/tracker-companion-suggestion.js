@@ -38,15 +38,17 @@ function createSuggestion({store,now,planner,jobs,profile,eligible,preferences})
   function take(at) {
     const heard=answer;
     answer=undefined;
-    if (!heard || !Number.isSafeInteger(at) || at<=heard.at || at>now() || now()-heard.at>30000) return;
+    if (!heard || !Number.isSafeInteger(at) || at<=heard.at || at>now() || at-heard.at>60000) return;
     return text=>{
       const valid=()=>heard.row===latest && eligible() && store.available(heard.row);
-      if (now()-heard.at>30000 || !valid()) return;
+      if (now()-heard.at>60000 || !valid()) return;
       const phrase=text.trim().replace(/\s+/gu,' ').replace(/[.!]+$/u,'');
       const reply=message=>({privateAudio:true,reply:message});
-      if (/^(?:nein|nee|lieber nicht|nein danke|nein, danke|lass es|lieber nur\b.*)$/iu.test(phrase))
+      if (/^(?:nein|nee|lieber nicht|nein danke|nein, danke|lass es)$/iu.test(phrase))
         return reply('Dann bleibt unser Ausflug so, wie wir ihn geplant haben.');
       const agrees=/^(?:(?:oh )?ja(?:,? (?:bitte|unbedingt|gerne?|mach das|auf jeden fall))?|unbedingt|gerne?|sehr gerne?|auf jeden fall|gute idee)$/iu.test(phrase);
+      // A late answer may still introduce a new draft, never approve an old one.
+      if (agrees && (at-heard.at>30000 || now()-heard.at>30000)) return;
       if (agrees && heard.contextOnly) {
         const message=heard.reason ? heard.text : 'Soll ich „'+heard.hit+'“ jetzt in unseren Ausflugsplan aufnehmen?';
         return {privateAudio:true,valid,reply:message,played() {
@@ -57,7 +59,8 @@ function createSuggestion({store,now,planner,jobs,profile,eligible,preferences})
         // A model result can only prepare a readback. A question about the
         // proposal may keep the topic alive, never its original permission.
         const row=heard.row;
-        const conversation={anlass:row.reason,vorschlag:heard.text};
+        const basis=heard.reason || row.reason;
+        const conversation={anlass:basis,vorschlag:heard.text};
         return {conversation,valid,privateAudio:true,consider(result) {
           if (!valid()) return;
           if (result.bezug==='nachfrage' && !heard.contextOnly) {
@@ -68,7 +71,7 @@ function createSuggestion({store,now,planner,jobs,profile,eligible,preferences})
           const activity=result.aktivitaet;
           if (!['ersetzen','ergänzen'].includes(result.bezug) || !safeName(activity) ||
               activity.trim()!==activity || !require('./tracker-companion-ideas').quoted(text,activity)) return;
-          const reason=result.bezug==='ergänzen' && row.reason ? row.reason+' - '+activity : activity;
+          const reason=result.bezug==='ergänzen' && basis ? basis+' - '+activity : activity;
           if (reason.length>100 || /[&–]/u.test(reason) || reason.toLowerCase()===row.reason.toLowerCase()) return;
           const message='Soll ich für unseren Ausflug nach '+row.to+' als Anlass „'+reason+'“ festhalten?';
           return {privateAudio:true,valid,reply:message,played() {

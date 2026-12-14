@@ -13,7 +13,7 @@ function direct(a,b,gs) {
 }
 
 async function execute(op,input,voice) {
-  if (op==='story' || op==='select') {
+  if (op==='story' || op==='select' || op==='experience') {
     const timeout=new AbortController();
     const timer=setTimeout(()=>timeout.abort(),6000);
     try {
@@ -105,7 +105,7 @@ function createProcess({fork=require('node:child_process').fork}={}) {
       child.channel?.ref();
       const timer=setTimeout(()=>stop(child),12000);
       pending.set(id,{resolve,reject,timer});
-      const credentials=['story','select'].includes(op) ? {provider:voice.provider,apiKey:voice.apiKey,geminiPlan:voice.geminiPlan} : undefined;
+      const credentials=['story','select','experience'].includes(op) ? {provider:voice.provider,apiKey:voice.apiKey,geminiPlan:voice.geminiPlan} : undefined;
       try { child.send({id,op,input,voice:credentials},err=>{if(err) stop(child);}); }
       catch { stop(child); }
     });
@@ -126,6 +126,7 @@ function createPlanner(backend,voice) {
       return new Map(codes.map((code,i)=>[code,names[i]]));
     },
     research:input=>backend ? request('research',input) : Promise.resolve([]),
+    experience:prompt=>request('experience',{prompt},voice),
     select:prompt=>request('select',{prompt},voice),
     route:({from,to,gs})=>request('route',{from,to,gs}),
     story:prompt=>request('story',{prompt},voice)

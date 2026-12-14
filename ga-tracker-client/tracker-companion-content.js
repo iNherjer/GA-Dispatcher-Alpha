@@ -28,6 +28,7 @@ function promptFor(persona,time,hint,allowQuestion,poi) {
     ...(poi ? [
       'Freiflug. Laut Karte in der Nähe: '+location+(lake || poi.target ? '. Sichtkontakt und Geschichte sind offen.' : '. Sichtkontakt, Name und Geschichte sind offen.'),
       ...(poi.target ? ['Gemeinsamer Ausflug im Zielgebiet. Geplanter Zielplatz als Kartendatum: '+JSON.stringify(poi.target)+'.']
+        : poi.memory ? [require('./tracker-companion-experiences').context(poi.memory.episode)]
         : lake && !poi.onTrip ? ['Ein eigener Reisewunsch ist ein möglicher persönlicher Bezug.'] : []),
       ...(poi.history ? [require('./tracker-companion-places').hint(poi.history)] : []),
       ...(poi.interested ? ['Das Thema liegt dir persönlich.'] : [])

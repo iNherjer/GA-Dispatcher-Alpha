@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {randomUUID,createHash}=require('node:crypto');
 const {safeName}=require('./tracker-companion-research');
+const {namedLake}=require('./tracker-companion-destinations');
 const schema='ga.companion-ideas.v1';
 const clean=s=>s.trim().replace(/\s+/gu,' ');
 const fold=s=>clean(s).toLocaleLowerCase('de');
@@ -85,7 +86,7 @@ function createIdeaStore({pilotId,directory,now=Date.now}) {
         return data.items.map(item=>{
           if (!valid(item) || typeof item.id!=='string' || !/^[a-f0-9-]{36}$/.test(item.id)
             || !Number.isSafeInteger(item.at) || item.version!==1) throw Error('idea_file');
-          return {id:item.id,at:item.at,version:1,...fields(item),...storyFields(item.story),...planFields(item.plan),...(safeName(item.extra)?{extra:item.extra}:{})};
+          return {id:item.id,at:item.at,version:1,...fields(item),...storyFields(item.story),...planFields(item.plan),...(item.region && namedLake(item.region)===item.region?{region:item.region}:{}),...(safeName(item.extra)?{extra:item.extra}:{})};
         });
       } catch (e) { if(e.code==='ENOENT') return []; throw e; }
     }
@@ -146,6 +147,9 @@ function createIdeaStore({pilotId,directory,now=Date.now}) {
       const items=list(),item=items.find(row=>matches(row,expected));
       if (!item || item.extra || !item.plan || !reason || !valid({...item,reason}) ||
           items.some(other=>same(other,{...item,reason}))) return false;
+      // A replacement discards the activity but not the named destination.
+      const region=namedLake(item.reason.split(' - ')[0]);
+      if (region) item.region=region;
       item.reason=reason;
       delete item.story;
       item.plan={status:'queued',gs:item.plan.gs};
@@ -177,6 +181,12 @@ const planningQuestion='Soll ich uns dafür einen gemeinsamen Ausflug zusammenst
 // A spoken activity is display text only. It never supplies a route or consent.
 const activityText=value=>typeof value==='string' && value.length<=60 &&
   /^(?:zum|zur|für|auf|mit) [\p{L}][\p{L} ’'-]*$/iu.test(value) && clean(value)===value ? value : '';
+// A correction can quote a verb phrase too. It is read back before consent.
+function correctedActivity(text,value) {
+  return typeof value==='string' && value.length<=60 && /^[\p{L}][\p{L} ’'-]{2,59}$/u.test(value)
+    && value===clean(value) && quoted(text,value) && require('./tracker-pax-guard-core').classify(value)==='ok'
+    ? value : '';
+}
 const alternative=/^(?:(?:ja|nein|ach)[,!.]? )?(?:oder|aber|stattdessen|lieber|doch lieber|wie wär(?:e? es|s|'s|’s)|was hältst du)\b/iu;
 const clarify='Wo sollen wir für unseren Ausflug starten und wo möchtest du hin?';
 function quoted(phrase,value) {
@@ -236,7 +246,9 @@ function createIdeaDialog({store,profile,now,origin=()=>null,settings=()=>null,p
       // Only a completed PC question grants one turn to request a preview.
       // This state has no draft and can never enter the storage branch.
       function invite(memory=null,subject=phrase,activity='') {
-        const message=memory || activity
+        const message=activity && !activityText(activity)
+          ? 'Soll ich uns '+(memory?'wieder nach '+memory.row.to+' ':'')+'einen Ausflug mit dem Anlass „'+activity+'“ zusammenstellen?'
+          : memory || activity
           ? 'Soll ich uns '+(memory?'wieder ':'')+'einen Ausflug'+(memory?' nach '+memory.row.to:'')+
             (activity?' '+activity:'')+' zusammenstellen?' : planningQuestion;
         return {...reply(message),valid:()=>unchanged() && (!memory || memory.valid()),played() {
@@ -276,6 +288,16 @@ function createIdeaDialog({store,profile,now,origin=()=>null,settings=()=>null,p
           const key=/^(von|ab)$/iu.test(correction[1])?'from':'to';
           return preview({...prior.draft,[key]:correction[2],...(key==='to'?{reason:''}:{})},undefined,key==='from'?prior.visit:null);
         }
+        if (!prior.missing && !correction && alternative.test(phrase) && !no.test(phrase) && phrase.length<=180) {
+          return {replaceActivity:prior.draft.reason || planningQuestion,consider(result) {
+            const reason=correctedActivity(phrase,result.aktivitaet);
+            if (!reason || !unchanged()) return null;
+            const region=namedLake(prior.draft.reason.split(' - ')[0]);
+            const draft={...prior.draft,reason:region ? region+' - '+reason : reason};
+            return ask('Soll ich den Ausflug von '+draft.from+' nach '+draft.to+' mit dem Anlass „'+reason+'“ festhalten?',
+              draft,undefined,prior.visit,prior.targetName);
+          }};
+        }
         if (prior.missing && prior.missing!=='both' && !no.test(phrase) && !agree.test(phrase)) {
           const name=phrase.replace(/[.!]$/u,'');
           if (place(name) && name.split(' ').length<=4) return preview({...prior.draft,[prior.missing]:name},prior.missing,prior.visit);
@@ -312,8 +334,8 @@ function createIdeaDialog({store,profile,now,origin=()=>null,settings=()=>null,p
       if (revise) return {
         replaceActivity:invitation.message,
         consider(result) {
-          const value=activityText(result.aktivitaet);
-          return value && quoted(phrase,value) ? invite(invitation.memory,invitation.phrase,value) : null;
+          const value=correctedActivity(phrase,result.aktivitaet);
+          return value ? invite(invitation.memory,invitation.phrase,value) : null;
         }
       };
       if (!direct && invitation && !accepted && (agree.test(phrase) || no.test(phrase)))

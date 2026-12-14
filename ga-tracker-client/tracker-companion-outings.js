@@ -16,7 +16,21 @@ function validate(rows) {
 
 // Only the first takeoff and final touchdown of an uninterrupted shared trip count.
 // Positions live in this session only. Never infer a landing from parking or proximity.
-function createOutings(notes,now,planner) {
+function createOutings(notes,now,planner,options) {
+  // Resolve the saved idea at completion. A discarded draft or rejected POI is
+  // never a source, even if an old briefing still mentions it.
+  async function remember(row,id) {
+    const {profile,idea,current}=options;
+    const stories=require('./tracker-companion-experiences');
+    const entry=stories.plan(row,idea(id));
+    if (!entry || !current()) return;
+    let answer;
+    try { answer=await planner.experience(stories.prompt(profile,entry)); }
+    catch { /* The confirmed activity remains useful on its own. */ }
+    if (!current() || JSON.stringify(stories.plan(row,idea(id)))!==JSON.stringify(entry)) return;
+    if (stories.fiction(answer?.anekdote)) entry.fiction=answer.anekdote;
+    notes.attachExperience(row,entry);
+  }
   let active,last,start,landing;
   function reset() { active=last=start=landing=undefined; }
   function observe(trip,s) {
@@ -42,8 +56,11 @@ function createOutings(notes,now,planner) {
           || !Number.isFinite(e.distanceNm) || e.distanceNm<=0) return;
       if (trip.index.fieldAt(start)!==trip.from || (e.runwayCode ? e.runwayCode!==trip.to :
           trip.index.fieldAt(landing)!==trip.to)) return;
-      const region=trip.index.tripRegion(trip.to,trip.reason);
-      notes.recordOuting({from:trip.from,to:trip.to,at:e.lastContactAt,...(region?{region}:{})});
+      const region=trip.index.tripRegion(trip.to,trip.region || trip.reason);
+      const row={from:trip.from,to:trip.to,at:e.lastContactAt,...(region?{region}:{})};
+      if (notes.recordOuting(row) && trip.id && options?.profile.contextualRecall && notes.persistent) {
+        void remember(row,trip.id).catch(()=>{});
+      }
     } finally { reset(); }
   }
   async function recall(text) {
@@ -68,15 +85,28 @@ function createOutings(notes,now,planner) {
       || row.from===from.toUpperCase() || index.label(row.from).toLowerCase().startsWith(from.toLowerCase()+'-'))
       && (named(row.to) || (row.region && words.has(row.region.toLowerCase()))));
     const latest=/\bletzte[rsnm]? (?:gemeinsame[rsnm]? )?ausflug[es]*[?.!]*$/iu.test(text.trim());
-    const row=candidates.find(r=>named(r.from) && named(r.to)) || candidates.find(r=>named(r.to))
+    const matches=(!from || candidates.length) && notes.mentionedExperience?.(
+      candidates.length ? candidates : rows,text,!candidates.length);
+    const row=matches || candidates.find(r=>named(r.from) && named(r.to)) || candidates.find(r=>named(r.to))
       || candidates[0] || (latest ? rows[0] : null);
     if (!row) return null;
+    const episode=notes.experience?.(row);
     const hint=JSON.stringify({start:index.label(row.from),ziel:index.label(row.to),region:row.region,
       datumUTC:new Date(row.at).toISOString().slice(0,10)});
-    return {hint,row,valid:()=>notes.outings().some(item=>item.at===row.at && item.from===row.from &&
+    return {hint,row,episode,valid:()=>JSON.stringify(notes.experience?.(row))===JSON.stringify(episode) &&
+      notes.outings().some(item=>item.at===row.at && item.from===row.from &&
       item.to===row.to && item.region===row.region)};
   }
-  return {observe,reset,recall};
+  // Only an exact, previously confirmed lake region can introduce a
+  // spontaneous recollection. No proximity guessing from a nearby airfield.
+  function nearby(region) {
+    if (!region || !notes.experience) return null;
+    const row=notes.outings().find(r=>r.region===region);
+    const episode=row && notes.experience(row);
+    if (!episode?.fiktiveAnekdote) return null;
+    return {episode,valid:()=>JSON.stringify(notes.experience(row))===JSON.stringify(episode)};
+  }
+  return {observe,reset,recall,nearby};
 }
 
 // A retrospective mention cannot supply consent or start extraction. A separate

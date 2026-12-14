@@ -27,6 +27,13 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 14.12.2026 · Flugbegleiter – Korrekturen und persönliche Rückblicke nach v711
+
+- **Artefakt** Tracker-EXE einschließlich EFB-Webassets, kein Desktop-Installer.
+- **Änderung** Die Begleitung kann mehrfache Korrekturen des Bodenplans bestätigen und nach belegtem Abschluss einen fiktiven Ich-Moment pro Ausflug lokal ablegen. Die bisherigen Flugbelege bleiben getrennt. Hinweise im Editor auf Deutsch und Englisch.
+- **Tests und Feldprüfung** Siehe [Companion-Prüfung](Flight%20Companions%20Pruefung.md) vom 14.12., Abschnitt „Ausflugskorrekturen und persönliche Rückblicke nach v711“. Im gepackten Tracker auch den Hintergrundplaner und das neue Modul tracker-companion-experiences.js prüfen.
+- **Doku beim Release** Voraussetzungen, zusätzliche KI-Anfrage, Datei .experiences.json und Gegenprobe nach Profilwechsel in der Tracker-Release-Notiz nennen.
+
 
 ## Ausgeliefert
 

@@ -374,7 +374,7 @@ test('after a recorded flight another flight can use the same topic without bypa
   f.finish(); await flush();
 });
 
-for(const outcome of ['yes','no','ambiguous','why','correction','replace','append','refuse','invented','follow','followYes','editAgain','deleted','during','mission','radio','late','interrupted','other']) test('researched place question '+outcome,async t=>{
+for(const outcome of ['yes','no','ambiguous','why','correction','replace','append','refuse','invented','follow','followYes','editAgain','only','more','delayed','deleted','during','mission','radio','late','interrupted','other']) test('researched place question '+outcome,async t=>{
   const fs=require('node:fs');
   const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'visit-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -415,7 +415,7 @@ for(const outcome of ['yes','no','ambiguous','why','correction','replace','appen
   assert.match(f.clips.at(-1),/Jazzgarten/);
   if(outcome==='interrupted') {f.state.hold=true;f.tick();await flush();f.state.hold=false;await f.fly(1);}
   else { f.finish();await flush(); }
-  if (['replace','append','refuse','invented','follow','followYes','editAgain'].includes(outcome)) {
+  if (['replace','append','refuse','invented','follow','followYes','editAgain','only','more','delayed'].includes(outcome)) {
     if (outcome.startsWith('follow')) {
       f.state.edit={bezug:'nachfrage'};
       await askPlace(f,'Warum gerade dort?');
@@ -432,10 +432,17 @@ for(const outcome of ['yes','no','ambiguous','why','correction','replace','appen
     }
     const activity=outcome==='invented'?'zum Segeln':'zum Baden';
     f.state.edit={bezug:outcome==='append'?'ergänzen':'ersetzen',aktivitaet:activity};
-    const prompt=await askPlace(f,'Oder lieber zum Baden?');
+    if (outcome==='delayed') await f.fly(38);
+    const prompt=await askPlace(f,outcome==='only'?'Lieber nur zum Baden.':'Oder lieber zum Baden?');
     assert.match(prompt,/Jazzgarten/);
     assert.deepEqual(request().items[0],item);
     f.finish();await flush();
+    if (outcome==='more') {
+      f.state.edit={bezug:'ergänzen',aktivitaet:'ein Picknick'};
+      await askPlace(f,'Und dazu ein Picknick.');
+      assert.match(f.clips.at(-1),/zum Baden - ein Picknick/);
+      f.finish();await flush();
+    }
     if (outcome==='editAgain') {
       f.state.edit.aktivitaet='zum Wandern';
       await askPlace(f,'Doch lieber zum Wandern.');
@@ -448,8 +455,9 @@ for(const outcome of ['yes','no','ambiguous','why','correction','replace','appen
     const saved=request().items[0];
     if (['refuse','invented'].includes(outcome)) assert.deepEqual(saved,item);
     else {
-      assert.equal(saved.reason,outcome==='append'?'Bodensee - zum Baden':outcome==='editAgain'?'zum Wandern':'zum Baden');
+      assert.equal(saved.reason,outcome==='append'?'Bodensee - zum Baden':outcome==='editAgain'?'zum Wandern':outcome==='more'?'zum Baden - ein Picknick':'zum Baden');
       assert.equal(saved.id,item.id);
+      assert.equal(saved.region,'Bodensee');
       assert.equal(saved.extra,undefined);
       assert.equal(calls.filter(c=>c==='story').length,2);
       assert.equal(calls.filter(c=>c==='research').length,1);
@@ -493,4 +501,34 @@ for(const outcome of ['yes','no','ambiguous','why','correction','replace','appen
     assert.equal(saved.story,'Ich freue mich auf den Ausflug!');
   }
   assert.equal(calls.filter(c=>c==='research').length,1);
+});
+
+for(const erase of [false,true]) test('lake recall stays private and rechecks the local anecdote, erased='+erase,async t=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'companion-episode-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const f=fixture(t,{placeMemory:true,fileMemory:true,sharedFlights:true,contextualRecall:true},dir);
+  const memory=require('./tracker-companion-memory').createCompanionMemory({pilotId:'a',directory:dir,now:()=>f.state.ms});
+  const notes=memory.open(f.profile,()=>true);
+  const row={from:'EDTW',to:'EDNY',at:997,region:'Bodensee'};
+  assert.ok(notes.recordOuting(row));
+  assert.ok(notes.attachExperience(row,{plannedActivity:'baden gehen',fiction:'Ich habe kurz die Zehen ins Wasser gehalten.'}));
+  notes.close();
+  f.state.lake=true;
+  f.state.stall=erase;
+  f.state.line='Ich habe damals nur die Zehen ins Wasser gehalten.';
+  await f.fly(122);
+  assert.match(f.prompts[0],/fiktiveAnekdote.*Zehen/);
+  assert.doesNotMatch(f.prompts[0],/Reisewunsch/);
+  assert.doesNotMatch(f.logs.join(' '),/Zehen/);
+  if (erase) {
+    fs.unlinkSync(path.join(dir,fs.readdirSync(dir).find(n=>n.endsWith('.experiences.json'))));
+    f.state.resume();
+    await flush();
+    assert.equal(f.clips.length,0);
+  } else {
+    f.finish(true);
+    await flush();
+    assert.ok(f.logs.includes('COMPANION_POI result=played'));
+  }
 });

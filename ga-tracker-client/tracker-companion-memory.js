@@ -51,6 +51,9 @@ function createCompanionMemory({directory,pilotId,now=Date.now}) {
     if (typeof isCurrent!=='function') throw TypeError('missing_session_guard');
     const owner=createHash('sha256').update(JSON.stringify([schema,pilotId,id])).digest('hex');
     const file=persistent ? path.join(directory,id+'-'+owner+'.json') : null;
+    const archive=persistent ? require('./tracker-companion-experiences').createArchive({
+      file:file.slice(0,-5)+'.experiences.json',owner
+    }) : null;
     const temporary=new Map();
     let pending=null, ramPlaces=[], ramOutings=[], ranks, refreshAt;
     function close() {
@@ -150,7 +153,8 @@ function createCompanionMemory({directory,pilotId,now=Date.now}) {
       try {
         const raw=read();
         decode(raw,owner);
-        pending={preview,token:randomUUID(),until:now()+30000,baseline:fingerprint(raw)};
+        pending={preview,token:randomUUID(),until:now()+30000,baseline:fingerprint(raw),
+          experiences:action==='reset'?archive?.snapshot():undefined};
         return {ok:true,token:pending.token,until:pending.until,preview:{...preview}};
       } catch { return fail('memory_unavailable'); }
     }
@@ -163,7 +167,8 @@ function createCompanionMemory({directory,pilotId,now=Date.now}) {
       const {action,key,text,scope}=change.preview;
       try {
         const raw=read();
-        if (fingerprint(raw)!==change.baseline) return fail('memory_changed');
+        if (fingerprint(raw)!==change.baseline ||
+            (action==='reset' && archive?.snapshot()!==change.experiences)) return fail('memory_changed');
         const {facts,places,outings}=decode(raw,owner);
         if (action==='remember') {
           const target=scope==='session'?temporary:facts;
@@ -173,7 +178,7 @@ function createCompanionMemory({directory,pilotId,now=Date.now}) {
         } else if (action==='forget') facts.delete(key);
         else facts.clear();
         write(facts,raw,action==='reset'?[]:places,action==='reset'?[]:outings);
-        if (action==='reset') { temporary.clear(); ramPlaces=[]; ramOutings=[]; ranks=undefined; }
+        if (action==='reset') { archive?.clear(change.experiences); temporary.clear(); ramPlaces=[]; ramOutings=[]; ranks=undefined; }
         else temporary.delete(key);
         return {ok:true};
       } catch { return fail('memory_unavailable'); }
@@ -234,7 +239,20 @@ function createCompanionMemory({directory,pilotId,now=Date.now}) {
         return true;
       } catch { return false; }
     }
-    const session=Object.freeze({outings,recordOuting,place,placeRank,recordPlaces,list,recall,propose,confirm,close,persistent,automatic});
+    // Always check the source flight again, including after asynchronous work.
+    const exists=row=>archive && contextualRecall && outings().some(r=>r.at===row.at &&
+      r.from===row.from && r.to===row.to && r.region===row.region);
+    function experience(row) { return exists(row) ? archive.lookup(row) : null; }
+    function mentionedExperience(rows,text,standalone) {
+      return archive && contextualRecall && sharedFlights && placeMemory && current()
+        ? archive.mentioned(rows,text,standalone) : null;
+    }
+    function attachExperience(row,details) {
+      try {
+        return !!exists(row) && archive.add({...details,from:row.from,to:row.to,at:row.at});
+      } catch { return false; }
+    }
+    const session=Object.freeze({outings,recordOuting,experience,mentionedExperience,attachExperience,place,placeRank,recordPlaces,list,recall,propose,confirm,close,persistent,automatic});
     active=session;
     return session;
   }

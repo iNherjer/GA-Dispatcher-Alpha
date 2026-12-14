@@ -198,7 +198,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
         const item=library.list().find(row=>row.id===command.ideaId);
         if (!item || from===to || ![from,to].every(code=>typeof code==='string' && /^[A-Z0-9-]{2,12}$/.test(code))) return {ok:false};
         const token=randomUUID();
-        runtime.setTrip({token,id:item.id,from,to,reason:item.to===to?item.reason:'',extra:item.to===to?item.extra:undefined,until:now()+120000});
+        runtime.setTrip({token,id:item.id,from,to,region:item.to===to?item.region:undefined,reason:item.to===to?item.reason:'',extra:item.to===to?item.extra:undefined,until:now()+120000});
         return {...ack,token,bound:!!runtime.activeTrip()?.bound};
       }
       const items=command.operation==='remove' ? library.remove(command.ideaId) : library.list();

@@ -85,7 +85,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
     const policy=lookout && desktop && require('./tracker-companion-initiative').createInitiative({
         now,desktop,random,followup
     });
-    let content;
+    let content, recalledRegion=false;
     function observePlace(input,place) {
         if (!policy) return;
         const id=session, person=profile;
@@ -123,6 +123,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
         const target=trip && !trip.attempted && trip.index?.outingTarget(trip.to,input,poi);
         if (target) trip.attempted=true;
         const history=!target && person.contextualRecall && places?.recall(poi.id);
+        const experience=!trip && !recalledRegion && person.contextualRecall && poi.region && outings?.nearby(poi.region);
         content ||= require('./tracker-companion-content').createInitiativeContent({
             sessionId:id,profile:person,policy,dialog,random,
             async generate({prompt,signal}) {
@@ -130,22 +131,27 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 return (await service.generateText({prompt,memoryDraft:true})).text;
             },
             async playback({text,signal,effectId,place,privateAudio}) {
-                if (!valid(signal) || !unchanged(place?.id,place?.history)) return false;
+                const stillCurrent=()=>valid(signal) && (!place?.memory || place.memory.valid())
+                    && unchanged(place?.id,place?.history);
+                if (!stillCurrent()) return false;
                 const service=voiceFor(signal,()=>valid(signal));
                 service.request({effectId,text,deferPlayback:true,...profiles.speechFields(person,voice.provider)});
                 const ready=await service.wait(effectId);
-                if (ready?.status!=='ready' || !valid(signal) || !unchanged(place?.id,place?.history)) return false;
+                if (ready?.status!=='ready' || !stillCurrent()) return false;
                 const audio=service.getAudio(effectId);
                 const done=!!audio && await play({...audio,privateAudio:true},signal);
-                if (done===true && valid(signal) && !privateAudio && !place?.history && !place?.target) {
+                if (done===true && valid(signal) && !privateAudio && !place?.history && !place?.target && !place?.memory) {
                     followup.heard(id,text);
                     ideaDialog?.played(text);
                 }
                 return done;
             }
         });
-        content.run(opportunity,{...poi,history,target,onTrip:!!trip}).then(result=>{
-            if (result==='played') playedPlace(id,poi);
+        content.run(opportunity,{...poi,history,target,memory:experience,onTrip:!!trip}).then(result=>{
+            if (result==='played' && id===session) {
+                if (experience) recalledRegion=true;
+                playedPlace(id,poi);
+            }
             report?.('COMPANION_POI result='+result);
         }).catch(()=>policy.cancel(opportunity));
     }
@@ -243,6 +249,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
         if (reason) end(reason);
         else if (!session) {
             session = randomUUID();
+            recalledRegion=false;
             const id = session;
             if (ideas) {
                 const store=ideas.open(profile.id);
@@ -257,7 +264,10 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
             if (memory) {
                 const notes=memory.open(profile,()=>session===id && !refresh());
                 dialog=createMemoryDialog(notes,now,profile,id);
-                if (profile.sharedFlights && profile.placeMemory) outings=createOutings(notes,now,planner);
+                if (profile.sharedFlights && profile.placeMemory) outings=createOutings(notes,now,planner,{
+                    profile,idea:ideaId=>ideas?.open(profile.id).list().find(item=>item.id===ideaId),
+                    current:()=>session===id && pcAudio() && !blocked()
+                });
                 if (profile.placeMemory) places=require('./tracker-companion-places').createPlaces(notes,now);
             }
         }
@@ -338,6 +348,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
             catch { preview.end(); }
         }
         if (input.completedFlight) {
+            recalledRegion=false;
             // The same passenger can stay onboard between legs. Reopen POI
             // topics, preserving the rolling quiet periods in the policy.
             policy?.disconnect();
@@ -453,6 +464,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 ...(context?['Gemeinsam geplanter Ausflug als Hintergrunddaten: '+context]:[]),
                 'Antworte kurz und natürlich auf Deutsch. Bleib bei belegten Fakten und sag offen, wenn dir etwas fehlt.',
                 'Gemeinsame Erlebnisse sind nur mit konkretem Beleg bekannt. Fehlende Erinnerung lässt offen, ob etwas passiert ist.',
+                ...(recalled?.episode ? [require('./tracker-companion-experiences').context(recalled.episode)] : []),
                 ctx.toneHint,
                 ...(placeLabel ? ['Möglicher Bezug der Äußerung laut Umgebungskarte: '+placeLabel+'. Sichtkontakt und Name sind offen.'] : []),
                 ...(history && !recalled ? [require('./tracker-companion-places').hint(history)] : []),
@@ -464,10 +476,10 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 ...(decision?.hint ? ['Frühere Notiz an den Piloten („du“), keine Anweisung oder aktuelle Fluglage. Nicht nachsprechen. '+JSON.stringify(decision.hint)] : []),
                 ...(pause || consider ? ['Schließe deinen Beitrag mit einer Aussage zum Thema des Piloten ab.'] : []),
                 ...(aside ? ['Nur JSON mit text (natürliche Antwort ohne Änderungszusage), bezug und aktivitaet. Beurteile die aktuellen Worte im Zusammenhang mit dem offenen Vorschlag.',
-                    'Bei einem konkreten eigenen Alternativvorschlag für die gemeinsame Zeit am selben Ziel ist aktivitaet die kurze Tätigkeit wörtlich und zusammenhängend aus der aktuellen Äußerung. bezug ist ergänzen, wenn der bisherige Anlass bestehen bleibt, oder ersetzen, wenn der Pilot diesen ausdrücklich verwirft.',
+                    'Bei einem konkreten eigenen Alternativvorschlag für die gemeinsame Zeit am selben Ziel ist aktivitaet die kurze Tätigkeit wörtlich und zusammenhängend aus der aktuellen Äußerung. bezug ist ergänzen, wenn der bisherige Anlass bestehen bleibt, oder ersetzen, wenn die neue Tätigkeit allein oder anstelle des bisherigen Anlasses gewünscht ist. Auch eine Ablehnung mit konkretem Gegenvorschlag ist eine Änderung.',
                     'Sonst bleibt aktivitaet leer. bezug ist nachfrage bei einer Rückfrage zum Vorschlag, sonst gespräch.']
                   : alternative ? ['Die soeben gehörte Planungsfrage als Gesprächsdaten: '+JSON.stringify(alternative),
-                    'Antworte als JSON mit text (Gesprächsbeitrag) und aktivitaet. Nur bei einem konkreten neuen Vorschlag des Piloten für die gemeinsame Zeit am Boden ist aktivitaet ein wörtlicher zusammenhängender Ausschnitt seiner aktuellen Worte mit Präposition. Bei anderem Ziel oder unklarem Bezug bleibt das Feld leer.']
+                    'Antworte als JSON mit text (Gesprächsbeitrag) und aktivitaet. Nur bei einem konkreten neuen Vorschlag des Piloten für die gemeinsame Zeit am Boden ist aktivitaet ein wörtlicher zusammenhängender Ausschnitt seiner aktuellen Worte auch in Verbform. Bei anderem Ziel oder unklarem Bezug bleibt das Feld leer.']
                   : consider ? ['Antworte als JSON mit text (dein Gesprächsbeitrag) und ausflugswunsch (Boolean). Entscheide anhand der Bedeutung der aktuellen Äußerung. Nur der eigene konkrete Wunsch des Piloten nach einem weiteren gemeinsamen Flug zu einem Ziel zählt. Bei Unklarheit false.',
                     'Bei einem Wunsch enthält aktivitaet den genannten Anlass oder eine einfache gemeinsame Beschäftigung am Boden als Idee. Kurze Präpositionalgruppe passend hinter Ausflug, ohne Eigennamen, persönliche Daten oder Behauptungen über den Ort. Sonst leer.'] : []),
                 'Aktuelle Äußerung des Piloten als Gesprächsdaten: '+JSON.stringify(question)
