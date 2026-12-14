@@ -100,7 +100,7 @@
                 if (dialog.open && mayDiscard()) show(copy,true);
             } catch { if (dialog.open) report('importError',true); }
         };
-        element('p',sidebar,t('hint'));
+
         const editor=element('section',scroll,undefined,'fc-editor');
         const controls={};
         function field(key, type='text', max=120, parent=editor) {
@@ -278,4 +278,87 @@
         followViewport(dialog);
         dialog.showModal();
     });
+})();
+
+(function(){
+    'use strict';
+    const byId=id=>document.getElementById(id);
+    const enabled=byId('companionEnabled'), choice=byId('companionChoice');
+    if (!enabled || !choice) return;
+    const store=window.GAPaxCompanionStore;
+    const t=key=>window.GAI18n.t('companions.'+key);
+    const pilot=()=>localStorage.getItem('ga_saved_id')?.trim() || '';
+    const connected=()=>pilot() && window.gaAutoSyncSetting?.() && window.getSyncId?.()===pilot()
+        && window.getSyncPin?.() && window._syncProfileClient;
+    let library, busy=false, again=false, status='local', owner;
+    function report(key) {
+        status=key;
+        byId('companionSyncStatus').textContent=key==='empty'?'':t(key);
+        byId('companionConflict').hidden=key!=='diverged';
+    }
+    function render() {
+        try {
+            owner=pilot();
+            library=store.open(localStorage);
+            const state=library.state;
+            choice.replaceChildren(...state.profiles.map(p=>new Option(p.name,p.id)));
+            choice.value=state.defaultId || '';
+            choice.disabled=!state.profiles.length;
+            enabled.checked=state.enabled;
+            enabled.disabled=library.guest || choice.disabled;
+            report(status);
+        } catch { enabled.disabled=choice.disabled=true;report('loadError'); }
+    }
+    enabled.onchange=choice.onchange=()=>{
+        try {
+            const profile=library.state.profiles.find(p=>p.id===choice.value);
+            library.save(profile,{enabled:enabled.checked,makeDefault:true});
+            window.dispatchEvent(new Event('gacompanionsaved'));
+        } catch { render();report('conflict'); }
+    };
+    // Never let an unconfirmed browser overwrite the cloud selection via relay.
+    window.gaCompanionCanRelay=(key,raw)=>!window.gaAutoSyncSetting?.() || localStorage.getItem('ga.companion-base.v1:'+key)===raw;
+    async function sync(direction) {
+        if (busy) { again=true;return; }
+        busy=true;
+        try {
+            if (owner!==pilot()) render();
+            if (!connected()) return report('local');
+            if (window.gaCloudOpeningPending || window.gaCloudRestoreIncomplete) return report('pending');
+            const id=pilot(), client=window._syncProfileClient();
+            const current=()=>connected() && pilot()===id && window._syncProfileClient()===client;
+            const result=await window.GACompanionSync.reconcile({storage:localStorage,pilot:id,client,current,
+                readLegacy:async()=>{
+                    const response=await fetch(SYNC_URL+encodeURIComponent(id),{
+                        headers:{'X-Pilot-PIN':window.getSyncPin()},signal:AbortSignal.timeout(15000)});
+                    if (!response.ok) throw Error('companion_legacy_read');
+                    return response.json();
+                },
+                resolve:direction ? ()=>confirm(t(direction==='local'?'confirmPush':'confirmPull'))?direction:null : null});
+            if (!current() || result==='retry') { again=true;return; }
+            if (result==='loaded' || result==='synced') {
+                report('synced');
+                if (result==='loaded' || direction) render();
+                window.dispatchEvent(new Event('gacompanionconfirmed'));
+            } else report(result==='conflict'?'diverged':result);
+        } catch { report('pending'); }
+        finally {
+            busy=false;
+            if (again) { again=false;setTimeout(()=>sync(),300); }
+        }
+    }
+    byId('companionPull').onclick=()=>sync('remote');
+    byId('companionPush').onclick=()=>sync('local');
+    window.addEventListener('ga:languagechange',render);
+    window.addEventListener('gacompanionsaved',()=>{render();report('pending');sync();});
+    window.addEventListener('storage',e=>{
+        if (!e.key || e.key===store.storageKey(localStorage) || e.key==='ga_saved_id') {render();sync();}
+    });
+    window.addEventListener('gacompanionaccount',()=>{render();sync();});
+    window.addEventListener('online',()=>sync());
+    window.addEventListener('pageshow',()=>sync());
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync();});
+
+    setInterval(()=>{if(!document.hidden) sync();},60000);
+    render();
 })();

@@ -1,5 +1,5 @@
 // VFR Multitool – Service Worker
-const CACHE = 'ga-dispatcher-v2685';
+const CACHE = 'ga-dispatcher-v2686';
 
 const STATIC = [
     './',
@@ -133,6 +133,7 @@ const STATIC = [
     './pax-companion-profile-core.js',
     './pax-companion-store.js',
     './pax-companion-outing-core.js',
+    './pax-companion-cloud.js',
     './pax-companion-link.js',
     './pax-companion-ideas.js',
     './pax-companion-settings.js',

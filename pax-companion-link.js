@@ -11,6 +11,7 @@
                 try { gs=Math.round(Number(root.getAircraftPresetData?.()?.tas)); } catch {}
                 return root.GACompanionOuting(root.gaAirportTypes.getSelected(),gs);
             });
+        root.addEventListener('gacompanionconfirmed',sync);
         root.addEventListener('gatrackercapabilitieschange',sync);
         root.addEventListener('gacompanionsaved',sync);
         root.addEventListener('storage',sync);
@@ -26,7 +27,7 @@
             if (!id || link?.pilotId!==id) return;
             const key=store.storageKey(storage);
             const raw=storage.getItem(key);
-            if (!raw) return;
+            if (!raw || globalThis.gaCompanionCanRelay?.(key,raw)===false) return;
             const revision=JSON.parse(raw).revision;
             // Original preview-only libraries require a fresh save before sharing.
             if (!revision) return;

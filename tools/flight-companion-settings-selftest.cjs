@@ -148,6 +148,31 @@ async function test(browser, mobile=false) {
     assert.equal(await field('humor').inputValue(),'0');
     assert.equal(await field('gemini').inputValue(),'Aoede');
     assert.equal(await field('enabled').isChecked(),false);
+    await press('Close');
+    await page.evaluate(()=>{
+        window.gaAutoSyncSetting=()=>true;
+        window.getSyncId=()=>'pilot';
+        window.getSyncPin=()=>'test';
+        let remote={}, revision=1;
+        const client={
+            read:async()=>({migrated:true,profile:remote,revision}),
+            knownRevision:()=>null,
+            write:async(value,opt)=>{
+                if (!opt.fieldPatch || opt.expectedRevision!==revision) throw Error('unexpected write');
+                remote=window.remote=structuredClone(value);
+                return {revision:++revision};
+            }
+        };
+        window._syncProfileClient=()=>client;
+    });
+    await page.check('#companionEnabled');
+    await page.waitForFunction(()=>window.remote?.companionSelection?.selection.enabled);
+    assert.equal(await page.locator('#companionChoice option:checked').innerText(),'Mira');
+    await page.uncheck('#companionEnabled');
+    await page.waitForFunction(()=>window.remote?.companionSelection?.selection.enabled===false);
+    assert.equal(await page.locator('#companionChoice option:checked').innerText(),'Mira');
+    await open();
+    assert.equal(await control('[name]').count(),30);
     await field('name').fill('Change');
     await page.evaluate(()=>localStorage.setItem('ga_saved_id','new'));
     await press('Save');

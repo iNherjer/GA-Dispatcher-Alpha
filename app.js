@@ -2875,7 +2875,10 @@ function showSettingsHelp(helpKey, event) {
         event.stopPropagation();
     }
 
-    const data = _localizedSettingsHelp(helpKey, SETTINGS_HELP_CONTENT[helpKey]);
+    const data = helpKey === 'companions' ? {
+        kicker: window.GAI18n.t('companions.flight'), title: window.GAI18n.t('companions.title'),
+        intro: window.GAI18n.t('companions.hint'), items: []
+    } : _localizedSettingsHelp(helpKey, SETTINGS_HELP_CONTENT[helpKey]);
     const anchor = event?.currentTarget || null;
     if (!data) return;
 

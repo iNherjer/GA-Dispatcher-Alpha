@@ -1040,11 +1040,20 @@
                 <div class="settings-section-kicker" data-i18n="companions.flight">Freiflug</div>
                 <span class="settings-section-title" data-i18n="companions.title">Meine Flugbegleiter</span>
             </div>
+            <div class="settings-section-status">
+                <button type="button" class="settings-help-btn" onclick="showSettingsHelp('companions', event)" aria-label="Hilfe zur Flugbegleitung" data-i18n-aria-label="companions.help" aria-expanded="false">?</button>
+            </div>
         </div>
+        <label class="fc-toggle"><span data-i18n="companions.toggle">Begleitung im Freiflug</span><input type="checkbox" id="companionEnabled" disabled></label>
+        <label class="fc-choose"><span data-i18n="companions.choose">Profil auswählen</span><select id="companionChoice" disabled></select></label>
         <div class="settings-action-row">
             <button type="button" class="btn-preset" id="openCompanions" aria-haspopup="dialog" data-i18n="companions.open">Profile verwalten</button>
         </div>
-        <div class="api-hint" data-i18n="companions.hint">Die Profile liegen in diesem Browser. Der Tracker erhält das aktive Standardprofil über das Relay und speichert es im Klartext auf dem PC. So fliegt die Begleitung auch ohne geöffnete Web-App mit. Änderungen und Ausschalten in den Einstellungen werden erst nach Übertragung wirksam. Bei Eigeninitiative über 0 lädt der Tracker Umgebungskarten von OpenFreeMap. Mit PC-Audio kann die Begleitung von sich aus etwas dazu sagen. Dafür und für Antworten nutzt sie den eingestellten KI-Dienst. Bei Audioausgabe am PC kannst du mit „Merk dir …“ eine Notiz für dieses Gespräch anlegen. Warte die Rückfrage ab und bestätige mit „Ja“.</div>
+        <div class="api-hint" id="companionSyncStatus" role="status"></div>
+        <div id="companionConflict" hidden>
+            <button type="button" class="btn-preset" id="companionPull" data-i18n="companions.pull">Cloud übernehmen</button>
+            <button type="button" class="btn-preset" id="companionPush" data-i18n="companions.push">Lokale Profile übernehmen</button>
+        </div>
     </div>
 
     <div class="api-settings settings-section" style="margin-top: 15px; padding-top: 15px;">
@@ -2908,6 +2917,7 @@
 <script defer src="pax-companion-profile-core.js"></script>
 <script defer src="pax-companion-store.js"></script>
 <script defer src="pax-companion-outing-core.js"></script>
+<script defer src="pax-companion-cloud.js"></script>
 <script defer src="pax-companion-link.js"></script>
 <script defer src="pax-companion-ideas.js"></script>
 <script defer src="pax-companion-settings.js"></script>
@@ -3037,7 +3047,7 @@
 <script defer src="mission-cloud-control-core.js"></script>
 <script defer src="cloud-sync-client.js"></script>
 <script defer src="mission-logbook-record-core.js?v=20261027-01"></script>
-<script defer src="sync.js?v=v703-20261210"></script>
+<script defer src="sync.js?v=companion-710"></script>
 <script defer src="homebase/homebase-asset-catalog.js?v=homebase-proximity-automation-optout-20260816-01"></script>
 <script defer src="homebase-capability-retry-core.js?v=homebase-capability-backoff-20260814-01"></script>
 <script defer src="homebase-scene-core.js?v=homebase-pack-people-20261112-01"></script>
@@ -3063,7 +3073,7 @@
 <script defer src="map-utility-tools.js?v=e6b-prewarm-20261029-01"></script>
 <script defer src="aircraft-mission-capability-core.js?v=aircraft-mission-party-20260817-01"></script>
 <script defer src="aircraft-mission-profile-core.js?v=aircraft-mission-capability-20260817-01"></script>
-<script defer src="app.js?v=long-readouts-20261210-01"></script>
+<script defer src="app.js?v=companion-710"></script>
 <script defer src="briefing-envelope.js?v=briefing-envelope-20261029-11"></script>
 <script defer src="navcom-skins.js?v=long-readouts-20261210-01"></script>
 <script defer src="analog-skins.js?v=class-ranges-20261210-01"></script>

@@ -76,5 +76,5 @@
         }
         return Object.freeze({get state(){return current;},guest:key===schema+'.guest',save,remove,selection});
     }
-    return Object.freeze({open,storageKey});
+    return Object.freeze({open,storageKey,validate});
 });

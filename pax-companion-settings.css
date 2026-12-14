@@ -153,3 +153,37 @@ body.theme-win95 #companionDialog :is(button,input,textarea,select) { border-rad
 #companionIdeas button { cursor:pointer; flex:1 1 auto; width:auto; font-size:14px; }
 #companionIdeas button:nth-child(2) { background:#24534d; color:white; }
 #companionIdeas button:disabled { opacity:.55; cursor:default; }
+#companionSettingsEntry :is(.fc-toggle,.fc-choose) {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin:8px 0}
+#companionSettingsEntry .fc-choose {flex-direction:column;align-items:stretch}
+#companionSettingsEntry select {width:100%;min-width:0;font-size:16px;min-height:44px}
+#companionSettingsEntry input[type=checkbox] {width:22px;height:22px;flex:none;accent-color:navy}
+body:not(.theme-win95) #companionSettingsEntry input[type=checkbox] {appearance:none;width:52px;height:29px;border-radius:18px;border:1px solid #d5af76;background:#39281b;padding:0;cursor:pointer}
+body:not(.theme-win95) #companionSettingsEntry input[type=checkbox]:before {content:"";display:block;width:21px;height:21px;border-radius:50%;margin:3px;background:linear-gradient(#fff0cc,#bb9557)}
+body:not(.theme-win95) #companionSettingsEntry input:checked {background:#32674e}
+body:not(.theme-win95) #companionSettingsEntry input:checked:before {transform:translateX(23px)}
+#companionConflict[hidden]{display:none!important}
+
+body:has(#companionDialog[open]){overflow:hidden}
+#companionDialog{width:min(920px,96vw);height:min(830px,92dvh)}
+#companionDialog textarea{min-height:88px}
+#companionDialog small{font-size:12px}
+#companionDialog .fc-editor h3{border-bottom:1px solid var(--edge);padding-bottom:6px}
+body.theme-win95 #companionDialog{border:3px outset #ddd;padding:3px;--ink:black}
+body.theme-win95 #companionDialog header{background:linear-gradient(90deg,navy,#1084d0);padding:6px 10px}
+body.theme-win95 #companionDialog :is(h2,h3,label,button){font-family:Tahoma,Arial,sans-serif}
+body.theme-win95 #companionDialog :is(input:not([type=checkbox],[type=range]),textarea,select){background-color:white;border:2px inset silver}
+body.theme-win95 #companionDialog button{color:black;background:silver;border:2px outset #eee}
+body.theme-win95 #companionDialog button:active{border-style:inset}
+body.theme-win95 #companionDialog button[aria-pressed=true]{background:navy;color:white;border:2px inset silver}
+body.theme-win95 #companionDialog .fc-primary{outline:1px solid black}
+body.theme-win95 #companionDialog .fc-initiative{border:2px groove white;border-radius:0}
+body:not(.theme-win95) #companionDialog{--ink:#ffebcb;--edge:#bf9465;--accent:#f4cd8a;background:linear-gradient(#301a0bd9,#382414cc),url('assets/ui/settings/roll-body-suede-v2.webp') center/cover;color-scheme:dark}
+body:not(.theme-win95) #companionDialog :is(header,footer,aside){background:#21140f80;border-color:#bc9060}
+body:not(.theme-win95) #companionDialog header{border-bottom:1px dashed var(--edge);background:linear-gradient(90deg,#2b170ead,#56321788),url('assets/ui/settings/roll-body-suede-v2.webp') center/cover}
+body:not(.theme-win95) #companionDialog :is(h2,h3,button){font-family:'Courier New',monospace}
+body:not(.theme-win95) #companionDialog :is(input:not([type=range]),textarea,select,button){background-color:#302118;box-shadow:inset 0 2px 4px #150c07aa;color:var(--ink)}
+body:not(.theme-win95) #companionDialog button{background:linear-gradient(#563b2a,#302218)}
+body:not(.theme-win95) #companionDialog :is(button[aria-pressed=true],.fc-primary){background:linear-gradient(#ecd4a7,#b9975b);color:#25180b;border:1px solid #efd6ab;box-shadow:0 2px 4px #0006}
+body:not(.theme-win95) #companionDialog .fc-initiative{border-style:dashed}
+body:not(.theme-win95) #companionDialog :is(.fc-error,.fc-editor .fc-actions button:last-child){color:#ffbfae}
+@media(max-width:767px),(pointer:coarse){#companionDialog{width:100%;height:var(--fc-height,100dvh)}}
