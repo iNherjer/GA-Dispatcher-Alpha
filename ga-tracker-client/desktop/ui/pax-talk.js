@@ -325,9 +325,9 @@
       micEvent('SILENT', { heldMs: shot.heldMs }); message = errorText('mic_silent'); render(); reopenMic('silent_recording', false); return;
     }
     const wav = encodeWav(level.output, rate);
-    const recording = keepRecording(shot.input, wav, rate, false);
+    const saved = keepRecording(shot.input, wav, rate, false);
     message = '';
-    queue.push({ wav, recording, mic: { capturedAt, waitMs: shot.micWaitMs, cold: shot.cold, gainDb: level.gainDb, rawPeakDb: level.rawPeakDb, levelMode: options.mode } });
+    queue.push({ wav, recording: saved, mic: { capturedAt, waitMs: shot.micWaitMs, cold: shot.cold, gainDb: level.gainDb, rawPeakDb: level.rawPeakDb, levelMode: options.mode } });
     afterUse();
   }
 
@@ -360,12 +360,12 @@
       + (level.gainDb ? ', ' + (level.gainDb > 0 ? '+' : '') + level.gainDb + ' dB' : '') + ')';
     const input = level.output;
     const wav = encodeWav(input, rate);
-    const recording = keepRecording(raw, wav, rate, true);
+    const saved = keepRecording(raw, wav, rate, true);
     testMessage = levelText + ' ' + _dT('Aufnahme wird abgespielt …'); render();
     await playBack(input, rate).catch(() => {});
     testMessage = _dT('Erkenne …'); render();
     try {
-      const result = await api.testPaxSpeech(wav, await recording);
+      const result = await api.testPaxSpeech(wav, await saved);
       if (result && result.ok) {
         const target = result.intent ? _dT(TEST_TARGETS[result.intent] || 'Frage')
           : result.freeClosed === true ? _dT('freie Fragen erst ab dem Einsteigen') : _dT('keine passende Frage gerade');

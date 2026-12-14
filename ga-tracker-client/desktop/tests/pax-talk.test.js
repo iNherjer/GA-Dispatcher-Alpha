@@ -164,3 +164,15 @@ test('diagnostic transcripts cannot move to a skipped or pruned queue entry',t=>
   fs.unlinkSync(path.join(dir,skipped.base+'-gesendet.wav'));
   assert.equal(savePaxTranscript(dir,skipped.base,'late',skipped.sent).ok,false);
 });
+
+test('PTT release stops the microphone (Desktop 1.7.18 regression, 14.12.2026): no local variable shadows the recording flag', () => {
+  // stop() and runTest() declared `const recording` further down; the earlier `if (!recording)` then threw
+  // (temporal dead zone), stop() never ran and the microphone stayed open after the first press.
+  const script = fs.readFileSync(path.join(root, 'ui/pax-talk.js'), 'utf8');
+  const declarations = script.match(/\b(?:let|const|var)\s+recording\b/g) || [];
+  assert.equal(declarations.length, 1, 'only the module flag `let recording` may exist');
+  for (const name of ['stop', 'runTest']) {
+    const body = script.slice(script.indexOf(`async function ${name}()`), script.indexOf('\n  }\n', script.indexOf(`async function ${name}()`)));
+    assert.doesNotMatch(body, /\b(?:let|const|var)\s+recording\b/, name);
+  }
+});
