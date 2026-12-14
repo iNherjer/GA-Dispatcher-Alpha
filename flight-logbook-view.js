@@ -214,6 +214,43 @@ function trackRunIdFor(entry) {
 }
 
 // ---- debrief with flight path --------------------------------------------------------------
+function renderLanding(body, analysis) {
+    if (analysis?.version !== 1 || !Number.isSafeInteger(analysis.count) || analysis.count < 1 || !analysis.last) return;
+    const section = document.createElement('section');
+    section.className = 'flight-debrief-section flight-landing-section';
+    const title = document.createElement('h3');
+    title.textContent = _flvK('landing.title', 'Bodenkontakte · {count} (experimentell)', { count: analysis.count });
+    section.appendChild(title);
+    function line(contact, label) {
+        const parts = [label];
+        const runway = contact?.runway;
+        if (contact?.source === 'sim-touchdown') {
+            if (Number.isInteger(contact.normalFpm) && Math.abs(contact.normalFpm) < 6000 && contact.normalFpm !== 0) {
+                parts.push(_flvK('landing.rate', 'Aufsetzrate {rate} ft/min', { rate: Math.abs(contact.normalFpm) }));
+            }
+            if (runway && Number.isFinite(runway.offsetM) && Number.isInteger(runway.widthM)
+                && runway.widthM > 0 && Math.abs(runway.offsetM) <= runway.widthM / 2 + 0.3
+                && Number.isInteger(runway.lengthM) && runway.lengthM > 0
+                && Number.isInteger(runway.fromStartM) && runway.fromStartM >= 0 && runway.fromStartM <= runway.lengthM) {
+                if (typeof runway.icao === 'string' && /^[A-Z0-9]{2,6}$/.test(runway.icao)) parts.push(runway.icao);
+                const m = Math.abs(runway.offsetM).toLocaleString(_flvLocale(), { maximumFractionDigits: 1 });
+                parts.push(runway.offsetM < 0 ? _flvK('landing.left', 'ca. {m} m links der Mittellinie', { m })
+                    : runway.offsetM > 0 ? _flvK('landing.right', 'ca. {m} m rechts der Mittellinie', { m })
+                    : _flvK('landing.center', 'nahe der Mittellinie'));
+                parts.push(_flvK('landing.position', 'ca. {m} m ab Bahnanfang ({length} × {width} m)',
+                    { m: runway.fromStartM, length: runway.lengthM, width: runway.widthM }));
+            }
+        }
+        if (parts.length === 1) parts.push(_flvK('landing.unknown', 'keine gesicherten Messwerte'));
+        const row = document.createElement('p');
+        row.textContent = parts.join(' · ');
+        section.appendChild(row);
+    }
+    if (analysis.count > 1) line(analysis.first, _flvK('landing.first', 'Erster Kontakt'));
+    line(analysis.last, analysis.count > 1 ? _flvK('landing.last', 'Letzter Kontakt') : _flvK('landing.single', 'Aufsetzen'));
+    body.appendChild(section);
+}
+
 function openEntry(entry) {
     if (typeof window.showFlightDebrief !== 'function') return;
     installDebriefGuard();
@@ -228,6 +265,7 @@ function openEntry(entry) {
     if (entry?.kind === 'free') {
         const meta = body.querySelector('.flight-debrief-meta');
         if (meta) meta.textContent = `${entry.date || ''} · ${_flvT('FREIER FLUG')}`;
+        renderLanding(body, entry.landingAnalysis);
         // Passenger and cargo sections describe missions only.
         body.querySelectorAll('.flight-debrief-section').forEach(section => {
             if (/Passagierkomfort|Ladungssicherheit|Passenger comfort|Cargo safety/.test(section.querySelector('h3')?.textContent || '')) section.remove();
@@ -243,7 +281,7 @@ function openEntry(entry) {
     const status = document.createElement('p');
     status.className = 'flight-track-status';
     section.append(heading, status);
-    const anchor = body.querySelector('.flight-outcome-section') || body.querySelector('.flight-debrief-metrics');
+    const anchor = body.querySelector('.flight-outcome-section') || body.querySelector('.flight-landing-section') || body.querySelector('.flight-debrief-metrics');
     if (anchor?.nextSibling) body.insertBefore(section, anchor.nextSibling); else body.appendChild(section);
     if (!runId) {
         status.textContent = state.loadedAt ? _flvT('Für diesen Flug liegt kein Flugweg vor.') : _flvT('Flugweg wird gesucht…');

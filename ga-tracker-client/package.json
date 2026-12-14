@@ -24,6 +24,8 @@
   "pkg": {
     "scripts": "spawn-edtw-smoke-test.js",
     "assets": [
+      "../airports.json",
+      "../cities.json",
       "efb-fonts/*",
       "tracker-efb-emoji-text.js",
       "tracker-efb-font-fallback.js",

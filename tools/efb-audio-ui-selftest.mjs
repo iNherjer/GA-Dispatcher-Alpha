@@ -5,6 +5,14 @@ const {chromium}=require(process.env.GA_PLAYWRIGHT_MODULE || 'playwright');
 const efb=require('../ga-tracker-client/tracker-efb-web-client');
 const {createAudioControl}=require('../ga-tracker-client/tracker-audio-control-core');
 const control=createAudioControl();
+const {createCompanionIntercom}=require('../ga-tracker-client/tracker-companion-intercom');
+const {handleVoiceRelay}=require('../ga-tracker-client/tracker-voice-relay-core');
+const profile=require('../pax-companion-profile-core').fromTemplate();
+let run=null;
+const companion=createCompanionIntercom({pilotId:'test',readRun:()=>run,
+ voice:{provider:'gemini',fetchRemote:async()=>{throw Error('offline');}}});
+const snapshot=()=>({...control.snapshot(),companion:companion.publicStatus()});
+const sample=()=>companion.observe({observedAt:Date.now(),lat:48,lon:8,onGround:true,inMenuOrMap:false,simPaused:false});
 const browser=await chromium.launch({headless:true,...(process.env.GA_CHROME_EXECUTABLE?{executablePath:process.env.GA_CHROME_EXECUTABLE}:{})});
 let hold=false, conflict=false, failNext=false, writes=0;
 try {
@@ -17,12 +25,13 @@ try {
  await page.route('**/*',async route=>{
  const path=new URL(route.request().url()).pathname;
  if(path==='/')return route.fulfill({contentType:'text/html',body:efb.createTrackerEfbWebClientPage().replace('data-role="auto"','data-role="efb"')});
- if(path.endsWith('/audio/settings'))return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,audio:control.snapshot()})});
+ if(path.endsWith('/audio/settings'))return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,audio:snapshot()})});
  if(path.endsWith('/audio/playback')){
  const payload=route.request().postDataJSON();
+ if(payload.action==='companion_control')return route.fulfill({contentType:'application/json',body:JSON.stringify(handleVoiceRelay(null,payload,control,null,companion))});
  if(payload.action==='settings_update'){
  writes++;
- if(failNext){failNext=false;return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:false,error:'audio_persist_failed',audio:control.snapshot()})});}
+ if(failNext){failNext=false;return route.fulfill({contentType:'application/json',body:JSON.stringify({ok:false,error:'audio_persist_failed',audio:snapshot()})});}
  if(hold)await new Promise(r=>setTimeout(r,350));
  if(conflict){conflict=false;control.update({expectedRevision:control.snapshot().revision,settings:{volume:.55}});}
  return route.fulfill({contentType:'application/json',body:JSON.stringify(control.update(payload))});
@@ -48,6 +57,25 @@ try {
  assert.match(await page.locator('#awmPaxVoiceCheckToggle').getAttribute('title'),/keine neuen TTS-Anfragen/);
  assert.match(await page.locator('#awmPaxVoiceCheckToggle').getAttribute('aria-label'),/Missions-\/Passagierstimmen/);
  }
+ const selection={schema:'ga.companion-selection.v1',enabled:true,profile};
+ companion.configure('test',{revision:1,selection});sample();
+ const waitMode=(page,mode)=>page.waitForSelector('#gaCompanion-'+mode+'[aria-pressed=true]',{timeout:5000});
+ await waitMode(pages[0],'on');
+ await pages[0].locator('#gaCompanion-off').click();
+ await waitMode(pages[1],'off');
+ assert.equal(control.snapshot().settings.paxEnabled,true);
+ assert.match(await pages[1].locator('#gaCompanionPanel').innerText(),/Maren/);
+ await pages[1].locator('#gaCompanion-on').click();
+ await waitMode(pages[0],'on');
+ run={runId:'r',missionId:'flight'};companion.refresh();
+ await pages[0].waitForSelector('#gaCompanion-off:disabled',{timeout:5000});
+ assert.match(await pages[0].locator('#gaCompanionStatus').innerText(),/Mission/);
+ run=null;sample();
+ await pages[1].waitForSelector('#gaCompanion-quiet:enabled',{timeout:5000});
+ await pages[1].locator('#gaCompanion-quiet').click();
+ await waitMode(pages[0],'quiet');
+ companion.configure('test',{revision:2,selection:{...selection,enabled:false,profile:null}});
+ await pages[0].waitForSelector('#gaCompanionPanel',{state:'hidden',timeout:5000});
  const old=control.snapshot();hold=true;conflict=true;
  await pages[0].locator('#'+check).click();
  await pages[0].evaluate(value=>gaTrackerAudioClient.apply(value),old);
@@ -103,5 +131,5 @@ try {
  await pages[1].waitForFunction(()=>document.getElementById('awmVolumeLabel').textContent==='0%',{},{timeout:5000}).catch(async error=>{console.log(JSON.stringify({record:control.snapshot(),first:await pages[0].evaluate(()=>({value:document.getElementById('awmVolumeSlider').value,type:document.getElementById('awmVolumeSlider').type,active:document.activeElement.id,handler:window.awmSetVolume.toString(),label:document.getElementById('awmVolumeLabel').textContent})),errors}));throw error;});
  assert.equal(control.snapshot().settings.volume,0,'Native keyboard input still synchronizes volume');
  assert.deepEqual(errors,[]);
- console.log('PASS '+sliderCases+' volume thumb bounds; generation default and sync; audio checkmarks in portaled menu; pending click; revision retry; bidirectional two-device master/warning synchronization; rejected-write recovery');
+ console.log('PASS companion controls across two devices; '+sliderCases+' volume thumb bounds; generation default and sync; audio checkmarks in portaled menu; pending click; revision retry; bidirectional two-device master/warning synchronization; rejected-write recovery');
 }finally{await browser.close();control.close();}

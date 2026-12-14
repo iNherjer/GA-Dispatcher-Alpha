@@ -11585,6 +11585,7 @@ function applyPreset(t, g, s, n) {
     updateOps1940Panel();
     saveAudioButtonStates();
     window.applyOwnPlaneIcon?.();
+    window.dispatchEvent(new Event('ga:aircraft-preset-changed'));
 }
 
 function copyCoords(elementId) {

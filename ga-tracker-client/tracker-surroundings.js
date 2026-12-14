@@ -104,17 +104,26 @@ function createSurroundings(options = {}) {
   let lastUpdate = null;
   let active = 0;
   const queue = [];
+  const stop = options.signal;
 
   async function tileTemplate() {
     if (template && now() - templateAt < TILEJSON_TTL_MS) return template;
     if (templatePromise) return templatePromise;
     templatePromise = (async () => {
+      const controller = stop ? new AbortController() : null;
+      const cancel = () => controller?.abort();
+      const timer = stop ? setTimeout(cancel, TILE_TIMEOUT_MS) : null;
+      stop?.addEventListener('abort',cancel,{once:true});
       try {
-        const response = await fetchRemote(TILEJSON_URL, { headers: { Accept: 'application/json', 'User-Agent': 'VFR-Multitool-Tracker' } });
+        const response = await fetchRemote(TILEJSON_URL, { ...(controller ? {signal:controller.signal} : {}), headers: { Accept: 'application/json', 'User-Agent': 'VFR-Multitool-Tracker' } });
         const json = response?.ok ? await response.json() : null;
         const url = Array.isArray(json?.tiles) ? String(json.tiles[0] || '') : '';
         if (/^https:\/\/tiles\.openfreemap\.org\/.+\{z\}\/\{x\}\/\{y\}/.test(url)) { template = url; templateAt = now(); }
       } catch (_) {}
+      finally {
+        if (timer) clearTimeout(timer);
+        stop?.removeEventListener('abort',cancel);
+      }
       templatePromise = null;
       return template;
     })();
@@ -132,7 +141,10 @@ function createSurroundings(options = {}) {
     const url = await tileTemplate();
     if (!url) return { status: 'failed', elements: [] };
     return slot(async () => {
+      if (stop?.aborted) return null;
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const cancel = () => controller?.abort();
+      stop?.addEventListener('abort',cancel,{once:true});
       const timer = controller ? setTimeout(() => controller.abort(), TILE_TIMEOUT_MS) : null;
       try {
         const response = await fetchRemote(url.replace('{z}', entry.z).replace('{x}', entry.x).replace('{y}', entry.y),
@@ -150,7 +162,10 @@ function createSurroundings(options = {}) {
         return { status: 'ok', elements, ground, bytes: bytes.length };
       } catch (_) {
         return { status: 'failed', elements: [] };
-      } finally { if (timer) clearTimeout(timer); }
+      } finally {
+        if (timer) clearTimeout(timer);
+        stop?.removeEventListener('abort',cancel);
+      }
     }).then(result => result || { status: 'failed', elements: [] });
   }
 
@@ -248,7 +263,19 @@ function createSurroundings(options = {}) {
     return { tiles: tiles.size, loading, failed, objects: objectCount() };
   }
 
-  return { update, lookup, groundFeatures, publicState };
+  // Synchronous, read-only view. Never start a lookup from the telemetry path.
+  function readyElements(position) {
+    const result = [];
+    let partial = false;
+    for (const {z,x,y} of wanted(position.lat,position.lon)) {
+      const entry = tiles.get(`${z}/${x}/${y}`);
+      if (entry?.status === 'ok') {
+        for (const element of entry.elements) result.push(element);
+      } else partial = true;
+    }
+    return {elements:result,partial};
+  }
+  return { update, lookup, groundFeatures, publicState, readyElements };
 }
 
 module.exports = { createSurroundings, toElement, tilesAround, NEAR_ZOOM, FAR_ZOOM };

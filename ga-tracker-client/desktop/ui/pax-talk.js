@@ -29,11 +29,11 @@
   });
   // Fragen nacheinander an den Tracker; die Taste bleibt waehrenddessen bereit.
   const queue = window.GAPaxTalkQueue.createPaxTalkQueue({
-    submit: item => api.submitPaxSpeech(item.wav, item.mic),
+    submit: async item => api.submitPaxSpeech(item.wav, { ...item.mic, recording: await item.recording }),
     onResult: (result, info) => {
       if (result && result.thrown) message = errorText('');
       else message = result && result.ok
-        ? _dT('Gehört: ') + '„' + result.transcript + '“'
+        ? result.companion ? '' : _dT('Gehört: ') + '„' + result.transcript + '“'
         : (result && result.transcript ? _dT('Gehört: ') + '„' + result.transcript + '“ – ' : '') + errorText(resultError(result));
       if (info.more) message = '';
     },
@@ -44,6 +44,7 @@
     nothing_heard: 'Nichts verstanden. Bitte nochmal deutlicher.',
     no_match: 'Das passt gerade zu keiner Frage an den Pax.',
     no_pax_menu: 'Gerade ist keine Frage an den Pax möglich.',
+    pax_recipient_changed: 'Pax gewechselt. Bitte erneut sprechen.',
     pax_not_available: 'Gerade ist keine Frage an den Pax möglich.',
     voice_key_missing: 'Für die Spracherkennung fehlt der Stimmen-Schlüssel (Konto).',
     transcription_failed: 'Spracherkennung fehlgeschlagen. Bitte nochmal versuchen.',
@@ -290,12 +291,13 @@
   function startMeter() { clearInterval(meterTimer); meterTimer = setInterval(() => { level *= 0.85; renderMeter(); }, 80); }
   function stopMeter() { clearInterval(meterTimer); meterTimer = null; level = 0; renderMeter(); }
 
-  async function start() {
+  let capturedAt;
+  async function start(pressedAt = Date.now()) {
     if (!settings || !settings.enabled || recording || testing) return;
     const wanted = (settings && settings.micDeviceId) || '';
     message = ''; recording = true; lastPressAt = Date.now();
     // Hoerbare Rueckmeldung erst mit dem ersten Mikrofonton (capture onReady), nicht schon beim Druecken.
-    capture.start(Boolean(stream) && openedFor === wanted);
+    capturedAt = Math.min(pressedAt, capture.start(Boolean(stream) && openedFor === wanted));
     startMeter(); render();
     try { await openMic(); }
     catch (_) { recording = false; stopMeter(); try { talkSound && talkSound.close(); } catch (__) {} message = errorText('mic_denied'); closeMic(); render(); }
@@ -323,9 +325,9 @@
       micEvent('SILENT', { heldMs: shot.heldMs }); message = errorText('mic_silent'); render(); reopenMic('silent_recording', false); return;
     }
     const wav = encodeWav(level.output, rate);
-    keepRecording(shot.input, wav, rate, false);
+    const recording = keepRecording(shot.input, wav, rate, false);
     message = '';
-    queue.push({ wav, mic: { waitMs: shot.micWaitMs, cold: shot.cold, gainDb: level.gainDb, rawPeakDb: level.rawPeakDb, levelMode: options.mode } });
+    queue.push({ wav, recording, mic: { capturedAt, waitMs: shot.micWaitMs, cold: shot.cold, gainDb: level.gainDb, rawPeakDb: level.rawPeakDb, levelMode: options.mode } });
     afterUse();
   }
 
@@ -357,12 +359,13 @@
     const levelText = _dT(LEVEL_TEXT[level.verdict] || LEVEL_TEXT.ok) + ' (' + level.rawPeakDb + ' dB'
       + (level.gainDb ? ', ' + (level.gainDb > 0 ? '+' : '') + level.gainDb + ' dB' : '') + ')';
     const input = level.output;
-    keepRecording(raw, encodeWav(input, rate), rate, true);
+    const wav = encodeWav(input, rate);
+    const recording = keepRecording(raw, wav, rate, true);
     testMessage = levelText + ' ' + _dT('Aufnahme wird abgespielt …'); render();
     await playBack(input, rate).catch(() => {});
     testMessage = _dT('Erkenne …'); render();
     try {
-      const result = await api.testPaxSpeech(encodeWav(input, rate));
+      const result = await api.testPaxSpeech(wav, await recording);
       if (result && result.ok) {
         const target = result.intent ? _dT(TEST_TARGETS[result.intent] || 'Frage')
           : result.freeClosed === true ? _dT('freie Fragen erst ab dem Einsteigen') : _dT('keine passende Frage gerade');
@@ -375,9 +378,12 @@
 
   // Diagnose (Hilfe & Diagnose): Roh- und gesendete Fassung lokal ablegen, nur wenn eingeschaltet.
   // Die Rohfassung in voller Mikrofon-Abtastrate, ungepegelt.
-  function keepRecording(raw, sent, rate, test) {
+  async function keepRecording(raw, sent, rate, test) {
     if (!settings || settings.saveRecordings !== true || !api.savePaxRecording) return;
-    try { api.savePaxRecording(encodeRaw(raw, rate), sent, test).catch(() => {}); } catch (_) {}
+    try {
+      const result = await api.savePaxRecording(encodeRaw(raw, rate), sent, test);
+      return result?.ok ? result.base : undefined;
+    } catch (_) { return undefined; }
   }
   function encodeRaw(input, sampleRate) {
     const buffer = new ArrayBuffer(44 + input.length * 2), view = new DataView(buffer);
@@ -417,7 +423,7 @@
     } catch (error) { message = error.message; }
     learning = false; render();
   };
-  api.onPaxTalkRecord(state => { if (state && state.active) start(); else stop(); });
+  api.onPaxTalkRecord(state => { if (state && state.active) start(state.pressedAt); else stop(); });
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => refreshMics(false));
   window.addEventListener('pagehide', closeMic);
   if (window.GAI18n) window.GAI18n.onChange(() => { refreshMics(false); render(); });

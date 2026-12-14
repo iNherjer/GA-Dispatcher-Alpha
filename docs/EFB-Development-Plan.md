@@ -1,3 +1,21 @@
+## 12.12.2026 – Lokale Aktivitätsmeldung der Desktop-Sprechtaste
+
+Der Tracker nimmt über `POST /api/v1/pax/activity` und bei authentifizierten PC-Abfragen der Wiedergabe und Audioeinstellungen den Header `X-GA-Pax-Activity` entgegen. Nur lokaler Desktop mit passendem Steuerungstoken. Reihenfolge der Zahlen im Header ist Sequenz, Sendezeit in Millisekunden, Sprechtaste, Funk-Pause und letzter beobachteter Tastendruck in Millisekunden. Die ohnehin laufende Abfrage der Audioeinstellungen hält den Status während einer Funk-Pause aktuell. Keine Weitergabe an EFB, Webkarte oder Relay. Keine Änderung der EFB-Bedienung. [C5-Prüfung](Flight%20Companions%20Pruefung.md)
+
+## 12.12.2026 – Intercom-Sitzungsnotizen am PC
+
+Die Auswahl des Audioziels gilt auch für den Companion. Rückfragen mit Notizinhalt und das Vorlesen einer Notiz sind nur bei PC-Ausgabe verfügbar. Der lokale Abruf dieser Clips benötigt die Desktop-Berechtigung. Beim Wechsel des Audioziels wird die Wiedergabefreigabe überprüft. Kein Notiztext im EFB-Status, in Web-Befehlen oder im Audio-Cache. Das EFB behält die bisherigen Schalter für die Begleitung.
+
+## 12.12.2026 – Freiflugbegleitung in Karte und EFB
+
+Das gemeinsame Audiomenü zeigt den vom Tracker bestätigten Zustand der Freiflugbegleitung. Die Webkarte verwendet den bestehenden authentifizierten Voice-Relay-Weg, der Kartentisch den lokalen Audio-Endpunkt mit Origin-Prüfung. Die Aktion `companion_control` gilt ausschließlich für die angezeigte Tracker-Instanz und Statusversion. Veraltete Befehle werden ohne automatischen zweiten Versuch abgewiesen.
+
+Ein, zehn Minuten Ruhe und Aus steuern nur die Freiflugbegleitung. Auf dem Desktop überdauern Aus und die verbleibende Ruhezeit für das gewählte Profil einen Tracker-Neustart. Die Schalter bleiben an die aktuelle Instanz gebunden. Das dauerhafte Standardprofil bleibt in den Einstellungen. Während einer Mission pausiert die Begleitung und die Schalter sind gesperrt. Der Name erscheint nur außerhalb der Mission. Bei abgewähltem Standard bleibt das Menü unverändert. Kein Eingriff in Beladung, Bordstimmen, Warnungen oder Cloud-Audioeinstellungen. [Tests und Grenzen](Flight%20Companions%20Pruefung.md).
+
+## 12.12.2026 – Empfängerwechsel am Desktop-Intercom
+
+Der lokale Desktop-Endpunkt für PAX-Aufnahmen übernimmt optional X-GA-Pax-Captured als Startzeit auf demselben Rechner. Der Tracker entscheidet über den Empfänger. Jeder Missionslauf sperrt die Freiflugbegleitung, auch ohne Missionspassagier. Die Karten- und EFB-Schalter verwenden den aktiven Tracker-Zustand. Die Uhr eines Mobilgeräts eignet sich nicht für den lokalen Zeitvergleich. [Wechseltests](Flight%20Companions%20Pruefung.md).
+
 ## 10.12.2026 – Pilotengewicht im Pilotenprofil
 
 Die Web-App speichert ein optionales Pilotengewicht in kg unter „Pilot Identity & Sync“.
@@ -9483,3 +9501,7 @@ sendet `pax_free_question` über die bestehende Intent-Warteschlange.
 Tastatur- und Zeigerereignisse im Feld werden nicht an Karte oder Simulator
 weitergereicht. Ob MSFS 2024 Tastatureingaben im EFB-iframe an das Feld
 gibt, ist im Simulator noch zu prüfen (gleiche Lage wie die Kartensuche).
+
+### 13.12.2026 – Gemeinsame Flugideen im Web-Hauptmenü
+
+Die zusätzliche Fähigkeit `companion.ideas.v1` wird nur im Web-Relay-Handshake veröffentlicht. Abruf und Verwerfen verwenden die adressierte Companion-Anfrage mit Pilot-PIN, aktivem Profil und passender Revision. Es gibt keinen neuen lokalen EFB-Endpunkt. Auf die Karte kommt erst der ausdrücklich übernommene Freiflug über den bestehenden Direct-To-Weg. [Ablauf und Grenzen](Flight%20Companions.md)

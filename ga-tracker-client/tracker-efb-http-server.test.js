@@ -928,8 +928,8 @@ test('intercom recording passes only the desktop microphone measurements on to t
     paxSpeech: async (audio, options) => { calls.push({ bytes: audio.length, options }); return { ok: true }; } });
   t.after(() => server.stop());
   const address = await server.start();
-  const send = mic => request(address, '/api/v1/pax/speech', { method: 'POST',
-    headers: { 'Content-Type': 'audio/wav', 'X-GA-Tracker-Desktop-Control': 'desktop-control-test-token', ...(mic ? { 'X-GA-Pax-Mic': mic } : {}) },
+  const send = (mic, captured) => request(address, '/api/v1/pax/speech', { method: 'POST',
+    headers: { 'Content-Type': 'audio/wav', 'X-GA-Tracker-Desktop-Control': 'desktop-control-test-token', ...(mic ? { 'X-GA-Pax-Mic': mic } : {}), ...(captured ? { 'X-GA-Pax-Captured': captured } : {}) },
     body: Buffer.alloc(2000) });
   assert.equal((await send('wait=840;cold=1')).statusCode, 200);
   assert.deepEqual(calls[0].options, { test: false, mic: { waitMs: 840, cold: true } });
@@ -937,4 +937,130 @@ test('intercom recording passes only the desktop microphone measurements on to t
   await send(null);
   assert.deepEqual(calls[1].options, { test: false }, 'anything but plain numbers is ignored');
   assert.deepEqual(calls[2].options, { test: false }, 'older desktop apps send nothing');
+  await send(null,'1234567890123');
+  assert.deepEqual(calls[3].options, { test:false, capturedAt:1234567890123 });
+});
+
+test('EFB companion control uses trusted audio origin and does not change audio settings',async t=>{
+  const audioControl=require('./tracker-audio-control-core').createAudioControl();
+  const calls=[];
+  const companion={control(command){ calls.push(command);return {ok:true,companion:{mode:'off'}}; }};
+  const server=createTrackerEfbHttpServer({port:0,hello:createTrackerEfbHttpHello({trackerVersion:'v706',trackerVersionCode:706}),
+    audioControl,voiceService:{},companion});
+  t.after(()=>server.stop());
+  const address=await server.start();
+  const command={action:'companion_control',mode:'off',version:2,instance:'example',clientId:'efb',deviceId:'tablet'};
+  const send=Origin=>request(address,'/api/v1/audio/playback',{method:'POST',
+    headers:{Origin,'Content-Type':'application/json'},body:JSON.stringify(command)});
+  assert.equal((await send('https://untrusted.example')).statusCode,403);
+  const result=await send('https://inherjer.github.io');
+  assert.equal(result.statusCode,200);
+  assert.equal(JSON.parse(result.body).companion.mode,'off');
+  assert.deepEqual(calls,[command]);
+  assert.equal(audioControl.snapshot().revision,0);
+});
+
+test('companion memory audio requires desktop credentials and cannot follow an output switch',async t=>{
+  const audioControl=require('./tracker-audio-control-core').createAudioControl();
+  const voiceService=require('./tracker-voice-service').createTrackerVoiceService({audioControl});
+  const server=createTrackerEfbHttpServer({port:0,hello:createTrackerEfbHttpHello({trackerVersion:'v706',trackerVersionCode:706}),
+    audioControl,voiceService,desktopControlToken:'test-pc-token'});
+  t.after(()=>server.stop());
+  const address=await server.start();
+  const controller=new AbortController();
+  t.after(()=>controller.abort());
+  const effectId='companion:private';
+  const playing=voiceService.playCompanion({effectId,privateAudio:true,body:Buffer.from('test'),contentType:'audio/wav'},controller.signal);
+  const url='/api/v1/voice/jobs/'+encodeURIComponent(effectId)+'/audio';
+  const desktop={headers:{'X-GA-Tracker-Desktop-Control':'test-pc-token'}};
+  assert.equal((await request(address,url)).statusCode,404);
+  assert.equal((await request(address,url,desktop)).statusCode,200);
+  assert.equal(voiceService.getAudio(effectId),null);
+  audioControl.update({expectedRevision:0,target:{mode:'app',deviceId:'phone'}});
+  assert.equal((await request(address,url,desktop)).statusCode,404);
+  assert.equal(await playing,false);
+});
+
+test('desktop sends press before WAV, only authorized PC polls refresh the activity state',async t=>{
+  const {TrackerProcess}=require('./desktop/lib/tracker-process');
+  const audioControl=require('./tracker-audio-control-core').createAudioControl();
+  const voiceService=createTrackerVoiceService({audioControl});
+  const companion=require('./tracker-companion-intercom').createCompanionIntercom({
+    pilotId:'synthetic',readRun:()=>null,output:voiceService
+  });
+  const token='desktop-control-test-token';
+  const server=createTrackerEfbHttpServer({host:'127.0.0.1',port:0,
+    hello:createTrackerEfbHttpHello({trackerVersion:'v708',trackerVersionCode:708}),
+    desktopControlToken:token,audioControl,voiceService,companion});
+  t.after(()=>server.stop());
+  const address=await server.start();
+  const state={recording:true,held:false,programs:['private']};
+  const tracker=new TrackerProcess({electronApp:{},getPaxActivity:()=>state});
+  tracker.localControlPort=address.port;
+  tracker.child={};
+  tracker.desktopControlToken=token;
+  assert.equal((await request(address,'/api/v1/pax/activity',{method:'POST',
+    headers:{'X-GA-Pax-Activity':tracker.activityHeaders()['X-GA-Pax-Activity']}})).statusCode,403);
+  assert.equal(companion.activity.snapshot().recording,undefined);
+  assert.equal(await tracker.notifyPaxActivity(),true);
+  assert.equal(companion.activity.snapshot().recording,true);
+  assert.equal(companion.activity.snapshot().radioHold,false);
+  state.recording=false;state.held=true;
+  const result=await tracker.audioRequest('playback',{action:'next',clientId:'desktop'});
+  assert.equal(result.available,false);
+  assert.equal(companion.activity.snapshot().radioHold,true);
+  assert.doesNotMatch(JSON.stringify(tracker.activityHeaders()),/private/);
+  state.held=false;
+  tracker.desktopControlToken='wrong';
+  await tracker.audioRequest('settings');
+  assert.equal(companion.activity.snapshot().radioHold,true);
+  assert.equal(await tracker.notifyPaxActivity(),false);
+  assert.equal(companion.activity.snapshot().radioHold,true);
+  tracker.desktopControlToken=token;
+  await tracker.audioRequest('settings');
+  assert.equal(companion.activity.snapshot().radioHold,false);
+  state.held=true;
+  await tracker.audioRequest('settings');
+  assert.equal(companion.activity.snapshot().radioHold,true);
+  state.held=false;
+  assert.equal(await tracker.notifyPaxActivity(),true);
+  assert.equal(companion.activity.snapshot().radioHold,false);
+});
+
+test('desktop mission speech still reaches the EFB HTTP server after companion startup throws', async t=>{
+  const source=fs.readFileSync(require.resolve('./tracker.js'),'utf8');
+  const start=source.indexOf('const missionSpeechOptions = {');
+  const end=source.indexOf('_efbHttpServer = createTrackerEfbHttpServer(',start);
+  assert.ok(start>0 && end>start);
+  const logs=[],submitted=[];
+  // Run the production setup with a failing constructor. Use real HTTP and
+  // mission speech routing, with synthetic transcription and mission authority.
+  const setup={
+    trackerCompanion:null,syncId:'pilot',TRACKER_COMPANION_SUPPORTED:true,
+    voiceCredentials:null,TRACKER_DATA_DIR:'unused',TRACKER_APT_EXECUTION_ENABLED:true,
+    writeDebugLog:()=>{},debugLog:line=>logs.push(line),createMissionVoiceLanguage:()=>()=>'de',
+    trackerVoiceService:{transcribe:async()=>({ok:true,text:'Wie lange noch?'})},
+    missionAuthorityManager:{
+      getActiveRun:()=>({missionId:'flight',runId:'test',revision:7}),
+      getPublicSnapshot:()=>({execution:{allowedActions:['pax_eta']}})
+    },
+    trackerCockpitControl:{submitTrustedIntent:async command=>{submitted.push(command);return {ok:true};}},
+    require:name=>name==='./tracker-companion-intercom'
+      ? {createCompanionIntercom(){throw Error('fixture_failure');}} : require(name)
+  };
+  const handler=require('node:vm').runInNewContext(source.slice(start,end)+'\npaxSpeechHandler',setup);
+  assert.ok(logs.some(line=>line.includes('COMPANION_START_ERROR error=fixture_failure')));
+  assert.equal(setup.trackerCompanion,null);
+  const server=createTrackerEfbHttpServer({host:'127.0.0.1',port:0,
+    hello:createTrackerEfbHttpHello({trackerVersion:'v706',trackerVersionCode:706}),
+    desktopControlToken:'desktop-control-test-token',paxSpeech:handler,companion:setup.trackerCompanion});
+  t.after(()=>server.stop());
+  const address=await server.start();
+  const response=await request(address,'/api/v1/pax/speech',{method:'POST',
+    headers:{'Content-Type':'audio/wav','X-GA-Tracker-Desktop-Control':'desktop-control-test-token'},
+    body:require('./tracker-voice-service').pcmToWav(Buffer.alloc(32000,4),16000)});
+  assert.equal(response.statusCode,200);
+  assert.equal(submitted.length,1);
+  assert.equal(submitted[0].intent,'pax_eta');
+  assert.equal(submitted[0].runId,'test');
 });

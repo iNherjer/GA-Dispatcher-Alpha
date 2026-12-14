@@ -78,3 +78,48 @@ test('recovered flight without telemetry is closed after the timeout', async () 
   timers.runAll();
   assert.equal(next.pending()[0].endReason, 'tracker-restart');
 });
+
+test('source-rate landing survives track storage and free logbook upload, isolated across missions', () => {
+  let mission = false;
+  const { rt } = runtime({ isMissionActive: () => mission });
+  const { entryFor } = require('./tracker-flight-logbook-cloud.js');
+  const touchdown = flown.at(-1);
+  function contact() {
+    rt.observeLanding({ ...touchdown, touchdownLat: 0, touchdownLon: 0, touchdownFps: 0 });
+    rt.observeLanding({ ...touchdown, observedAt: touchdown.observedAt + 150, onGround: true,
+      touchdownLat: touchdown.lat, touchdownLon: touchdown.lon, touchdownFps: -3 });
+  }
+  flown.forEach(s => rt.observe(s));
+  contact();
+  mission = true;
+  rt.observe(touchdown);
+  mission = false;
+  flown.forEach((s, i) => {
+    rt.observe(s);
+    if (i === 40) {
+      // A brief ground flag flicker during taxi should not count.
+      rt.observeLanding({ ...s, onGround: false });
+      rt.observeLanding({ ...s, observedAt: s.observedAt + 100 });
+    }
+  });
+  contact();
+  rt.simClosed();
+  const [entry] = rt.pending();
+  const cloud = entryFor(rt.store.getTrack(entry.runId));
+  assert.equal(cloud.landingAnalysis.count, 1);
+  assert.equal(cloud.landingAnalysis.last.normalFpm, -180);
+  assert.ok(JSON.stringify(cloud).length < 3900);
+});
+
+test('mission starts between recorder ticks before contact and simulator disconnects', () => {
+  let mission = false;
+  const { rt } = runtime({ isMissionActive: () => mission });
+  flown.forEach(s => rt.observe(s));
+  const last = flown.at(-1);
+  rt.observeLanding({ ...last, touchdownLat: 0, touchdownLon: 0, touchdownFps: 0 });
+  mission = true;
+  rt.observeLanding({ ...last, observedAt: last.observedAt + 100, onGround: true,
+    touchdownLat: last.lat, touchdownLon: last.lon, touchdownFps: -5 });
+  rt.simClosed();
+  assert.equal(rt.pending()[0].landingAnalysis, undefined);
+});

@@ -199,3 +199,24 @@ test('tracker shutdown flushes the journal and keeps the flight', () => {
   assert.equal(createFreeFlightRecorder(storeOptions(store)).pending().length, 1);
   assert.equal(createFreeFlightRecorder(storeOptions(store)).recover().status, 'none');
 });
+
+test('a recovered checkpoint retains contacts, without carrying forward a pending measurement', async () => {
+  const store = tempStore();
+  const first = createFreeFlightRecorder(storeOptions(store));
+  const rows = flight([taxi, roll, climb]);
+  run(first, rows);
+  const last = rows.at(-1);
+  const ground = { ...last, onGround: true, touchdownLat: last.lat, touchdownLon: last.lon, touchdownFps: -4,
+    observedAt: last.observedAt + 500 };
+  first.observeLanding({ ...last, touchdownLat: 0, touchdownLon: 0, touchdownFps: 0 });
+  first.observeLanding(ground);
+  first.observe(ground);
+  await settle();
+  const second = createFreeFlightRecorder(storeOptions(store));
+  second.recover();
+  second.observe({ ...ground, observedAt: ground.observedAt + 500 });
+  second.observeLanding({ ...ground, observedAt: ground.observedAt + 600, touchdownFps: -10 });
+  const result = second.flush();
+  assert.equal(result.landingAnalysis.count, 1);
+  assert.equal(result.landingAnalysis.last.normalFpm, -240);
+});

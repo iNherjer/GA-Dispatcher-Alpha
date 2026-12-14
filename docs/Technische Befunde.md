@@ -1,0 +1,407 @@
+# Technische Befunde
+
+Kurzübersicht für die bereichsübergreifende Auswertung. Pro Fund Datum, Kontext, Beobachtung und Konsequenz ergänzen. Messung und Vermutung trennen. Ausführliche Versuche bleiben im jeweiligen Fachprotokoll.
+
+## 12.12.2026 · Intercom, KI und Flugplanung · Basis 893449d1e
+
+Belege in der [Companion-Prüfung](Flight%20Companions%20Pruefung.md), im [PAX-Gesprächsplan](Pax%20Conversation%20Plan.md) und unter [PAX-Aufgaben](Pax%20Tasks.md).
+
+| Bereich | Beobachtung | Konsequenz für weitere Bereiche |
+|---|---|---|
+| Prompts | Lite nannte ohne Takt den Fluganlass in 10/12 Antworten. | Häufigkeit im Programm steuern, Beispiele in Testdaten belassen. |
+| Kontext | Die Hinschau-Regel vorn verbesserte Lite in einer Probe von 13/18 auf 18/18. | Position einer Entscheidung separat testen. |
+| Rollen | Maren stellte sich als Pilotin dar. Der Missionsrenderer unterstellte im Freiflug ein Ziel. | Rolle und bekannte Fakten explizit übergeben, Annahmen des Ausgangssystems prüfen. |
+| Verlauf | Bei identischem Verlauf ergab die Frage vor der Historie eine Speicherabsicht, danach die richtige Antwort. | Aktuelle Eingabe klar absetzen. Ein Paar ist noch kein Zuverlässigkeitsnachweis. |
+| Aktionen | Im Planungstest lagen bei Zitat und unklarer Zustimmung jeweils unterschiedliche Teilanfragen falsch. Ein leeres Vorschlagsfeld half nicht. | Konflikte vor Änderungen klären. Der bestehende Aufgabenabgleich ergänzt nur fehlende Aktionen. |
+| Rückmeldung | Korrekte Aktionsklasse trotz falscher inhaltlicher Antwort oder angedeuteter Speicherzusage. | Gesprochenen Inhalt und tatsächliche Wirkung getrennt testen. |
+| Laufzeit | Aufnahme erst bei Bewegung, Ende nach 20 Sekunden Stillstand nach Landung. Auch Audio hat eigene Sitzprüfungen. | Gesprächssitzung und Flugaufzeichnung getrennt testen. |
+| Provider | Der Aufgabenplaner hängt von Gemini ab. Kurz- und Langverlauf unterscheiden sich je Modell. | Fähigkeiten und Kontext nach Modellwechsel erneut prüfen. |
+
+## 12.12.2026 · Gedächtnis und Datenschutz
+
+[Gedächtnisprobe](Flight%20Companions%20Pruefung.md) mit acht unabhängigen Flash-Lite-Textfällen, keine Simulatorprüfung.
+
+| Bereich | Beobachtung | Konsequenz für weitere Bereiche |
+|---|---|---|
+| Speicherabsicht | 8/8 Zuordnungen korrekt. Ohne gelieferten Fakt räumte Maren die Wissenslücke ein. | Antworten nur auf tatsächlich verfügbare Daten stützen. Die Probe belegt keine zuverlässige automatische Faktenauswahl. |
+| Datenschutz | Auf eine Bitte gegen Speicherung versprach die Figur, sich nichts zu merken. Die Klassifikation „Gespräch“ allein verhindert keine Aufnahme in den normalen Verlauf. | Speicherung und Verlauf technisch getrennt steuern. Keine Datenschutzgarantie aus einer Modellantwort ableiten. |
+| Rollenprofil | Explizite Passagierrolle verhinderte in einer Probe den früheren Anspruch auf Flugerfahrung als Pilotin. „Fröhlicher Passagier“ klang wie eine Profilwiederholung. | Rollenfakten und Ton getrennt prüfen. |
+| Löschen | Offline ließ sich ein gelöschter Fakt aus einer früheren Dialogkopie erneut in den Prompt bringen. | Auch Verlauf und offene Antworten entwerten. Vor dem Versand den Kontext frisch aufbauen. Bereits versandte Daten lassen sich damit nicht zurückholen. |
+| Sitzungswechsel | Im lokalen Versuch sind alte Zugriffe nach Profilwechsel gesperrt. | Pilot und Charakter getrennt adressieren, laufende Antworten an Sitzung und Gesprächsrunde binden. |
+
+## 12.12.2026 · Persona und Gesprächskontext
+
+[Vier Vergleichspaare](Flight%20Companions%20Pruefung.md) mit Flash-Lite. Beide Varianten hielten die Passagierrolle und wiederholten die Toolgeschichte nach Themenwechsel nicht. Die strukturierte Variante deutete die Regenfrage zum Spaziergang als Flugwetter. **Rollenstabilität, Profilwiederholung und Themenbezug einzeln prüfen.** Ein längerer Rollenblock allein löst keine mehrdeutigen Rückfragen. Kein Befund zum produktiven Missions-Intercom.
+
+## 12.12.2026 · Charakter- und Sprachidentität
+
+[Profilkern und Tests](Flight%20Companions%20Pruefung.md) auf Basis 893449d1e.
+
+- Die automatische Sprachwahl berücksichtigt den Namen. Der gemeinsame Voice-Core übernimmt voiceIdentity bei der Normalisierung nur für private_return. Für frei benennbare Figuren je Anbieter die Stimme ausdrücklich als voiceName übergeben. Im Tracker-Test mit simulierten Anbietern blieb die erste Wahl nach Umbenennung stabil. Ein Ausfall des Anbieters kann die Ersatzstimme verändern.
+- Ein Namensschlüssel vermischt gleichnamige Profile. Im Test erhalten Kopien neue IDs, Bearbeitungen behalten ihre ID. Beim späteren Import Identitätskonflikte mit lokalen Profilen gesondert behandeln.
+- Biografie und Supportrecht sind unabhängig. Marens Entwicklungsarbeit erscheint im Test nur bei gezielt angefordertem Hintergrund. Die technische Berechtigung wird separat übergeben. Profiltext ist keine Berechtigungsquelle.
+
+## 12.12.2026 · Einstellungen, lokale Speicherung und Mobilgeräte
+
+Belege im [Editor-Prüfprotokoll](Flight%20Companions%20Pruefung.md).
+
+- getSyncId berücksichtigt auch die laufende Eingabe. Lokale Daten an die gespeicherte Piloten-ID binden und vor dem Schreiben auf ID- und Datenwechsel prüfen. Gastdaten getrennt behandeln.
+- Auf LAN-HTTP kann crypto.randomUUID fehlen. UUID-v4-Ersatz mit getRandomValues im lokalen Test geprüft.
+- Globale Ops-1940-Labelstile greifen auch in neue Dialoge ein. Feldoptik lokal begrenzen. App-Zoom und die sichtbare Bildschirmhöhe gesondert testen.
+- WebKit unterschritt im Touchtest bei 320 px und 30 Prozent Zoom trotz Mindesthöhe die angestrebten 44 px bei vier Selects. Explizite Höhe und lokale Darstellung behoben den Befund in Chrome und WebKit.
+- Der Übersetzungsprüfer lädt die Sprachdateien in i18n. Nur im Editor registrierte Texte sieht er nicht.
+
+## 12.12.2026 · Freiflug-Sitzung und Intercom
+
+[C2-Prüfung](Flight%20Companions%20Pruefung.md) auf Basis 893449d1e.
+
+- Der Voice-Service kann unter VOICE_TEXT den Inhalt gesprochener Antworten protokollieren. Im Versuch läuft derselbe Service ohne Logger und ohne Speicherdatei. Vor der echten Anbindung auch Audioausgabe und Desktop-Diagnose auf Textkopien prüfen.
+- Der Desktop-Endpunkt übergibt das fertige WAV, Testmodus und Mikrofonmesswerte. Ohne Sitzungskennung vom Aufnahmebeginn kann eine Aufnahme nach einem PAX-Wechsel die falsche Figur erreichen. Empfänger vor der Aufnahme festlegen und bei der Übergabe erneut prüfen.
+- Nur beim Eingang neuer Flugdaten auf Abbruch zu prüfen reicht bei Verbindungsverlust nicht. Während laufender Antworten zusätzlich Datenalter und Missionsstatus prüfen. Eine fehlgeschlagene Statusabfrage sperrt die Ausgabe.
+- Eine zuvor geöffnete Profilsammlung kann nach Abschalten in einem anderen Tab veraltet sein. Vor Übergabe den aktuellen Speicherstand und den Piloten erneut prüfen.
+
+## 12.12.2026 · Wechsel im Desktop-Intercom
+
+- Die Empfängerprüfung nach der Spracherkennung kann bereits einen anderen Missionslauf sehen. Auch die automatische Rückfrage bei fehlgeschlagener Erkennung muss an den ursprünglichen Lauf gebunden bleiben.
+- Der Mikrofonvorlauf kann älter als der Tastendruck sein, besonders nach einer Unterbrechung der Audiozufuhr. Den frühesten tatsächlich enthaltenen Block berücksichtigen. Gleicher Name oder erneute Auswahl desselben Profils stellt die alte Sitzung nicht wieder her.
+- Ein separater Sprachdienst allein schützt nicht vor dem gemeinsamen Audiocache. Temporäre Aufträge beim Speichern ausschließen und die Wiedergabefreigabe bei Abbruch entziehen. Ein lokaler Player kann gepufferten Ton noch bis zur nächsten Prüfung ausgeben.
+- Die alte Desktop-App kennt den Aufnahmebeginn nicht. Die Fähigkeit muss auf beiden Seiten vorhanden sein. [Tests und Grenzen](Flight%20Companions%20Pruefung.md).
+
+## 12.12.2026 · Gemeinsame Bedienung auf Karte und EFB
+
+- Ein Wechsel der Freiflugbegleitung ändert die Audioeinstellungen nicht. Eine eigene Statusversion verhindert, dass ein altes Paket bei identischer Audiorevision einen überholten Zustand anzeigt. Nach dem Abschalten die Versionsmarke ohne Profildaten beibehalten.
+- Automatisches Wiederholen nach Versionskonflikt könnte einen anderen PAX treffen. Beim Wechsel die aktuelle Auswahl anzeigen und eine neue Bedienentscheidung abwarten. Der [Zwei-Geräte-Test](Flight%20Companions%20Pruefung.md) prüft beide Richtungen.
+- Bedienelemente erst bei verfügbarem Status anlegen. So bleibt das bisherige Menü auf älteren Trackern unverändert. Die Zeitsteuerung nutzt die Tracker-Uhr und den bestehenden Aktualisierungszyklus.
+
+## 12.12.2026 · Gegenprüfung vor dem persönlichen Gedächtnis
+
+- Desktop-Diagnose und Sprechtaste verwendeten unterschiedliche Warteschlangen. Ein ersetzter Warteplatz konnte der nächsten erkannten Frage die falsche Aufnahme zuweisen. Die Diagnose verwendet jetzt die Kennung vom Speichern und prüft das gesendete WAV vor der Zuordnung. Diagnose bleibt optional und unabhängig vom Gedächtnis.
+- Die Web-App konnte zwischen dem Prüfen des verbundenen Piloten und dem Öffnen der Bibliothek einen Kontowechsel übersehen. Beim Öffnen den erwarteten Eigentümer prüfen und die gelesene Revision mit der Auswahl abgleichen. Der Regressionstest wechselt das Konto bei identischen Revisionen.
+- Für Bestätigungen zu lokalen Fakten den konkreten Entwurf an den laufenden Dialog binden. Ablehnung, Zeitablauf, Vergessen und Sitzungswechsel entwerten die Freigabe. Ein fehlgeschlagener Dateiaustausch darf keinen Erfolg melden. [Prüfung](Flight%20Companions%20Pruefung.md)
+
+## 12.12.2026 · Sprachbestätigung und private Clips
+
+- Eine positive Absichtsklassifikation ist keine Einwilligung in die konkrete Änderung. Erst die Wiedergabequittung schaltet die einmalige Rückfrage frei. Ein früh gestartetes, später abgearbeitetes „Ja“ zählt nicht. Auch den Mikrofonvorlauf berücksichtigen.
+- Die Auswahl eines Audioziels allein begrenzt den direkten Abruf fertiger Clips nicht. Bei persönlichen Notizen zusätzlich die Desktop-Berechtigung beim Lesen prüfen und bei Gerätewechsel die Wiedergabe sperren.
+- Synthetisches Testaudio muss zur Textlänge passen. Die vorhandene Plausibilitätsprüfung verwarf eine lange Äußerung in einem einsekündigen Test-WAV korrekt. Im Test die Aufnahme auf vier Sekunden verlängert. Keine Änderung der Spracherkennung. [C4-Prüfung](Flight%20Companions%20Pruefung.md).
+
+### 12.12.2026 – Kontext im Freiflug
+
+- Ein nachlaufender Prüfer darf weder die Antwort blockieren noch nach der Wiedergabe Erinnerungen eintragen. Das Ergebnis wird nur beim erfolgreichen Abschluss derselben Gesprächsrunde am PC ausgewertet.
+- Verneinungen mit Einschränkungen können eine Vorliebe bestätigen. „Ich mag Tee nicht ohne Milch“ darf den Eintrag nicht löschen. Bei mehrdeutigen Aussagen bleibt er unverändert.
+- Ein aufgezeichneter Flug kann auch durch Positionswechsel enden. Für gemeinsame Erlebnisse zusätzlich Landungsgrund und Startzeit relativ zur aktuellen Sitzung prüfen. [Prüfung](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Editierbare Erinnerungsdateien
+
+- Der Windows-Dokumente-Ordner kann auf OneDrive zeigen. Bei Klartextdateien im Profil vorab kenntlich machen. Das Web-Profil besitzt keinen direkten Zugriff auf Dateien des Tracker-PCs.
+- Ein atomarer Dateitausch schützt allein nicht vor dem Überschreiben einer externen Korrektur. Den Stand vor der parallelen Prüfung bis zur Übernahme vergleichen. Freie Textänderungen getrennt von automatischen Modellhinweisen behandeln. [Dateiprüfung](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Lernen und Abrufen im Intercom
+
+- „Welche Landschaft könnte mir gefallen?“ ist eine gute Abruffrage, obwohl „könnte“ beim Lernen auf Unsicherheit deutet. Die beiden Entscheidungen separat prüfen. Auch den tatsächlich gesendeten Kontext auswerten. Antworten ohne Erinnerung können zufällig die richtige Vorliebe nennen.
+- Ein gemeinsames Stichwort reicht für persönliche Hinweise nicht aus. „Sonnenuntergang“ führte bei einer Physikfrage zur Erwähnung der Morgenflugvorliebe. Vor einer Übergabe prüfen, ob eine Vorliebe des Piloten gefragt ist.
+- Fehlende Erinnerung lässt den Verlauf offen. Auch nach einer entsprechenden Klarstellung im Prompt können beiläufige Aussagen zur heutigen Landung erfunden sein. [Live-Serie mit 50 Anfragen](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Bedienhilfe ohne wiederkehrende Promptvorschläge
+
+- Für wenige bekannte Bedienwege reicht eine lokale Antwort zwischen Spracherkennung und Sprachausgabe. Die Erkennung muss auch die gewünschte Richtung unterscheiden. Die erste Fassung beantwortete „Gedächtnis ausschalten“ mit der Aktivierung. Korrigiert und mit Gegenfällen getestet.
+- Eine Hilfefrage während einer offenen Bestätigung muss die alte Rückfrage verbrauchen, damit ein späteres „Ja“ nichts mehr speichert. [Prüfung](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Nachprüfung der Companion-Steuerung
+
+- Ein unveränderter Anzeigename belegt keinen identischen Profilinhalt. Bedienversion bei inhaltlicher Änderung erneuern, regelmäßige identische Meldungen ausnehmen.
+- Bei einer Bedienfrage entscheidet der Gegenstand der Änderung. „Stimme wechseln“ ist kein Profilwechsel. Bei Notizen vollständige Themen statt Teilstrings prüfen. [Nachprüfung vor C5](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Anlass und Zeitgrenzen für Eigeninitiative
+
+- Schon die Entscheidung verbraucht eine Reiseflugphase. Wiederholte Chancen bei jedem Messwert würden auch zurückhaltende Figuren fast sicher zum Sprechen bringen. Kurze Kurven, Pausen und einzelne Datenlücken dürfen den Anlass nicht neu erzeugen.
+- Bei wechselnder Figur bleiben nur die Zeitgrenzen beim Piloten. Die einmalige Freigabe verfällt bei einem Wechsel. Fehlende Angaben zu Funk, Aufnahme oder Warnungen sperren die Freigabe. [C5-Simulation](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Fragekontext und Unterbrechungen
+
+- Nur die Wiedergabequittung öffnet den einmaligen Fragekontext. Die erste Folgeaufnahme verbraucht ihn bereits vor der Erkennung. Die Frage darf weder einen Notizauftrag noch eine Bestätigung ersetzen.
+- Ein Abbruchsignal allein beendet das Warten auf eine blockierende Wiedergabe nicht. Den Abbruch als eigenen Abschluss behandeln und verspätete Ergebnisse an die konkrete Freigabe binden. Bei späterer Kopplung die eigene Ausgabe aus der allgemeinen Belegtmeldung herausnehmen. [C5-Prüfung](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Sprechtaste und Audiobelegung
+
+- Das fertige WAV trifft erst nach Loslassen ein. Lokale Zustandsmeldungen können in umgekehrter Reihenfolge eintreffen. Daher Sequenz, Zeit und letzten Tastendruck übertragen und bei bestehenden PC-Audioabfragen erneut prüfen.
+- Eine globale Belegtmeldung umfasst auch die eigene laufende Ausgabe. Für die Eigeninitiative nur die genaue flüchtige Clip-ID ausnehmen. Eine inaktive Funk-Pause schließt unüberwachte externe Audioquellen nicht aus. [Prüfung](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Stille Auswertung im Freiflug
+
+- Die Abfrage des nächsten Clips pausiert bei Funk-Pause. Der weiterhin laufende authentifizierte Abruf der Audioeinstellungen eignet sich als zweiter Transport derselben Zustandsmeldung.
+- Die Tastenzustände reichen zur Fortschreibung der Gesprächsruhe. Den vollständigen Audio-Bestand erst bei einem Anlass oder einer offenen Freigabe prüfen. Fehlende Meldungen von echter Sprachaktivität unterscheiden.
+- Für hypothetische Entscheidungen eine eigene Ausgabe ohne Wiedergabefreigabe verwenden. Unbeobachteten externen Funk ausdrücklich kennzeichnen. [C5-Prüfung](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Spontane Beiträge im Offline-Versuch
+
+- Für eine vorbereitete Äußerung sind sowohl die Sitzungskennung als auch die Profil-ID relevant. Freigabe nur einmal verwenden. Eine während der Generierung korrigierte oder entfernte Vorliebe vor der Wiedergabe erneut prüfen.
+- Wiederholungen erst nach bestätigter Ausgabe zählen. Unterbrochene Fragen öffnen keinen Gesprächsanschluss. Der Wortvergleich erfasst keine sinngleichen Umschreibungen. [C5-Prüfung](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Ortsbezug für Companion-Beiträge
+
+- Die Distanzgrenze für spontane Anlässe darf direkte Pilotenbezüge auf weiter entfernte, bekannte Objekte nicht blockieren. Im Offline-Versuch getrennt geprüft. Die 99 lokalen Companion-Tests einschließlich fünf neuer Bewertungstests bestanden. Der Versuch erwartet vollständige Objektlisten je Zeitschritt. Bei fehlenden Objekten oder über fünf Sekunden Lücke verfällt der Zustand. Für die spätere Anbindung Teilabdeckung und verspätete Spracherkennung berücksichtigen.
+
+- [App-Auswahl](../pax-companion-link.js) wird periodisch erneuert. [Tracker-Intercom](../ga-tracker-client/tracker-companion-intercom.js) verwirft sie nach 90 Sekunden. Für autonomen Betrieb die dauerhafte Auswahl von der kurzlebigen Gesprächssitzung trennen. Nur die Frist zu entfernen würde weder den Neustart noch veraltete Freigaben lösen.
+- [POI-Verweildauer](../mission-poi-task-core.js#L205) ist mit Zielhöhe und Missionsfortschritt verknüpft. [Orbit-Auswertung](../mission-survey-core.js#L491) erwartet einen Sollradius. Für den Companion Nähe über Zeit und überstrichene Winkelsektoren aus Telemetrie als weiche Hinweise auswerten. Ein Vorbeiflug oder eine Platzrunde belegt kein Interesse.
+
+- Der [automatische Abruf](../ga-tracker-client/tracker-mission-execution-adapter.js#L1881) hängt am Missions-Pax. Der Freiflug-Companion braucht eine eigene Aktivierung des vorhandenen Umgebungsspeichers unabhängig von Route und Kartenansicht. Die Aktualisierung greift nach 700 m Bewegung oder 20 s bei eingehender Telemetrie. Für spontane Beiträge nur fertige Daten auswerten, da lookup fehlende Kacheln nachlädt.
+
+- [Umgebungsspeicher](../ga-tracker-client/tracker-surroundings.js) kennt benannte Burgen im Nahbereich und Gewässer sowie Flugplätze im Fernbereich. Entfernte Kacheln werden verdrängt. Für die Streckenvorschau abschnittsweise lesen und den aktuellen Umgebungsspeicher schonen. Die Umwandlung garantiert keine dauerhafte Objekt-ID. Ein Kartenlabel belegt weder Sichtkontakt noch Größe.
+- [Freiflugaufzeichnung](../ga-tracker-client/tracker-free-flight-recorder.js) liefert Endposition und Abschlussgrund. Der Companion erhält bisher keine eindeutige Platzzuordnung. Eine gemeinsame Landung erfordert zusätzlich einen verlässlich zugeordneten Platz und die Teilnahme derselben Figur. Das Flugende kann zeitlich nach dem Aufsetzen liegen.
+
+### 12.12.2026 – C5 Live-Test zu Gesprächseinstiegen
+
+- Bei sehr kurzen Aussagen reichen oft schon zwei Wörter für eine hörbare Wiederholung. Die bisherige Mindestzahl von drei gemeinsamen längeren Wörtern verfehlt solche Paare. Bei längeren Sätzen kann der Einstieg gleich bleiben, obwohl der Gesamtvergleich wenig Ähnlichkeit zeigt.
+- In 24 gezielt ausgelösten Versuchen schwieg das Textmodell einmal freiwillig. Die Entscheidung über die Häufigkeit sollte weiter lokal fallen. Unbelegte Aussagen über Kurs oder Höhe gelangten durch den Filter. [Ergebnisse nach Modell und Figur](Flight%20Companions%20Pruefung.md)
+
+### 12.12.2026 – Freiflug ohne laufende Web-App
+
+- Die Frist von 90 Sekunden entfällt für den Desktop mit lokalem Auswahlspeicher. [Speicher](../ga-tracker-client/tracker-companion-selection.js) und [Intercom](../ga-tracker-client/tracker-companion-intercom.js) übernehmen ausschließlich das validierte Standardprofil, Hilfestand, Revision und Bedienzustand. Beim Abwählen bleibt die Revisionssperre gegen ältere Browser erhalten. Leere oder fremde Sitzungen werden nicht fortgesetzt.
+- Aus dem Editor muss eine Abwahl den Tracker erreichen. Auch diese Nachricht wird bei bestehender Verbindung gedrosselt erneut übertragen. Identische Nachrichten schreiben die Datei nicht neu. Bei Schreibfehler bleibt Aus sofort wirksam, der Tracker versucht nach 30 Sekunden beim nächsten Status- oder Telemetrietakt erneut zu speichern. Bei Neustart vor erfolgreichem Schreiben kann noch der alte Stand gelten.
+- Kartenschalter bleiben an die Tracker-Instanz gebunden. Ein Neustart lädt den Modus, verwirft alte Bedienbefehle und wartet auf aktuelle Simulatordaten. Die Ruhefrist ist ein absoluter Zeitpunkt.
+
+### 12.12.2026 – Stiller Ausguck im Freiflug
+
+- Ein gerader Vorbeiflug kann einen großen Peilungswechsel erzeugen. Für den Kreisbonus braucht es zusätzlich eine gleichgerichtete Änderung des Flugwegs und einen annähernd konstanten Abstand. Der Anflugbonus benötigt eine Kursänderung mit Annäherung. Daraus folgt keine gesicherte Absicht des Piloten.
+- Bei Teilabdeckung pausiert die Wertung fehlender Objekte höchstens fünf Sekunden, ohne eine Rückfrage auf sie aufzulösen. Ein Test deckte auf, dass beim Wiederauftauchen nach Ablauf der Frist der alte Wert noch übernommen wurde. Die Prüfung erfolgt nun auch bei der Rückkehr. Positionssprünge und längere Zeitlücken verwerfen die Flugspur.
+- Nur fertig geladene Elemente lesen. Abrüche erfassen auch ausstehende Kacheln in der Warteschlange. Die Missionsinstanz bleibt separat. Ab 60 Grad Breite reduziert der Ausguck die Radien beim Start wegen der Kachelzahl. Jenseits von 85 Grad bleibt er aus.
+- Grenzen der Kartendaten bleiben relevant. Gewässernamen können gleichlautende Orte zusammenfassen. Ein Label kann weit vom Ufer liegen. Gebetsstätten haben keine sichere Konfessionszuordnung. Die kurzfristigen Kennungen eignen sich nicht als Flugbuchbeleg. Keine Aussage über Sichtbarkeit oder eine gemeinsame Landung.
+
+### 12.12.2026 – Vom Ausguck zum gesprochenen POI-Beitrag
+
+- Ein Reiseflug ohne Ortsanlass verbraucht keine Freigabe. Der Ausguck aktualisiert alle zwei Sekunden und hält das Ergebnis zwischen Telemetriepaketen vor. Sonst würde das nächste Paket nach 500 ms den eigenen Beitrag abbrechen. Kategorie und Interessenbezug reichen als kurzer Modellkontext. Die Objektkennung bleibt lokal.
+- Pilotenaussagen anhand der Position und Blickrichtung beim Aufnahmebeginn auswerten. Bei später Erkennung muss das Objekt noch aktuell sein. Bei unvollständiger Kachelabdeckung keine Zuordnung allein über die Kategorie. Die Namenssuche ist ein Wortlautabgleich. Gleichnamige Orte und fehlerhafte Transkriptionen bleiben Grenzen.
+- Eine eigene Wortmeldung braucht PC-Audio und aktuelle Desktop-Signale. Die Funk-Pause erfasst nur konfigurierte Quellen. Der normale Intercom-Antwortweg behält sein Audioziel. Ein Test erwartete dort zunächst fälschlich das PC-Privileg und prüft nun beide Wege separat.
+
+### 13.12.2026 – Pilotenerwähnung und Eigeninitiative
+
+- Der [Ausguck](../ga-tracker-client/tracker-companion-lookout.js) ermittelt den Bezug bereits aus der Aufnahmesituation. Das spätere Setzen auf 100 hatte keinen Einfluss auf diese Zuordnung. Der anschließende Filter verwarf den Spitzenreiter, ohne einen anderen Kandidaten zu prüfen. Auch bereits entschiedene Kategorien konnten andere Orte verdecken.
+- Die Erwähnung sperrt jetzt nur das konkrete Objekt für eigene Beiträge während der Begegnung. [Gegenprobe](../ga-tracker-client/tracker-companion-lookout.test.js) mit einer Burg bei 100 und einem See bei rund 65 Punkten. Die Burg scheidet sofort aus, der See behält seinen Wert. Der Dialog erhält weiterhin nur die passende Objektart. Eine mehrdeutige Folgefrage bleibt offen.
+- [Sprachtests](../ga-tracker-client/tracker-companion-poi-speech.test.js) mit zwei Orten bestätigen drei Minuten Abstand nach dem Gespräch und 30 Sekunden nach einer abgelehnten Entscheidung. 386/386 lokale Regressionstests bestanden, Basis 893449d1e. Keine Live-Modellaufrufe. Die Wirkung der Abstände im Simulator bleibt zu prüfen.
+
+### 13.12.2026 – Geografisches Gedächtnis und Ortsbezug
+
+- Das Flugende liegt nach dem Ausrollen, unter Umständen an einem anderen UTC-Tag. Die [Tests](../ga-tracker-client/tracker-companion-places.test.js) trennen daher Bodenkontakt, Pistenabgleich und bestätigten Flugabschluss. Bei mehreren nahen Plätzen, Lücken oder Wiederabheben bleibt die Landung unbelegt. Echte Pistenabdeckung und Platzabstände im Simulator gegenprüfen.
+- Der Interessenwert belegt keinen Sichtkontakt. Nur feste, benannte Kartenpunkte werden gezählt. Der Schlüssel verwendet Art, Kartenname und gerundete Position. Umbenennungen oder Verschiebungen können einen neuen Eintrag ergeben. Bei Gewässern reicht ein gemeinsamer Name nicht. Aktuell kein dauerhaftes Wiedererkennen dieser Flächen und Linien.
+- Eine [Sprachgegenprobe](../ga-tracker-client/tracker-companion-poi-speech.test.js) zeigt den Ortsanschluss nach abgespielter Aussage. Nach Abbruch, Ablauf oder fremdem Thema bleibt er leer. Ein während der Erzeugung entfernter Ortsbeleg sperrt die Ausgabe. Die Freigabe für Distanz allein aktiviert keine Ortsaufzeichnung. Getrennte Freigabe pro Profil, PC-Audio und Sitzung prüfen.
+
+### 13.12.2026 – Gesprächsqualität bei Ortsbezug, Kontrollversuch
+
+- Der [Vergleich](../tools/flight-companion-place-probe.mjs) stellt Maren am selben synthetischen Flugplatz drei Wissensstände gegenüber. Die laufende Fassung nennt bei Erinnerungen Datum und Anzahl. Die alternative Testfassung beschreibt nur die belegte Beziehung. Die Persona bleibt gleich. Promptlängen in Zeichen bei unbekannter Vorgeschichte 943/916, bei Vorbeiflügen 1067/976 und bei Landungen 1062/927. Daraus folgt noch kein Qualitätsvorteil.
+- Fünf absichtlich unbelegte oder widersprüchliche synthetische Antworten wurden vom Ausgabeweg akzeptiert, eine leere Antwort führte zu Schweigen. Der Parser prüft Format und Form, keine faktische Übereinstimmung. Das ist eine Gegenprobe mit vorgegebenen Texten, keine Fehlerrate realer Modelle. Beim Modellvergleich erfundene Landungen, unbelegtes erstes Mal und Sichtkontakt gesondert beurteilen.
+- 178 lokale Tests bestanden. Keine automatischen Wiederholungen im Testwerkzeug. Keine Änderung am produktiven Prompt.
+
+### 13.12.2026 – Zwölf echte Gemini-Textantworten zum selben Flugplatz
+
+- [Live-Vergleich](Flight%20Companions%20Pruefung.md#ortsreaktionen-live) mit zwölf erfolgreichen Anfragen. Der Prompt ließ Fragen offen. Der Parser akzeptiert höchstens eine Frage am Ende. Vier Antworten mit Nachsatz und zwei mit mehreren Fragezeichen scheiterten ausschließlich daran. Alle zwölf waren gültiges JSON, kurz genug und laut Sprachfilter unauffällig. Die notwendige Form im Prompt nennen und mit dem Anschluss einer einzelnen Frage zusammen testen.
+- Ein erfundenes Beinahe-Verfehlen der Bahn scheiterte nur am Nachsatz. Eine erfundene besonders weiche Landung wäre ausgegeben worden. Beide Varianten erhielten lediglich einen Landungsbeleg. Bei spontaner Wiedererkennung den belegten Vorgang von Marens heutiger Reaktion trennen. Die Qualität der Landung ist unbekannt. Keine Sperrliste aus Einzelformulierungen ableiten.
+- Bei Flash 3.8 begannen alle drei kompakten Antworten gleich. Die kürzere Variante brauchte in dieser Stichprobe mehr Gesamttokens. Vor Umstellung weitere unabhängige Fälle sowie reine Aussagen prüfen. Keine Laufzeitänderung.
+
+### 13.12.2026 – Aufsetzen und Pistenmittellinie
+
+- [Gegenprobe](../tools/flight-companion-touchdown.test.cjs) mit zwei Bodenkontakten (−480 und −95 ft/min). Der [gemeinsame Rekorder](../mission-flight-recorder-core.js#L208) übernimmt den letzten Wert. Die Spur behält in diesem Fall zwei Markierungen. Fehlender Wert ergibt hier −20 aus der normalen Vertikalgeschwindigkeit, ein gelieferter Nullwert bleibt null. 2,3 g im Flug und 1,15 g beim Kontakt ergeben als Flugmaximum 2,3 g. Keinen dieser Summenwerte ungeprüft als Qualitätsurteil speichern. Rekorder und Missionsverträge unverändert.
+- Derselbe Punkt 9 m neben der Achse liefert im [Bodenmodul](../ga-tracker-client/tracker-ground-spot.js) für eine Linie runwayM 9, für eine Fläche distM 0 und runwayM null. Das ist eine gültige Zugehörigkeitsprüfung. Für die Abweichung braucht es eine separate Achse. Bei 60 kt liegen in einem 500-ms-Takt rund 15,4 m Flugweg, was keine gleich große Querabweichung bedeutet.
+- [MSFS 2024 Touchdown-Variablen](https://docs.flightsimulator.com/msfs2024/retail/programming-apis/simvars/aircraft-simvars/aircraft-miscellaneous-variables/) liefern die letzte Kontaktposition in Radiant. [SimConnect RUNWAY](https://docs.flightsimulator.com/msfs2024/flighting/programming-apis/simconnect/api-reference/facilities/simconnect_addtofacilitydefinition/) bietet Mittelpunkt in Grad, Richtung und Abmessungen. Die installierte node-simconnect-Bibliothek enthält die Facility-Methoden für das genutzte Protokoll 5. Noch kein Feldnachweis zu Aktualität, Referenzpunkt, Winkelbezug und Übereinstimmung mit Add-on-Pisten.
+- 31 lokale Tests einschließlich vier isolierter Gegenproben bestanden. Keine echte Simulatorverbindung. Die geometrische Studie verwendet bereits umgerechnete lokale Meter und einen synthetischen Winkeltest. Sie ersetzt keine Kalibrierung.
+
+### 13.12.2026 – Experimentelle Freiflugmessung im Flugbuch
+
+- [Analyse und Gegenproben](../ga-tracker-client/tracker-landing-analysis.test.js) zeigen, dass nach zwei schnellen Kontakten ein verspäteter Positionswechsel zum ersten gehören kann. Bei noch ungeklärtem Vorgänger innerhalb von 1,5 s bleibt der Folgekontakt ohne Zuordnung. Ohne geänderte plausible Position und frische Normalgeschwindigkeit keine Rate aus VS oder Gesamtflug-G ableiten. Identische echte Raten können dadurch fehlen.
+- [Bahnabfrage](../ga-tracker-client/tracker-landing-runways.js) nutzt [SimConnect AIRPORT und RUNWAY](https://docs.flightsimulator.com/msfs2024/flighting/programming-apis/simconnect/api-reference/facilities/simconnect_addtofacilitydefinition/). Erst nach vollständiger Antwort der nahen Plätze auswerten. Bei Kreuzung oder unpassender Bewegungsrichtung keine Mittellinie anzeigen. Provisorische Filter sind 5 km Platzradius, maximal acht Plätze, 30° Richtungsdifferenz und 8 s Antwortfrist. Die Länge schließt versetzte Schwellen ein. Position ab Bahnanfang ausweisen.
+- [Integrationstest](../ga-tracker-client/tracker-free-flight-runtime.test.js) prüft die Messung zwischen zwei Recorder-Takten bis zur Upload-Nutzlast einschließlich Missionswechsel. Nur erster und letzter Kontakt plus Anzahl begrenzen das Zusatzfeld unter dem bestehenden Eintragslimit. Lokaler Test mit synthetischer Telemetrie und simulierten Facility-Paketen, kein Nachweis der Messgenauigkeit im laufenden Simulator.
+
+### 13.12.2026 – Nachprüfung der Freiflugmessung
+
+- Drei vor der Korrektur fehlschlagende Gegenproben. Bei früherer Position und späterer Aufsetzrate wurde die Rate verworfen oder einem schnellen Folgekontakt zugeordnet. [Analyse](../ga-tracker-client/tracker-landing-analysis.js) wartet bis 750 ms ab Bodenkontakt bei identischer Position. Bei überlappender unklarer Rate bleibt der Wert aus. [Tests](../ga-tracker-client/tracker-landing-analysis.test.js) prüfen auch einmalige Bahnabfrage und Positionswechsel.
+- Der [Freiflug-Checkpoint](../ga-tracker-client/tracker-free-flight-recorder.js) verlor bei Neustart alle Kontakte. Jetzt wird die Zusammenfassung bei Änderungen mit mindestens einer Sekunde Abstand zwischen Sicherungen mitgeschrieben. [Neustarttest](../ga-tracker-client/tracker-free-flight-recorder.test.js) nutzt das lokale Journal. Verlust zwischen letztem Schreibvorgang und Absturz weiter möglich.
+- Missionsbeginn zwischen zwei Recorder-Takten konnte vor dem Reset eine Messung auslösen. [Laufzeittest](../ga-tracker-client/tracker-free-flight-runtime.test.js) deckt Missionsstart mit sofortiger Trennung ab. Kontakt und Nachmessung prüfen die Missionszuordnung zusätzlich. Ungültiges Bodensignal unterbricht die Messung.
+- Veraltete Verbindungen und ausstehende [Bahnabfragen](../ga-tracker-client/tracker-landing-runways.js) beim Abbau bereinigt. Synthetische Binärpakete durch den installierten node-simconnect-Decoder geprüft. Insgesamt 453 lokale Tests bestanden. Echte Paketfolge, Winkelbezug und Centerline-Genauigkeit im MSFS bleiben offen.
+
+### 13.12.2026 – Feldtestdiagnose und gemeinsame Landungen
+
+- Das Flugbuch konnte fehlende Werte zeigen, ohne den Ausfallgrund zu erkennen. [Kontaktmessung](../ga-tracker-client/tracker-landing-analysis.js) schreibt lokale LANDING_SAMPLE-Zeilen für Kontakt, Position, Rate, Bahn und Ausfälle. Der [Bericht](../tools/landing-report.cjs) ordnet auch verspätete Bahnantworten über die Kontaktzeit zu. Er liest nur die strukturierten Zeilen. Keine zusätzlichen Standortdaten, Profilkennungen oder Gespräche in diesen Zeilen. Das übrige Debug-Log kann sensible Inhalte enthalten.
+- Gegenprobe über den asynchronen Tracker-Logger und die Kommandozeile mit synthetischem Kontakt ergab −180 ft/min, 3 m links, 228 m ab Bahnanfang. Keine Kalibrierung im Simulator. Rotation, Abbruch oder eine noch ausstehende Antwort können unvollständige Zeilenfolgen hinterlassen.
+- [Ortsgedächtnis](../ga-tracker-client/tracker-companion-places.js) kannte bislang nur den Kartenzeitpunkt und beim späteren Vorbeiflug nur das Datum der letzten Landung im Gespräch. Der Tracker übergibt zusätzlich die letzte Kontaktzeit. Bei mehr als einer Sekunde Differenz oder explizit fehlendem Kontakt zählt nur die Begegnung. Bei passendem Kontakt gilt dessen UTC-Datum, auch bei Tageswechsel. Datum eines späteren Besuchs separat verfügbar. [Intercom-Gegenprobe](../ga-tracker-client/tracker-companion-poi-speech.test.js) mit 3,2 s Abweichung bestätigt den eingeschränkten Kontext. Zeitliche Übereinstimmung allein beweist keine Platzidentität. Bestehende Prüfung auf eindeutigen Kartenplatz und Bahn bleibt erforderlich.
+- 457 lokale Tests bestanden. Feldprüfung von Messwerten, Kartenabdeckung und Zeitfenster weiterhin offen.
+
+### 13.12.2026 – Eigeninitiative je Profil und gleich bewertete Orte
+
+- Die [bisherige Entscheidung](../ga-tracker-client/tracker-companion-initiative.js) unterschied nur die Wahrscheinlichkeit. Auch gesprächige Profile hatten höchstens zwei Versuche je Stunde. [Profilkern](../pax-companion-profile-core.js) liefert jetzt dieselben Stufen für Tracker und Editor. Stufe 7 behält die vorherigen Grenzen. Neue Maren-Vorlagen starten bei 9. Bestehende Werte bleiben gespeichert, ab Stufe 8 können mehr kostenpflichtige Aufrufe entstehen.
+- [Synthetische Versuche](../ga-tracker-client/tracker-companion-initiative.test.js) prüfen alle elf Stufen, gleitendes Zeitfenster und Profilwechsel. Bei 100 gleichmäßig verteilten Ziehungen erhielt Maren 90 Freigaben, in der simulierten Platzrunde keine. Keine Aussage über die reale Zahl gesprochener Beiträge.
+- Gleiche POI-Werte am Maximum 100 ließen die Eingangsreihenfolge entscheiden. [Ausguck](../ga-tracker-client/tracker-companion-lookout.js) nutzt bei Gleichstand zusätzlich freigegebene gemeinsame Besuche, Manöver und Interessen. Ein lokaler Rangzwischenspeicher vermeidet Dateizugriffe je Objekt und Bild. Externe Dateiänderungen können die Reihenfolge bis zu 30 Sekunden beeinflussen. Vor Ausgabe wird die Ortsinformation erneut geprüft. Zurücksetzen, neue Besuche und Sitzungsende verwerfen gespeicherte Ränge.
+- 461 lokale Tests bestanden. [Editorprüfung](../tools/flight-companion-settings-selftest.cjs) mit Chrome sowie mobilen Chromium- und WebKit-Ansichten erfolgreich. Keine Live-KI-Anfragen. Gesprächsdichte im echten Freiflug noch zu beurteilen.
+
+### 13.12.2026 – Flugideen aus dem Intercom
+
+- Die allgemeine Platzsuche getAirportData in app.js kann bei fehlender Kennung einen Geocoder-Treffer liefern. Für Flugideen verwendet das [Hauptmenü](../pax-companion-ideas.js) die bestehende Katalogsuche mit exaktem Code oder eindeutigem Namen bzw. Ort. Mehrdeutige oder unscharfe Angaben bleiben offen. Bestehende Suchfunktionen unverändert.
+- [Dialogtests](../ga-tracker-client/tracker-companion-memory-dialog.test.js) mit simulierten Gemini- und OpenAI-Antworten prüfen parallele Freigabe, vollständige Zitate, fehlende Plätze, Rückfrage, doppelte Ideen, vorzeitiges Ja, Abbruch, Profilwechsel und Missionswechsel. Eine ausdrückliche Bezugnahme verwendet nur die letzte freigegebene Frage für die Extraktion. Das Ja zur Speicherung ändert die aktuelle Route nicht.
+- [Relay-Test](../ga-tracker-client/tracker-companion-intercom.test.js) prüft Profil und Revision sowie die Sperre während einer Mission. [Browserprüfung](../tools/flight-companion-ideas-selftest.cjs) mit lokalen Katalog- und Relay-Daten in Chrome und WebKit, 320 bis 1280 Pixel, deutsche und englische Anzeige. Die Karte nutzt den vorhandenen Direct-To-Ablauf mit simulierten Anzeige- und Wetterfunktionen. Beim Wechsel von Pilot oder Mission entfernt die App die bisherigen Karten aus dem DOM.
+- 481 lokale Tests bestanden. Keine bezahlten Modellaufrufe und kein Live-Relay oder Simulator. Noch zu prüfen sind Spracherkennung deutscher Platznamen und Kennungen sowie vollständiger Austausch über reale Tracker- und App-Versionen.
+
+### 13.12.2026 – Gemeinsamer Ausflug im Intercom
+
+- Ortsnamen können auch Kliniklandeplätze treffen. Der [Katalogtest](../ga-tracker-client/tracker-companion-destinations.test.js) mit echten Projektdaten ergibt für MEP Winzeln EDTW, Freiburg EDTF, Friedrichshafen EDNY und am Bodensee EDNY, für SEP am selben Bezugspunkt EDTZ. Platzart vor Namensauswahl filtern. Der Regionspunkt ist eine Näherung. Die Klasse allein belegt keine geeignete Pistenlänge. Derzeit elf Bezugspunkte, keine freie geografische Auflösung beliebiger Regionen.
+- Pilotenzustimmung zu einem gehörten Wunsch ist noch keine Freigabe für eine konkrete Strecke. [Durchlauf](../ga-tracker-client/tracker-companion-poi-speech.test.js) mit simulierter Sprache und realem Katalog prüft spontanen Seeanlass, leere Liste nach erster Zustimmung und Speicherung erst nach vorgelesener Strecke. [Dialogtests](../ga-tracker-client/tracker-companion-memory-dialog.test.js) prüfen Korrektur samt Anlass, geändertes Preset und Vorrang von Gedächtnisaufträgen. Private Erinnerungshinweise bleiben außerhalb des Wunschbezugs.
+- Ein Flugzeugwechsel ändert die Profilrevision nicht. Die [Übertragung](../pax-companion-link.test.js) vergleicht deshalb zusätzlich die bereinigten Platzfilter. Ein noch nicht geladenes Preset darf das Abschalten der Begleitung nicht verhindern. Browser prüfen vor der Übernahme erneut.
+- 489 lokale Tests bestanden, dazu Editor und Ausflugsanzeige in Chromium und WebKit. Keine Live-Modellaufrufe. Offen sind Erkennungsqualität und Fehlalarmrate bei freier Sprache, Feldtest im Simulator sowie Ladezeit und Verfügbarkeit der beiden Katalogdateien in der gepackten Tracker-Version.
+
+### 13.12.2026 – Korrektur der Platzwahl und aktiver Ausflug
+
+- Die zuvor beschriebene MEP-Priorisierung war eine zusätzliche Regel im Companion. [Platzfilter](../airport-type-filter.js) speichert die Häkchen zentral unter ga_mission_airport_type_filters_v1 ohne Preset-ID. Die [Platzsuche](../ga-tracker-client/tracker-companion-destinations.test.js) nutzt jetzt exakt diese Auswahl und sortiert Umkreisziele nach Entfernung. Mit Verkehr und GA ergibt sich am Bodensee für SEP und MEP EDTZ. UL-only ist möglich. Der zentrale Filter blieb unverändert.
+- Direct-To setzte das Briefing in der App, der Companion erhielt weiterhin die Information eines unbekannten Ziels. [Browserprüfung](../tools/flight-companion-ideas-selftest.cjs) prüft nun Übergabe und Abmeldung beim Routenwechsel. Der [Intercom-Test](../ga-tracker-client/tracker-companion-poi-speech.test.js) prüft die tatsächliche Strecke, Anlass aus der gespeicherten Idee, keine Details im Smalltalk, Zieländerung, ungültige Zuordnungen, Wechsel zur Mission und Ablauf. Separater temporärer Kontext schützt die Persona vor wiederkehrenden Briefingtexten.
+- 490 lokale Tests und Browserprüfungen in Chromium und WebKit bestanden. Keine bezahlten Modellaufrufe. Offen sind das Verhalten indirekter Gesprächsbezüge mit realer Sprache sowie der Langzeittest mit Hintergrundbrowser, Relay und Simulator. Nach zwei Minuten ohne Erneuerung muss die Route erneut übernommen werden.
+
+### 13.12.2026 – Flugbindung und spontane Reaktion am Ausflugsziel
+
+- Die Frist von 120 Sekunden galt bisher auch bei laufendem Simulator. Die erste gültige Telemetrie bindet den Ausflug jetzt an den Tracker. [Integrationstest](../ga-tracker-client/tracker-companion-poi-speech.test.js) mit 722 Sekunden simulierter Flugzeit ohne Browsererneuerung prüft die spontane Reaktion am Bodensee, späteren Zielabruf und das Entfernen nach der Landung. [Gegenprobe](../ga-tracker-client/tracker-companion-intercom.test.js) prüft den Ablauf ohne Telemetrie.
+- Der [Freiflugrekorder](../ga-tracker-client/tracker-free-flight-recorder.js) meldet reset sowohl beim Warten am Boden als auch bei verworfenen kurzen Flügen. Der Companion unterscheidet beides über die beobachtete Flugphase. Keine Änderung der Flugbuchlogik.
+- [Katalogtest](../ga-tracker-client/tracker-companion-destinations.test.js) prüft Zielplatz gegen Nachbarplatz, unbekannten See und einen entfernten Zielplatz. Der spontane Zielbezug nutzt die bestehende POI-Freigabe höchstens einmal. Kein zusätzlicher Prompt mit privatem Gesprächsanlass.
+- 493 lokale Tests sowie Browserprüfungen in Chromium und WebKit bestanden. Keine Live-Modellaufrufe. Langzeittest mit realem Simulator, geschlossenem Browser und Tracker-Build steht aus.
+
+### 13.12.2026 – Rückblick und neuer Ausflugswunsch
+
+- Der bisherige gemeinsame Freiflugfakt belegte nur eine gerundete Distanz. Ein gespeicherter Vorschlag und eine einzelne Platzbegegnung belegen keine geflogene Strecke. Die [Abschlussprüfung](../ga-tracker-client/tracker-companion-outings.test.js) trennt angenommenen Plan, tatsächlichen Start und letzte Landung. Der Rekorder kann erst drei Sekunden nach dem Abheben aktiv werden. Die Prüfung toleriert dafür bis zu fünf Sekunden einschließlich Telemetrietakt.
+- Aussagen über frühere Ausflüge können dieselben Reisewörter wie neue Wünsche enthalten. Der [Dialogtest](../ga-tracker-client/tracker-companion-memory-dialog.test.js) prüft den Rückblick nach einem Sitzungswechsel ohne Planungsaufruf sowie eine anschließende Wiederholung mit aktuellem Start und eigener Bestätigung. Der [Speichertest](../ga-tracker-client/tracker-companion-memory.test.js) prüft beide Freigaben, Pilot- und Profiltrennung, andere Schreibwege und Reset.
+- 497 lokale Tests und Editor- sowie Ausflugsprüfungen in Chromium und WebKit bestanden. Keine bezahlten Modellaufrufe. Offen bleiben umgangssprachliche Mischformen, mehrdeutige Ortsnamen und die Gegenprobe mit realen Landedaten.
+
+### 13.12.2026 – Ausflugslimit und fehlende Erinnerungen
+
+- Das Abschneiden nach 24 Einträgen war eine lokale Implementierungsentscheidung. Die Antwort bekommt höchstens einen Treffer. [Speichertest](../ga-tracker-client/tracker-companion-memory.test.js) prüft 40 Einträge einschließlich des ersten nach erneutem Öffnen. Eigenes Größenbudget von 128 KiB für outings schützt das bisherige Budget der Notizen und Orte. 1.000 Beispieldatensätze mit vierstelligen Kennungen und Bodensee belegen formatiert 109.021 Bytes.
+- Zuvor gelangte auch eine erfolglose Suche mit allgemeinen Verhaltenshinweisen zur freien Antwortgenerierung. Ob das Modell tatsächlich erfunden hätte, wurde nicht live getestet. [Dialogtest](../ga-tracker-client/tracker-companion-memory-dialog.test.js) mit absichtlich falscher Modellantwort prüft sieben Frageformen mit ausgeschaltetem und leerem Gedächtnis, jeweils nur Synthese. Eine abweichende Startkennung bei gleichem Ziel ergibt ebenfalls keinen Streckenbeleg.
+- 499 lokale Tests bestanden. Keine bezahlten Aufrufe. Offene Gegenprobe sind freie Formulierungen und Transkriptionsvarianten mit realer Sprache.
+
+### 13.12.2026 – Codeprüfung vor den Live-Tests
+
+- [Profilspeicher](../pax-companion-store.test.js) erhöhte die Tracker-Revision bei jeder Bibliotheksänderung. Schon das Bearbeiten einer anderen Figur konnte den aktiven Ausflug beenden. Nur eine geänderte Auswahl oder eine Änderung des aktiven Profils erzeugt jetzt eine neue Revision. Der Schreibkonflikt zwischen Tabs wird weiter am vollständigen Speicherstand geprüft.
+- [Intercom-Dialog](../ga-tracker-client/tracker-companion-memory-dialog.test.js) konnte eine Bestätigung für den vorigen Ausflug oder eine frühere Notiz nach einem Streckenwechsel annehmen. Das war auch nach Slew, zwischenzeitlicher Änderung des Platzfilters oder einem Wechsel vom PC auf eine andere Ausgabe und zurück möglich. Kontextwechsel verwerfen alte Bestätigungen. Ein neuer direkter Auftrag mit „Bitte“ erhält eine neue Vorschau.
+- Die Dateiprüfung vor der Sprachausgabe deckte Orts- und Streckenerinnerungen ab, aber weder abgerufene Notizen noch automatisch eingebrachte Vorlieben. Zwei Tests entfernen den Eintrag während der Text- bzw. Audioerzeugung. Veraltete Antworten erreichen die Wiedergabe nicht mehr.
+- Beim fehlgeschlagenen Ersetzen der Ausflugsliste blieb eine temporäre Datei liegen. Die Gegenprobe simuliert eine gesperrte Zieldatei. Die ursprüngliche Liste bleibt erhalten und der fehlgeschlagene Entwurf wird aufgeräumt.
+- [Eigeninitiative](../ga-tracker-client/tracker-companion-poi-speech.test.js) behielt verbrauchte Themen über zwei aufgezeichnete Flüge in derselben Sitzung. Beim Abschluss wird die Themenauswahl freigegeben. Mindestabstände und Stundenlimit bleiben bestehen.
+- [Ausflugserinnerung](../ga-tracker-client/tracker-companion-outings.test.js) verwendete bei ausdrücklich genanntem Jahr den jüngsten Ortstreffer unabhängig vom Jahr. Jetzt zählt das UTC-Jahr des Bodenkontakts. Mehrere verschiedene Jahreszahlen bleiben ungeklärt.
+- [Ausflugskommandos](../ga-tracker-client/tracker-companion-intercom.test.js) lasen den Missionsstatus nach der abgesicherten Aktualisierung erneut ungeschützt. Bei fehlendem Status werden Kommandos abgelehnt und nach Wiederherstellung wieder angenommen.
+- Basis 893449d1e. 13 neue Gegenproben scheiterten vor den Korrekturen. Der abschließende Lauf bestand alle 716 Tests der ausgewählten lokalen Suiten, dazu Editor, Kartenmenü und Ausflugsübernahme in Chromium und WebKit. Syntaxprüfung der Companion-Module und git diff --check ohne Befund. Keine Live-Modellaufrufe und kein Simulator oder gepackter Tracker im Test.
+
+## 13.12.2026 · Feldtest Tracker v708, POI-Inspektion mit Intercom · Basis 893449d1e
+
+Tracker-Log und Desktop-Funk-Log eines Testflugs, ausgewertet ohne Codeänderung. Zur gleichen Zeit lief die
+Freiflug-Intercom-Arbeit im selben Ordner.
+
+| Bereich | Beobachtung | Beleg | Konsequenz |
+|---|---|---|---|
+| Mikrofon (Desktop) | 5 von 17 Tastendrücken lieferten exakt Null. Danach öffnete der Desktop das Gerät neu, erst der nächste Druck ging durch. | `MIC_SILENT` nur bei „Virtual Desktop Audio“. Der Windows-Standard wechselte um 13:58 vom Headset auf das VR-Gerät. Am 11.12. mit USB-Headset 0 Fälle. Nach einem Neuöffnen dauert der erste Druck 0,8–1,3 s (`micWaitMs`). | Liegt am VR-Audiogerät bzw. am Wechsel des Standardgeräts, nicht an Tracker oder KI. Offen: festes Gerät statt „Standard“ wählen und prüfen, ob die Fälle verschwinden. |
+| Mikrofon (Desktop) | Im Leerlauf öffnet der Desktop das Gerät alle 5 min neu (`silent_stream`). | VR-Mikrofon und Headsets mit Rauschsperre liefern im Leerlauf echte Nullen. | Gegenprobe offen: Macht das Neuöffnen im Leerlauf das VR-Mikrofon kurz taub? |
+| Intercom-Inhalt | Der Pax nannte Inspektionskamera und Tablet in 5 von 11 Antworten und die Außentemperatur in 3 von 11, meist ohne Bezug zur Frage. | Der Intercom-Prompt enthält immer `Ladung: …` und `… °C draussen` als Lagezeile. Der wörtliche Verlauf (bis 12 Wechsel) wiederholt die eigenen Erwähnungen. | Gleiches Muster wie beim Befinden am 09.12.: Als „Wenn er danach fragt“-Zeile sank die Quote dort von 4–5/10 auf 0/10. Vorschlag: Ladung und Temperatur ebenso nur auf Nachfrage. Betrifft alle Missionsarten mit Intercom, deshalb erst nach Freigabe. |
+| Antworttabelle | `PAX_ANSWER_TABLE status=failed` dreimal in diesem Lauf. Am 11.12. war sie `ready`. | Das Log nennt keinen Grund (kein Rohtext, keine Parser-Ursache). | Gesprächsknöpfe fallen auf den Live-Prompt zurück, keine Wirkung für den Piloten. Ursache erst mit Diagnosezeile klärbar. |
+| Abbruch | Auf die Abbruch-Ankündigung des Piloten (Wind 20 kt bei etwa 100° zur Bahn) widersprach der Pax deutlich. | Die Antwort kam aus der Missionsdringlichkeit der Persona. | Hängt an Rolle und Autorität des Piloten (vertagtes Thema Werkzeuge/Rollen). Vom User vorerst hingenommen. |
+| Abschied | Der vorbereitete Abschiedstext endete mit „POI-Auftrag wurde nicht abgeschlossen..“, mit doppeltem Punkt und einem Status-Satz als Ladungsname. | `MISSION_FAREWELL_VOICE_PREWARM`, mission-farewell-voice-core.js:262. Abgespielt wurde er nicht, der Sim wurde vorher geschlossen. | Kleiner Textfehler im Rückfallsatz. Bei Gelegenheit den Grund statt der Ladung einsetzen. |
+| v708-Funk | Frequenz-Bitte mit Standby: Plan, Stellen und Meldung liefen sauber durch (`radio_standby ok=1`). | 14:03:07–14:03:34 | Fix aus v708 im Sim bestätigt. Danach sagte der Pax den Standby aber ein zweites Mal an, Zusage und Erledigt-Meldung gleich nacheinander. |
+| Offene Feldtests | Stimme blieb über die ganze Mission gleich. `GROUND_SPOT` passte auf der Bahn (`simRunway=1`), beim Abrollen lag das Taxiway-Band bei 13 m. A2A-Comanche: Tankwerte wie bisher, keine Tip-Tank-Kapazität gemeldet. | `VOICE_TTS_READY`, `GROUND_SPOT`, `FUEL_A2A_DIAG` | Keine Zeilen zu Übelkeit, Pickup oder Schnee in diesem Flug. Diese Punkte bleiben offen. |
+| Pilotengewicht (A2A Comanche) | Die App warnte, das Profilgewicht sei nicht bestätigt. Gesetzt war es trotzdem: Sitz 1 hatte 187,4 lbs (85 kg), ebenso `L:Character1Weight`. | `PILOT_WEIGHT status=unverified` um 13:59:38, `A2A_VAR_SET … reason=pilot-weight`. Im Missionsstand `pilotWeightStatus=unverified`, Station 1 = 187,4. | Fehlalarm. Die Prüfung (tracker-pilot-weight.js) will zwei stabile Rücklesungen innerhalb von 2,1 s, einschließlich der passenden Gesamtgewicht-Änderung. A2A übernimmt den Wert offenbar langsamer. Vermutung: Prüffenster zu kurz oder Gesamtgewicht hinkt nach. Gegenprobe mit längerem Fenster offen. |
+| Ladung im Startbild | Die offene Ladung (Kamera-Koffer, Unterlagen) fehlte beim Vorbereiten. Erst Einladen und wieder Ausladen machte sie sichtbar. | Das Startbild enthielt nur Auto, Pax und Fahrer (`SCENE_SPAWN_START count=3`). Der Szenenplan im Wiederaufnahme-Bundle stammt vom 12.12. 11:45, der Lauf vom 13.12. 13:43 kam aus der Cloud (`MISSION_CLOUD_ACTIVATE status=loaded phase=planned`). Das Manifest des neuen Laufs stand auf „offen“. | Die Web-Seite nimmt beim Erstellen des Plans nur offene Ladung ins Startbild. War sie im früheren Lauf (anderer PC) schon eingeladen, fehlt sie im Plan. Der neue Lauf setzt das Manifest zurück, verwendet den alten Szenenplan aber weiter. Betrifft jede wieder aktivierte Mission mit Ladung. Erst Ursache bestätigen, dann Lösung vorschlagen: Startbild aus dem Manifest beim Vorbereiten statt aus dem gespeicherten Plan. |
+
+### 13.12.2026 – Live-Dialog zu Ausflügen und Persona
+
+- 24 erfolgreiche Gemini-Textanfragen mit synthetischen Testfällen, 6.323 Token laut Anbieter. [Ablauf und Grenzen](Flight%20Companions%20Pruefung.md#live-dialog-mit-ausflugserinnerungen-13122026). Keine weiteren Anbieteranfragen in dieser Serie.
+- Die ausgeblendete Biografie führte bei einer direkten Nachfrage zur Verneinung der eigenen Mitarbeit. Gezielte Abfrage der Profilgeschichte behob das in zwei Gegenproben. [Lokaler Test](../ga-tracker-client/tracker-companion-memory-dialog.test.js) prüft die Trennung von Herkunft, Beruf und Smalltalk. Statusfrage zum aktuellen Flug von drei auf eine Modellanfrage reduziert.
+- Ein wörtliches Zitat sichert die Herkunft eines Anlasses, aber nicht dessen Nutzen für das Briefing. Region korrekt aufgelöst, generische Wunschformulierung zusätzlich als Anlass übernommen. Auffällig waren ähnliche Anschlussfragen und zusätzliche positive Erlebnisdetails bei bestätigter Strecke. Vor einer Änderung an der Gesprächsführung gesondert vergleichen.
+- 717 lokale Tests und Browserprüfungen in Chromium sowie WebKit bestanden. Keine reale Sprachaufnahme, kein Simulator, kein Build oder Push.
+
+### 13.12.2026 – Auslöser von Ausflugsprüfungen im Intercom
+
+- In der [Live-Serie](Flight%20Companions%20Pruefung.md#live-dialog-mit-ausflugserinnerungen-13122026) reichte dieselbe Wortgruppe mit „fliegen wir“ für beide Teile des Vorfilters. Die Statusfrage startete Absichtsprüfung und Extraktion, beide negativ. Die Korrektur des Vorfilters reduzierte das live auf eine Gesprächsanfrage. Eine Anschlussfrage im freien Antworttext konnte außerdem wie eine Planungsabsicht wirken.
+- [Dialogtests](../ga-tracker-client/tracker-companion-memory-dialog.test.js) mit simulierten Antworten für beide Anbieter prüfen die neue semantische Vorauswahl. Ein abgelehnter indirekter Wunsch braucht eine Textanfrage, ein positiver Kandidat drei in zwei aufeinanderfolgenden Schritten. Der zweite Schritt prüft parallel. Ein Veto erhält die Gesprächsantwort. Unlesbares JSON bricht den Zug ab. Ohne passende lokale Vorauswahl können ungewöhnliche Wünsche unerkannt bleiben.
+- 720 lokale Tests und Browserprüfungen in Chromium und WebKit bestanden. Live offen bleiben Zitate, echte indirekte Wünsche, Latenz, eigenständige Briefingmotive und Häufigkeit von Anschlussfragen nach dem neuen Rhythmushinweis. Keine weiteren Anbieteraufrufe.
+
+### 13.12.2026 – Live-Vergleich nach semantischer Vorauswahl
+
+- [24 erfolgreiche Textanfragen](Flight%20Companions%20Pruefung.md#live-vergleich-der-absichtsprüfung-am-13122026). Zitat und hypothetische Frage ohne Zusatzprüfung. Drei echte Wünsche ohne Vorschau. Zweimal lehnte Lite trotz erkanntem Wunsch und passender Extraktion ab, einmal verwarf die Extraktion den Bezug zum gerade erinnerten Ziel. Die Antworten der Modelle lagen vor, kein Timeout.
+- Nach dem Veto versprach die freie Antwort auf die Startkorrektur eine Übernahme ohne offenen Entwurf. Keine Speicherung. Statusaussagen an den tatsächlichen Dialogzustand binden. Die Zustimmung zu einer unverbindlichen Vorschau und die Speicherfreigabe getrennt prüfen. Als Gegenprobe die beiden Formulierungen des Ja/Nein-Auftrags mit identischen Eingaben vergleichen.
+- Persönliche Nachfrage ohne erneuten Produktnamen verlor den Bezug. Kurzen Themenbezug getrennt von Aktionsberechtigungen prüfen. Keine Änderung der produktiven Logik in diesem Testlauf.
+
+### 13.12.2026 – C9, getrennte Freigaben
+
+- Im [Sprachdienst](../ga-tracker-client/tracker-voice-service.js) ergänzt die parallele Aufgabenprüfung die direkte Aktionswahl des Missionsdialogs nur bei leerer Aktionsliste. Das ist kein allgemeines Vetorecht. Der Companion behält die leere Aktionsliste und verlangt bei der Ausflugsprüfung zwei übereinstimmende Ergebnisse.
+- Ein beiläufiger Wunsch von Pilot oder Begleitung konnte den Prüfweg zu früh öffnen. [Dialogtests](../ga-tracker-client/tracker-companion-memory-dialog.test.js) und [POI-Test](../ga-tracker-client/tracker-companion-poi-speech.test.js) prüfen die getrennten Wiedergaben, abgelaufene und unterbrochene Fragen sowie Korrekturen. Ein fremder Satzteil konnte zudem als Streckenkorrektur gelten. Der Abgleich erfasst jetzt die vollständige Äußerung. Die getestete Speicherbitte ohne Entwurf erhält einen lokalen Status.
+- 723 lokale Tests und Browserprüfungen in Chromium und WebKit bestanden. Keine Anbieteranfragen. Offen bleiben die Modellurteile nach der gesprochenen Planungsfrage, Formulierungsvarianten bei Korrekturen und die Natürlichkeit der Rückfragen. Der [Live-Test](../tools/flight-companion-live-dialog.cjs) berücksichtigt die neue Frage.
+
+### 13.12.2026 – C10 und Übergabe an das Missions-Intercom
+
+- [Intercom-Übergabe mit reproduzierbarer Probe](Intercom%20Uebergabe%20C10.md). Die Gesprächshistorie erreicht den Missionsplaner über Lage und eigenen Gesprächsblock. Eine Testantwort erschien bei fünf Minuten zweimal und bei 239 Minuten einmal. Zeitstempel, Wiedergabe und Aktionsvorrang sind separat dokumentiert. Keine Änderung am Missionsdialog.
+- Im Companion verlor eine persönliche Folgefrage die vorherige Aussage. Das Wort „war“ konnte sie zusätzlich zum Rückblick machen. Der kurze private Bezug erhält bei passenden Nachfragen die Profilgeschichte. [Tests](../ga-tracker-client/tracker-companion-memory-dialog.test.js) prüfen Promptinhalt, Trennung von Werkzeugen, Zeit und Sitzungsgrenzen.
+- 726 lokale Tests bestanden, Browserchecks einschließlich Mobilansichten in Chromium und WebKit bestanden. Keine Live-Anfragen. Natürlichkeit und Abgrenzung mehrdeutiger Nachfragen im Live-Dialog stehen aus.
+
+### 13.12.2026 – C11, Korrektur des Ausflugsanlasses
+
+- Die Aktivität darf bei der Extraktion keine Ortsquelle sein. [Dialogtests](../ga-tracker-client/tracker-companion-memory-dialog.test.js) weisen einen nur in der Tätigkeit enthaltenen Ortsnamen zurück. Eine neue, gehörte Aktivitätsfrage ersetzt den Anlass. Der Entwurf erfordert weiter eine Planungsfreigabe und eine gesonderte Speicherbestätigung.
+- Beim Einbau überschrieb ein leeres Gesprächsurteil die vorgemerkte Verarbeitung einer automatisch erkannten Vorliebe. Der bestehende Test zu den Vorlieben deckte den Fehler auf. [Runtime](../ga-tracker-client/tracker-companion-runtime.js) erhält die ursprüngliche Entscheidung bei leerem Ergebnis.
+- Bei einer bestätigten Streckenänderung konnte die Extraktion den alten Ort beibehalten, weil dieser im vorigen Gespräch belegt war. Jetzt muss das geänderte Feld in der aktuellen Korrektur belegt sein. Ein Zielwechsel entfernt die alte Aktivität. Keine Änderungen am Missions-Intercom.
+- 731 lokale Tests sowie Browserprüfungen einschließlich Mobilansichten in Chromium und WebKit bestanden. Keine Live-Anfragen. Offene Gegenprobe mit synthetischem Piloten im Modus activity.
+
+### 13.12.2026 – C12, persönliche Ausflugsbriefings
+
+- Der [Briefingauftrag](../ga-tracker-client/tracker-companion-ideas.js) ist von der Absichtsprüfung getrennt. Nur für neue bestätigte Ideen. Der Text darf keine Felder der Strecke ändern. Ausbleibende, verspätete oder fehlerhaft formatierte Antworten führen zum bisherigen Briefing. Vor dem Schreiben prüft der Tracker den Sitzungsbezug und erneut die Liste. Die Dateigröße wird auch beim Schreiben gegen die Lesegrenze geprüft.
+- [Dialogtests](../ga-tracker-client/tracker-companion-memory-dialog.test.js) prüfen beide Anbieter mit simulierten Antworten, die letzte Aktivität, den belegten Wiederholungsflug, Duplikate, Profilwechsel, Altbestand und Zeitüberschreitung. Die Formatprüfung erkennt keine beliebigen inhaltlichen Erfindungen. Offene Live-Gegenprobe für Stil, Ortsbehauptungen, wiederholte Floskeln und tatsächliche Wartezeit.
+- 736 lokale Tests bestanden. [Browserprüfung](../tools/flight-companion-ideas-selftest.cjs) mit Chromium und WebKit prüft Zielwechsel, Rückkehr zum ursprünglichen Ziel, Breiten von 320 bis 1280 Pixel und Kartenübernahme. Keine Live-Anfrage, kein Build oder Push.
+
+### 13.12.2026 – Ausflugsplanung und Tracker-Hauptloop
+
+- Basis 893449d1e mit lokalen Änderungen. [Tracker](../ga-tracker-client/tracker.js#L8004) ruft die Companion-Beobachtung in der Telemetrie auf. [Platzkatalog](../ga-tracker-client/tracker-companion-destinations.js) lädt Dateien asynchron, parst JSON im selben Prozess und gibt beim Indexaufbau abschnittsweise ab. Lokale Einzelprobe mit kaltem Node-Prozess und 1-ms-Intervall ergab 343 ms bis zur Bereitschaft und bis zu 145 ms zwischen Timer-Aufrufen. Je 20 warme Suchen, Median EDNY unter 0,01 ms, Friedrichshafen 5,19 ms, Bodensee 0,29 ms. Kein Simulatorlasttest.
+- [Ausflugsdialog](../ga-tracker-client/tracker-companion-ideas.js) wartet nach Zustimmung vor dem Schreiben auf den persönlichen Text. Das blockiert die Dialogfreigabe bis zu sechs Sekunden zusätzlich. [Hauptmenü](../pax-companion-ideas.js) berechnet bislang Entfernung und Dauer beim Öffnen der Vorschau. Die dort gewählte Geschwindigkeit ist dem Tracker vorher unbekannt.
+- Vorschlag zur Prüfung vor C13. Bestätigten Auftrag im Tracker dauerhaft sichern. Katalogaufbau, Routenberechnung und POI-Auswertung in einen eigenen Prozess auslagern. Ergebnisse gegen Pilot, Profil, Idee und deren aktuellen Stand prüfen. Nur der Tracker schreibt und entscheidet über Sprachereignisse. Beim Neustart offene Arbeit wieder aufnehmen. Gegenprobe mit geschlossener App, Prozessabbruch und geänderter Strecke im mobilen Formular steht aus.
+
+### 13.12.2026 – C12.5, Planer als Tracker-Kindprozess
+
+- [Implementierung](../ga-tracker-client/tracker-companion-planner.js) und [Prozesstests](../ga-tracker-client/tracker-companion-planner.test.js). Drei lokale Kaltstarts bis zum Ergebnis EDTL–EDNY lagen bei 582, 625 und 543 ms. Größte Lücken eines 1-ms-Timers im Hauptprozess waren 6, 12 und 5 ms. Die frühere Einzelprobe im Hauptprozess ergab 145 ms. Der zusätzliche Prozessstart kostet Zeit und entlastet hier den Hauptprozess. Kein Vergleich unter Simulatorlast.
+- Unterbrochene und wartende Aufträge wurden ohne App und Simulator aus der gespeicherten Profilauswahl fortgesetzt. Prozessabbruch, erneuter Start, verspätetes Ergebnis nach Löschen und identischem Neuanlegen, ausbleibende Geschichte und stummgeschaltetes Profil lokal geprüft. Nur die aktive Figur wird fortgesetzt. Keine gemeinsame Historie im Prozess gespeichert.
+- [Intercom-Einschätzung](Intercom%20Uebergabe%20C10.md) getrennt dokumentiert. Die Katalogmessung lässt keine Aussage über den Aufwand der Audioverarbeitung zu.
+- Abschließend 741 lokale Tests und Browserprüfungen in Chromium sowie WebKit bestanden. Keine Live-Modellanfragen, kein Simulatorlauf, kein Windows-Build und kein Push. Prozessstart innerhalb der gepackten Tracker-EXE bleibt zu prüfen.
+
+### 13.12.2026 – C13, offene Zielrecherche
+
+- Die bestehende Umgebungsauswertung filtert viele Freizeitorte vor der Rückgabe. Für Ausflüge liest der Planer dieselbe öffentliche Kartenquelle separat aus. Bei EDNY lieferte eine erste reine Wortsuche viele Firmen mit passender Silbe. Außerdem können Parkplatz, Haltestelle und Sehenswürdigkeit fast identische Namen haben. Gewichtung nach Kartentyp, Entfernung, Namensgleichheit und Vielfalt verbessert die Vorauswahl. Einträge außerhalb üblicher Freizeitkategorien bleiben möglich.
+- Reale Kartenprobe mit synthetischen Interessen bei EDNY ergab unter anderem Besucherterrasse, Picknickplatz, Park, Wellenbad und Kunstatelier. Keine Modellaufrufe. Die freie semantische Auswahl aus den Kartenpunkten sowie die Natürlichkeit der Ansprache bleiben live zu prüfen.
+- Der Dialog setzte bisher den bereits belegten stabilen Reiseflug nach jeder Aufnahme zurück. Bei ununterbrochener Telemetrie bleibt dieser Zustand jetzt erhalten. Der neue Anlass nutzt den nächsten geeigneten Zeitpunkt. Reguläre spontane POIs behalten ihre Gesprächspause. Verspätete Ergebnisse während Profil- oder Missionswechsel, ignorierte Fragen, Funkunterbrechung und konkurrierender Briefingabschluss sind getrennt abgesichert.
+- 754 lokale Tests und Browserprüfungen in Chromium und WebKit bestanden. [Forschungsfälle](../ga-tracker-client/tracker-companion-research.test.js), [Sprachdialog](../ga-tracker-client/tracker-companion-poi-speech.test.js), [Schreibkonflikte](../ga-tracker-client/tracker-companion-planner.test.js) und [Intercom-Prozesseinschätzung](Intercom%20Prozesseinschaetzung.md). Kein Simulatorlauf, Build oder Push.
+
+### 13.12.2026 – C13, Live-Vergleich am selben Ziel
+
+- [24 Modellaufrufe](Flight%20Companions%20Pruefung.md) zeigten unterschiedliche Ortswahl je Profil und Anlass. In vier auswertbaren Treffern blieb der persönliche Satz leer. Die Anweisung ließ die konkrete Längen- und Pronomenprüfung offen. Prompt präzisiert, Filter unverändert, 220 lokale Tests bestanden. Live-Gegenprobe offen.
+- Bei widersprüchlicher Antwort blieb die Idee unverändert. Der freie Dialog verlor den Bezug zur eigenen Zusatzfrage. Für C14 die gehörte Frage kurz und sitzungsgebunden als Gesprächskontext erhalten, ohne daraus eine Aktionsfreigabe abzuleiten.
+
+### 14.12.2026 – C14, Gespräch nach einer Zusatzfrage
+
+- Die Freigabe wurde bei einer unklaren Antwort korrekt verbraucht. Im selben Schritt verlor der Dialog auch die gehörte Frage. Jetzt liefert die Vorschlagslogik den gesprochenen Text einmalig als private Gesprächsdaten an die freie Antwort. Planer und Gedächtnisprüfung bekommen diesen Text nicht. Eine spätere Zustimmung bleibt wirkungslos.
+- Gegenprobe mit Löschung während der Textgenerierung unterdrückt die Sprachausgabe. 223 lokale Companion-Tests bestanden. Natürlichkeit und Umgang mit Themenwechseln bleiben live zu prüfen.
+
+### 14.12.2026 – C15, Korrekturen am Ausflug
+
+- 24 Gemini-Aufrufe, 15 synthetische Verläufe. In der ersten Serie klang eine Antwort nach einer Zwischenfrage wie eine Zusage, obwohl der Speicher unverändert blieb. Nun löst ein Ja nach erkannter Rückfrage eine neue, lokal formulierte Bestätigungsfrage aus. Drei Gegenproben mit einer Zustimmung und zwei Ablehnungen verliefen korrekt. Keine unbestätigte Änderung beobachtet.
+- Alle vier geänderten Briefings enthielten „herrlich“ und sehr ähnliche Vorfreude. Das Wort kommt in Profilkern und Companion-Prompts nicht vor. Stil und Aufbau gesondert vergleichen. Auch bei ausdrücklich begrenzter Karteninformation ergänzte das Modell ungesicherte Ortsdetails. Reale Öffnung und Angebote bleiben unbekannt.
+- Der Tracker verwirft veraltete Briefings über den geänderten Anlass. 231 lokale Companion-Tests bestanden, einschließlich Schreibkonflikt, Duplikat und mehrfacher Korrektur. [Prüfung](Flight%20Companions%20Pruefung.md)
+
+### 14.12.2026 – C16 und Vorprüfung für Alpha
+
+- Der Story-Prompt verlangte für jeden Anlass Vorfreude. Nun zwei kurze Fassungen in einer Anfrage, lokale Auswahl über Wortfolgen und Wörter der letzten maximal vier anderen Karten im selben Profil. Wirkung bei echten Modellantworten und Zeitbedarf noch offen.
+- Der Startzweig für den Planer verschob die Missionsabfrage in einen else-if-Zweig. Zwei Diagnoseprüfungen suchten sie noch auf oberster Ebene. Test aktualisiert und um Planerisolation erweitert. Drei veraltete EFB-Sprachkopien synchronisiert. Die [erneute Vorprüfung](Flight%20Companions%20Pruefung.md) ergab keine Fehler. Noch kein gepackter Lauf.
+
+### 14.12.2026 – Abschlussprüfung vor dem ersten Companion-Build
+
+- **Missionsvorrang im Planer.** Vor der Änderung schlugen alle drei Gegenproben mit Mission beim Start, während der Streckenberechnung und während der Textgenerierung fehl. Der Planer war nur an das Profil gebunden. Bei Mission oder unbekanntem Missionsstatus entzieht der Tracker jetzt die Schreibfreigabe und beendet den dedizierten Prozess. Die Prüfung greift auch zwischen zwei Telemetriemeldungen. Nach der Mission läuft der bestätigte Auftrag weiter. Bereits übermittelte Anfragen können Kosten verursachen.
+- **Veralteter Flugzustand.** Im Modus Aus hatte die Stummschaltung Vorrang vor der Altersprüfung. Der Tracker band einen neuen Ausflug an eine sechs Sekunden alte Probe. Das Alter wird nun unabhängig vom Audiostatus geprüft. Neue Telemetrie bindet den wartenden Ausflug.
+- **Wiederholung bei Relay-Ausfall.** Das Ausblenden der Ausflugsliste löschte auch die Verbindungskennung. Ein Folgeereignis setzte dadurch die Wartezeit zurück. Der Browser behält während der 15 Sekunden nur die Kennung, leert die Anzeige und erlaubt bei einem echten Wechsel den sofortigen Abruf. Zwei schnelle Ereignisse erzeugten zuvor zwei Abrufe, jetzt einen in Chromium und WebKit.
+- [Teststand und offene Feldprüfungen](Flight%20Companions%20Pruefung.md). Keine Änderung am Missionsprozess, kein Build oder Push.
+
+### 14.12.2026 – Codereview vor dem Release (Claude)
+
+- **Companion-Start im EFB-`try`.** Hätte der Aufbau des Companions eine Ausnahme geworfen, wären EFB-HTTP, Desktop-Intercom und PC-Audio auch für Missionen ausgefallen. Jetzt gibt es einen eigenen `try` mit Rückfall auf das bisherige Missions-Intercom (`COMPANION_START_ERROR`). Allgemein gilt: Optionale Module nie im selben `try` wie Kerndienste anlegen.
+- **Trip-Verlust bei ESC-Menü oder Telemetrielücke.** `disconnect()` und die 5-s-Lückenprüfung verwarfen einen gebundenen Ausflug. Neu: `pause()` für Menü und ungültige Proben, `disconnect()` nur bei Sim-Stop und SimConnect-Ende. Offene Gegenprobe im Sim: ESC mitten im Ausflug, danach Hauptmenü.
+- Build-Ziel `pkg` ist node18, die Tests laufen unter Node 25. Neuere APIs wurden im Companion-Code nicht gefunden. Gepackter Lauf steht noch aus. Details in der [Übergabe](Flight%20Companions%20Uebergabe%20Release.md).
+
+### 14.12.2026 – Gegenprüfung der Companion-Releaseübergabe
+
+- Der gemeinsame Fehlerpfad für Companion und EFB-Start sowie der Ausflugsverlust bei Menüpause waren bereits korrigiert. Zusätzliche Gegenproben mit erzwungenem Startfehler über den lokalen HTTP-Weg und Prüfung des Gesprächskontexts nach Unterbrechung bestanden. Details in der [Releaseübergabe](Flight%20Companions%20Uebergabe%20Release.md). Im Simulator insbesondere prüfen, welche Ereignisse ESC und der Wechsel ins Hauptmenü tatsächlich auslösen.
+
+### 14.12.2026 – Alpha-Vorbereitung v709
+
+Die Desktop-Auswahl Alpha steuert den Runtime-Download. Der Selbst-Updater hat einen separaten Feed. Das Skript desktop/scripts/prepare-channel.js schreibt in latest.yml. Deshalb für den isolierten Test den späteren Desktop-Installer direkt bereitstellen und alle Stable-Zeiger unverändert lassen. Siehe [Release-Übergabe](Flight%20Companions%20Uebergabe%20Release.md).

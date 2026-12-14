@@ -1,0 +1,155 @@
+#openCompanions { width:100%; margin:0; min-height:40px; }
+#companionDialog {
+    --ink:#302d27; --accent:#24534d; --edge:#bdb39e; --paper:#f8f4e9;
+    color:var(--ink); background:var(--paper); color-scheme:light;
+    width:min(820px,96vw); zoom:calc(1 / var(--ga-ui-scale,1)); max-width:none; max-height:none; height:min(830px,92vh); height:min(830px,92dvh);
+    padding:0; margin:auto; border:1px solid #87765a; border-radius:12px;
+    box-shadow:0 20px 70px #100a05aa; font:14px/1.35 system-ui,sans-serif; text-align:left;
+}
+#companionDialog::backdrop { background:#151613ae; }
+#companionDialog[open], #companionDialog form { display:flex; flex-direction:column; min-height:0; }
+#companionDialog form { flex:1; margin:0; }
+#companionDialog *, #companionDialog { box-sizing:border-box; }
+#companionDialog [hidden] { display:none !important; }
+#companionDialog :is(header,footer) {
+    display:flex; flex:none; align-items:center; justify-content:space-between; gap:12px;
+    padding:14px 20px; margin:0; text-align:left; background:#253f3b; color:#fff9e8;
+}
+#companionDialog :is(h2,h3,small) { display:block; text-align:left; margin:0; color:inherit; text-shadow:none; }
+#companionDialog h2 { font:600 22px/1.3 Georgia,serif; }
+#companionDialog h3 { font:700 15px/1.3 system-ui,sans-serif; }
+#companionDialog small { font-size:11px; opacity:.85; }
+#companionDialog footer { border-top:1px solid var(--edge); color:var(--accent); background:#eee8da; font-size:13px; }
+#companionDialog .fc-scroll { display:grid; overflow:auto; overscroll-behavior:contain; grid-template-columns:235px minmax(0,1fr); align-content:start; flex:1; }
+#companionDialog aside { background:#ece5d6; border-right:1px solid var(--edge); padding:20px 14px; min-width:0; }
+#companionDialog aside p { font-size:12px; color:#63594c; margin:12px 0; }
+#companionDialog :is(.fc-editor,.fc-voices) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px 15px; }
+#companionDialog .fc-editor { padding:20px; align-content:start; }
+#companionDialog .fc-voices { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#companionDialog .fc-wide { grid-column:1/-1; }
+#companionDialog label { display:grid; min-width:0; gap:5px; font:600 13px/1.4 system-ui,sans-serif; color:var(--ink); margin:0; }
+#companionDialog .fc-check { display:flex; align-items:center; gap:9px; }
+#companionDialog :is(input,textarea,select,button) {
+    min-width:0; min-height:36px; width:100%; height:auto; margin:0; padding:7px 9px;
+    border:1px solid var(--edge); border-radius:5px; color:var(--ink); background:#fffcf5;
+    font:400 14px/1.3 system-ui,sans-serif; text-transform:none; box-shadow:none; text-shadow:none;
+    accent-color:var(--accent);
+}
+#companionDialog :focus-visible { outline:2px solid #b46b22; outline-offset:2px; }
+#companionDialog textarea { min-height:65px; resize:vertical; }
+#companionDialog input[type=checkbox] { width:17px; height:17px; min-height:0; flex:none; appearance:auto; }
+#companionDialog input[type=range] { appearance:auto; padding:0; border:0; background:none; min-height:24px; }
+#companionDialog .fc-initiative { border:1px solid var(--edge); border-radius:7px; padding:12px; }
+#companionDialog .fc-initiative small { font:400 13px/1.45 system-ui,sans-serif; opacity:1; }
+#companionDialog .fc-initiative input[type=range] { min-height:44px; }
+#companionDialog b { float:right; color:var(--accent); }
+#companionDialog button { background:#faf6eb; color:#254a45; cursor:pointer; font-size:13px; font-weight:650; width:auto; overflow-wrap:anywhere; }
+#companionDialog button:hover { border-color:var(--accent); background:#e1e9de; }
+#companionDialog button:disabled { opacity:.5; cursor:default; }
+#companionDialog :is(.fc-primary,button[aria-pressed=true]) { background:var(--accent); color:white; border-color:var(--accent); }
+#companionDialog .fc-primary { padding-inline:22px; }
+#companionDialog .fc-list { display:grid; gap:6px; margin:12px 0 20px; grid-template-columns:minmax(0,1fr); }
+#companionDialog .fc-list button { width:100%; text-align:left; }
+#companionDialog .fc-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
+#companionDialog .fc-actions button { flex:auto; }
+#companionDialog .fc-error, #companionDialog .fc-editor .fc-actions button:last-child { color:#943528; }
+@media (max-width:767px) {
+    #companionDialog .fc-scroll { display:block; }
+    #companionDialog .fc-list { grid-template-columns:repeat(2,minmax(0,1fr)); margin:8px 0; }
+    #companionDialog :is(header,footer,aside,.fc-editor) { padding:12px; }
+    #companionDialog h2 { font-size:19px; }
+    #companionDialog .fc-voices { grid-template-columns:1fr 1fr; }
+    #companionDialog .fc-voices label:first-child { grid-column:1/-1; }
+    #companionDialog :is(input,textarea,select) { font-size:16px; }
+}
+body.theme-win95 #companionDialog { --paper:#c0c0c0; --accent:#000080; --edge:#808080; border-radius:0; }
+body.theme-win95 #companionDialog header { background:#000080; }
+body.theme-win95 #companionDialog :is(aside,footer) { background:#c0c0c0; }
+body.theme-win95 #companionDialog :is(button,input,textarea,select) { border-radius:0; }
+#companionDialog label {
+    padding:0; border:0; background:none; box-shadow:none; letter-spacing:normal;
+    text-transform:none; text-shadow:none; z-index:auto;
+}
+#companionDialog .fc-editor { min-width:0; }
+#companionDialog .fc-actions button { min-width:0; }
+#companionDialog .fc-list { max-height:33vh; overflow:auto; padding:2px; }
+#companionDialog .fc-list button[aria-pressed=true] { border-left:5px solid #d4a654; }
+#companionDialog .fc-voices select { padding-inline:5px; }
+#companionDialog .fc-check:first-child { padding-bottom:10px; border-bottom:1px solid var(--edge); }
+@media (max-width:767px) {
+    #companionDialog .fc-list { max-height:150px; }
+    #companionDialog .fc-editor { gap:12px 9px; }
+}
+@media (min-width:768px) {
+    #companionDialog .fc-scroll { grid-template-rows:minmax(0,1fr); overflow:hidden; }
+    #companionDialog :is(aside,.fc-editor) { overflow:auto; overscroll-behavior:contain; }
+}
+
+/* Use the visible part of the screen when a touch keyboard overlays the layout viewport. */
+@media (max-width:767px), (pointer:coarse) {
+    #companionDialog {
+        position:fixed; margin:0; inset:var(--fc-top,0px) auto auto 0;
+        width:100%; height:100vh; height:var(--fc-height,100dvh);
+        border:0; border-radius:0; overflow:hidden;
+        padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-right);
+    }
+    #companionDialog header { padding-top:max(8px,env(safe-area-inset-top)); }
+    #companionDialog footer { padding-bottom:max(8px,env(safe-area-inset-bottom)); }
+    #companionDialog :is(input,textarea,select) { font-size:16px !important; scroll-margin-block:12px; }
+    #companionDialog :is(button,input:not([type=checkbox]),textarea,select,.fc-check), #openCompanions {
+        min-height:44px;
+    }
+    #companionDialog select {
+        appearance:none; -webkit-appearance:none; height:44px;
+        background-image:linear-gradient(45deg,transparent 50%,var(--accent) 50%),
+            linear-gradient(135deg,var(--accent) 50%,transparent 50%);
+        background-size:6px 6px; background-repeat:no-repeat;
+        background-position:right 15px center,right 9px center;
+    }
+    #companionDialog label select, #companionDialog .fc-voices select { padding-right:28px; }
+    #companionDialog :is(button,.fc-check) { touch-action:manipulation; }
+    #companionDialog input[type=range] { touch-action:pan-y; }
+    #companionDialog :is(.fc-scroll,.fc-list,aside,.fc-editor) { -webkit-overflow-scrolling:touch; }
+    #companionDialog .fc-check { padding:0; }
+    #companionDialog .fc-check:first-child { padding-bottom:0; }
+    #companionDialog footer span { max-height:3.9em; overflow:auto; }
+    #companionDialog .fc-primary { flex:none; }
+    #companionDialog.fc-short header { padding-block:max(4px,env(safe-area-inset-top)) 4px; }
+    #companionDialog.fc-short footer { padding-block:4px max(4px,env(safe-area-inset-bottom)); }
+    #companionDialog.fc-short header small { display:none; }
+    #companionDialog.fc-short h2 { font-size:16px; }
+}
+@media (max-width:393px) {
+    #companionDialog .fc-editor { grid-template-columns:minmax(0,1fr); gap:10px; }
+    #companionDialog header { gap:6px; }
+    #companionDialog header h2 { font-size:17px; }
+    #companionDialog .fc-voices { grid-template-columns:minmax(0,1fr); }
+}
+
+#companionIdeas[hidden] { display:none !important; }
+#companionIdeas {
+    margin:10px 0 16px; padding:14px; border:1px solid #bdb39e; border-radius:8px;
+    background:#f8f4e9; color:#302d27; text-align:left; font:14px/1.45 system-ui,sans-serif;
+    overflow-wrap:anywhere; color-scheme:light;
+}
+#companionIdeas * { box-sizing:border-box; }
+#companionIdeas h3 { margin:0 0 6px; font:600 19px/1.3 Georgia,serif; color:#24534d; text-shadow:none; }
+#companionIdeas details { border-top:1px solid #d5cbb7; }
+#companionIdeas summary { cursor:pointer; padding:12px 0; min-height:44px; font-weight:650; }
+#companionIdeas p { margin:0 0 10px; white-space:pre-line; }
+#companionIdeas blockquote {
+    margin:2px 0 12px; padding:10px 12px; border-left:3px solid #40736b;
+    background:#fffaf0; color:#303a36; font:16px/1.5 Georgia,serif;
+}
+#companionIdeas blockquote p { margin:0 0 4px; }
+#companionIdeas blockquote footer { color:#24534d; font:600 13px/1.5 system-ui,sans-serif; }
+#companionIdeas [hidden] { display:none !important; }
+#companionIdeas details>div { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+#companionIdeas label { display:grid; min-width:0; flex:1 1 125px; color:inherit; font:600 13px/1.5 system-ui,sans-serif; }
+#companionIdeas :is(input,button) {
+    background:#fffcf5; color:#254a45; min-height:44px; min-width:0; margin:0; padding:8px;
+    border:1px solid #bdb39e; border-radius:5px; font:500 16px/1.3 system-ui,sans-serif; width:100%;
+}
+#companionIdeas button { cursor:pointer; flex:1 1 auto; width:auto; font-size:14px; }
+#companionIdeas button:nth-child(2) { background:#24534d; color:white; }
+#companionIdeas button:disabled { opacity:.55; cursor:default; }

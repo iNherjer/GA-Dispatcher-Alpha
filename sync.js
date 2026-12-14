@@ -18649,6 +18649,18 @@ function resetSyncTimer(event = null) {
 
 // Globale Variablen für das Live-Tracking
 let liveGpsSocket = null;
+let companionSocketPilot = '';
+window.gaCompanionConnection = function() {
+    const socket = liveGpsSocket;
+    const pilotId = getSyncId();
+    if (!window.liveTrackerConnected || socket?.readyState !== WebSocket.OPEN
+        || !window.liveTrackerCapabilities?.includes('companion.v1')
+        || !pilotId || companionSocketPilot !== pilotId || !getSyncPin()) return null;
+    // Keep profile content out of generic command history, retries and diagnostics.
+    return {pilotId, token:liveGpsConnectionSeq, send:trackerCommand => socket.send(JSON.stringify({
+        type:'gps', syncId:pilotId, pin:getSyncPin(), target:'tracker', commandOnly:true, trackerCommand
+    }))};
+};
 let liveGpsRelayProbeSocket = null;
 let liveGpsRelayProbeTimer = null;
 let liveGpsRelayProbeTimeout = null;
@@ -20185,6 +20197,7 @@ window.connectToLiveGPS = async function(syncId, options = {}) {
 
     const socket = new WebSocket(wsUrl);
     liveGpsSocket = socket;
+    companionSocketPilot = String(syncId).trim();
 
     liveGpsSocket.onopen = () => {
         if (socket !== liveGpsSocket || connectionSeq !== liveGpsConnectionSeq) return;

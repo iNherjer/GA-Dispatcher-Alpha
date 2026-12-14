@@ -15,6 +15,8 @@ function createFreeFlightRuntime(options = {}) {
   const store = options.store || createFlightTrackStore({ directory: options.directory, log });
 
   const recorder = createFreeFlightRecorder({
+    isMissionActive,
+    landingLog: options.landingLog,
     journal: store.journal,
     checkpoint: store.checkpoint,
     load: store.pending.load,
@@ -103,6 +105,9 @@ function createFreeFlightRuntime(options = {}) {
     store,
     recorder,
     start,
+    observeLanding(sample, lookup) {
+      if (!stopped) guard('landing', () => recorder.observeLanding(sample, lookup));
+    },
     observe,
     simStopped,
     simClosed,

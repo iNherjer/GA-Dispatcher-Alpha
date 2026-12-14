@@ -94,3 +94,25 @@ test('lookup waits for tiles still loading, answers from memory afterwards and g
   assert.equal(timedOut.status, 'timeout');
   assert.ok(Date.now() - startedAt < 1000);
 });
+
+test('silent read of loaded tiles never requests another tile or a remote lookup', async()=>{
+  const position={lat:48,lon:8};
+  const tile=tileFor(48,8,NEAR_ZOOM);
+  const bytes=encodeTile('poi',[{type:1,props:{class:'castle',name:'Testburg'},points:[[2048,2048]]}]);
+  let calls=0;
+  const store=createSurroundings({nearRadiusM:600,farRadiusM:2000,fetchRemote:async url=>{
+    calls++;
+    if (url.endsWith('/planet')) return {ok:true,json:async()=>({tiles:['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf']})};
+    if (!url.endsWith('/14/'+tile.x+'/'+tile.y+'.pbf')) return {status:204};
+    return {ok:true,arrayBuffer:async()=>bytes.buffer};
+  }});
+  assert.deepEqual(store.readyElements(position),{partial:true,elements:[]});
+  assert.equal(calls,0);
+  await store.update(position);
+  const before=calls;
+  const view=store.readyElements(position);
+  assert.equal(view.partial,false);
+  assert.equal(view.elements[0].tags.historic,'castle');
+  assert.equal(store.readyElements({lat:49,lon:8}).partial,true);
+  assert.equal(calls,before);
+});

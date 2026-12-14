@@ -170,6 +170,7 @@
     <link rel="stylesheet" href="media-player.css">
     <link rel="stylesheet" href="setup-guide.css?v=setup-20261130-2">
     <link rel="stylesheet" href="briefing-envelope.css?v=briefing-envelope-20261029-11">
+    <link rel="stylesheet" href="pax-companion-settings.css">
     <link rel="stylesheet" href="settings-toolroll.css?v=appearance-20261027-01">
     <link rel="stylesheet" href="navcom-skins.css?v=long-readouts-20261210-01">
     <link rel="stylesheet" href="analog-skins.css?v=quick-slot-touch-20261023-01">
@@ -256,6 +257,7 @@
 
     <h1 id="mainTitle">VFR Multitool <a href="readme.html" data-i18n-href="dispatch.manualHref" target="_blank" rel="noopener noreferrer" class="help-icon" title="Multitool-Anleitung" aria-label="Multitool-Anleitung öffnen" data-i18n-title="dispatch.manual" data-i18n-aria-label="dispatch.manualOpen" style="font-weight:bold;">?</a></h1>
 
+    <section id="companionIdeas" hidden></section>
     <div id="followupRequestBanner" class="followup-request-banner" hidden></div>
     
     <div id="classicInputs">
@@ -1030,6 +1032,19 @@
         <div class="api-hint" data-i18n="settings.crew.hint">
             Tritt einer Gruppe bei. Dein Anzeigename (oder deine Pilot-ID) erscheint auf dem Board.
         </div>
+    </div>
+
+    <div class="api-settings settings-section" id="companionSettingsEntry">
+        <div class="settings-section-head">
+            <div>
+                <div class="settings-section-kicker" data-i18n="companions.flight">Freiflug</div>
+                <span class="settings-section-title" data-i18n="companions.title">Meine Flugbegleiter</span>
+            </div>
+        </div>
+        <div class="settings-action-row">
+            <button type="button" class="btn-preset" id="openCompanions" aria-haspopup="dialog" data-i18n="companions.open">Profile verwalten</button>
+        </div>
+        <div class="api-hint" data-i18n="companions.hint">Die Profile liegen in diesem Browser. Der Tracker erhält das aktive Standardprofil über das Relay und speichert es im Klartext auf dem PC. So fliegt die Begleitung auch ohne geöffnete Web-App mit. Änderungen und Ausschalten in den Einstellungen werden erst nach Übertragung wirksam. Bei Eigeninitiative über 0 lädt der Tracker Umgebungskarten von OpenFreeMap. Mit PC-Audio kann die Begleitung von sich aus etwas dazu sagen. Dafür und für Antworten nutzt sie den eingestellten KI-Dienst. Bei Audioausgabe am PC kannst du mit „Merk dir …“ eine Notiz für dieses Gespräch anlegen. Warte die Rückfrage ab und bestätige mit „Ja“.</div>
     </div>
 
     <div class="api-settings settings-section" style="margin-top: 15px; padding-top: 15px;">
@@ -2890,6 +2905,12 @@
 <script defer src="map-single-click.js"></script>
 <script defer src="datenbank.js"></script>
 <script defer src="missions.js"></script>
+<script defer src="pax-companion-profile-core.js"></script>
+<script defer src="pax-companion-store.js"></script>
+<script defer src="pax-companion-outing-core.js"></script>
+<script defer src="pax-companion-link.js"></script>
+<script defer src="pax-companion-ideas.js"></script>
+<script defer src="pax-companion-settings.js"></script>
 <script defer src="pax-audio-style.js"></script>
 <script defer src="navigation-warning-presentation.js"></script>
 <script defer src="map-live-presentation.js"></script>

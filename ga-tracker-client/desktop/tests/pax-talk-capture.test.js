@@ -79,3 +79,13 @@ test('a dead microphone delivering only zeros never plays the hiss and is report
   capture.feed(block(0), 48000); capture.feed(block(0.0004), 48000);
   assert.equal(capture.ready, true);
 });
+
+test('recording starts at the earliest retained block even after a stalled warm microphone', () => {
+  let clock=1000;
+  const capture=createPaxTalkCapture({now:()=>clock});
+  capture.feed(block(0.1),48000);
+  clock=4000;
+  assert.equal(capture.start(true),900);
+  capture.reset();
+  assert.equal(capture.start(false),4000);
+});

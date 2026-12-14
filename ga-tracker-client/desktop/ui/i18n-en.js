@@ -431,6 +431,7 @@
       "Gehört: ": "Heard: ",
       "Nichts verstanden. Bitte nochmal deutlicher.": "Didn't catch that. Please say it again more clearly.",
       "Das passt gerade zu keiner Frage an den Pax.": "That doesn't match any passenger question right now.",
+      "Pax gewechselt. Bitte erneut sprechen.": "Passenger changed. Please speak again.",
       "Gerade ist keine Frage an den Pax möglich.": "No passenger question is possible right now.",
       "Für die Spracherkennung fehlt der Stimmen-Schlüssel (Konto).": "Speech recognition needs the voice key (Account).",
       "Spracherkennung fehlgeschlagen. Schlüssel oder Verbindung prüfen.": "Speech recognition failed. Check the key or the connection.",

@@ -22,7 +22,7 @@ function cleanLogLine(line) {
 }
 
 class TrackerProcess extends EventEmitter {
-  constructor({ electronApp, dataDirectory, runtimeManager, getCredentials, getRuntimeChannel, getMediaEndpoint, getVectorTileEndpoint, getUiLanguage, getPaxSttModel }) {
+  constructor({ electronApp, dataDirectory, runtimeManager, getCredentials, getRuntimeChannel, getMediaEndpoint, getVectorTileEndpoint, getUiLanguage, getPaxSttModel, getPaxActivity }) {
     super();
     this.app = electronApp;
     this.dataDirectory = dataDirectory;
@@ -31,6 +31,9 @@ class TrackerProcess extends EventEmitter {
     this.getVectorTileEndpoint = typeof getVectorTileEndpoint === 'function' ? getVectorTileEndpoint : () => null;
     this.getCredentials = typeof getCredentials === 'function' ? getCredentials : () => null;
     this.getRuntimeChannel = typeof getRuntimeChannel === 'function' ? getRuntimeChannel : () => 'stable';
+    this.getPaxActivity = getPaxActivity;
+    this.activitySequence = 0;
+    this.lastPaxPress = 0;
     this.getPaxSttModel = typeof getPaxSttModel === 'function' ? getPaxSttModel : () => '';
     this.getUiLanguage = typeof getUiLanguage === 'function' ? getUiLanguage : () => 'de';
     this.child = null;
@@ -67,6 +70,7 @@ class TrackerProcess extends EventEmitter {
       VFR_MULTITOOL_APT_EXECUTION: '1',
       VFR_MULTITOOL_MISSION_EXECUTION_DEBUG_DISABLED: '0',
       VFR_MULTITOOL_DESKTOP_AUDIO_PLAYER: '1',
+      VFR_MULTITOOL_DESKTOP_PAX_CAPTURE_TIME: '1',
       VFR_MULTITOOL_DESKTOP_NAVIGATION_PLAYER: '1',
       VFR_MULTITOOL_DESKTOP_CONTROL_TOKEN: desktopControlToken,
       // Immer gesetzt: '' hebt eine per setx gesetzte, nicht mehr gewollte Testeinstellung auf.
@@ -249,6 +253,38 @@ class TrackerProcess extends EventEmitter {
     });
   }
 
+  // A full snapshot also accompanies existing PC playback polls. A delayed
+  // release can never override a later key press. No bindings or app names.
+  activityHeaders() {
+    try {
+      const state = this.getPaxActivity?.();
+      if (typeof state?.recording !== 'boolean' || typeof state.held !== 'boolean') return {};
+      const at = Date.now();
+      if (state.recording) this.lastPaxPress = at;
+      return { 'X-GA-Pax-Activity': [++this.activitySequence, at, +state.recording, +state.held, this.lastPaxPress].join(',') };
+    } catch { return {}; }
+  }
+
+  async notifyPaxActivity() {
+    if (!this.child || !this.desktopControlToken) return false;
+    try {
+      const headers = this.activityHeaders();
+      if (!headers['X-GA-Pax-Activity']) return false;
+      return await new Promise(resolve => {
+        const request = http.request({ host: '127.0.0.1', port: this.localControlPort || DEFAULT_EFB_HTTP_PORT,
+          path: '/api/v1/pax/activity', method: 'POST', timeout: 1000,
+          headers: { ...headers, 'Content-Length': 0, 'X-GA-Tracker-Desktop-Control': this.desktopControlToken }
+        }, response => {
+          response.resume();
+          resolve(response.statusCode === 200);
+        });
+        request.on('timeout', () => request.destroy());
+        request.on('error', () => resolve(false));
+        request.end();
+      });
+    } catch { return false; }
+  }
+
   audioRequest(kind, payload = {}) {
     if (!this.child || !this.desktopControlToken) return Promise.reject(new Error('Tracker ist nicht gestartet.'));
     const effectId = String(payload.effectId || '');
@@ -266,6 +302,7 @@ class TrackerProcess extends EventEmitter {
     return new Promise((resolve, reject) => {
       const request = http.request({ host: '127.0.0.1', port: this.localControlPort || DEFAULT_EFB_HTTP_PORT,
         path: requestPath, method: body ? 'POST' : 'GET', headers: {
+          ...(kind === 'playback' || kind === 'settings' ? this.activityHeaders() : {}),
           'Content-Type': 'application/json', 'X-GA-Tracker-Desktop-Control': this.desktopControlToken
         } }, response => {
         const chunks = []; let length = 0;
@@ -293,6 +330,7 @@ class TrackerProcess extends EventEmitter {
       const request = http.request({ host: '127.0.0.1', port: this.localControlPort || DEFAULT_EFB_HTTP_PORT,
         path: test ? '/api/v1/pax/speech-test' : '/api/v1/pax/speech', method: 'POST', headers: {
           'Content-Type': 'audio/wav', 'Content-Length': body.length, 'X-GA-Tracker-Desktop-Control': this.desktopControlToken,
+          ...(Number.isSafeInteger(mic?.capturedAt) ? { 'X-GA-Pax-Captured': String(mic.capturedAt) } : {}),
           // Nur Messwerte der Aufnahme fuers Tracker-Log; aeltere Tracker ignorieren den Kopf.
           ...(mic && Number.isFinite(mic.waitMs) ? { 'X-GA-Pax-Mic': `wait=${Math.round(mic.waitMs)};cold=${mic.cold ? 1 : 0}` } : {})
         } }, response => {

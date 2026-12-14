@@ -147,3 +147,20 @@ test('intercom mic runs without browser echo and noise suppression and stays rea
   const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
   assert.match(main, /trackerProcess\.setVoicePlan\(configStore\.publicSettings\(\)\.geminiPlan, settings\.sttModel === 'lite' \? 'lite' : ''\)/);
 });
+
+test('diagnostic transcripts cannot move to a skipped or pruned queue entry',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pax-pair-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const clips=[1,2,3].map(n=>{
+    const sent=Buffer.alloc(100,n);
+    sent.write('RIFF');sent.write('WAVE',8);
+    return {...savePaxRecording(dir,{raw:sent,sent,now:new Date(1000*n)}),sent};
+  });
+  const [first,skipped,last]=clips;
+  assert.equal(savePaxTranscript(dir,first.base,'first',first.sent).ok,true);
+  assert.equal(savePaxTranscript(dir,skipped.base,'last',last.sent).ok,false);
+  assert.equal(savePaxTranscript(dir,last.base,'last',last.sent).ok,true);
+  assert.equal(fs.existsSync(path.join(dir,skipped.base+'-erkannt.txt')),false);
+  fs.unlinkSync(path.join(dir,skipped.base+'-gesendet.wav'));
+  assert.equal(savePaxTranscript(dir,skipped.base,'late',skipped.sent).ok,false);
+});

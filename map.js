@@ -10934,8 +10934,17 @@ function handleFreeflightMapClick(e) {
     }
 }
 
-window.freeflightDirectTo = async function(icao, lat, lon, destName = '') {
-    if (!ffWaypoints.length) return false;
+window.gaAdoptCompanionIdea = function(idea) {
+    if (!idea?.from || !idea.to || !map || freeflightMode || ffWaypoints.length ||
+        window.missionAuthorityState?.runId || (typeof _readMissionAuthorityState==='function' && _readMissionAuthorityState()?.runId) ||
+        window.gaActiveMissionId?.() || window.gaDetourActive?.() || window.lastTrackerMissionAuthority?.activeRun ||
+        window.missionRuntimeResumeConflict?.trackerActive || window.simModeActive) return false;
+    const {icao,lat,lon}=idea.to;
+    return window.freeflightDirectTo(icao,lat,lon,icao,idea);
+};
+
+window.freeflightDirectTo = async function(icao, lat, lon, destName = '', idea = null) {
+    if (!idea && !ffWaypoints.length) return false;
     if (window.missionComplianceBlockReset?.()) {
         try { alert(_mapUiPhrase('Die laufende Behoerdenkontrolle muss zuerst abgeschlossen werden.')); } catch (_) {}
         return false;
@@ -10945,7 +10954,7 @@ window.freeflightDirectTo = async function(icao, lat, lon, destName = '') {
         const gps = window.lastLiveGpsPos;
         ffWaypoints[0] = { lat: gps.lat, lng: gps.lon, name: 'GPS' };
     }
-    let choice = ffMissionChoice;
+    let choice = idea ? 'none' : ffMissionChoice;
     if (!choice && typeof window.gaDirectToAskMissionChoice === 'function') choice = await window.gaDirectToAskMissionChoice();
     if (choice === 'cancel') return false;
     if (choice === 'keep' && (window.gaActiveMissionId?.() || window.gaDetourActive?.())) {
@@ -10956,7 +10965,7 @@ window.freeflightDirectTo = async function(icao, lat, lon, destName = '') {
     if (typeof window.confirmMissionAuthorityReplacement === 'function'
         && !window.confirmMissionAuthorityReplacement('Direct-to', 'freeflight-direct-to')) return false;
     if (ffContextPopup) { map.closePopup(ffContextPopup); ffContextPopup = null; }
-    const startWp = ffWaypoints[0];
+    const startWp = idea ? {icao:idea.from.icao,lat:idea.from.lat,lng:idea.from.lon} : ffWaypoints[0];
     const startName = startWp.icao || startWp.name || 'Start';
 
     const isLiveGpsStart = startWp.name === 'GPS';
@@ -11001,7 +11010,7 @@ window.freeflightDirectTo = async function(icao, lat, lon, destName = '') {
         const destData = { lat: lat, lon: lon, n: currentDName, icao: currentDestICAO };
         populateBriefingUI(
             '👤 Privater Flug',
-            getDirectToPrivateStoryText(),
+            idea ? idea.briefing : getDirectToPrivateStoryText(),
             'N/A',
             'N/A',
             false,
@@ -11050,6 +11059,7 @@ window.freeflightDirectTo = async function(icao, lat, lon, destName = '') {
     fitMapToRouteWaypoints([60, 60]);
 
     showMapToast('Direct to ' + icao);
+    if (idea) return true;
 };
 
 function endFreeflightModeSilently() {

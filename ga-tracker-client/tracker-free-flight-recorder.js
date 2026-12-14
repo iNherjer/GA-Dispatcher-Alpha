@@ -3,6 +3,7 @@
 // Stats come from the shared mission flight recorder, the track from the shared codec.
 // Concept: docs/Flugbuch Kruemelweg Konzept.md
 
+const { createLandingAnalysis } = require('./tracker-landing-analysis.js');
 const recorderCore = require('../mission-flight-recorder-core.js');
 const trackCodec = require('../flight-track-codec-core.js');
 
@@ -40,6 +41,7 @@ function createFreeFlightRecorder(options = {}) {
   const journal = { ...NOOP_JOURNAL, ...(options.journal || {}) };
   const checkpoint = { ...NOOP_CHECKPOINT, ...(options.checkpoint || {}) };
 
+  const landing = createLandingAnalysis(options.landingLog);
   let state = recorderCore.createState();
   let samples = [];
   let stillSince = 0;
@@ -55,6 +57,7 @@ function createFreeFlightRecorder(options = {}) {
   const persist = () => { try { save({ schema: 'ga.free-flight-pending.v1', pending }); } catch (_) {} };
 
   const reset = () => {
+    landing.reset();
     state = recorderCore.createState();
     samples = [];
     stillSince = 0;
@@ -66,7 +69,8 @@ function createFreeFlightRecorder(options = {}) {
 
   const saveCheckpoint = now => {
     lastCheckpointAt = now;
-    checkpoint.save({ schema: 'ga.free-flight-active.v1', state, stillSince, firstPosition, savedAt: now });
+    checkpoint.save({ schema: 'ga.free-flight-active.v1', state, stillSince, firstPosition, landingAnalysis: landing.summary(), savedAt: now });
+    landing.saved();
   };
 
   const compact = sample => ({
@@ -93,6 +97,7 @@ function createFreeFlightRecorder(options = {}) {
     const record = recorderCore.buildRecord(state, { now: endTs });
     const track = record ? trackCodec.encodeTrack(samples) : null;
     const startTs = state.startTs;
+    const landingAnalysis = landing.summary();
     const lastPosition = position(samples[samples.length - 1]);
     reset();
     if (!record || !track || !(record.distanceNm >= opts.minDistanceNm)) {
@@ -114,6 +119,7 @@ function createFreeFlightRecorder(options = {}) {
       depPosition: firstPositionOf(track),
       arrPosition: lastPosition,
       ...record,
+      ...(landingAnalysis ? { landingAnalysis } : {}),
       track
     };
     pending = pending.filter(e => e.completionId !== id).concat(entry).slice(-opts.maxPending);
@@ -156,7 +162,8 @@ function createFreeFlightRecorder(options = {}) {
     if (!state.active) return { status: result.status };
     if (!firstPosition) firstPosition = position(sample);
     pushSample(sample);
-    if (!lastCheckpointAt || state.hadAirbornePhase !== wasAirborne || now - lastCheckpointAt >= opts.checkpointMs) saveCheckpoint(now);
+    if (!lastCheckpointAt || state.hadAirbornePhase !== wasAirborne || now - lastCheckpointAt >= opts.checkpointMs
+      || (landing.changed() && now - lastCheckpointAt >= 1000)) saveCheckpoint(now);
     if (result.status === 'paused') return { status: 'paused' };
 
     const gs = finite(sample.gsKts);
@@ -190,12 +197,13 @@ function createFreeFlightRecorder(options = {}) {
     const savedState = saved?.schema === 'ga.free-flight-active.v1' ? recorderCore.createState(saved.state) : null;
     const savedSamples = savedState?.active ? journal.read() : [];
     if (!savedState?.active || !savedSamples.length) { journal.end(); checkpoint.clear(); return { status: 'none' }; }
-    suspended = { state: savedState, samples: savedSamples, stillSince: Number(saved.stillSince) || 0, firstPosition: saved.firstPosition || null };
+    suspended = { landingAnalysis: saved.landingAnalysis, state: savedState, samples: savedSamples, stillSince: Number(saved.stillSince) || 0, firstPosition: saved.firstPosition || null };
     log(`FREE_FLIGHT_RECOVERED samples=${savedSamples.length} airborne=${savedState.hadAirbornePhase ? 1 : 0}`);
     return { status: 'suspended', airborne: savedState.hadAirbornePhase };
   };
 
   const restoreSuspended = () => {
+    landing.restore(suspended.landingAnalysis);
     state = suspended.state;
     samples = suspended.samples;
     stillSince = suspended.stillSince;
@@ -230,6 +238,7 @@ function createFreeFlightRecorder(options = {}) {
   };
 
   return Object.freeze({
+    observeLanding(sample, lookup) { if (state.active && state.hadAirbornePhase) landing.observe(sample, lookup, options.isMissionActive); },
     observe,
     flush,
     recover,

@@ -51,8 +51,13 @@ function savePaxRecording(directory, { raw, sent, test = false, now = new Date()
   return { ok: true, files, base };
 }
 // Erkannter Text als -erkannt.txt neben die Aufnahme (nur im Diagnose-Ordner, nie im Log).
-function savePaxTranscript(directory, base, text) {
+function savePaxTranscript(directory, base, text, sent) {
   if (!/^intercom-[0-9TZ-]+(-test)?$/.test(String(base || ''))) return { ok: false, error: 'base_invalid' };
+  if (sent !== undefined) {
+    if (typeof base !== 'string' || !(sent instanceof Uint8Array)) return { ok:false, error:'audio_invalid' };
+    const file = path.join(directory, base + '-gesendet.wav');
+    if (!fs.existsSync(file) || !fs.readFileSync(file).equals(sent)) return { ok:false, error:'recording_mismatch' };
+  }
   const clean = String(text == null ? '' : text).replace(/\r/g, '').slice(0, 2000);
   const file = `${base}-erkannt.txt`;
   fs.writeFileSync(path.join(directory, file), clean + '\n', 'utf8');

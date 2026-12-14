@@ -458,6 +458,15 @@ function createTrackerEfbHttpServer(options = {}) {
       } catch (_) { jsonResponse(response, 400, { error: 'invalid_display_settings' }); }
       return;
     }
+    if (pathname === '/api/v1/pax/activity' && request.method === 'POST') {
+      request.resume();
+      if (!hasDesktopControlToken(request, desktopControlToken)) {
+        jsonResponse(response, 403, { error: 'desktop_token_required' }); return;
+      }
+      const ok = options.companion?.activity?.accept(request.headers['x-ga-pax-activity']) === true;
+      jsonResponse(response, ok ? 200 : 400, { ok });
+      return;
+    }
     if (pathname === '/api/v1/audio/playback' && request.method === 'POST') {
       if (!audioControl || !voiceService || !isTrustedVoiceOrigin(request)) {
         request.resume(); jsonResponse(response, 403, { error: 'audio_unavailable' }); return;
@@ -467,7 +476,10 @@ function createTrackerEfbHttpServer(options = {}) {
         if (command.deviceId === 'pc' && !hasDesktopControlToken(request, desktopControlToken)) {
           jsonResponse(response, 403, { error: 'desktop_token_required' }); return;
         }
-        jsonResponse(response, 200, handleVoiceRelay(voiceService, command, audioControl, options.navigationWarnings));
+        if (command.deviceId === 'pc' && request.headers['x-ga-pax-activity']) {
+          options.companion?.activity?.accept(request.headers['x-ga-pax-activity']);
+        }
+        jsonResponse(response, 200, handleVoiceRelay(voiceService, command, audioControl, options.navigationWarnings, options.companion));
       } catch (error) { jsonResponse(response, 400, { error: error.code || error.message || 'invalid_audio_request' }); }
       return;
     }
@@ -476,6 +488,10 @@ function createTrackerEfbHttpServer(options = {}) {
         request.resume(); jsonResponse(response, audioControl ? 403 : 503, { error: 'audio_control_unavailable' }); return;
       }
       try {
+        // PC settings continue to poll while a radio hold suspends playback.
+        if (request.method === 'GET' && request.headers['x-ga-pax-activity'] && hasDesktopControlToken(request, desktopControlToken)) {
+          options.companion?.activity?.accept(request.headers['x-ga-pax-activity']);
+        }
         if (request.method === 'GET') jsonResponse(response, 200, { audio: options.getAudioSnapshot ? options.getAudioSnapshot() : { ...audioControl.snapshot(), playback: voiceService?.publicState?.() || null } });
         else if (request.method === 'POST') {
           const result = audioControl.update(await readJsonBody(request, 4096));
@@ -648,7 +664,8 @@ function createTrackerEfbHttpServer(options = {}) {
         // Desktop: Messwerte der Aufnahme (Wartezeit bis Mikrofonton, Kaltstart), nur Zahlen.
         const micHeader = /^wait=(\d{1,5});cold=([01])$/.exec(String(request.headers['x-ga-pax-mic'] || ''));
         const mic = micHeader ? { waitMs: Number(micHeader[1]), cold: micHeader[2] === '1' } : null;
-        const result = await paxSpeech(audio, { test: pathname === TRACKER_PAX_SPEECH_TEST_PATH, ...(mic ? { mic } : {}) });
+        const captured = request.headers['x-ga-pax-captured'];
+        const result = await paxSpeech(audio, { ...(captured !== undefined ? { capturedAt: Number(captured) } : {}), test: pathname === TRACKER_PAX_SPEECH_TEST_PATH, ...(mic ? { mic } : {}) });
         jsonResponse(response, 200, { hello, message: createMessage('tracker.pax.speech', result) });
       } catch (error) {
         log(`PAX_SPEECH_ERROR error=${sanitizeLogField(error?.message || error, 120)}`);
@@ -852,7 +869,7 @@ function createTrackerEfbHttpServer(options = {}) {
             ? voiceService.getCueAudio?.(voiceJobRequest.effectId)
             : voiceJobRequest.sequence
               ? voiceService.getCueAudio?.(voiceJobRequest.effectId, Number(voiceJobRequest.sequence[2]), voiceJobRequest.sequence[1])
-            : voiceService.getAudio(voiceJobRequest.effectId);
+            : voiceService.getAudio(voiceJobRequest.effectId, hasDesktopControlToken(request, desktopControlToken));
           if (!audio) jsonResponse(response, 404, { error: 'voice_audio_not_ready' });
           else audioResponse(response, audio);
         } else {

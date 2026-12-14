@@ -233,7 +233,7 @@ function voicePrompt(request, model = '') {
   return request.language === 'en' ? prompt + outputLanguage.DIRECTIVE : prompt;
 }
 
-async function generateOpenAiText({ apiKey, request, fetchRemote }) {
+async function generateOpenAiText({ apiKey, request, fetchRemote, json = false }) {
   for (const model of request.textModels.openai) {
     try {
       const response = await fetchRemote('https://api.openai.com/v1/chat/completions', {
@@ -241,8 +241,9 @@ async function generateOpenAiText({ apiKey, request, fetchRemote }) {
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model,
+          ...(json ? { response_format: { type:'json_object' } } : {}),
           messages: [
-            { role: 'system', content: request.language === 'en'
+            { role: 'system', content: json ? 'Analysiere die Gesprächsdaten. Antworte nur mit einem JSON-Objekt.' : request.language === 'en'
               ? 'Write short, natural English passenger voice lines. No Markdown formatting.'
               : 'Schreibe kurze, natuerliche deutsche Passenger-Voice-Zeilen. Keine Markdown-Formatierung.' },
             { role: 'user', content: voicePrompt(request, model) }
@@ -274,7 +275,7 @@ function limitEnvironmentText(text, fallbackText) {
 
 // router (tracker-gemini-model-router.js): Reihenfolge je Tarif, ausgefallene Modelle ans Ende,
 // Intercom-/Menueantworten mit Zeitlimit je Versuch. Ohne router wie frueher.
-async function generateGeminiText({ apiKey, request, fetchRemote, router = null, now = Date.now, attemptTimeoutMs = null }) {
+async function generateGeminiText({ apiKey, request, fetchRemote, router = null, now = Date.now, attemptTimeoutMs = null, json = false }) {
   const purpose = request.paxMenuRequest === true ? 'pax' : 'other';
   const models = router ? router.order(request.textModels.gemini, purpose) : request.textModels.gemini;
   const timeoutMs = attemptTimeoutMs != null ? attemptTimeoutMs : (router ? router.attemptTimeoutMs(purpose) : 0);
@@ -288,7 +289,8 @@ async function generateGeminiText({ apiKey, request, fetchRemote, router = null,
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
             contents: [{ parts: [{ text: voicePrompt(request, model) }] }],
-            generationConfig: boardingVoiceCore.geminiTextGenerationConfig(model, request.paxMenuRequest)
+            generationConfig: { ...boardingVoiceCore.geminiTextGenerationConfig(model, request.paxMenuRequest),
+              ...(json ? {response_mime_type:'application/json'} : {}) }
           }),
           ...(signal ? { signal } : {})
         });
@@ -809,6 +811,37 @@ function createTrackerVoiceService(options = {}) {
   const staticSurveyCatalogPath = path.resolve(String(options.staticSurveyCatalogPath || path.join(__dirname, '..', 'audio-pax', 'gemini-survey-v1', 'catalog.json')));
   const staticTrainingCatalogPath = path.resolve(String(options.staticTrainingCatalogPath || path.join(__dirname, '..', 'audio-pax', 'gemini-training-v1', 'catalog.json')));
   const records = new Map();
+  // Read-only occupancy for voluntary speech. Never claim jobs or mutate
+  // playback order while checking. Only the exact clip being played is exempt.
+  const companionListeners=new Set();
+  function watchCompanionAudio(ownId,stop) {
+    const entry={ownId,stop};
+    companionListeners.add(entry);
+    return ()=>companionListeners.delete(entry);
+  }
+  function notifyCompetingAudio(record) {
+    if (!companionListeners.size || record.playback?.status!=='available') return;
+    for (const entry of [...companionListeners]) {
+      if (record.transient && record.effectId===entry.ownId) continue;
+      try { entry.stop(); } catch { /* Optional speech cannot block other jobs. */ }
+    }
+  }
+  function companionAudioState(ownId) {
+    const timestamp=now();
+    let warning=false,audioBusy=false;
+    for (const record of records.values()) {
+      if (record.transient && record.effectId===ownId) continue;
+      const state=record.playback?.status;
+      if (state!=='available' && state!=='claimed') continue;
+      if (record.clips) {
+        if (record.expiresAt>=timestamp || (state==='claimed' && record.playback.leaseUntil>timestamp)) warning=true;
+      } else if (record.status==='pending' || (record.status==='ready' &&
+          (Buffer.isBuffer(record.audio) || record.cue?.filePath || record.cueSequence?.before?.length || record.cueSequence?.after?.length))) {
+        audioBusy=true;
+      }
+    }
+    return {warning,audioBusy};
+  }
   const playbackClients = new Map();
   const playbackGuards = new Map();
   const isMissionPlaybackAllowed = typeof options.isMissionPlaybackAllowed === 'function' ? options.isMissionPlaybackAllowed : null;
@@ -957,7 +990,7 @@ function createTrackerVoiceService(options = {}) {
     let file;
     try {
       const rows = [...records.values()]
-        .filter(record => !record.clips && record.status === 'ready' && (Buffer.isBuffer(record.audio) || record.synthesizeAudio === false))
+        .filter(record => !record.transient && !record.clips && record.status === 'ready' && (Buffer.isBuffer(record.audio) || record.synthesizeAudio === false))
         .map(record => {
           if (Buffer.isBuffer(record.audio) && !audioHashes.has(record.audio)) {
             audioHashes.set(record.audio, crypto.createHash('sha256').update(record.audio).digest('hex'));
@@ -1544,6 +1577,7 @@ function createTrackerVoiceService(options = {}) {
     };
     bindScope(record);
     records.set(record.effectId, record);
+    notifyCompetingAudio(record);
     schedule(record, request);
     // Erste Intercom-Frage ohne vorbereiteten Fuellsatz (z. B. Begruessung vor einem Tracker-Neustart): jetzt im
     // Hintergrund nachholen, damit spaetestens der naechste Blick ihn hat.
@@ -1573,8 +1607,9 @@ function createTrackerVoiceService(options = {}) {
     return { cancelled: true, reason: record.error, job: publicRecord(record) };
   }
 
-  function getAudio(effectId) {
+  function getAudio(effectId, desktopAuthorized = false) {
     const record = records.get(normalizeEffectId(effectId));
+    if (record?.privateAudio && desktopAuthorized !== true) return null;
     if (!record || !checkPlaybackGuard(record.effectId) || record.status !== 'ready' || !Buffer.isBuffer(record.audio)) return null;
     return { body: record.audio, contentType: record.contentType, effectId: record.effectId };
   }
@@ -1598,6 +1633,32 @@ function createTrackerVoiceService(options = {}) {
     }
   }
 
+  // Only ready audio crosses the session boundary. Never persist companion clips or text.
+  async function playCompanion({effectId,body,contentType,privateAudio},signal,onQueued) {
+    const localOutput=()=>audioControl?.snapshot().target?.deviceId==='pc';
+    if (privateAudio && !localOutput()) return false;
+    if (signal.aborted || !effectId.startsWith('companion:') || records.has(effectId)
+        || !Buffer.isBuffer(body) || !body.length || body.length>maxAudioBytes) return false;
+    normalizeEffectId(effectId);
+    const timestamp=now();
+    const stop=()=>cancel(effectId);
+    records.set(effectId,{effectId,kind:'direct',status:'ready',provider,speaker:{},transient:true,privateAudio:privateAudio===true,
+      audio:body,contentType,createdAt:timestamp,updatedAt:timestamp,
+      playback:{status:'available',ownerClientId:'',leaseUntil:0,completedAt:0}});
+    if (privateAudio) playbackGuards.set(effectId,localOutput);
+    totalAudioBytes+=body.length;
+    signal.addEventListener('abort',stop,{once:true});
+    try {
+      notifyCompetingAudio(records.get(effectId));
+      if (signal.aborted) return false;
+      onQueued?.();
+      return (await waitForPlayback(effectId,{timeoutMs:60000})).completed;
+    } finally {
+      signal.removeEventListener('abort',stop);
+      stop();
+    }
+  }
+
   function enqueueWarning(value) {
     const effectId = normalizeEffectId(value.effectId);
     if (!['airspace', 'airspaceVertical', 'terrain', 'waypoint', 'traffic'].includes(value.kind) || !Array.isArray(value.clips)
@@ -1609,7 +1670,7 @@ function createTrackerVoiceService(options = {}) {
       status: 'ready', synthesizeAudio: false, provider: 'static', speaker: {}, createdAt: timestamp, updatedAt: timestamp,
       expiresAt: Math.min(timestamp + 120000, Number(value.expiresAt) || timestamp + 60000),
       playback: { status: 'available', ownerClientId: '', leaseUntil: 0, position: { stage: 'warning:0', offset: 0 } } };
-    records.set(effectId, record); evict();
+    records.set(effectId, record); notifyCompetingAudio(record); evict();
     return publicRecord(record);
   }
   function getNextPlayback(clientId = '', deviceId = '') {
@@ -1652,6 +1713,7 @@ function createTrackerVoiceService(options = {}) {
     if (!record) return { activated: false, reason: 'missing', job: null };
     if (record.playback?.status === 'deferred') {
       record.playback = { status: 'available', ownerClientId: '', leaseUntil: 0, completedAt: 0 };
+      notifyCompetingAudio(record);
       record.updatedAt = now();
       persist();
     }
@@ -1852,15 +1914,31 @@ function createTrackerVoiceService(options = {}) {
     };
   }
 
+  // Same bounded yes/no request as the mission task probe. A missing verdict
+  // is never approval. Only the private companion service calls this method.
+  async function checkMemoryIntent(prompt) {
+    if (!apiKey || !canGenerateVoice() || typeof prompt !== 'string' || !prompt || prompt.length>2000) return null;
+    if (provider==='gemini') return (await detectPaxTaskGemini({apiKey,prompt,fetchRemote,now})).task;
+    if (provider!=='openai') return null;
+    try {
+      const request=normalizeVoiceRequest({effectId:'companion:probe',kind:'direct',prompt,language:'de'});
+      const result=await timedAttempt(PAX_TASK_DETECT_MS,signal=>generateOpenAiText({apiKey,request,json:true,
+        fetchRemote:(url,options)=>fetchRemote(url,{...options,signal})}));
+      const verdict=JSON.parse(result.generatedText)?.task;
+      return typeof verdict==='boolean' ? verdict : null;
+    } catch { return null; }
+  }
+
   // Plain text for preparation work (Pax answer table), no TTS and no job record.
   async function generateText(input = {}) {
     if (!apiKey || !canGenerateVoice() || !String(input.prompt || '').trim()) return { text: '', textModel: '' };
     const request = normalizeVoiceRequest({ effectId: 'pax-answer-table', prompt: String(input.prompt || ''), kind: 'direct', paxMenuRequest: true, language: 'de' });
     if (!request.prompt) return { text: '', textModel: '' };
+    const json = input.memoryDraft === true;
     const generated = provider === 'openai'
-      ? await generateOpenAiText({ apiKey, request, fetchRemote })
+      ? await generateOpenAiText({ apiKey, request, fetchRemote, json })
       // Antworttabelle: mehrere Antworten in einem Abruf, darum laengeres Zeitlimit je Versuch.
-      : await generateGeminiText({ apiKey, request, fetchRemote, router: modelRouter, now, attemptTimeoutMs: ANSWER_TABLE_ATTEMPT_MS });
+      : await generateGeminiText({ apiKey, request, fetchRemote, json, router: modelRouter, now, attemptTimeoutMs: ANSWER_TABLE_ATTEMPT_MS });
     return { text: String(generated.generatedText || '').trim(), textModel: generated.textModel || '' };
   }
 
@@ -1891,8 +1969,12 @@ function createTrackerVoiceService(options = {}) {
   }
 
   return Object.freeze({
+    playCompanion,
+    companionAudioState,
+    watchCompanionAudio,
     enqueueWarning,
     generateText,
+    checkMemoryIntent,
     planPaxTask,
     setGeminiPlan: plan => modelRouter.setPlan(plan),
     setSttPin: value => (typeof modelRouter.setSttPin === 'function' ? modelRouter.setSttPin(value) : ''),

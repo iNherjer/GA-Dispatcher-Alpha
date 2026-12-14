@@ -25,16 +25,18 @@ function createPaxTalkCapture(options = {}) {
   // micOpen: Mikrofon lief schon (kein Kaltstart); dann zaehlt der Vorlauf mit.
   function start(micOpen) {
     recording = true; waiting = true; startedAt = now(); micWaitMs = null; cold = !micOpen;
-    chunks = micOpen ? preroll.slice() : []; frames = micOpen ? prerollFrames : 0;
+    const earliest = micOpen && preroll.length ? preroll[0].at : startedAt;
+    chunks = micOpen ? preroll.map(block => block.copy) : []; frames = micOpen ? prerollFrames : 0;
     preroll = []; prerollFrames = 0;
+    return earliest;
   }
   // Jeder Block vom Mikrofon; ausserhalb der Aufnahme nur als kurzer Vorlauf behalten.
   function feed(data, sampleRate) {
     const copy = new Float32Array(data);
     if (!recording) {
-      preroll.push(copy); prerollFrames += copy.length;
+      preroll.push({ copy, at: now() - Math.ceil(copy.length * 1000 / sampleRate) }); prerollFrames += copy.length;
       const keep = sampleRate * prerollMs / 1000;
-      while (preroll.length > 1 && prerollFrames - preroll[0].length >= keep) prerollFrames -= preroll.shift().length;
+      while (preroll.length > 1 && prerollFrames - preroll[0].copy.length >= keep) prerollFrames -= preroll.shift().copy.length;
       return;
     }
     chunks.push(copy); frames += copy.length;

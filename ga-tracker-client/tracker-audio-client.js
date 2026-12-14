@@ -125,6 +125,10 @@
     }
     if (value && value.warnings && value.warnings.active && !(state && state.warnings && state.warnings.active)
         && typeof root.awmStopLocalWarnings === 'function') root.awmStopLocalWarnings();
+    if (value && value.companion && state && state.companion && value.companion.instance === state.companion.instance
+        && value.companion.version < state.companion.version) value = Object.assign({},value,{companion:state.companion});
+    if (!value || !value.companion || !state || !state.companion || value.companion.instance !== state.companion.instance
+        || value.companion.version !== state.companion.version) companionError = '';
     state = value;
     if (state && Object.prototype.hasOwnProperty.call(state.settings, 'audioStyle') && !state.settings.audioStyle && !local && !styleMigration) {
       styleMigration = true;
@@ -163,12 +167,12 @@
       var epoch = lifecycleEpoch;
       var result = await request(Object.assign({}, patch, { action: 'settings_update', expectedRevision: state.revision }));
       if (!closed && epoch === lifecycleEpoch && !result.ok && result.error === 'audio_revision_conflict' && result.audio) {
-        apply(Object.assign({}, result.audio, { playback: state && state.playback, warnings: state && state.warnings }));
+        apply(Object.assign({}, result.audio, { playback: state && state.playback, warnings: state && state.warnings, companion: state && state.companion }));
         if (options && Object.prototype.hasOwnProperty.call(options, 'migrationRevision')) result.ok = true;
         else result = await request(Object.assign({}, patch, { action: 'settings_update', expectedRevision: state.revision }));
       }
       if (closed || epoch !== lifecycleEpoch) return;
-      if (result.audio) apply(Object.assign({}, result.audio, { playback: state && state.playback, warnings: state && state.warnings }));
+      if (result.audio) apply(Object.assign({}, result.audio, { playback: state && state.playback, warnings: state && state.warnings, companion: state && state.companion }));
       if (!result.ok) throw new Error(result.error === 'audio_revision_conflict' ? _aT('Audioeinstellung wurde auf einem anderen Gerät geändert. Bitte erneut wählen.') : _aT('Audioeinstellung konnte nicht gespeichert werden.'));
     }).catch(function (error) { lastError = error.message; }).then(function() {
       Object.keys(patch.settings || {}).forEach(function(name) { if (pendingSettings[name] && pendingSettings[name].sequence === sequence) delete pendingSettings[name]; });
@@ -177,6 +181,84 @@
     return saving;
   }
   if (root.GAI18n && typeof root.GAI18n.onChange === 'function') root.GAI18n.onChange(function () { relabelMenu(); render(); });
+  // Only tracker-confirmed state changes the buttons. A delayed response must
+  // never turn a tap on one passenger into a command for the next one.
+  var companionPanel, companionTitle, companionStatus, companionButtons = {};
+  var companionPending = null, companionError = '';
+  function installCompanionPanel() {
+    companionPanel = root.document.createElement('div');
+    companionPanel.id = 'gaCompanionPanel';
+    companionPanel.style.cssText = 'display:none;margin-top:8px;padding-top:6px;border-top:1px solid #556575;overflow-wrap:anywhere';
+    companionTitle = root.document.createElement('strong');
+    companionPanel.appendChild(companionTitle);
+    companionStatus = root.document.createElement('div');
+    companionStatus.id = 'gaCompanionStatus';
+    companionStatus.setAttribute('role','status');
+    companionStatus.style.cssText = 'font-size:12px;line-height:1.4;margin:3px 0 6px';
+    companionPanel.appendChild(companionStatus);
+    var row = root.document.createElement('div');
+    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px';
+    ['on','quiet','off'].forEach(function(mode) {
+      var button = root.document.createElement('button');
+      button.type = 'button';
+      button.id = 'gaCompanion-' + mode;
+      button.style.cssText = 'flex:1 1 auto;min-height:44px;min-width:44px;padding:4px 7px;border:1px solid #678;border-radius:5px;color:#fff;cursor:pointer;font:inherit';
+      button.onclick = function() { setCompanion(mode); };
+      row.appendChild(button);
+      companionButtons[mode] = button;
+    });
+    companionPanel.appendChild(row);
+    menu.appendChild(companionPanel);
+  }
+  async function setCompanion(mode) {
+    var before = state && state.companion;
+    if (!before || companionPending || before.reason === 'disabled' || before.reason === 'mission' || before.mode === mode) return;
+    var epoch = lifecycleEpoch;
+    companionPending = before;
+    companionError = '';
+    renderCompanion();
+    try {
+      var result = await request({ action:'companion_control', instance:before.instance, version:before.version, mode:mode });
+      var current = state && state.companion;
+      if (closed || epoch !== lifecycleEpoch || !current || current.instance !== before.instance || current.version !== before.version) return;
+      if (!result || !result.companion || result.companion.instance !== before.instance) throw Error();
+      state = Object.assign({}, state, { companion:result.companion });
+      if (!result.ok) companionError = 'Auswahl geändert. Bitte erneut wählen.';
+    } catch (_) {
+      if (epoch === lifecycleEpoch && state && state.companion && state.companion.instance === before.instance
+          && state.companion.version === before.version) companionError = 'Keine Bestätigung vom Tracker.';
+    } finally {
+      if (companionPending === before) companionPending = null;
+      renderCompanion();
+    }
+  }
+  function renderCompanion() {
+    var info = state && state.companion;
+    if (!companionPanel && info && info.reason !== 'disabled' && menu) installCompanionPanel();
+    if (!companionPanel) return;
+    var show = info && info.reason !== 'disabled' && !closed && (local || (root.liveTrackerConnected
+      && (root.liveTrackerCapabilities || []).indexOf('companion.v1') >= 0));
+    uiStyle(companionPanel,'display',show ? 'block' : 'none');
+    if (!show) { uiProperty(companionTitle,'textContent',''); return; }
+    var mission = info.reason === 'mission';
+    var text = mission ? 'Während der Mission pausiert' :
+      info.mode === 'off' ? 'Aus bis zum Einschalten' :
+      info.mode === 'quiet' ? 'Ruhe für 10 Minuten' :
+      info.reason === 'audio_disabled' ? 'Audio oder PAX-Stimmen deaktiviert' :
+      info.reason === 'paused' ? 'Simulator pausiert' :
+      info.reason === 'ready' ? 'Über die Sprechtaste erreichbar' : 'Wartet auf Freiflug';
+    uiProperty(companionTitle,'textContent',_aT('Freiflugbegleitung') + (info.name ? ' · ' + info.name : ''));
+    uiProperty(companionStatus,'textContent',_aT(companionError || text));
+    var labels = {on:'Ein',quiet:'10 Min. Ruhe',off:'Aus'};
+    Object.keys(companionButtons).forEach(function(mode) {
+      var button = companionButtons[mode], selected = mode === info.mode;
+      uiProperty(button,'textContent',(selected ? '✓ ' : '') + _aT(labels[mode]));
+      uiProperty(button,'disabled',mission || !!companionPending);
+      if (button.getAttribute('aria-pressed') !== String(selected)) button.setAttribute('aria-pressed',String(selected));
+      uiStyle(button,'backgroundColor',selected ? 'rgb(25, 102, 91)' : 'rgb(26, 42, 58)');
+      uiStyle(button,'opacity',mission || companionPending ? '0.55' : '1');
+    });
+  }
   function installMenu() {
     var host = root.document.getElementById('mapVoiceMenu');
     if (!host || menu) return;
@@ -347,6 +429,7 @@
   }
   function render() {
     installMenu(); if (!menu) return;
+    renderCompanion();
     uiStyle(menu, 'display', state ? 'block' : 'none');
     var old = root.document.getElementById('awmPlayOnThisDeviceCheck');
     if (old && old.parentNode) uiStyle(old.parentNode, 'display', enabled ? 'none' : 'flex');
@@ -398,6 +481,7 @@
   root.gaTrackerAudioClient = { active: isActive, deviceId: deviceId, apply: apply, change: change };
   root.addEventListener('gatrackercapabilitieschange', function(event) {
     var caps = event.detail && event.detail.capabilities;
+    if (companionPanel) renderCompanion();
     if (state && state.warnings && caps && caps.length && caps.indexOf('navigation.warnings.v1') < 0) {
       apply(Object.assign({}, state, { warnings: null }));
     }
@@ -429,6 +513,7 @@
     if (!closed && epoch === lifecycleEpoch) tickTimer = setTimeout(tick, local || state ? 1000 : 5000);
   }
   root.addEventListener('pagehide', function () {
+    companionPending = null;
     closed = true; lifecycleEpoch++; clearTimeout(volumeTimer); clearTimeout(tickTimer);
     player.stop();
   });

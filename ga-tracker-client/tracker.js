@@ -1,6 +1,8 @@
 const precipitationCore = require('../mission-precipitation-core.js');
 const { planPickupReception } = require('./tracker-arrival-reception-core.js');
-if (process.argv.includes('--mission-worker') && typeof process.send === 'function') {
+if (process.argv.includes('--companion-planner') && typeof process.send === 'function') {
+  require('./tracker-companion-planner.js').runWorker();
+} else if (process.argv.includes('--mission-worker') && typeof process.send === 'function') {
   require('./tracker-mission-worker.js').runMissionWorker();
 } else {
 const missionTransferCore = require('../mission-transfer-core.js');
@@ -205,8 +207,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v708';
-const TRACKER_VERSION_CODE = 708;
+const TRACKER_VERSION = 'v709';
+const TRACKER_VERSION_CODE = 709;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -228,8 +230,11 @@ const TRACKER_NAVIGATION_PLAYER_READY = process.env.VFR_MULTITOOL_DESKTOP_NAVIGA
 const TRACKER_POI_EXECUTION_ENABLED = TRACKER_APT_EXECUTION_ENABLED;
 const TRACKER_AUDIO_OUTPUT_ENABLED = TRACKER_APT_EXECUTION_ENABLED
   && Boolean(TRACKER_DESKTOP_CONTROL_TOKEN) && process.env.VFR_MULTITOOL_DESKTOP_AUDIO_PLAYER === '1';
+// Older desktops cannot bind queued microphone audio to its original recipient.
+const TRACKER_COMPANION_SUPPORTED = TRACKER_AUDIO_OUTPUT_ENABLED
+  && process.env.VFR_MULTITOOL_DESKTOP_PAX_CAPTURE_TIME === '1';
 const TRACKER_EXECUTION_CAPABILITIES = TRACKER_APT_EXECUTION_ENABLED
-  ? ['mission.transfer.v1', 'mission.intent.v1', 'mission.boarding-layout.v1', 'flight.logbook.v1', 'mission.cloud-load.v1', 'mission.cloud-control.v1', 'mission.cloud-knock.v1', 'mission.cargo-batch.v1', 'mission.compliance-debug.v1', 'voice.relay.v1', ...(TRACKER_POI_EXECUTION_ENABLED ? ['mission.poi.v1', 'mission.sar-search.v2', 'mission.bush-strip.v1', 'mission.bush-return.v1', 'mission.bush-narrative.v1'] : []), ...(TRACKER_AUDIO_OUTPUT_ENABLED ? ['audio.output.v1', ...(TRACKER_NAVIGATION_PLAYER_READY ? ['navigation.warnings.v1'] : [])] : [])] : [];
+  ? ['mission.transfer.v1', 'mission.intent.v1', 'mission.boarding-layout.v1', 'flight.logbook.v1', 'mission.cloud-load.v1', 'mission.cloud-control.v1', 'mission.cloud-knock.v1', 'mission.cargo-batch.v1', 'mission.compliance-debug.v1', 'voice.relay.v1', ...(TRACKER_POI_EXECUTION_ENABLED ? ['mission.poi.v1', 'mission.sar-search.v2', 'mission.bush-strip.v1', 'mission.bush-return.v1', 'mission.bush-narrative.v1'] : []), ...(TRACKER_AUDIO_OUTPUT_ENABLED ? ['audio.output.v1', ...(TRACKER_COMPANION_SUPPORTED ? ['companion.v1'] : []), ...(TRACKER_NAVIGATION_PLAYER_READY ? ['navigation.warnings.v1'] : [])] : [])] : [];
 const TRACKER_PROTOCOL_HELLO = createTrackerRelayHello({
   trackerVersion: TRACKER_VERSION,
   trackerVersionCode: TRACKER_VERSION_CODE,
@@ -237,7 +242,7 @@ const TRACKER_PROTOCOL_HELLO = createTrackerRelayHello({
   clientId: 'ga-tracker',
   id: `tracker-hello-${TRACKER_VERSION}-${process.pid}`,
   timestamp: Date.now(),
-  extraCapabilities: [...TRACKER_EXECUTION_CAPABILITIES, 'navigation.route.v1', 'navigation.detour.v1', 'radio.tuning.v1', ...(mediaBridge.available ? ['media.control.v1'] : [])]
+  extraCapabilities: [...TRACKER_EXECUTION_CAPABILITIES, ...(TRACKER_COMPANION_SUPPORTED ? ['companion.ideas.v1'] : []), 'navigation.route.v1', 'navigation.detour.v1', 'radio.tuning.v1', ...(mediaBridge.available ? ['media.control.v1'] : [])]
 });
 const TRACKER_EFB_HTTP_HELLO = createTrackerEfbHttpHello({
   trackerVersion: TRACKER_VERSION,
@@ -320,6 +325,7 @@ const HEADLESS_MODE = process.env.VFR_MULTITOOL_TRACKER_HEADLESS === '1';
 let credentialsProvidedByDesktop = false;
 // Flights without a mission run (logbook + track). Created in main(), fed from SimConnect.
 let trackerFreeFlight = null;
+let trackerCompanion = null;
 const MISSION_SMOKE_DEFAULT_TITLE = 'Chimney_Smoke_V1';
 const MISSION_FIRE_DEFAULT_TITLE = 'VO_Fire_R1_40';
 const MISSION_SCENE_VEHICLE_TITLE = 'Car Bush Firefighting';
@@ -5284,6 +5290,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
   debugLog(`FLIGHT_LOG_READY directory=${TRACKER_FLIGHT_LOG_DIR} format=jsonl summary=compact-v1`);
   try {
     trackerFreeFlight = createFreeFlightRuntime({
+      landingLog: writeDebugLog,
       directory: TRACKER_FLIGHT_LOG_DIR,
       log: debugLog,
       isMissionActive: () => !!(missionAuthorityManager.getActiveRunView || missionAuthorityManager.getActiveRun)
@@ -5929,6 +5936,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
   }) : null;
   trackerNavigationWarnings = navigationWarnings;
   const audioSnapshot = () => trackerAudioControl ? { ...trackerAudioControl.snapshot(), playback: trackerVoiceService.publicState(),
+    companion: trackerCompanion?.publicStatus() || null,
     ...(navigationWarnings ? { warnings: navigationWarnings.snapshot() } : {}) } : null;
   const updateEfbState = (patch = {}) => {
     if (Object.hasOwn(patch, 'relayConnected')) _relayConnected = patch.relayConnected === true;
@@ -6060,6 +6068,50 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
 
   try {
     const configuredPort = Number(process.env.VFR_MULTITOOL_EFB_PORT || DEFAULT_EFB_HTTP_PORT);
+    // Mission intercom must survive any companion setup failure (EFB server, desktop audio).
+    const missionSpeechOptions = {
+      voiceService: trackerVoiceService,
+      getActiveRun: () => missionAuthorityManager.getActiveRun(),
+      getExecutionView: () => {
+        const execution = missionAuthorityManager.getPublicSnapshot()?.execution || {};
+        return { allowedActions: execution.allowedActions, paxFreeQuestion: execution.paxFreeQuestion === true, paxAnswering: execution.paxAnswering === true };
+      },
+      getLanguage: createMissionVoiceLanguage(missionAuthorityManager),
+      getTranscriptionHints: async language => {
+        const speech = await missionAuthorityManager.getExecutionPaxSpeechContext?.();
+        return speech ? require('../mission-pax-speech-core.js').transcriptionHints(speech.voice, language) : '';
+      },
+      submitIntent: request => (TRACKER_APT_EXECUTION_ENABLED && typeof trackerCockpitControl?.submitTrustedIntent === 'function'
+        ? trackerCockpitControl.submitTrustedIntent({ ...request, deferEffects: true }, {
+            clientId: 'desktop-pax-speech', role: 'web', appVersion: 'desktop', capabilities: ['mission.intent.v1'] })
+        : Promise.resolve({ ok: false, error: 'mission_execution_authority_not_enabled' })),
+      log: debugLog
+    };
+    let paxSpeechHandler;
+    try {
+      trackerCompanion = require('./tracker-companion-intercom').createCompanionIntercom({
+        pilotId: String(syncId),
+        plannerProcess: TRACKER_COMPANION_SUPPORTED && voiceCredentials
+          ? require('./tracker-companion-planner.js').createProcess() : null,
+        selectionDirectory: TRACKER_COMPANION_SUPPORTED ? TRACKER_DATA_DIR : null,
+        lookout: TRACKER_COMPANION_SUPPORTED && voiceCredentials
+          ? require('./tracker-companion-lookout').createLookout({write:writeDebugLog}) : null,
+        readRun: () => readActiveRunView(missionAuthorityManager),
+        voice: TRACKER_COMPANION_SUPPORTED && voiceCredentials ? { ...voiceCredentials,
+          audioControl: trackerAudioControl, fetchRemote: globalThis.fetch } : null,
+        output: trackerVoiceService, previewLog: writeDebugLog,
+        // Each companion opts into file access separately.
+        memory: TRACKER_COMPANION_SUPPORTED && voiceCredentials
+          ? require('./tracker-companion-memory').createCompanionMemory({pilotId:String(syncId),directory:path.join(TRACKER_DATA_DIR,'companion-memory')}) : null,
+        missionSpeech: missionSpeechOptions
+      });
+      paxSpeechHandler = trackerCompanion.handle;
+    } catch (error) {
+      trackerCompanion = null;
+      debugLog(`COMPANION_START_ERROR error=${String(error?.message || error).replace(/\s+/g, " ").slice(0, 120)}`);
+      const paxSpeech = require('./tracker-pax-speech').createPaxSpeech(missionSpeechOptions);
+      paxSpeechHandler = (audio, options) => paxSpeech.handle(audio, options);
+    }
     _efbHttpServer = createTrackerEfbHttpServer({
       port: configuredPort,
       hello: TRACKER_EFB_HTTP_HELLO,
@@ -6183,28 +6235,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       // Desktop: Gemini-Tarif live umstellen (tracker-gemini-model-router.js).
       setVoicePlan: plan => trackerVoiceService.setGeminiPlan(plan),
       setVoiceSttPin: value => trackerVoiceService.setSttPin(value),
-      // Pax-Gespraech E4: Intercom der Desktop-App.
-      paxSpeech: (() => {
-        const paxSpeech = require('./tracker-pax-speech').createPaxSpeech({
-          voiceService: trackerVoiceService,
-          getActiveRun: () => missionAuthorityManager.getActiveRun(),
-          getExecutionView: () => {
-            const execution = missionAuthorityManager.getPublicSnapshot()?.execution || {};
-            return { allowedActions: execution.allowedActions, paxFreeQuestion: execution.paxFreeQuestion === true, paxAnswering: execution.paxAnswering === true };
-          },
-          getLanguage: createMissionVoiceLanguage(missionAuthorityManager),
-          getTranscriptionHints: async language => {
-            const speech = await missionAuthorityManager.getExecutionPaxSpeechContext?.();
-            return speech ? require('../mission-pax-speech-core.js').transcriptionHints(speech.voice, language) : '';
-          },
-          submitIntent: request => (TRACKER_APT_EXECUTION_ENABLED && typeof trackerCockpitControl?.submitTrustedIntent === 'function'
-            ? trackerCockpitControl.submitTrustedIntent({ ...request, deferEffects: true }, {
-                clientId: 'desktop-pax-speech', role: 'web', appVersion: 'desktop', capabilities: ['mission.intent.v1'] })
-            : Promise.resolve({ ok: false, error: 'mission_execution_authority_not_enabled' })),
-          log: debugLog
-        });
-        return (audio, options) => paxSpeech.handle(audio, options);
-      })(),
+      paxSpeech: paxSpeechHandler,
+      companion: trackerCompanion,
       shutdown: () => shutdownTracker('desktop-stop'),
       log: debugLog
     });
@@ -6259,7 +6291,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     const audioNoticeTimer = setInterval(() => {
       if (relayFanout.readyState !== WebSocket.OPEN) return;
       const audio = audioSnapshot();
-      const notice = audio.revision + ':' + audio.cloudState + ':' + audio.playback.notification + ':' + (audio.warnings?.revision || 0) + ':' + (audio.warnings?.status || '');
+      const notice = audio.revision + ':' + audio.cloudState + ':' + audio.playback.notification + ':' + (audio.companion?.version || 0) + ':' + (audio.warnings?.revision || 0) + ':' + (audio.warnings?.status || '');
       if (notice === lastAudioNotice) return;
       lastAudioNotice = notice;
       relayFanout.send(JSON.stringify({ type: 'gps', syncId, pin, source: 'tracker', trackerStatusOnly: true,
@@ -6270,6 +6302,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
   }
 
   broadcastMissionAuthorityUpdate = (reason = 'mission-update', request = {}, result = {}) => {
+    trackerCompanion?.refresh();
     if (!relayFanout || relayFanout.readyState !== WebSocket.OPEN) return false;
     try {
       relayFanout.send(JSON.stringify({
@@ -6814,7 +6847,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       try {
         if (!TRACKER_APT_EXECUTION_ENABLED) throw new Error('mission_execution_authority_not_enabled');
         if (command.deviceId === 'pc') throw new Error('desktop_audio_is_local');
-        const payload = handleVoiceRelay(trackerVoiceService, command, trackerAudioControl, navigationWarnings);
+        const payload = handleVoiceRelay(trackerVoiceService, command, trackerAudioControl, navigationWarnings, trackerCompanion);
         sendHomebaseAck({ type: 'mission_voice_playback_ack', audioRecipientClientId: command.clientId, commandId: command.commandId, status: 'ok', payload });
       } catch (error) {
         sendHomebaseAck({ type: 'mission_voice_playback_ack', audioRecipientClientId: command.clientId, commandId: command.commandId, status: 'error', error: error.code || error.message });
@@ -6926,6 +6959,14 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     }
     if (!isTrustedMissionIntentEnvelope(data, command, pin)) {
       debugLog(`RELAY_COMMAND_REJECT type=${commandType} commandId=${commandId || 'none'} reason=mission-intent-pin-required`);
+      return;
+    }
+    if (command.action === 'companion_ideas' && (commandType !== 'mission_voice_playback'
+        || target !== 'tracker' || String(data.syncId) !== String(syncId) || !pin || String(command.pin) !== String(pin))) return;
+    if (trackerCommand && commandType === 'companion_selection') {
+      if (target === 'tracker' && String(data.syncId) === String(syncId)) {
+        trackerCompanion?.configure(String(data.syncId), command);
+      }
       return;
     }
     if (trackerCommand) {
@@ -7603,6 +7644,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
             break;
           case EVT_SIM_STOP:
             runtimeState.simRunning = 0;
+            trackerCompanion?.disconnect();
             trackerFreeFlight?.simStopped(() => runtimeState.simRunning === 0);
             break;
           case EVT_POSITION_CHANGED:
@@ -7742,6 +7784,10 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       addOptionalVar('FUEL RIGHT CAPACITY', 'gallons', 'fuelRightCapacityGal');
       // Diagnose A2A Accu-Sim 2.0 (Aerostar 600, Legacy RG550): Kandidaten nur fuers Log FUEL_A2A_DIAG.
       A2A_FUEL_DIAG_LVARS.forEach((tank) => addOptionalVar(tank.name, 'number', tank.key));
+      addOptionalVar('PLANE TOUCHDOWN LATITUDE', 'degrees', 'touchdownLat');
+      addOptionalVar('PLANE TOUCHDOWN LONGITUDE', 'degrees', 'touchdownLon');
+      const lookupLandingRunway = require('./tracker-landing-runways.js').createRunwayLookup(handle);
+      teardown.push(lookupLandingRunway.dispose);
 
       handle.requestDataOnSimObject(
         REQ_ID,
@@ -7897,6 +7943,13 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 menuDetected: missionTelemetryInMenu
               });
               const validPosition = currentTelemetryHibernateState.validPosition;
+              if (missionTelemetryInMenu || !validPosition) trackerCompanion?.pause();
+              if (isCurrentChain() && simConnectHandle === handle) trackerFreeFlight?.observeLanding({
+                observedAt: now, lat, lon, simPaused,
+                onGround: onGround === 1 || onGround === true ? true : (onGround === 0 || onGround === false ? false : null),
+                inMenuOrMap: missionTelemetryInMenu || !validPosition, slewActive: slew.active,
+                touchdownLat: raw.touchdownLat, touchdownLon: raw.touchdownLon, touchdownFps
+              }, lookupLandingRunway);
               if (missionExecutionRuntime?.enabled) {
                 missionExecutionRuntime.observeMotionTelemetry?.({ observedAt: now,
                   gForce, bankDeg: bank, vsFpm, pitchDeg, simPaused, inMenuOrMap: missionTelemetryInMenu });
@@ -7947,7 +8000,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 lastSent = now;
                 applyHomebaseFallback(lastGpsMsg);
                 applyHomebaseCrew(lastGpsMsg);
-                trackerFreeFlight?.observe({
+                const freeFlightResult = trackerFreeFlight?.observe({
                   observedAt: now,
                   lat,
                   lon,
@@ -7962,6 +8015,16 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   simPaused,
                   inMenuOrMap: missionTelemetryInMenu
                 });
+                const completed = freeFlightResult?.status === 'recorded' ? freeFlightResult.entry : null;
+                trackerCompanion?.observe({ observedAt: now, lat, lon, hdg, onGround: Boolean(onGround), slewActive: slew.active,
+                  aglFt: (onGround === 0 || onGround === false) ? agl : null,
+                  bankDeg: bank, vsFpm, gsKts: groundSpeedKts,
+                  simPaused, inMenuOrMap: missionTelemetryInMenu || !validPosition,
+                  freeFlightReset: freeFlightResult?.status === 'reset',
+                  completedFlight: completed && { kind: completed.kind, endReason: completed.endReason,
+                    startTs: completed.startTs, endTs: completed.endTs, distanceNm: completed.distanceNm,
+                    runwayCode: completed.landingAnalysis?.last?.runway?.icao ?? null,
+                    lastContactAt: completed.landingAnalysis?.last?.at ?? null } });
                 if (missionExecutionRuntime?.enabled) {
                   const executionTelemetry = missionExecutionRuntime.observeTelemetry({
                     observedAt: now,
@@ -8336,6 +8399,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
           debugLog(`TRACKER_SIMCONNECT_STALE_CLOSED generation=${generation} current=${simConnectGeneration}`);
           return;
         }
+        trackerCompanion?.disconnect();
         trackerFreeFlight?.simClosed();
         independentReadiness?.stop();
         missionExecutionRuntime?.detachSimulator?.(missionSimulatorEffects);

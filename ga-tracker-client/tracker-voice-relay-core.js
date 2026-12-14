@@ -1,11 +1,17 @@
 'use strict';
 
 // No arbitrary HTTP proxy: only playback of already generated mission audio.
-function handleVoiceRelay(service, command = {}, audioControl = null, navigationWarnings = null) {
+function handleVoiceRelay(service, command = {}, audioControl = null, navigationWarnings = null, companion = null) {
   const clientId = String(command.clientId || '').trim().slice(0, 160);
   if (!clientId) throw new Error('invalid_client_id');
   const effectId = String(command.effectId || '').trim().slice(0, 220);
   switch (command.action) {
+    case 'companion_ideas':
+      if (!companion?.flightIdeas) throw new Error('companion_unavailable');
+      return companion.flightIdeas(command);
+    case 'companion_control':
+      if (!companion) throw new Error('companion_unavailable');
+      return companion.control(command);
     case 'warning_geometry':
       if (!navigationWarnings) throw new Error('navigation_unavailable');
       return navigationWarnings.geometry(effectId, command.offset || 0);
