@@ -1,6 +1,6 @@
 # Tracker v710 Alpha – Flugbegleiter auf mehreren Geräten
 
-14.12.2026 · Origin · Basis 973fe5d05 · Web v2686 · EFB-Webassets 71001 · Desktop bleibt auf 1.7.18
+14.12.2026 · Origin · Basis 973fe5d05 · Web v2686 · EFB-Webassets 71001 · Desktop wird separat aktualisiert
 
 ## Erste Übernahme
 
@@ -16,3 +16,9 @@ Die Cloud speichert die Profile einschließlich persönlicher Beschreibungen, Ei
 Sync V2 schreibt die Felder companionLibrary und companionSelection gemeinsam mit Versionsprüfung. Der Tracker liest nur die Auswahl. Es ist kein Worker-Deployment erforderlich. Bei parallelen Änderungen gibt es keine automatische Zusammenführung. Die Preview von Maren allein legt kein Cloud-Profil an.
 
 Tracker-Suite 2093 bestanden, 2 übersprungen. 264 gezielte Nachtests, 48 Sync-Tests und 18 Companion-Webtests bestanden. Lokaler Worker-Rundlauf mit synthetischen Kontodaten und echtem Intercom, Browserprüfung der Einstellungen und Ausflüge in Chromium und WebKit. Offene Gegenprobe mit zwei physischen Geräten, Windows und MSFS-EFB.
+
+## Verifizierter Download
+
+[Tracker v710 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/v710/VFR-Multitool-Tracker.exe) · Windows x64 · 200.761.829 Bytes · Build d7206c437
+
+SHA-256 `b83cf9bf76e952ffcfb3fd1d4e10b14dc75884be954c8c99702f1bd4b246e5c5`
