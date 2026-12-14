@@ -409,3 +409,7 @@ Die Desktop-Auswahl Alpha steuert den Runtime-Download. Der Selbst-Updater hat e
 ### 14.12.2026 – Reguläres Desktop-Update nach Windows-Gegenprobe
 
 Die spätere Freigabe für den regulären Desktop-Rollout ersetzt die zunächst vorgesehene manuelle Verteilung. Ein isolierter Windows-Runner prüfte die veröffentlichten Dateien, den Download durch 1.7.17, das Upgrade, die erhaltene Kanalauswahl sowie den gepackten Planer. Allgemeiner Desktop-Feed auf origin, Tracker nur auf Alpha. Stable-Repository und Stable-Runtime unverändert. [Prüfprotokoll](Tracker-v709-Release.md)
+
+### 14.12.2026 – Manueller Desktop-Download auf Origin
+
+Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen und die Desktop-Alpha-Metadaten noch auf 1.7.17 standen. Linkziel und Beschriftung sind direkt in index.html hinterlegt. Mit dem geprüften Installer abgeglichen, Web-Cache auf v2685 erhöht und die manuelle Linkprüfung im Release-Ablauf ergänzt.

@@ -263,6 +263,12 @@ getrennt in LocalAppData abgelegt, wobei Stable den bisherigen Pfad behaelt.
      GitHub-Release-Artefakte dieses Tags zeigen.
    - Erst nach Download-, Hash-, Installations-, Start- und Update-Test committen.
 
+5. Nach Freigabe den manuellen Desktop-Download in der Web-App pruefen.
+   In `index.html` unter `.tracker-download` muessen Linkziel und angezeigte
+   Version zum freigegebenen Installer passen. Bei gemeinsamem Alpha- und
+   Desktop-Release auch `channel/desktop/alpha.yml` abgleichen. Web-Cache in
+   `sw.js` erhoehen und nach dem Push die ausgelieferte Seite pruefen.
+
 Ohne oeffentlich vertrauenswuerdiges Zertifikat ist der Build funktionsfaehig,
 kann aber dieselbe SmartScreen-Warnung wie die bisherige portable EXE ausloesen.
 
