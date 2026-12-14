@@ -29,6 +29,8 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- 14.12.2026 auf origin – [Tracker v710 Alpha](Tracker-v710-Release.md), Web v2686, EFB-Assets 71001. Companion-Profile und Auswahl über Sync V2, eigenständiger Tracker-Abruf. Desktop und Stable unverändert.
+
 - Ausgeliefert am 14.12.2026 auf origin – [Tracker v709 Alpha und Desktop 1.7.18](Tracker-v709-Release.md), Web v2684, EFB-Assets 70901. Reguläres Desktop-Update, Tracker nur im Alpha-Kanal. Stable-Runtime unverändert.
 
 - Ausgeliefert: Tracker v708 Alpha (11.12.2026), Web v2682 – Intercom-Dialoge für Aufgaben, Frequenz immer auf Standby, Say-again während laufender Antwort, siehe `docs/Tracker-v708-Release.md` (direkt).

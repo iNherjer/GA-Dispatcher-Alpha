@@ -207,8 +207,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v709';
-const TRACKER_VERSION_CODE = 709;
+const TRACKER_VERSION = 'v710';
+const TRACKER_VERSION_CODE = 710;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -6106,6 +6106,9 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
         missionSpeech: missionSpeechOptions
       });
       paxSpeechHandler = trackerCompanion.handle;
+      if (TRACKER_COMPANION_SUPPORTED && syncId && pin) {
+        require('./tracker-companion-cloud').start({pilotId:String(syncId),pin:String(pin),companion:trackerCompanion});
+      }
     } catch (error) {
       trackerCompanion = null;
       debugLog(`COMPANION_START_ERROR error=${String(error?.message || error).replace(/\s+/g, " ").slice(0, 120)}`);

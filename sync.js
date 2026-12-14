@@ -142,6 +142,7 @@ async function syncPendingUploadThenLoad(reason = 'sync-resume') {
         if (window.gaCloudOpeningPromise === operation) {
             window.gaCloudOpeningPromise = null;
             window.gaCloudOpeningPending = false;
+            window.dispatchEvent?.(new Event('gacompanionaccount'));
             // A completed run may have been cleaned up while this view was hidden.
             // Its explicit clear must be retried after the opening read, never
             // replaced by the older mission presentation in that read.
@@ -284,6 +285,7 @@ function saveSyncToggle() {
         if (label) label.style.color = t.checked ? '#4caf50' : '#888';
     }
     if (t && t.checked) syncPendingUploadThenLoad('sync-toggle-enabled');
+    else window.dispatchEvent?.(new Event('gacompanionaccount'));
 }
 
 function getSyncId() {
@@ -16299,6 +16301,7 @@ function setSyncLoginState(isLoggedIn) {
     const syncId = getSyncId();
     const loginBtn = document.getElementById('loginSyncBtn');
     void updatePilotWeightProfile(isLoggedIn);
+    window.dispatchEvent?.(new Event('gacompanionaccount'));
 
     if (isLoggedIn) {
         if (led) { led.style.background = "#00ff41"; led.style.boxShadow = "0 0 8px #00ff41"; }

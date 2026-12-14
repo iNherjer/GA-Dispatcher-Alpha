@@ -110,6 +110,11 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     return changedSelection ? persist() : !retryAt;
   }
 
+  function configureCloud(owner,command) {
+    // The relay supplies aircraft filters separately. Do not clear them on a cloud refresh.
+    return apply(owner,{...command,outing:savedCommand?.outing},null);
+  }
+
   function configure(owner,command) { return apply(owner,command,null); }
 
   function snapshot() {
@@ -203,7 +208,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
       return {ok:true,profileId,revision,stamp,...(stamp===command.stamp ? {} : {items})};
     } catch { return {ok:false}; }
   }
-  return {configure,handle,refresh,snapshot,publicStatus,control,activity,flightIdeas,
+  return {configure,configureCloud,handle,refresh,snapshot,publicStatus,control,activity,flightIdeas,
     observe(sample) {
       if (!expires && !retryAt) return;
       const active=refresh();
