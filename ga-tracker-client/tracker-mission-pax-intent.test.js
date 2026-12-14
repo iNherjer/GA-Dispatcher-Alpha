@@ -270,3 +270,13 @@ test('intercom nausea: feeling only on request, one nod after a stage change, sh
   assert.match(sick, /natuerlich und kurz \(ein kurzer Satz\)/);
   assert.doesNotMatch(sick, /Befinden fragt: zufrieden/);
 });
+
+test('intercom marks weather and cargo as background; the task planner gets no talk rows (13./14.12.2026)',()=>{
+ const facts={flightData:{tempC:6,windKts:8},now:1000000,conversation:[{t:999000,question:'Wie geht es dir?',answer:'Gut.'}]};
+ const ctx={cargoText:'Kamera, Tablet'};
+ assert.match(core.situation(ctx,facts,'enroute',{intercom:true}),/Ladung sind Hintergrund: sprich sie nur an, wenn seine Aeusserung darauf zielt/);
+ assert.doesNotMatch(core.situation(ctx,facts,'enroute'),/Hintergrund/);
+ assert.match(core.situation(ctx,facts,'enroute'),/Wie geht es dir/);
+ const planner=core.situation(ctx,{...facts,recentQuestions:['Wie geht es dir?']},'enroute',{withTalk:false});
+ assert.doesNotMatch(planner,/Wie geht es dir|Bisheriges Gespraech|Vorher hat der Pilot/);
+});

@@ -136,6 +136,45 @@ function commandTemplateFor(plan, effectType) {
   return clone(command);
 }
 
+// Start scene and manifest can disagree: the effect plan is built in the app from the cargo state at that
+// moment, the tracker resets the manifest for a new run (tracker-mission-reset.js plannedManifest). Feldtest
+// 13.12.2026: the cloud seed carried a plan from an earlier run with cargo already loaded, so the start scene
+// had no cargo while the papers showed it open. Open departure cargo missing from the plan is added here,
+// in the same shape the app uses (sync.js _missionSceneCargoItems). Loaded or target cargo stays untouched.
+function missingStartCargoItems(templateItems, manifest, plan = {}, missionId = '') {
+  manifest = safeObject(manifest);
+  const items = Array.isArray(manifest.items) ? manifest.items : [];
+  if (!items.length) return [];
+  const present = new Set((Array.isArray(templateItems) ? templateItems : [])
+    .map(item => cleanString(item?.cargoItemId || '', 120)).filter(Boolean));
+  const placement = safeObject(plan.cargoPlacement);
+  const manifestKey = normalizedKey(manifest.key || manifest.manifestKey || missionId, 'active-mission');
+  const added = [];
+  items.filter(item => item && cleanString(item.itemType, 40).toLowerCase() !== 'passenger'
+      && item.persistentEquipment !== true && item.pickupLocation !== 'target' && item.pickup !== 'target')
+    .forEach((item, index) => {
+      const id = cleanString(item.id, 120);
+      if (!id || present.has(id) || cleanString(item.status || 'pending', 30).toLowerCase() !== 'pending') return;
+      const kind = cleanString(item.sceneKind, 120) || (index === 0 ? 'cargo' : `cargo_extra_${index}`);
+      added.push(...cargoVisualCore.expandSceneItem({
+        kind,
+        label: cleanString(item.storyName || item.label || `Ladung ${index + 1}`, 180),
+        objectTitle: cleanString(item.objectTitle, 180) || 'Cardboard',
+        titleCandidates: Array.isArray(item.titleCandidates) ? item.titleCandidates.slice(0, 24)
+          : (plan.cargoItemAssets || []).find(entry => entry.itemId === id)?.titleCandidates || [],
+        forwardM: finite(placement.forwardM, 4) + finite(item.forwardOffsetM, 0),
+        rightM: finite(placement.rightM, 4) + finite(item.rightOffsetM, 0),
+        headingMode: 'with_aircraft',
+        altOffsetFt: finite(placement.altOffsetFt, 0),
+        cargoItemId: id,
+        cargoSceneKind: kind,
+        objectKey: `mission-cargo:${manifestKey}:${normalizedKey(id)}`,
+        objectRevision: 0
+      }, item));
+    });
+  return added;
+}
+
 function createTrackerMissionSimulatorEffects(options = {}) {
   const authorityManager = options.authorityManager;
   const getLivePosition = typeof options.getLivePosition === 'function' ? options.getLivePosition : () => null;
@@ -461,6 +500,14 @@ function createTrackerMissionSimulatorEffects(options = {}) {
     if (!template) return effectType === 'scene.compliance_visit'
       ? { ok: true, status: 'completed', sideEffect: false, commandId, logicalFallback: true }
       : errorResult('mission_apt_effect_command_invalid');
+    if (effectType === 'scene.prepare' && Array.isArray(template.items)) {
+      const added = missingStartCargoItems(template.items, authorityManager.getExecutionSnapshot?.()?.state?.manifest,
+        plan, run.missionId).slice(0, Math.max(0, 80 - template.items.length));
+      if (added.length) {
+        template.items = template.items.concat(added);
+        log(`MISSION_SCENE_START_CARGO_RESTORED run=${run.runId} items=${added.length}`);
+      }
+    }
     const usePlannedPosition = ['scene.arrival', 'scene.target'].includes(effectType);
     const position = effectType.startsWith('smoke.') || effectType === 'scene.bush_pickup_clear'
       ? null : (usePlannedPosition ? normalizeLivePosition(template) : normalizeLivePosition(getLivePosition()));
@@ -650,6 +697,7 @@ module.exports = {
   createTrackerMissionSimulatorEffects,
   effectPlanFromRun,
   commandTemplateFor,
+  missingStartCargoItems,
   smokeTemplateFor,
   normalizeLivePosition
 };

@@ -698,3 +698,37 @@ test('departure boarding skips animation only with authoritative cargo proving n
     assert.equal(conflict.ok, false);
   }
 });
+
+test('start scene adds open departure cargo that a stale plan left out (field test 13.12.2026)', async () => {
+  const activeRun = runWithPlan();
+  const manifest = { key: 'Mission APT 1', items: [
+    { id: 'kamera-koffer', itemType: 'cargo', status: 'pending', sceneKind: 'cargo', storyName: 'Kamera-Koffer', objectTitle: 'Case', forwardOffsetM: 1 },
+    { id: 'unterlagen', itemType: 'cargo', status: 'loaded', objectTitle: 'Box' },
+    { id: 'zielpaket', itemType: 'cargo', status: 'pending', pickupLocation: 'target' },
+    { id: 'headset', itemType: 'cargo', status: 'pending', persistentEquipment: true },
+    { id: 'gast', itemType: 'passenger', status: 'pending' }
+  ] };
+  const commands = [];
+  const logs = [];
+  const bridge = createTrackerMissionSimulatorEffects({
+    authorityManager: { getActiveRun: () => activeRun, getExecutionSnapshot: () => ({ state: { manifest } }) },
+    getLivePosition: () => ({ lat: 48.1, lon: 11.4, alt: 1730, hdg: 270 }),
+    dispatchCommand: command => { commands.push(command); return { ok: true, status: 'pending' }; },
+    acknowledgeEffect: () => ({ ok: true }),
+    log: line => logs.push(line)
+  });
+  await bridge.dispatch({ commandId: 'run-1:effect:prepare', missionId: activeRun.missionId, runId: activeRun.runId, effect: { type: 'scene.prepare' } });
+  const cargo = commands[0].items.filter(item => item.cargoItemId);
+  assert.deepEqual(cargo.map(item => item.cargoItemId), ['kamera-koffer']);
+  assert.equal(cargo[0].objectKey, 'mission-cargo:mission-apt-1:kamera-koffer');
+  assert.equal(cargo[0].forwardM, 5);
+  assert.equal(cargo[0].rightM, 5);
+  assert.equal(cargo[0].objectTitle, 'Case');
+  assert.match(logs.join('\n'), /MISSION_SCENE_START_CARGO_RESTORED run=run-1 items=1/);
+
+  // A plan that already shows the cargo stays as it is.
+  commands.length = 0;
+  activeRun.resumeBundle.executionEffectPlan.effects['scene.prepare'].command.items.push({ kind: 'cargo', cargoItemId: 'kamera-koffer', objectTitle: 'Case' });
+  await bridge.dispatch({ commandId: 'run-1:effect:prepare-2', missionId: activeRun.missionId, runId: activeRun.runId, effect: { type: 'scene.prepare' } });
+  assert.equal(commands[0].items.filter(item => item.cargoItemId).length, 1);
+});

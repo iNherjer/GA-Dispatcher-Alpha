@@ -144,3 +144,11 @@ test('undelivered cargo gets a complete failure sentence without malformed subje
   assert.match(recipe.text, /Die Uebergabe dieser Ladung ist noch offen: Versiegeltes Serum-/);
   assert.doesNotMatch(recipe.text, /war den Auftrag|weil Versiegeltes/);
 });
+
+test('failure fallback ends with a single period when a cargo name already has one (field test 13.12.2026)', () => {
+  const recipe = core.createRecipeFromContext(authorityContext(), {
+    cargoOutcome: { failed: true, notDeliveredRequired: ['Kiste Werkzeug inkl. Zubehör.'] }
+  });
+  assert.match(recipe.text, /Zubehör\.$/);
+  assert.doesNotMatch(recipe.text, /\.\.|\. \./);
+});

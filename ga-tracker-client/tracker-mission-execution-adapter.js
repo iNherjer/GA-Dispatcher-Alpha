@@ -1605,9 +1605,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     destination: () => observations.latestDestination || {},
     context: () => authorityManager.getExecutionPaxQueryContext?.() || {},
     flightState: snapshot => paxIntentCore.flightState(snapshot.state, observations.latestTelemetry || {}, observations.latestDestination || {}),
-    situation: (snapshot, flightState) => paxIntentCore.situation(authorityManager.getExecutionPaxQueryContext?.() || {}, { flightData: observations.latestTelemetry || {},
+    situation: (snapshot, flightState, options = {}) => paxIntentCore.situation(authorityManager.getExecutionPaxQueryContext?.() || {}, { flightData: observations.latestTelemetry || {},
       destination: observations.latestDestination || {}, route: paxRouteFacts(), comfortSummary: observations.comfort?.summary || null, ...nauseaFacts(false), now: now(),
-      conversation: snapshot.state?.voice?.paxConversation || [] }, flightState, { withRoute: true }),
+      conversation: snapshot.state?.voice?.paxConversation || [] }, flightState, { withRoute: true, withTalk: options.withTalk !== false }),
     lookupData: (id, snapshot) => paxLookupData(id, snapshot) || '',
     radioList: () => (paxLookups.radioListUsable(observations.paxRadioList, now()) ? observations.paxRadioList : null),
     pickFrequency: (list, station) => {

@@ -260,7 +260,8 @@
                 : (dropped.length
                     ? 'Leider ist unterwegs etwas verloren gegangen: ' + dropped.slice(0, 2).join(', ')
                     : (notDelivered.length ? 'Die Uebergabe dieser Ladung ist noch offen: ' + notDelivered.slice(0, 2).join(', ') : 'Leider konnten wir den Auftrag am Ziel noch nicht abschliessen')));
-        return 'Danke fuers Mitnehmen. ' + reason + '.';
+        // Ladungsnamen koennen selbst mit Punkt enden (Feldtest 13.12.2026: „..“ im Rueckfalltext).
+        return 'Danke fuers Mitnehmen. ' + String(reason).replace(/[\s.!?]+$/, '') + '.';
     }
 
     function passengerPreparedContext(context, dynamic) {

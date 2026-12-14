@@ -413,3 +413,11 @@ Die spätere Freigabe für den regulären Desktop-Rollout ersetzt die zunächst 
 ### 14.12.2026 – Manueller Desktop-Download auf Origin
 
 Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen und die Desktop-Alpha-Metadaten noch auf 1.7.17 standen. Linkziel und Beschriftung sind direkt in index.html hinterlegt. Mit dem geprüften Installer abgeglichen, Web-Cache auf v2685 erhöht und die manuelle Linkprüfung im Release-Ablauf ergänzt.
+
+### 14.12.2026 – Korrekturen aus dem Feldtest v708 (Intercom)
+
+- Kamera/Tablet und Temperatur: Ladung und Wetter stehen als Fakten in der Intercom-Lage. Neu folgt dort eine Zeile, dass beide Hintergrund sind und nur auf passende Äußerung angesprochen werden. Spontane Ansagen und Planer sind nicht betroffen. Gegenprobe: nächster Intercom-Flug.
+- Aufgabenplaner: Die Lage enthielt bis zu 12 Gesprächszeilen (4 h), zusätzlich lieferte `talkText` die letzten 3. Der Planer bekommt die Lage jetzt ohne Gespräch (`withTalk: false`), die Fälligkeitsansage behält sie.
+- Antworttabelle: 3× `status=failed` mit Flash-Lite nach ~1,3 s, also Antwort erhalten, aber verworfen. Probe mit erfundener Rolle 4/4 gültig; der Grund liegt im echten Rollentext. Das Log nennt jetzt `reason` (empty, no_json, unclosed, json_error, not_object, unknown_keys, filtered), `chars` und `keys`.
+- Abschied-Rückfalltext: Ladungsnamen mit eigenem Schlusspunkt ergaben „..“. Satzende wird jetzt bereinigt.
+- Startszene ohne Ladung (Feldtest 13.12.2026): Ladung war auf einem anderen PC schon eingeladen. Der zweite PC startete den Lauf aus der Cloud neu, setzte das Manifest auf offen, nahm aber den alten Szenenplan ohne Ladung. Beim `scene.prepare` ergänzt der Tracker jetzt offene Abflug-Ladung aus dem Manifest, die im Plan fehlt (Log `MISSION_SCENE_START_CARGO_RESTORED`). Geladene Ladung, Ziel-Ladung, Bordausrüstung und Passagiere bleiben unberührt. Offen: Plan ganz ohne Startszene (`scene.prepare` leer) deckt das nicht ab. Gegenprobe: Mission auf PC A laden und einladen, auf PC B neu starten.

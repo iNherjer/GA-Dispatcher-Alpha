@@ -47,14 +47,17 @@ function normalizeAnswer(text) {
   return cleanString(text, 600).replace(/^["'„“]+|["'“”]+$/g, '').replace(/\s+/g, ' ').trim();
 }
 
-function parse(raw, intents) {
+// diag (optional): Grund fuer ein verworfenes Ergebnis fuers Log (Feldtest 13.12.2026: 3x failed ohne Grund).
+function parse(raw, intents, diag = {}) {
   const text = cleanString(raw, 20000).replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
+  diag.chars = text.length;
+  if (start < 0 || end <= start) { diag.reason = !text ? 'empty' : start >= 0 ? 'unclosed' : 'no_json'; return null; }
   let data;
-  try { data = JSON.parse(text.slice(start, end + 1)); } catch (_) { return null; }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  try { data = JSON.parse(text.slice(start, end + 1)); } catch (_) { diag.reason = 'json_error'; return null; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) { diag.reason = 'not_object'; return null; }
+  diag.keys = Object.keys(data).length;
   const answers = {};
   for (const id of intents) {
     const list = (Array.isArray(data[id]) ? data[id] : [data[id]])
@@ -64,6 +67,7 @@ function parse(raw, intents) {
       .slice(0, MAX_VARIANTS);
     if (list.length) answers[id] = list;
   }
+  if (!Object.keys(answers).length) diag.reason = intents.some(id => id in data) ? 'filtered' : 'unknown_keys';
   return Object.keys(answers).length ? answers : null;
 }
 
@@ -92,12 +96,13 @@ function createPaxAnswerTable(options = {}) {
     current.promise = Promise.resolve()
       .then(() => voiceService.generateText({ prompt }))
       .then(result => {
-        const answers = parse(result?.text, intents);
+        const diag = {};
+        const answers = parse(result?.text, intents, diag);
         if (entry !== current) return null;
         current.status = answers ? 'ready' : 'failed';
         current.answers = answers;
         if (!answers) current.failedAt = now();
-        log(`PAX_ANSWER_TABLE run=${runId} status=${current.status} intents=${answers ? Object.keys(answers).join(',') : '-'} model=${result?.textModel || '-'} ms=${now() - startedAt}`);
+        log(`PAX_ANSWER_TABLE run=${runId} status=${current.status} intents=${answers ? Object.keys(answers).join(',') : '-'} model=${result?.textModel || '-'} ms=${now() - startedAt}${answers ? '' : ` reason=${diag.reason || '-'} chars=${diag.chars || 0} keys=${diag.keys ?? '-'}`}`);
         return answers;
       })
       .catch(error => {

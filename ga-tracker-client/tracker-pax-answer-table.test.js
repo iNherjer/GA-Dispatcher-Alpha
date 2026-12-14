@@ -55,3 +55,9 @@ test('conversation cue carries answer key and slots for the tracker',()=>{
  assert.equal(cue.answerKey,'pax_eta');
  assert.deepEqual(cue.slots,{eta:'etwa 15 Minuten',ziel:'EDTQ'});
 });
+
+test('a rejected table result names its reason for the log (field test 13.12.2026)',()=>{
+ const ids=['pax_eta','pax_flight_mood'];
+ const reasons=['Gerne!','{"pax_eta": ["kaputt"','{"pax_eta": [kaputt]}','{"anderes":["x"]}','{"pax_eta":["ohne Platzhalter"]}',''].map(raw=>{const d={};table.parse(raw,ids,d);return d.reason;});
+ assert.deepEqual(reasons,['no_json','unclosed','json_error','unknown_keys','filtered','empty']);
+});

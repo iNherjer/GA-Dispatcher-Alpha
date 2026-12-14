@@ -128,7 +128,7 @@ function createPaxTasksRuntime(deps = {}) {
     const caps = capabilities(snapshot);
     const context = deps.context() || {};
     const flightState = deps.flightState(snapshot);
-    const prompt = prompts.plannerPrompt({ base: context.baseContext || '', situationText: deps.situation(snapshot, flightState), routeText: routeText(s),
+    const prompt = prompts.plannerPrompt({ base: context.baseContext || '', situationText: deps.situation(snapshot, flightState, { withTalk: false }), routeText: routeText(s),
       listText: entry.engine.numbered(s), question, spoken: input.spoken === true, capabilities: caps,
       talkText: prompts.talkText(snapshot.state?.voice?.paxConversation, now()) });
     const startedAt = now();

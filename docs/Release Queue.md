@@ -27,6 +27,8 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+- **14.12.2026 – Intercom-Feldtest v708 (Claude)**: Ladung, Wetter und Temperatur gelten im Intercom als Hintergrund und kommen nur auf passende Frage (`mission-pax-intent-core.js`). Der Aufgabenplaner sieht das Gespräch nur noch einmal über `talkText`, nicht zusätzlich in der Lage (`tracker-pax-tasks-runtime.js`, `tracker-mission-execution-adapter.js`). Abschied-Rückfalltext ohne doppelten Punkt (`mission-farewell-voice-core.js`, Web v2689). `PAX_ANSWER_TABLE … status=failed` nennt jetzt `reason/chars/keys`. Feldtest: Pax erwähnt Kamera/Temperatur nur noch auf Nachfrage; nach dem nächsten Flug den Grund der Antworttabelle im Log nachsehen. Startszene ergänzt offene Abflug-Ladung, die ein alter Szenenplan nicht enthält (`tracker-mission-simulator-effects.js`, Log `MISSION_SCENE_START_CARGO_RESTORED`); Feldtest: Mission auf einem PC einladen, auf einem anderen neu starten. Doku beim Release: Tracker-Release-Notiz.
+
 ## Ausgeliefert
 
 - Ausgeliefert: Desktop 1.7.19 (14.12.2026) – PTT-Loslassen schließt das Mikro wieder und Mikrofon-Test startet wieder (Regression aus 1.7.18: lokale Variable verdeckte den Aufnahme-Schalter). Nur Desktop, Tracker unverändert.
