@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- Ausgeliefert: Desktop 1.7.19 (14.12.2026) – PTT-Loslassen schließt das Mikro wieder und Mikrofon-Test startet wieder (Regression aus 1.7.18: lokale Variable verdeckte den Aufnahme-Schalter). Nur Desktop, Tracker unverändert.
 - Ausgeliefert am 14.12.2026 auf origin – [Tracker v709 Alpha und Desktop 1.7.18](Tracker-v709-Release.md), Web v2684, EFB-Assets 70901. Reguläres Desktop-Update, Tracker nur im Alpha-Kanal. Stable-Runtime unverändert.
 
 - Ausgeliefert: Tracker v708 Alpha (11.12.2026), Web v2682 – Intercom-Dialoge für Aufgaben, Frequenz immer auf Standby, Say-again während laufender Antwort, siehe `docs/Tracker-v708-Release.md` (direkt).
