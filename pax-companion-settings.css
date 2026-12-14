@@ -163,7 +163,19 @@ body:not(.theme-win95) #companionSettingsEntry input:checked {background:#32674e
 body:not(.theme-win95) #companionSettingsEntry input:checked:before {transform:translateX(23px)}
 #companionConflict[hidden]{display:none!important}
 
-body:has(#companionDialog[open]){overflow:hidden}
+/* The app scrolls the document root. Win95 also has separate window panes.
+   Keep the page in place even when a swipe starts on the fixed dialog header. */
+html:has(#companionDialog[open]),
+body:has(#companionDialog[open]),
+body.theme-win95:has(#companionDialog[open]) :is(.settings-panel,.win95-main-window-body) {
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+#companionDialog[open] { overscroll-behavior: none; }
+#companionDialog .fc-scroll { min-height: 0; overflow-x: hidden; }
+@media (max-width:767px) {
+    #companionDialog .fc-scroll { overflow-y: auto; touch-action: pan-y pinch-zoom; }
+}
 #companionDialog{width:min(920px,96vw);height:min(830px,92dvh)}
 #companionDialog textarea{min-height:88px}
 #companionDialog small{font-size:12px}

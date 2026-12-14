@@ -11,6 +11,7 @@ const start = html.indexOf('<div class="api-settings settings-section" id="compa
 assert.ok(start>0);
 const section = html.slice(start,html.indexOf('<div class="api-settings settings-section"',start+1));
 const styles = html.match(/<link rel="stylesheet" href="[^":]+">/g);
+styles.unshift('<link rel="stylesheet" href="styles.css">');
 const scripts = html.match(/<script defer src="pax-companion[^"]+"><\/script>/g);
 const fixture = '<!doctype html><html><head><meta charset="UTF-8">'+
     html.match(/<meta name="viewport"[^>]+>/)[0]+styles.join('')+
@@ -40,6 +41,7 @@ async function test(browser, mobile=false) {
     const status=()=>control('[role=status]').innerText();
     await page.goto('http://localhost:8662/');
     if (mobile) {
+        await scrollChecks(page);
         await mobileChecks(page);
         assert.deepEqual(errors,[]);
         return;
@@ -179,6 +181,87 @@ async function test(browser, mobile=false) {
     assert.match(await status(),/changed/);
     assert.deepEqual(errors,[]);
     console.log('Companion settings browser checks passed');
+}
+
+async function scrollChecks(page) {
+    const dialog=page.locator('#companionDialog');
+    const scroll=dialog.locator('.fc-scroll');
+    const chrome=page.context().browser().browserType().name()==='chromium';
+    const cdp=chrome && await page.context().newCDPSession(page);
+    async function swipe(y,dy) {
+        if (cdp) {
+            const touch=(type,y)=>cdp.send('Input.dispatchTouchEvent',{type,
+                touchPoints:type==='touchEnd'?[]:[{x:170,y}]});
+            await touch('touchStart',y);
+            for(let i=1;i<=10;i++) {
+                await touch('touchMove',y+dy*i/10);
+                await page.waitForTimeout(20);
+            }
+            await touch('touchEnd',0);
+        } else {
+            // Playwright mobile WebKit has no swipe or wheel API. Verify hit
+            // testing and scroll range here; Chromium exercises native panning.
+            await page.evaluate(({y,dy})=>{
+                const target=document.elementFromPoint(170,y);
+                const dialog=document.querySelector('#companionDialog[open]');
+                if (dialog && !dialog.contains(target)) throw Error('profile covered');
+                const pane=dialog ? target.closest('.fc-scroll') : document.scrollingElement;
+                if (pane && ['scroll','auto'].includes(getComputedStyle(pane).overflowY)) pane.scrollBy(0,-dy);
+            },{y,dy});
+        }
+        await page.waitForTimeout(350);
+    }
+    await page.setViewportSize({width:375,height:720});
+    await page.evaluate(()=>{
+        document.body.insertAdjacentHTML('afterbegin','<div style="height:1450px;flex:none"></div>');
+        document.body.insertAdjacentHTML('beforeend','<div style="height:1450px;flex:none"></div>');
+        document.getElementById('openCompanions').scrollIntoView({block:'center'});
+    });
+    const top=()=>page.evaluate(()=>scrollY);
+    const before=await top();
+    assert.ok(before>500);
+    await page.tap('#openCompanions');
+    await swipe(515,-255);
+    assert.ok(await scroll.evaluate(el=>el.scrollTop)>50,'profile must scroll');
+    assert.equal(await top(),before,'page moved behind profile');
+    await scroll.evaluate(el=>el.scrollTop=el.scrollHeight);
+    await swipe(480,-210);
+    assert.equal(await top(),before,'bottom edge');
+    await swipe(45,-38);
+    assert.equal(await top(),before,'header');
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.scrollingElement).overflowY),'hidden');
+    await dialog.locator('header button').tap();
+    assert.equal(await top(),before,'restore menu position');
+    await swipe(510,-210);
+    assert.ok(await top()>before,'menu unlock');
+    await page.reload();
+    await page.evaluate(()=>{
+        document.documentElement.classList.add('theme-win95-root');
+        document.body.className='theme-win95 win95-settings-window-open';
+        const shell=document.querySelector('.settings-shell');
+        shell.classList.remove('settings-toolroll');
+        const panel=document.createElement('div');
+        panel.className='settings-panel';
+        panel.style.cssText='display:block;height:450px;width:340px';
+        panel.innerHTML='<div style="height:940px"></div>';
+        panel.append(document.querySelector('#companionSettingsEntry'));
+        panel.insertAdjacentHTML('beforeend','<div style="height:940px"></div>');
+        shell.append(panel);
+        document.getElementById('openCompanions').scrollIntoView({block:'center'});
+    });
+    const panel=page.locator('.settings-panel');
+    const panelTop=await panel.evaluate(el=>el.scrollTop);
+    assert.ok(panelTop>100);
+    await page.tap('#openCompanions');
+    assert.equal(await panel.evaluate(el=>getComputedStyle(el).overflowY),'hidden');
+    await swipe(515,-255);
+    assert.ok(await scroll.evaluate(el=>el.scrollTop)>50,'Win95 profile must scroll');
+    await swipe(45,-38);
+    assert.equal(await panel.evaluate(el=>el.scrollTop),panelTop);
+    await dialog.locator('header button').tap();
+    assert.equal(await panel.evaluate(el=>getComputedStyle(el).overflowY),'auto');
+    assert.equal(await panel.evaluate(el=>el.scrollTop),panelTop);
+    await page.reload();
 }
 
 async function mobileChecks(page) {
