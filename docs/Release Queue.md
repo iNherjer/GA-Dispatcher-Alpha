@@ -29,6 +29,8 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- Ausgeliefert am 14.12.2026 auf origin – [Tracker v709 Alpha und Desktop 1.7.18](Tracker-v709-Release.md), Web v2684, EFB-Assets 70901. Reguläres Desktop-Update, Tracker nur im Alpha-Kanal. Stable-Runtime unverändert.
+
 - Ausgeliefert: Tracker v708 Alpha (11.12.2026), Web v2682 – Intercom-Dialoge für Aufgaben, Frequenz immer auf Standby, Say-again während laufender Antwort, siehe `docs/Tracker-v708-Release.md` (direkt).
 - Ausgeliefert: Tracker v707 Alpha (11.12.2026), Web v2680 – Intercom-TTS-Neuversuch, Frequenz-Bitten als neue Aufgabe, Tank-Ungleichgewicht, siehe `docs/Tracker-v707-Release.md` (direkt, ohne Warteschlangen-Eintrag).
 - Ausgeliefert: Tracker v706 Alpha (11.12.2026), Web v2678 – Feldtest-Nachzug Pax-Aufgaben, Tanks, „nicht verstanden“, Boden-Timer, Wetter-Ansage begrenzt, A2A-Tank-Diagnose, siehe `docs/Tracker-v706-Release.md` (direkt, ohne Warteschlangen-Eintrag).

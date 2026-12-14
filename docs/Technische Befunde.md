@@ -405,3 +405,7 @@ Freiflug-Intercom-Arbeit im selben Ordner.
 ### 14.12.2026 – Alpha-Vorbereitung v709
 
 Die Desktop-Auswahl Alpha steuert den Runtime-Download. Der Selbst-Updater hat einen separaten Feed. Das Skript desktop/scripts/prepare-channel.js schreibt in latest.yml. Deshalb für den isolierten Test den späteren Desktop-Installer direkt bereitstellen und alle Stable-Zeiger unverändert lassen. Siehe [Release-Übergabe](Flight%20Companions%20Uebergabe%20Release.md).
+
+### 14.12.2026 – Reguläres Desktop-Update nach Windows-Gegenprobe
+
+Die spätere Freigabe für den regulären Desktop-Rollout ersetzt die zunächst vorgesehene manuelle Verteilung. Ein isolierter Windows-Runner prüfte die veröffentlichten Dateien, den Download durch 1.7.17, das Upgrade, die erhaltene Kanalauswahl sowie den gepackten Planer. Allgemeiner Desktop-Feed auf origin, Tracker nur auf Alpha. Stable-Repository und Stable-Runtime unverändert. [Prüfprotokoll](Tracker-v709-Release.md)

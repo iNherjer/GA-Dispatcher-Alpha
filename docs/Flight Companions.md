@@ -1,6 +1,6 @@
 # Meine Flugbegleiter – Flight Companions
 
-Stand 14.12.2026. C1 bis C16 liegen lokal zur Alpha-Vorbereitung vor. Der Simulatorlauf steht aus. Für den Einstieg siehe [Installation und Feldtest](Tracker-v709-Release.md), [Prüfprotokoll](Flight%20Companions%20Pruefung.md) und [Release-Übergabe](Flight%20Companions%20Uebergabe%20Release.md). Die folgenden datierten Abschnitte halten auch frühere Entwicklungsstände fest.
+Stand 14.12.2026. C1 bis C16 sind mit Tracker v709 Alpha, Desktop 1.7.18 und Web v2684 auf origin veröffentlicht. Der Simulatorlauf steht aus. Für den Einstieg siehe [Installation und Feldtest](Tracker-v709-Release.md), [Prüfprotokoll](Flight%20Companions%20Pruefung.md) und [Release-Übergabe](Flight%20Companions%20Uebergabe%20Release.md). Die folgenden datierten Abschnitte halten auch frühere Entwicklungsstände fest.
 
 ## Ausgangspunkt und Rückweg
 
