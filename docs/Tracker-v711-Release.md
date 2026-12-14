@@ -19,3 +19,9 @@
 ## Technik und Prüfung
 
 Tracker-Suite 2120 bestanden, 2 übersprungen.
+
+## Verifizierter Download
+
+[Tracker v711 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/v711/VFR-Multitool-Tracker.exe) · Windows x64 · 200.771.251 Bytes · Build 385d28435
+
+SHA-256 `c05808f828f857294853e5c2758fcc907d49aa51c878b5d35cc11a151442aa92`
