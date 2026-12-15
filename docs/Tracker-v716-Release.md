@@ -19,3 +19,6 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 ## Verifikation
 
 - Tracker-Lauf: 2.247 bestanden, 2 übersprungen, 0 Fehler. Live-Probe ohne Route mit echtem Gemini (12 Abrufe): Langen, Winzeln und Freiburg Turm samt Korrektur jeweils genau einmal gedreht, unbekannter Sender ehrlich beantwortet.
+- Quellstand `06b524f8f` · [Release v716](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v716)
+- Windows x64 · 200.903.021 Bytes · öffentlicher Download bytegleich mit dem Build
+- SHA-256 `990cedbcb11cd2a91cabd080a88c0d73620700485c471c3c0ccfb02beefa3b24`
