@@ -16,3 +16,10 @@ Mit PC-Audio und passenden Erinnerungen im freien Flug eine Stimmung beschreiben
 Nach einem gemeinsamen Ausflug mit aktiviertem Dateispeicher und Ortsgedächtnis direkt nach bestätigter Landung ins Menü wechseln. Beim nächsten Start prüfen, ob der geplante Anlass erhalten ist. Eine fiktive Anekdote ist optional.
 
 Desktop, Stable und die Mindestversion bleiben unverändert. Die Prüfung unter Windows und im MSFS-EFB steht aus.
+
+## Verifikation
+
+- Quellstand `ecc5ad697` · [Release v713](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v713)
+- 2.290 Tests bestanden, zwei ohne externe Missionsdatei übersprungen.
+- Windows x64 · 200.820.333 Bytes · öffentlicher Download bytegleich mit dem Build
+- SHA-256 `833d733a70da81e0f40659dc5ce7fc836cd09b6ed413a849b89f45333a7b70a9`
