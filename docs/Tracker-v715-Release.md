@@ -22,3 +22,6 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 ## Verifikation
 
 - Tracker-Lauf vor dem Release-Commit: 2.245 bestanden, 2 übersprungen, 0 Fehler. Live-Probe mit echtem Gemini und Werkzeugkasten auf Testdaten (18 Bodensätze plus Nachprobe): Auskünfte richtig, jede Frequenz genau einmal gedreht.
+- Quellstand `fedd82b6d` · [Release v715](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v715)
+- Windows x64 · 200.896.460 Bytes · öffentlicher Download bytegleich mit dem Build
+- SHA-256 `5ba97b153fe51aee5e6b61d44f39b2b8459502a1f0f23c3f37d0e14737dde405`
