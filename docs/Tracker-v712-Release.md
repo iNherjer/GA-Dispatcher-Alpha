@@ -28,3 +28,11 @@ Unter Dokumente/VFR Multitool/Tracker/companion-memory liegen die optionalen Kla
 ## Automatische Prüfung
 
 2.275 Tests bestanden, keine Fehler. Zwei Prüfungen mit externer Missionsdatei wurden mangels Testdatei übersprungen. Die Tests umfassen Tracker, Companion-Profile und lokale Gesprächsprüfstände.
+
+## Verifizierter Download
+
+[Tracker v712 Alpha](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/v712/VFR-Multitool-Tracker.exe) · Windows x64 · 200.816.652 Bytes · Build b8593922c
+
+SHA-256 `6bab4d645a626075e19c6186ef1f8a3a00da5ed072873c427891fa0da023c3cb`
+
+Der öffentliche Download stimmt mit dem Build überein. Fluggedächtnis, Hintergrundplaner, persönliche Rückblicke und EFB-Revision 71201 sind im Paket enthalten. Die Prüfung des Paketinhalts ersetzt den Test unter Windows und im MSFS-EFB nicht.
