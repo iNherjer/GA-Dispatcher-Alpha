@@ -505,7 +505,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
             const context=localAudio && trip && !past && !decision?.reply ? await untilStopped(flightContext(question)) : null;
             if (!current()) return fail('stale_turn');
             const persona=conversation.allowAddress() && !flightMemory.greeted()?profile:{...profile,address:''};
-            const ctx = profiles.intercom(persona,{personalQuestion:question});
+            const ctx = profiles.intercom(persona,{personalQuestion:question,companionChat:true});
             const consider=aside?.consider || (!decision?.reply && !decision?.hint && !past && candidate?.consider);
             const topic=!decision && !context && !history ? linked : null;
             const alternative=consider && candidate?.replaceActivity;
@@ -521,17 +521,23 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 voice.provider==='gemini' && question.length<=240 ? flightMemory.begin(question,true) : null;
             const pairs=ordinary ? conversation.recent(capturedAt) : [];
             const pause=followup.pauseQuestions(sessionId);
+            const chat=!!flightTurn || !!candidateTurn || (!decision && !past && !trip && !extra && !match &&
+                !history && !recalled && !alternative);
             const promptFor = (plain=false)=>[
                 ctx.baseContext,
-                sample.onGround ? 'Jetzt: Ihr seid am Boden im Flugzeug.' : 'Jetzt: Ihr seid in der Luft.',
-                (trip || past || pairs.length || flightTurn || candidateTurn?'Freiflug.':'Freiflug. Ein Ziel ist nicht bekannt.')+' Du führst keine Aktionen aus. Gib keine Fluganweisungen.',
+                ...(chat && sample.onGround ? [] : [sample.onGround ? 'Jetzt: Ihr seid am Boden im Flugzeug.' : 'Jetzt: Ihr seid in der Luft.']),
+                (trip || past || pairs.length || flightTurn || candidateTurn?'Freiflug.':'Freiflug. Ein Ziel ist nicht bekannt.')+
+                    (chat?' Deine persönlichen Ideen sind unverbindlich. Flugführung und Bedienung liegen allein beim Piloten.':
+                        ' Du führst keine Aktionen aus. Gib keine Fluganweisungen.'),
                 ...(planReview?[planReview.hint,'Antworte als aufmerksamer Gast mit der vereinbarten Absicht. Behandle die Frage als selbstverständlich und bleibe bei den erfragten Angaben.']:[]),
                 ...(recalled?['Abgeschlossener gemeinsamer Ausflug als Rückblick, Start und Landung bestätigt: '+recalled.hint]:[]),
                 ...(context?['Gemeinsam geplanter Ausflug als Hintergrunddaten: '+context]:[]),
+                chat ? 'Antworte auf Deutsch, persönlich und kurz. Nimm Fragen und Korrekturen freundlich auf. Wünsche sind etwas anderes als Tatsachen.' :
                 'Antworte kurz und natürlich auf Deutsch. Bleib bei belegten Fakten und sag offen, wenn dir etwas fehlt.',
                 'Gemeinsame Erlebnisse sind nur mit konkretem Beleg bekannt. Fehlende Erinnerung lässt offen, ob etwas passiert ist.',
                 ...(recalled?.episode ? [require('./tracker-companion-experiences').context(recalled.episode)] : []),
                 ctx.toneHint,
+                ...(!flightTurn && chat ? [flightMemory.chatTone] : []),
                 ...(plain ? flightTurn.readOnly : flightTurn?.rules || []),
                 ...(placeLabel ? ['Möglicher Bezug der Äußerung laut Umgebungskarte: '+placeLabel+'. Sichtkontakt und Name sind offen.'] : []),
                 ...(history && !recalled ? [require('./tracker-companion-places').hint(history)] : []),
@@ -548,10 +554,11 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                     'Sonst bleibt aktivitaet leer. bezug ist nachfrage bei einer Rückfrage zum Vorschlag, sonst gespräch.']
                   : alternative ? ['Die soeben gehörte Planungsfrage als Gesprächsdaten: '+JSON.stringify(alternative),
                     'Antworte als JSON mit text (Gesprächsbeitrag) und aktivitaet. Nur bei einem konkreten neuen Vorschlag des Piloten für die gemeinsame Zeit am Boden ist aktivitaet ein wörtlicher zusammenhängender Ausschnitt seiner aktuellen Worte auch in Verbform. Bei anderem Ziel oder unklarem Bezug bleibt das Feld leer.']
-                  : consider ? ['Antworte als JSON mit text (dein Gesprächsbeitrag) und ausflugswunsch (Boolean). Entscheide anhand der Bedeutung der aktuellen Äußerung. Nur der eigene konkrete Wunsch des Piloten nach einem weiteren gemeinsamen Flug zu einem Ziel zählt. Bei Unklarheit false.',
+                  : consider ? ['Antworte als JSON mit text (dein Gesprächsbeitrag) und ausflugswunsch (Boolean). Entscheide anhand der Bedeutung der aktuellen Äußerung. Nur der eigene konkrete Wunsch des Piloten nach einem späteren gemeinsamen Ausflug mit selbst genanntem Ziel zählt. Dann enthält zielwortlaut den Ortsnamen wörtlich aus der aktuellen Aussage. Bei einer Frage nach deiner Meinung, dem heutigen Flug oder Unklarheit gilt false.',
                     'Bei einem Wunsch enthält aktivitaet den genannten Anlass oder eine einfache gemeinsame Beschäftigung am Boden als Idee. Kurze Präpositionalgruppe passend hinter Ausflug, ohne Eigennamen, persönliche Daten oder Behauptungen über den Ort. Sonst leer.'] : []),
                 ...(candidateTurn?[candidateTurn.conversationRule]:[]),
                 ...(!plain && flightTurn?.choiceHint?[flightTurn.choiceHint]:[]),
+                ...(chat && sample.onGround ? ['Aktuelle Szene für deine Antwort: Ihr sitzt zusammen im Flugzeug am Boden.'] : []),
                 'Aktuelle Äußerung des Piloten als Gesprächsdaten: '+JSON.stringify(question)
             ].join('\n');
             const prompt=promptFor();
@@ -563,14 +570,14 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
             let prepared,answer;
             if (flightTurn) {
                 const valid=()=>current() && pcAudio() && flightTurn.current();
-                const result=await untilStopped(service.companionAnswer({prompt,schema:flightTurn.schema,plainPrompt:promptFor(true),valid}));
+                const result=await untilStopped(service.companionAnswer({prompt,schema:flightTurn.schema,plainPrompt:promptFor(true),awaitingChoice:!!flightTurn.choiceHint,valid}));
                 if (!valid()) return fail('stale_turn');
                 if (!result) return fail('companion_unavailable');
                 prepared=result.plan && flightTurn.prepare(result.plan);
                 if (!prepared) {
-                    prepared=flightTurn.speechOnly(result.plain ?? result.plan?.text,result.plan?.conversation?.source);
+                    prepared=flightTurn.rejectedReply(result);
                     if (!prepared) return fail('invalid_reply');
-                    trace('speech_only',result.plain?' reason=text_fallback':' reason=discarded_update');
+                    trace('speech_only',prepared.clarify?' reason=unconfirmed_decision':result.plain?' reason=text_fallback':' reason=discarded_update');
                 }
                 answer={text:prepared.text};
             } else answer=decision?.reply ? {text:decision.reply} : await untilStopped(service.generateText({prompt,memoryDraft:!!consider}));
@@ -581,7 +588,10 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 if (typeof result?.text!=='string' || !result.text.trim()) return fail('invalid_reply');
                 if (candidateTurn && result.ausflugswunsch===false && result.conversation!=null) {
                     prepared=(candidateTurn.prepareConversation || candidateTurn.prepare)({text:result.text,changes:[],conversation:result.conversation});
-                    if (!prepared) return fail('invalid_reply');
+                    if (!prepared) {
+                        prepared=candidateTurn.speechOnly(result.text,result.conversation.source,true);
+                        if (!prepared) return fail('invalid_reply');
+                    }
                 }
                 if (!prepared && result.ausflugswunsch===false && candidateTurn?.offerVia && result.viaAlternative){
                     prepared=candidateTurn.offerVia(result.text,result.viaAlternative);
@@ -590,6 +600,19 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                     !result.viaAlternative && !result.lesen?.length && pcAudio()){
                     prepared=candidateTurn.groundChoice(result.text,result.boden);
                 }
+                if (!prepared && candidateTurn && result.ausflugswunsch===false && (result.viaAlternative || result.boden)) {
+                    prepared=candidateTurn.speechOnly(result.text,result.boden?.source,true);
+                    if (!prepared) return fail('invalid_reply');
+                }
+                // A declined outing check can be an ordinary conversation. Only a
+                // simple spoken pair may enter short history, never a tool payload.
+                if (!prepared && candidateTurn && result.ausflugswunsch===false && !result.lesen &&
+                    !result.viaAlternative && !result.boden && !result.aktivitaet && !result.zielwortlaut &&
+                    !result.conversation && !decision && !past && !history && !recalled && !help && !aside) {
+                    prepared=candidateTurn.chatReply(result.text);
+                    if (!prepared) return fail('invalid_reply');
+                }
+                if (prepared?.clarify) trace('speech_only',' reason=unconfirmed_decision');
                 const read=!prepared && !result.viaAlternative && result.ausflugswunsch===false && pcAudio()
                     ? candidateTurn?.read?.(result.lesen) : null;
                 if (read) {
@@ -649,7 +672,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 decision?.played?.();
                 if (recalled && stillAvailable()) ideaDialog?.recalled(recalled);
                 if (!decision?.reply && !decision?.privateAudio) playedPlace(sessionId,match);
-                if (ordinary && (!prepared || committed.remember)) {
+                if ((ordinary || prepared?.chatOnly) && (!prepared || committed.remember)) {
                     conversation.remember(question,prepared?maskName(reply,profile.address):reply,profile.address);
                     trace('remembered');
                 }

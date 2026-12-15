@@ -47,9 +47,10 @@ test('persona and verified time only, no biography, product, transcript or inven
     assert.equal(await f.engine.run(f.next()),'played');
     const [prompt]=f.prompts;
     assert.ok(prompt.includes(f.opts.profile.name));
+    assert.doesNotMatch(prompt,/Schlagfertig/);
     assert.match(prompt,/morgens/);
     assert.doesNotMatch(prompt,/Multitool|Entwicklung|private|Tee|Kaffee|Berge|Koordinaten|EDDM/);
-    assert.equal(prompt.includes('Schlagfertig'),name==='maren');
+    assert.equal(prompt.includes('Warmherziger Humor'),name==='maren');
     assert.equal(f.spoken.length,1);
   }
 });

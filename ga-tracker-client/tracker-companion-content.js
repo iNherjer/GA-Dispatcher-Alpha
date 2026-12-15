@@ -58,7 +58,7 @@ function parse(raw,allowQuestion) {
 function createInitiativeContent({profile,sessionId,policy,dialog,generate,playback,random=Math.random}) {
   const p=profiles.restore(profile);
   if (!sessionId || typeof sessionId!=='string') throw TypeError('missing_session');
-  const persona=profiles.intercom({...p,address:''});
+  const persona=profiles.intercom({...p,address:''},{companionChat:true});
   const recent=[];
   let asked=false,recalled=false;
   async function run(token,poi) {

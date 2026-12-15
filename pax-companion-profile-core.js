@@ -162,7 +162,7 @@
     }
 
     // Only the persona portion of intercom. No mission, destination or fabricated flight phase.
-    function intercom(profile, {includeBackground = false, personalQuestion = ''} = {}) {
+    function intercom(profile, {includeBackground = false, personalQuestion = '', companionChat = false} = {}) {
         const p = restore(profile);
         const passenger = {...speakerFor(p), personality:p.personality};
         // A biographical question can retrieve the story without broadcasting
@@ -179,7 +179,8 @@
         const style = [
             t.talkativeness < 4 ? 'Knapp und zurückhaltend.' : t.talkativeness > 6 ? 'Gesellig.' : 'Locker und kurz.',
             t.directness < 4 ? 'Behutsam.' : t.directness > 6 ? 'Direkt.' : '',
-            t.humor < 3 ? 'Ernst.' : t.humor > 6 ? 'Schlagfertig, wenn es zum Moment passt.' : ''
+            t.humor < 3 ? 'Ernst.' : t.humor > 6 ?
+                (companionChat ? 'Warmherziger Humor über die gemeinsame Situation, wenn er zum Moment passt.' : 'Schlagfertig, wenn es zum Moment passt.') : ''
         ].filter(Boolean).join(' ');
         const baseContext = [
             'ROLLE: ' + JSON.stringify(passenger),

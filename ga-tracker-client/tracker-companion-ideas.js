@@ -344,7 +344,10 @@ function createIdeaDialog({store,profile,now,origin=()=>null,settings=()=>null,p
       if (!localAudio) return {reply:'Für gemeinsame Ausflüge brauche ich die Audioausgabe am PC.'};
       if (phrase.length>300) return direct ? reply(clarify) : null;
       if (repeat) return invite(past);
-      if (!direct && !accepted) return {consider:result=>result.ausflugswunsch===true
+      // A suggestion originating from the companion cannot supply the destination
+      // for an outing invitation. This gate authorizes only the question.
+      if (!direct && !accepted) return {consider:result=>result.ausflugswunsch===true &&
+        place(result.zielwortlaut) && quoted(phrase,result.zielwortlaut)
         ? invite(null,phrase,activityText(result.aktivitaet)) : null};
       const memory=accepted && invitation.memory;
       const source=refer ? priorQuestion || heardWish : accepted ? invitation.phrase : '';

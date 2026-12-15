@@ -31,6 +31,8 @@ Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- 15.12.2026 · [Tracker v714 Alpha](Tracker-v714-Release.md), Web v2695, EFB-Webassets 71401. Persönlichere Gespräche im Freiflug, offene Erzählungen und Rückfragen bei verworfenen Entscheidungen. Kartenversuch bleibt lokal.
+
 - 15.12.2026 · [Tracker v713 Alpha](Tracker-v713-Release.md), Web v2694, EFB-Webassets 71301. Freiflug-Antworten bei verworfenen Gedächtnisänderungen, Gemini-Tarifwahl, Reset und Ausflugsanlass nach der Landung. Desktop und Stable unverändert.
 
 - 15.12.2026 · [Tracker v712 Alpha](Tracker-v712-Release.md), Web v2693, EFB-Webassets 71201. Fluggedächtnis, Gesprächsruhe, mehrfache Korrekturen und optionale persönliche Rückblicke. Desktop und Stable unverändert. Feldprüfung von Hintergrundplaner, Profilwechsel und MSFS-EFB siehe Release-Notiz.

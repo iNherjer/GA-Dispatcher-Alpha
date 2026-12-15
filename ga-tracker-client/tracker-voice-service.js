@@ -1944,7 +1944,7 @@ function createTrackerVoiceService(options = {}) {
 
   // Private Gemini companion dialogue only. Use the user's Pax model order.
   // Reserve the second attempt for plain speech without any write permissions.
-  async function companionAnswer({prompt,schema,plainPrompt,valid}) {
+  async function companionAnswer({prompt,schema,plainPrompt,awaitingChoice,valid}) {
     if(provider!=='gemini' || !apiKey || !canGenerateVoice() || !valid()) return null;
     const request=normalizeVoiceRequest({effectId:'companion-answer',prompt:plainPrompt,kind:'direct',paxMenuRequest:true,language:'de'});
     const [model,backup]=modelRouter.order(request.textModels.gemini,'pax');
@@ -1985,6 +1985,8 @@ function createTrackerVoiceService(options = {}) {
     const result=await attempt(model,true);
     if(!valid() || result?.blocked)return null;
     if(result?.plan)return result;
+    // A plain answer cannot resolve a single-use choice. Let the caller clarify locally.
+    if(awaitingChoice)return {unresolved:true};
     const fallback=backup && await attempt(backup,false);
     return valid() && fallback?.plain ? fallback : null;
   }

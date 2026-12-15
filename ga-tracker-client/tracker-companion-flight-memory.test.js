@@ -113,3 +113,43 @@ test('unproven thread close leaves independent updates intact',()=>{
   assert.match(prompt,/Norwegen/);
   assert.match(prompt,/entspannt/);
 });
+
+test('budget rejection cannot promise a new flight intention',()=>{
+  const memory=createFlightMemory(Date.now,createConversation(Date.now));
+  for(const letter of 'abc')begin(memory,letter.repeat(100)).commit();
+  const value='W'.repeat(80);
+  const turn=memory.begin(value,true);
+  const source=turn.schema.properties.conversation.properties.source.enum[0];
+  const plan={text:'Das machen wir.',conversation:{source,mode:'keep',value:''},
+    changes:[{source,operation:'add',type:'via',target:'new',value}]};
+  assert.equal(turn.prepare(plan),null);
+  const reply=turn.rejectedReply({plan});
+  assert.ok(reply.clarify);
+  assert.notEqual(reply.text,plan.text);
+  assert.ok(reply.commit().discarded);
+  assert.equal(memory.planContext(),null);
+});
+test('G12 rejected batch leaves unrelated heard history intact',()=>{
+  let t=1000;
+  const now=()=>t;
+  const history=createConversation(now),memory=createFlightMemory(now,history);
+  history.remember('Hallo','Schön dich zu sehen.');
+  for(const c of 'abc')begin(memory,c.repeat(100)).commit();
+  assert.ok(begin(memory,'d'.repeat(100)).commit().discarded);
+  assert.equal(history.recent(++t)[0].pilot,'Hallo');
+  history.clear();
+});
+test('G13 a verbatim question alone cannot retire a story, explicit withdrawal still works',()=>{
+ const memory=createFlightMemory(Date.now,createConversation(Date.now));
+ assert.equal(begin(memory,'Norwegen').commit().discarded,false);
+ const close=(pilot,extra)=>{
+  const t=memory.begin(pilot,true);
+  const source=t.schema.properties.conversation.properties.source.enum[0];
+  const target=t.schema.properties.changes.items.properties.target.enum[1];
+  return t.prepare({text:'Okay.',conversation:{source,mode:'keep',value:''},
+    changes:[{source,operation:'close',target,type:'thread',value:pilot,...extra}]}).commit();
+ };
+ assert.equal(close('Welches Land habe ich gerade gemeint?',{}).discarded,true);
+ assert.equal(close('Ich behalte die Geschichte für mich.',{abschluss:'widerrufen'}).discarded,false);
+ assert.doesNotMatch(memory.begin('Hallo').rules.join(' '),/Norwegen/);
+});

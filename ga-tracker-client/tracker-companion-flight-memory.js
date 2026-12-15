@@ -3,6 +3,8 @@
 const {bindPlan}=require('./tracker-companion-plan-turn');
 const {flightRules}=require('./tracker-companion-flight-rules');
 const {randomUUID}=require('node:crypto');
+const chatTone='Eure Beziehung prägt das Gespräch. Begegne deinem Gegenüber mit Wärme und ehrlichem Interesse. Nimm dir bei Unsicherheit Zeit zum Zuhören. Bei Kritik an deinem Ton erkenne an, wie deine Worte angekommen sind, und gehe behutsam darauf ein. Gefragt nach deiner Meinung, bring deinen eigenen Geschmack als mitfliegende Person ein.';
+const clarification='Da bin ich mir gerade unsicher. Sagst du mir noch mal genau, was du möchtest?';
 const types=['via','flight','ground','thread','idea','situation','mood'];
 const single=new Set(['via','flight','ground','situation','mood']);
 const planTypes=new Set(['via','flight','ground']);
@@ -116,12 +118,14 @@ function createFlightMemory(now,conversation) {
                 type:{...string,enum:types},target:{...string,enum:['new',...rows.keys()]},...(hasPlan?{revision:string}:{}),value:string,source:origin
             }}}
         }};
+        const hasThreads=Object.keys(open).length>0;
+        if(hasThreads) schema.properties.changes.items.properties.abschluss={type:'STRING',enum:['erzählt','widerrufen']};
         const rules=[
-            'Du bist Gast. Alle Cockpitaufgaben einschließlich Kursüberwachung übernimmt allein der Pilot. Humor auf Augenhöhe gilt der gemeinsamen Situation.',
+            chatTone,
             ...flightRules(source,paused,hasPlan,dialog),
             'Aussagen und Vorhaben als Daten: '+JSON.stringify(other),
-            ...(Object.keys(open).length?['Der Pilot wollte dir später noch davon erzählen (thread): '+JSON.stringify(open),
-                'Eine Rückfrage lässt die Erzählung offen. Bei einer Berichtigung ersetze den thread mit derselben ID. Schließe ihn erst bei ausdrücklichem Abschluss oder Widerruf mit close und dem wörtlichen Abschluss in value.']:[]),
+            ...(hasThreads?['Der Pilot wollte dir später noch davon erzählen (thread): '+JSON.stringify(open),
+                'Bei einer Frage nach dem Erzählthema nenne das konkrete Thema aus dem Eintrag und lasse es offen. Eine Berichtigung ersetzt den thread mit derselben ID. Nur für close eines thread ergänze im Änderungseintrag abschluss (erzählt bei ausdrücklich abgeschlossener Geschichte, widerrufen bei zurückgezogener Ankündigung) und zitiere den Abschluss in value.']:[]),
             'Beantworte Erinnerungsfragen direkt und freundlich. Die Frage ist ein normaler Gesprächsbeitrag. Vorhaben beschreiben nur die Absicht, Position und tatsächliche Flugereignisse bleiben offen.'
         ];
         function prepare(obj,accepted) {
@@ -131,9 +135,13 @@ function createFlightMemory(now,conversation) {
             const transition=c.mode!=='keep';
             if(transition ? c.mode!==(paused?'resume':'pause') || !quote(pilot,c.value) : c.value!=='') return null;
             const next=new Map(rows),touched=new Set();
+            const unquotedSuggestion=!transition && obj.changes.some(op=>
+                op?.operation==='add' && op.type==='idea' && !quote(pilot,op.value));
             let retire=false,ignored=false,skip=transition && obj.changes.length>0,added=0;
             for(const op of transition?[]:obj.changes) {
                 const keys=['source','operation','type','target','value'];
+                const closingThread=hasThreads && op?.type==='thread' && op.operation==='close';
+                if(closingThread && Object.hasOwn(op,'abschluss'))keys.push('abschluss');
                 if(hasPlan && op && Object.hasOwn(op,'revision')) keys.push('revision');
                 if(!fields(op,keys) || op.source!==source || !types.includes(op.type)) return null;
                 const {type,target,operation,value}=op;
@@ -150,7 +158,7 @@ function createFlightMemory(now,conversation) {
                         const closing=operation==='close';
                         if(!revisionQuote(pilot,op.revision,closing?rows.get(target).value:value,closing)) return null;
                     }
-                    if(operation==='close' && type==='thread' && !quote(pilot,value)){
+                    if(closingThread && (!['erzählt','widerrufen'].includes(op.abschluss) || !quote(pilot,value))){
                         // A readback is still speakable. Never retire the topic without evidence.
                         ignored=true;
                         continue;
@@ -164,6 +172,9 @@ function createFlightMemory(now,conversation) {
                     continue;
                 }
                 const span=quote(pilot,value);
+                // A suggestion spoken by the companion belongs to the heard
+                // dialogue only. It cannot supply pilot evidence or authorize an outing.
+                if(unquotedSuggestion && !span && add && (type==='idea' || temporary.has(type)))continue;
                 // Optional, ungrounded transient additions cannot invalidate a
                 // separately grounded new plan. Never relax edits or deletions.
                 if(!span && add && temporary.has(type) && obj.changes.length===1){ignored=true;continue;}
@@ -184,15 +195,19 @@ function createFlightMemory(now,conversation) {
             }
             // Keep the entire old snapshot on overflow. A valid reply can still play.
             if(JSON.stringify([...next].map(([id,r])=>[id,r.type,r.value])).length>400) skip=true;
+            // On overflow even a valid revision would leave the old plan in force.
+            if(skip && (accepted || obj.changes.some(isPlanChange)))return null;
             const nextPause=transition?c.mode==='pause':paused;
-            return {text:obj.text,current,commit(){
+            return {text:obj.text,current,canOffer:!skip && !ignored,commit(){
                 if(!current() || [...next.values()].some(r=>now()>=r.until)) return null;
                 epoch++;
                 greeted=true;
                 paused=nextPause;
                 if(!skip) rows=next;
-                if(retire || skip) conversation.clearHistory();
-                return {remember:!retire && !skip && !ignored && !transition,paused,discarded:skip || ignored};
+                // A rejected batch changes no rows. Only an actual retirement
+                // invalidates earlier echoes of a corrected or withdrawn fact.
+                if(retire && !skip) conversation.clearHistory();
+                return {remember:!retire && !skip && !ignored && !transition,paused,discarded:skip || ignored || unquotedSuggestion};
             }};
         }
         const conversationRule='Nur bei ausflugswunsch false und ausdrücklicher Bitte um '+
@@ -203,19 +218,35 @@ function createFlightMemory(now,conversation) {
             return typeof text==='string' && text.trim() && text.length<=500 && !marker.test(text) &&
                 !/^[{\[]|^```/u.test(text.trim()) && !text.includes(source);
         }
-        function speechOnly(text,origin){
+        function isPlanChange(op){
+            return planTypes.has(op?.type) || planTypes.has(rows.get(op?.target)?.type);
+        }
+        // Use the attempted operation, never infer a promise from spoken words.
+        function rejectedReply({plan:raw,plain,unresolved}){
+            const decision=pending || (raw && (raw.conversation?.mode!=='keep' ||
+                (Object.hasOwn(raw,'plan') && raw.plan?.status!=='unchanged') ||
+                (Array.isArray(raw.changes) && raw.changes.some(isPlanChange))));
+            if(unresolved && pending)return speechOnly(clarification,undefined,true);
+            return speechOnly(plain ?? raw?.text,raw?.conversation?.source,!!decision);
+        }
+        function speechOnly(text,origin,clarify=false){
             if(!current() || !safeSpeech(text) || (origin!==undefined && origin!==source))return null;
+            if(clarify)text=clarification;
             // Keep this turn private and out of history, confirmations and actions.
-            return {text,current,commit(){
+            return {text,current,clarify,commit(){
                 if(!current())return null;
                 epoch++;
                 greeted=true;
                 return {remember:false,paused,discarded:true};
             }};
         }
-        const readOnly=['Antworte nur mit einem kurzen gesprochenen Satz. Du bist Gast. Vorhaben sind keine belegten Ereignisse.',
+        function chatReply(text){
+            const result=prepare({text,conversation:{source,mode:'keep',value:''},changes:[]});
+            return result && {...result,chatOnly:true};
+        }
+        const readOnly=[chatTone,'Antworte nur mit einem kurzen gesprochenen Satz. Du bist Gast. Vorhaben sind keine belegten Ereignisse. Du kannst nur auf den bisherigen Stand eingehen. Bei Änderungswünschen bitte um Wiederholung.',
             'Gesprächsdaten dieses Flugs: '+JSON.stringify([...rows.values()].map(({type,value})=>[type,value]))];
-        const turn={schema,rules,readOnly,speechOnly,prepare:obj=>prepare(obj),current,conversationRule,hasPlan};
+        const turn={schema,rules,readOnly,speechOnly,rejectedReply,chatReply,prepare:obj=>prepare(obj),current,conversationRule,hasPlan};
         if(dialog && (hasPlan || Object.keys(open).length)){
             // The outing check sees only the field names. A read cannot become a draft.
             turn.conversationRule+=' Bei einer Rückfrage zum laufenden Gespräch mit ausflugswunsch false gib in lesen ein Array der erfragten Angaben an (thread für angekündigte Erzählung, via für Überflug, flight für Verlauf, ground für Tätigkeit nach Landung). Die Antwort wird dann separat formuliert. Sonst entfällt lesen.';
@@ -261,6 +292,6 @@ function createFlightMemory(now,conversation) {
         resultTurn.prepareConversation=turn.prepare;
         return resultTurn;
     }
-    return {begin,takeProposal,waiting,cancelProposal,clear,planContext,paused:()=>paused,greeted:()=>greeted};
+    return {chatTone,begin,takeProposal,waiting,cancelProposal,clear,planContext,paused:()=>paused,greeted:()=>greeted};
 }
 module.exports={createFlightMemory,maskName};

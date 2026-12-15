@@ -51,7 +51,7 @@ function bindPlan(turn,plans,pending){
     if(p.status==='proposed'){
       if(p.revision || !turn.quote(p.value) || p.value===previous)return null;
       const reply=turn.prepare(base);
-      if(!reply)return null;
+      if(!reply || !reply.canOffer)return null;
       const value=turn.quote(p.value);
       if(/[?\n]/u.test(previous+value) || value.toLowerCase()===previous.toLowerCase())return null;
       const choice=value+' statt '+previous+'?';
