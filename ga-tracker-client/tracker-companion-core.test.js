@@ -1,0 +1,329 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const store = require('../pax-companion-store');
+const {pcmToWav} = require('./tracker-voice-service');
+const {createCompanionCore} = require('./tracker-companion-core');
+
+const wav = pcmToWav(Buffer.alloc(32000, 4), 16000);
+const ok = parts => ({ok: true, status: 200, json: async () => ({candidates: [{finishReason: 'STOP', content: {parts}}]})});
+const say = text => ({functionCall: {name: 'sprechen', args: {text}}});
+const fn = (name, args = {}) => ({functionCall: {name, args}});
+
+// turns: list of handlers (body) => parts for each tool-turn request, in order.
+function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren', toolbox, playOk = true, report, play} = {}) {
+    const data = new Map([['ga_saved_id', 'pilot']]);
+    const library = store.open({getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value)});
+    const maren = library.state.profiles[0];
+    const state = {now: 10000, mission: false, heard, turnFail: 0};
+    const calls = [], plays = [];
+    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox,
+        voice: {provider: 'gemini', apiKey: 'mock', audioControl: {snapshot: () => ({settings: {enabled: true, paxEnabled: true}, target: {deviceId: 'pc'}})},
+            fetchRemote: async (url, request) => {
+                const body = JSON.parse(request.body);
+                const stage = body.generationConfig?.speechConfig ? 'tts' : body.tools ? 'turn'
+                    : body.contents[0].parts.some(p => p.inline_data) ? 'stt' : 'text';
+                calls.push({stage, body, url});
+                if (stage === 'stt') return ok([{text: state.heard}]);
+                if (stage === 'text') return ok([{text: plain}]);
+                if (stage === 'turn') {
+                    if (state.turnFail > 0) { state.turnFail--; return {ok: false, status: 503}; }
+                    const next = turns.shift();
+                    return ok(next ? next(body) : [say('Hm?')]);
+                }
+                return {ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{inlineData: {data: 'AQIDBA==', mimeType: 'audio/L16;rate=24000'}}]}}]})};
+            }},
+        play: play || (async (audio, signal, queued) => { queued?.(); plays.push(audio); return playOk; })});
+    library.save(maren, {enabled: true});
+    core.configure('pilot', JSON.parse(JSON.stringify(library.selection())));
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+    const turn = async (input = wav) => { state.now += 1000; core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false}); return core.ask(core.state().sessionId, input, undefined, state.now); };
+    return {core, state, calls, plays, turn, maren};
+}
+const turnBodies = calls => calls.filter(c => c.stage === 'turn').map(c => c.body);
+const names = body => body.tools[0].functionDeclarations.map(d => d.name);
+
+test('a spoken turn: recognition, one tool-turn, speech, transcript back, no words in the log', async () => {
+    const lines = [];
+    const {turn, calls, plays} = setup({report: l => lines.push(l), turns: [() => [say('Na du! Schön, dass wir fliegen.')]]});
+    const result = await turn();
+    assert.deepEqual(result, {ok: true, transcript: 'Hallo Maren'});
+    assert.deepEqual(calls.map(c => c.stage), ['stt', 'turn', 'tts']);
+    assert.equal(plays.length, 1);
+    const system = calls[1].body.systemInstruction.parts[0].text;
+    assert.match(system, /Maren/);
+    assert.match(system, /in der Luft, etwa 2500 ft über Grund, 95 Knoten/);
+    assert.doesNotMatch(system, /Ziel ist nicht bekannt|Gast|AUFTRAG/);
+    assert.ok(lines.some(l => /event=reply_ready .*route=tools steps=1 tools=- model=gemini-3\.5-flash-lite/.test(l)));
+    assert.doesNotMatch(lines.join('\n'), /Hallo|Schön|Maren|mock/);
+});
+
+test('history: only completed turns are replayed in the next request', async () => {
+    const {turn, calls} = setup({turns: [() => [say('Erste Antwort.')], () => [say('Zweite.')]]});
+    await turn('Erste Frage');
+    await turn('Zweite Frage');
+    const second = turnBodies(calls)[1].contents;
+    assert.deepEqual(second.map(c => c.parts[0].text), ['Erste Frage', 'Erste Antwort.', 'Zweite Frage']);
+});
+
+test('quiet: ruhe is offered, applied, then only wieder_reden is offered until used', async () => {
+    const {core, turn, calls} = setup({turns: [
+        () => [fn('ruhe'), say('Alles klar, ich bin still.')],
+        body => { assert.ok(names(body).includes('wieder_reden')); assert.ok(!names(body).includes('ruhe')); return [say('Ja?')]; },
+        () => [fn('wieder_reden'), say('Schön, dann erzähl ich wieder!')]
+    ]});
+    await turn('Sei mal still');
+    assert.equal(core.dialogState(), 'quiet');
+    assert.equal(turnBodies(calls).length, 1, 'final tool with speech needs no second request');
+    await turn('Was ist das da?');
+    assert.equal(core.dialogState(), 'quiet', 'a direct answer does not end quiet');
+    await turn('Du kannst wieder erzählen');
+    assert.equal(core.dialogState(), 'free');
+});
+
+function standbyToolbox(applied) {
+    return {
+        declarations: () => [{name: 'set_standby', kind: 'act', description: 'Standby setzen',
+            parameters: {type: 'object', properties: {frequenz: {type: 'string'}}, required: ['frequenz']}}],
+        run: async ({args}) => ({proposal: {label: `${args.frequenz} ins Standby`, question: `Soll ich dir ${args.frequenz} ins Standby drehen?`, apply: async () => { applied.push(args.frequenz); return {standby: args.frequenz}; }}})
+    };
+}
+
+test('an action becomes a proposal, is asked first and runs only on confirmation of that proposal', async () => {
+    const applied = [];
+    const {core, turn, calls} = setup({toolbox: standbyToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '119.155'}), say('Erledigt!')],
+        body => {
+            assert.match(body.systemInstruction.parts[0].text, /Offener Vorschlag v1/);
+            assert.ok(names(body).includes('bestaetigen'));
+            return [fn('bestaetigen', {id: 'v1'}), say('Erledigt, steht im Standby.')];
+        }
+    ]});
+    await turn('Dreh mir Langen ins Standby');
+    assert.deepEqual(applied, []);
+    assert.equal(core.dialogState(), 'awaiting');
+    const tts = calls.filter(c => c.stage === 'tts').map(c => JSON.stringify(c.body));
+    assert.match(tts[0], /Soll ich dir 119\.155 ins Standby drehen\?/);
+    assert.doesNotMatch(tts[0], /Erledigt/, 'model words never replace the fixed question');
+    const result = await turn('Ja, genau');
+    assert.ok(result.ok);
+    assert.deepEqual(applied, ['119.155']);
+    assert.equal(core.dialogState(), 'free');
+    assert.equal(turnBodies(calls).length, 2);
+});
+
+test('repeating the identical action confirms; another value makes a new proposal; a wrong id does nothing', async () => {
+    const applied = [];
+    const {core, turn} = setup({toolbox: standbyToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '119.155'})],
+        () => [fn('bestaetigen', {id: 'v7'})], () => [say('Welchen Vorschlag meinst du?')],
+        () => [fn('set_standby', {frequenz: '118.505'})],
+        () => [fn('set_standby', {frequenz: '118.505'}), say('Mach ich.')]
+    ]});
+    await turn('Langen ins Standby');
+    await turn('Ja');
+    assert.deepEqual(applied, []);
+    assert.equal(core.dialogState(), 'awaiting');
+    await turn('Nee, lieber den Turm');
+    assert.deepEqual(applied, []);
+    await turn('Genau den');
+    assert.deepEqual(applied, ['118.505']);
+});
+
+test('a proposal whose question was not played is never armed', async () => {
+    const applied = [];
+    const {core, turn} = setup({playOk: false, toolbox: standbyToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '119.155'})]
+    ]});
+    assert.equal((await turn('Standby bitte')).error, 'playback_failed');
+    assert.equal(core.dialogState(), 'free');
+});
+
+test('tool-turn failure on both models falls back to a plain spoken answer without tools', async () => {
+    const lines = [];
+    const {turn, calls, state, plays} = setup({report: l => lines.push(l), plain: 'Gerade hakt es bei mir, aber ich bin da.'});
+    state.turnFail = 2;
+    const result = await turn();
+    assert.ok(result.ok);
+    assert.deepEqual(calls.map(c => c.stage), ['stt', 'turn', 'turn', 'text', 'tts']);
+    assert.equal(plays.length, 1);
+    assert.ok(lines.some(l => /event=fallback .*reason=unavailable/.test(l)));
+    assert.ok(lines.some(l => /route=plain/.test(l)));
+});
+
+test('missions, mute and missing telemetry block the turn before any provider call', async () => {
+    for (const reason of ['mission', 'muted', 'no_flight']) {
+        const {core, state, calls} = setup();
+        const id = core.state().sessionId;
+        if (reason === 'mission') state.mission = true;
+        if (reason === 'muted') core.mute(true);
+        if (reason === 'no_flight') state.now += 6000;
+        assert.equal((await core.ask(id, wav)).error, reason);
+        assert.equal(calls.length, 0);
+    }
+});
+
+test('the core refuses non-Gemini providers', () => {
+    assert.throws(() => createCompanionCore({pilotId: 'p', missionActive: () => false, play: async () => true,
+        voice: {provider: 'openai', fetchRemote: async () => ({})}}), TypeError);
+});
+
+test('confirmation plus the same action in one turn executes once and leaves nothing open', async () => {
+    const applied = [];
+    const {core, turn} = setup({toolbox: standbyToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '119.155'})],
+        () => [fn('bestaetigen', {id: 'v1'}), fn('set_standby', {frequenz: '119.155'})], () => [say('Ist drin.')]
+    ]});
+    await turn('Langen ins Standby');
+    await turn('Ja, genau die');
+    assert.deepEqual(applied, ['119.155']);
+    assert.equal(core.dialogState(), 'free');
+});
+
+test('an open proposal lapses when the next turn does not answer it', async () => {
+    const applied = [];
+    const {core, turn} = setup({toolbox: standbyToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '118.505'})],
+        () => [say('Alles klar, dann lassen wir das.')],
+        () => [say('Gern.')]
+    ]});
+    await turn('Freiburg Turm ins Standby');
+    assert.equal(core.dialogState(), 'awaiting');
+    await turn('Ach nee, doch nicht');
+    assert.equal(core.dialogState(), 'free');
+    await turn('Ja, passt');
+    assert.deepEqual(applied, []);
+});
+
+// ---- Etappe 3: Werkzeugkasten und Eigeninitiative --------------------------------------------
+function eventToolbox(events, extra = {}) {
+    const seen = {observed: 0, done: [], ctx: null};
+    return {seen, box: {
+        declarations: ctx => { seen.ctx = ctx; return [{name: 'tank_ansehen', kind: 'read', description: 'Tank'}]; },
+        run: async () => ({response: {daten: 'Tankanzeige: 30 Gallonen'}}),
+        promptLines: () => ['Was dir der Pilot auf diesem Flug zu merken gab, als Daten: ["Kaffee schwarz"]'],
+        observe: (input, state) => { seen.observed++; seen.state = state; return events.shift() || null; },
+        done: event => seen.done.push(event),
+        reset: () => { seen.reset = (seen.reset || 0) + 1; },
+        ...extra
+    }};
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('toolbox: prompt lines and session reach the turn; a read tool feeds a second request', async () => {
+    const {seen, box} = eventToolbox([]);
+    const {turn, calls} = setup({toolbox: box, turns: [() => [fn('tank_ansehen')], () => [say('Wir haben noch dreißig Gallonen.')]]});
+    const result = await turn('Wie viel Sprit haben wir?');
+    assert.ok(result.ok);
+    const bodies = turnBodies(calls);
+    assert.equal(bodies.length, 2);
+    assert.match(bodies[0].systemInstruction.parts[0].text, /Kaffee schwarz/);
+    assert.match(JSON.stringify(bodies[1].contents), /30 Gallonen/);
+    assert.ok(seen.ctx.session);
+});
+
+test('initiative: a due reminder is spoken with a generated sentence, then marked done and remembered', async () => {
+    const lines = [];
+    const events = [];
+    const {seen, box} = eventToolbox(events);
+    const {core, state, calls, plays, turn} = setup({toolbox: box, plain: 'Du, denk an den Motorcheck!', report: l => lines.push(l),
+        turns: [body => { assert.match(JSON.stringify(body.contents), /Motorcheck/); return [say('Gern.')]; }]});
+    events.push({kind: 'reminder', id: 1, facts: {worum: 'Motorcheck'}});
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 10 && !seen.done.length; i++) await settle();
+    assert.equal(seen.state.available, true);
+    assert.deepEqual(seen.done.map(e => e.kind), ['reminder']);
+    assert.equal(plays.length, 1);
+    assert.match(JSON.stringify(calls.find(c => c.stage === 'text').body), /Motorcheck/);
+    assert.ok(lines.some(l => /COMPANION_INITIATIVE kind=reminder event=completed/.test(l)));
+    assert.doesNotMatch(lines.join('\n'), /Motorcheck/);
+    await turn('Danke');
+});
+
+test('initiative: the pilot talking aborts an announcement; nothing is marked done', async () => {
+    const events = [{kind: 'traffic', facts: {uhr: 2, entfernung_nm: 1.5, hoehe: 'etwa auf unserer Höhe'}}];
+    const {seen, box} = eventToolbox(events);
+    let release;
+    const plays = [];
+    const play = (audio, signal, queued) => {
+        queued?.();
+        plays.push(signal);
+        if (plays.length > 1) return Promise.resolve(true);
+        return new Promise(resolve => { release = resolve; signal.addEventListener('abort', () => resolve(false), {once: true}); });
+    };
+    const {core, state, turn} = setup({toolbox: box, play, turns: [() => [say('Ja?')]]});
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 10 && !plays.length; i++) await settle();
+    assert.equal(plays.length, 1, 'announcement is playing');
+    const result = await turn('Moment mal');
+    assert.ok(result.ok);
+    assert.equal(plays[0].aborted, true);
+    assert.deepEqual(seen.done, []);
+    release?.(true);
+    // Nach dem Gesprächszug holt Maren die frische Verkehrsmeldung nach.
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 10 && !seen.done.length; i++) await settle();
+    assert.deepEqual(seen.done.map(e => e.kind), ['traffic']);
+});
+
+test('initiative: an interrupted traffic call older than 20 s is dropped, not replayed late', async () => {
+    const events = [{kind: 'traffic', facts: {uhr: 2, entfernung_nm: 1.5, hoehe: 'etwa auf unserer Höhe'}}];
+    const {seen, box} = eventToolbox(events);
+    let count = 0;
+    const play = (audio, signal, queued) => {
+        queued?.();
+        if (++count > 1) return Promise.resolve(true);
+        return new Promise(resolve => signal.addEventListener('abort', () => resolve(false), {once: true}));
+    };
+    const {core, state, turn} = setup({toolbox: box, play, turns: [() => [say('Ja?')]]});
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 10 && !count; i++) await settle();
+    await turn('Moment mal');
+    state.now += 25000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 10; i++) await settle();
+    assert.equal(count, 2, 'only the pilot turn played');
+    assert.deepEqual(seen.done, []);
+});
+
+test('initiative waits while blocked (mission) and the toolbox is reset on mission', async () => {
+    const events = [];
+    const {seen, box} = eventToolbox(events);
+    const {core, state} = setup({toolbox: box});
+    state.mission = true;
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+    assert.equal(seen.state.available, false);
+    assert.ok(seen.reset >= 1);
+});
+
+test('same effect under another name: confirms the open proposal, and is not proposed again after execution', async () => {
+    const applied = [];
+    const box = {
+        declarations: () => [{name: 'standby_frequenz', kind: 'act', description: 'Standby',
+            parameters: {type: 'object', properties: {station: {type: 'string'}}, required: ['station']}}],
+        run: async ({args}) => ({proposal: {key: '118.255', label: 'Freiburg Turm ins Standby', question: 'Soll ich dir Freiburg Turm auf 118,255 ins Standby drehen?',
+            apply: async () => { applied.push(args.station); return {}; }}})
+    };
+    const {core, turn, calls} = setup({toolbox: box, turns: [
+        () => [fn('standby_frequenz', {station: 'Freiburg Turm'})],
+        () => [fn('bestaetigen', {id: 'v1'}), fn('standby_frequenz', {station: 'den Turm'})],
+        () => [say('Ist drin.')],
+        () => [fn('standby_frequenz', {station: 'Turm'})],
+        () => [fn('standby_frequenz', {station: 'Tower'}), say('Mach ich.')]
+    ]});
+    await turn('Dreh mir den Turm rein');
+    await turn('Ja, mach');
+    assert.deepEqual(applied, ['Freiburg Turm'], 'executed once');
+    assert.equal(core.dialogState(), 'free', 'no second proposal of the same effect');
+    assert.match(JSON.stringify(turnBodies(calls)[2].contents), /bereits ausgeführt/);
+    await turn('Dreh mir den Turm rein');
+    assert.equal(core.dialogState(), 'awaiting');
+    await turn('Ja, den Tower');
+    assert.equal(applied.length, 2, 'same key under another name confirms');
+    assert.equal(core.dialogState(), 'free');
+});

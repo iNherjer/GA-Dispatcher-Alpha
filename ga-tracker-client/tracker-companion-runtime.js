@@ -68,10 +68,17 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
         return !history || (pcAudio() && JSON.stringify(places?.recall(id))===JSON.stringify(history));
     }
 
+    // Only fixed key=value lines about models, status and timing. No transcript, prompt or reply text.
+    const apiLine=/^(?:PAX_STT|PAX_TEXT|VOICE_MODEL_FALLBACK|VOICE_TTS_ATTEMPT|VOICE_TTS_READY|VOICE_TTS_ERROR)(?: [A-Za-z]+=[\w.:-]{0,80})*$/;
+    function apiDiagnostics(line) {
+        try { if (typeof line==='string' && apiLine.test(line)) report?.('COMPANION_API '+line.replace(/ effectId=\S+/u,'')); }
+        catch { /* Diagnostics cannot interrupt speech. */ }
+    }
     function voiceFor(signal,current) {
-        // Separate in-memory service. Never forward a logger, storageFile or playback relay.
+        // Separate in-memory service. Never forward a storageFile or playback relay; logs pass the filter above.
         return createTrackerVoiceService({
             provider:voice.provider, apiKey:voice.apiKey, geminiPlan:currentPlan?.() ?? voice.geminiPlan,
+            log:apiDiagnostics,
             audioControl:voice.audioControl, audioCueDirectory:false,
             fetchRemote:async (url,options)=>{
                 if (!current()) throw Error('stale_turn');
@@ -402,10 +409,13 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 report?.(`COMPANION_TURN turn=${turn} event=${event} ms=${Math.max(0,now()-started)}${fields}`);
             } catch { /* Diagnostics cannot interrupt speech. */ }
         }
+        // Recognized text goes back to the desktop only. It never enters the debug log.
+        let heardText;
+        const withTranscript=result=>typeof heardText==='string' ? {...result,transcript:heardText} : result;
         function fail(error) {
             const code=turnErrors.has(error) ? error : 'other';
             trace('aborted',` after=${stage} reason=${code}`);
-            return failure(error);
+            return withTranscript(failure(error));
         }
         trace('received');
         const reason = refresh();
@@ -445,6 +455,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 trace('transcribing');
                 const heard = await untilStopped(service.transcribe({audio:input,language:'de'}));
                 if (!current()) return fail('stale_turn');
+                if (typeof heard?.text==='string') heardText=heard.text;
                 if (!heard.ok) return fail(heard.error);
                 text = heard.text;
             }
@@ -655,7 +666,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
             const queued=()=>{
                 if (signal.aborted || stage!=='audio_ready') return;
                 trace('queued');
-                onQueued?.();
+                onQueued?.(heardText);
             };
             trace('audio_ready');
             const completed = await untilStopped(play(prepared || planReview || pairs.length || decision?.privateAudio || alternative || topic || priorQuestion || history || context || recalled ? {...audio,privateAudio:true} : audio,signal,queued));
@@ -688,7 +699,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 }
             }
             trace('followup',' stored='+(retained?'yes':'no'));
-            return {ok:true};
+            return withTranscript({ok:true});
         } catch {
             return fail(signal.aborted ? 'stale_turn' : 'companion_unavailable');
         } finally {

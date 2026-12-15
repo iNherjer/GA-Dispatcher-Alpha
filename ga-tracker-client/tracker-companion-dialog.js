@@ -1,0 +1,88 @@
+'use strict';
+// Dialogzustand des neuen Gesprächskerns (docs/Freiflug-Passagier Umbauplan.md, Etappe 2).
+// Ein Besitzer: Ruhe, offener Vorschlag und Kurzverlauf. Autorisierung kommt aus diesem Zustand,
+// nie aus Wortmustern. Ein Vorschlag gilt erst als gestellt, wenn seine Frage ganz gehört wurde.
+
+const HISTORY_TURNS = 8;
+const HISTORY_IDLE_MS = 15 * 60000;
+const PROPOSAL_TTL_MS = 60000;
+const MAX_TEXT = 600;
+
+// Reihenfolge der Felder spielt keine Rolle (Modelle liefern sie wechselnd).
+function stable(value) {
+    if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
+    if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + stable(value[key])).join(',') + '}';
+    return JSON.stringify(value ?? null);
+}
+const same = (a, b) => stable(a ?? {}) === stable(b ?? {});
+
+function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS} = {}) {
+    let quiet = false;
+    let proposal = null; // {id, kind, args, label, armed, expires}
+    let sequence = 0;
+    let history = [];    // [{user, model, at}]
+
+    function pending() {
+        if (proposal && proposal.armed && now() >= proposal.expires) proposal = null;
+        return proposal && proposal.armed ? proposal : null;
+    }
+
+    // Registers a not yet asked proposal. It replaces any open one: a new request supersedes.
+    function propose(kind, args, label) {
+        proposal = {id: 'v' + (++sequence), kind, args: args ?? {}, label: String(label || kind).slice(0, 160), armed: false, expires: 0};
+        return proposal;
+    }
+
+    // Called after the question was played completely.
+    function arm(id) {
+        if (!proposal || proposal.id !== id || proposal.armed) return false;
+        proposal.armed = true;
+        proposal.expires = now() + proposalTtlMs;
+        return true;
+    }
+
+    function drop(id) {
+        if (proposal && (id === undefined || proposal.id === id)) proposal = null;
+    }
+
+    // Resolves a confirmation tool or an identical repeated action against the open proposal.
+    // Returns the proposal only if it was armed and still valid; it is removed in the same step.
+    function take(id) {
+        const open = pending();
+        if (!open || open.id !== id) return null;
+        proposal = null;
+        return open;
+    }
+
+    function matches(kind, args) {
+        const open = pending();
+        return !!open && open.kind === kind && same(open.args, args);
+    }
+
+    function remember(user, model) {
+        const at = now();
+        if (history.length && at - history[history.length - 1].at > HISTORY_IDLE_MS) history = [];
+        history.push({user: String(user || '').slice(0, MAX_TEXT), model: String(model || '').slice(0, MAX_TEXT), at});
+        if (history.length > HISTORY_TURNS) history = history.slice(-HISTORY_TURNS);
+    }
+
+    function recent() {
+        if (history.length && now() - history[history.length - 1].at > HISTORY_IDLE_MS) history = [];
+        return history.map(({user, model}) => ({user, model}));
+    }
+
+    function clear() {
+        proposal = null;
+        history = [];
+        quiet = false;
+    }
+
+    return {
+        pending, propose, arm, drop, take, matches, remember, recent, clear,
+        quiet: () => quiet,
+        setQuiet(value) { quiet = value === true; },
+        state: () => (quiet ? 'quiet' : pending() ? 'awaiting' : 'free')
+    };
+}
+
+module.exports = {createDialogState, same, HISTORY_TURNS, HISTORY_IDLE_MS, PROPOSAL_TTL_MS};

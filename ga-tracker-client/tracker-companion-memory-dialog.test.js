@@ -211,7 +211,7 @@ test('desktop WAV through the router only arms confirmation after actual playbac
     state.now+=500;
     const result=await router.handle(wav,{capturedAt:state.now-100});
     assert.equal(result.ok,true,JSON.stringify(result));
-    assert.deepEqual(result,{ok:true,companion:true});
+    assert.deepEqual(result,{ok:true,transcript:text,companion:true});
     const clientId='desktop-audio';
     const job=output.getNextPlayback(clientId,'pc');
     assert.equal(job.text,'');

@@ -1,0 +1,506 @@
+'use strict';
+// Neuer Gesprächskern des Freiflug-Passagiers (docs/Freiflug-Passagier Umbauplan.md, Etappe 2a).
+// Gleiche Schnittstelle wie tracker-companion-runtime.js, damit der Intercom-Router per Testschalter
+// wählen kann. Antwort zuerst: jeder erkannte Beitrag bekommt eine hörbare Antwort. Das Modell schlägt
+// Werkzeuge vor, der Dialogzustand entscheidet. Keine Wortmuster, keine Regex-Zuteilung.
+// Werkzeugkasten (Etappe 3) kommt von außen (tracker-companion-toolbox.js), ebenso seine Ereignisse für
+// Eigeninitiative (fällige Erinnerung, gesichteter Verkehr). Noch nicht enthalten: Gedächtnis (4),
+// Ortswissen (5), Zielgestaltung (6). Der Kern ist nur für Gemini; OpenAI bleibt beim alten Weg.
+
+const {randomUUID} = require('node:crypto');
+const profiles = require('../pax-companion-profile-core');
+const intent = require('../mission-pax-intent-core');
+const speech = require('./tracker-pax-speech');
+const {createPaxGuard} = require('./tracker-pax-guard-core');
+const {createTrackerVoiceService} = require('./tracker-voice-service');
+const {createDialogState, same} = require('./tracker-companion-dialog');
+const {runTurn} = require('./tracker-companion-turn');
+
+const failure = error => ({ok: false, error});
+const maxGap = 5000;
+const S = (properties = {}, required = []) => ({type: 'object', properties, required});
+const idParam = S({id: {type: 'string', description: 'ID des offenen Vorschlags'}}, ['id']);
+
+function recordingError(audio) {
+    if (!Buffer.isBuffer(audio) || audio.length > speech.MAX_WAV_BYTES) return 'audio_invalid';
+    const info = speech.wavInfo(audio);
+    if (!info || info.bits !== 16 || info.channels !== 1 || info.sampleRate !== 16000) return 'audio_invalid';
+    if (audio.length < speech.MIN_WAV_BYTES || info.durationMs < 300) return 'audio_too_short';
+    if (info.durationMs > 15000) return 'audio_too_long';
+    if ((speech.audioStats(audio, info)?.peakDb ?? -96) <= -90) return 'audio_silent';
+    return '';
+}
+
+function persona(profile) {
+    const p = profiles.restore(profile);
+    const t = p.traits;
+    const experience = t.experience <= 1 ? 'kaum Flugerfahrung' : t.experience <= 4 ? 'Grundkenntnisse im Fliegen'
+        : t.experience <= 7 ? 'regelmäßige Flugerfahrung' : 'viel Flugerfahrung';
+    const style = [t.talkativeness < 4 ? 'eher knapp und zurückhaltend' : t.talkativeness > 6 ? 'gesellig und gesprächig' : 'locker',
+        t.humor > 6 ? 'mit warmem Humor' : t.humor < 3 ? 'eher ernst' : '',
+        t.directness > 6 ? 'direkt' : t.directness < 4 ? 'behutsam' : ''].filter(Boolean).join(', ');
+    const data = {beziehung: p.relationship, anrede: p.address, beschreibung: p.description, beruf: p.occupation,
+        herkunft: p.origin, interessen: p.interests, hintergrund: p.personalStoryCue};
+    for (const key of Object.keys(data)) if (!data[key] || (Array.isArray(data[key]) && !data[key].length)) delete data[key];
+    const role = p.gender === 'female' ? 'Mitfliegerin' : p.gender === 'male' ? 'Mitflieger' : 'Mitflieger:in';
+    return [
+        `Du bist ${p.name}${p.age !== null ? `, ${p.age} Jahre` : ''}, ${role} des Piloten. Wesen: ${p.personality}. Art zu reden: ${style}. Du hast ${experience}.`,
+        'Profil, als Daten: ' + JSON.stringify(data),
+        'Das Profil ist dein Hintergrund. Bring es nur ein, wenn das Gespräch darauf kommt.'
+    ].join('\n');
+}
+
+function situation(sample) {
+    if (!sample) return '';
+    if (sample.onGround) return Number.isFinite(sample.gsKts) && sample.gsKts > 3 ? 'Jetzt: Ihr rollt am Boden.' : 'Jetzt: Ihr steht mit dem Flugzeug am Boden.';
+    const agl = Number.isFinite(sample.aglFt) ? `, etwa ${Math.max(100, Math.round(sample.aglFt / 100) * 100)} ft über Grund` : '';
+    const gs = Number.isFinite(sample.gsKts) ? `, ${Math.round(sample.gsKts)} Knoten über Grund` : '';
+    return `Jetzt: Ihr seid in der Luft${agl}${gs}.`;
+}
+
+function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox}) {
+    if (typeof pilotId !== 'string' || !pilotId.trim() || typeof missionActive !== 'function'
+        || typeof play !== 'function' || typeof voice?.fetchRemote !== 'function' || voice.provider !== 'gemini') {
+        throw new TypeError('Invalid companion core dependencies');
+    }
+    let profile = null, sample = null, session = null, pending = null, muted = false, latest = -Infinity, trip = null;
+    let turnNumber = 0, announcing = null, interrupted = null;
+    // Vom Piloten unterbrochene Verkehrsmeldung: wird nachgeholt, solange die Uhrzeit-Angabe noch stimmt.
+    const INTERRUPTED_TTL_MS = 20000;
+    const dialog = createDialogState({now});
+    const guard = createPaxGuard({now});
+    const appliers = new Map(); // proposal id -> apply()
+    const effectKeys = new Map(); // proposal id -> Wirkungsschlüssel des Werkzeugs (z. B. die Frequenz)
+
+    const pcAudio = () => !voice.audioControl || voice.audioControl.snapshot().target?.deviceId === 'pc';
+    const apiLine = /^(?:PAX_STT|PAX_TEXT|VOICE_MODEL_FALLBACK|VOICE_TTS_ATTEMPT|VOICE_TTS_READY|VOICE_TTS_ERROR)(?: [A-Za-z]+=[\w.:-]{0,80})*$/;
+    function diagnostics(line) {
+        try {
+            if (typeof line !== 'string') return;
+            if (line.startsWith('COMPANION_API ')) report?.(line);
+            else if (apiLine.test(line)) report?.('COMPANION_API ' + line.replace(/ effectId=\S+/u, ''));
+        } catch { /* Diagnostics cannot interrupt speech. */ }
+    }
+
+    function voiceFor(signal, current) {
+        return createTrackerVoiceService({
+            provider: voice.provider, apiKey: voice.apiKey, geminiPlan: currentPlan?.() ?? voice.geminiPlan,
+            audioControl: voice.audioControl, audioCueDirectory: false, log: diagnostics,
+            fetchRemote: async (url, options) => {
+                if (!current()) throw Error('stale_turn');
+                const controller = new AbortController();
+                const abort = () => controller.abort();
+                if (options.signal?.aborted) abort();
+                signal.addEventListener('abort', abort, {once: true});
+                options.signal?.addEventListener('abort', abort, {once: true});
+                try { return await voice.fetchRemote(url, {...options, signal: controller.signal}); }
+                finally {
+                    signal.removeEventListener('abort', abort);
+                    options.signal?.removeEventListener('abort', abort);
+                }
+            }
+        });
+    }
+
+    function blocked() {
+        if (!profile) return 'disabled';
+        if (missionActive() !== false) return 'mission';
+        const settings = voice.audioControl?.snapshot().settings;
+        if (settings?.enabled === false || settings?.paxEnabled === false) return 'audio_disabled';
+        if (muted) return 'muted';
+        if (!sample || sample.observedAt > now() || now() - sample.observedAt > maxGap) return 'no_flight';
+        if (sample.simPaused || sample.slewActive) return 'paused';
+        return '';
+    }
+
+    function dropProposals() {
+        dialog.drop();
+        appliers.clear();
+        effectKeys.clear();
+    }
+
+    function end(reason) {
+        // A short pause keeps the conversation; a mission, disabled profile or status loss clears it.
+        if (!['paused', 'muted', 'no_flight'].includes(reason)) dialog.clear();
+        dropProposals();
+        if (reason === 'mission' || reason === 'status_unavailable') { trip = null; toolbox?.reset?.(); }
+        announcing?.abort();
+        if (!session && !pending) return;
+        session = null;
+        const old = pending;
+        pending = null;
+        old?.abort();
+    }
+
+    function refresh() {
+        let reason;
+        try { reason = blocked(); } catch { reason = 'status_unavailable'; }
+        if (sample && (sample.observedAt > now() || now() - sample.observedAt > maxGap)) sample = null;
+        if (trip && !trip.bound) {
+            if (now() >= trip.until) trip = null;
+            else if (sample) trip.bound = true;
+        }
+        if (['mission', 'no_flight', 'status_unavailable'].includes(reason)) sample = null;
+        if (reason) end(reason);
+        else if (!session) session = randomUUID();
+        return reason;
+    }
+
+    function state() {
+        const reason = refresh();
+        return {available: !reason, reason, busy: !!pending, sessionId: session};
+    }
+
+    function configure(owner, selection) {
+        if (owner !== pilotId) return failure('wrong_pilot');
+        if (selection?.schema !== 'ga.companion-selection.v1' || typeof selection.enabled !== 'boolean') return failure('invalid_selection');
+        let next = null;
+        try { if (selection.enabled) next = profiles.restore(selection.profile); }
+        catch { return failure('invalid_profile'); }
+        if (JSON.stringify(next) !== JSON.stringify(profile)) {
+            trip = null;
+            end();
+            dialog.clear();
+            toolbox?.reset?.();
+            profile = next;
+            muted = false;
+        }
+        return {ok: true};
+    }
+
+    function observe(input) {
+        const at = input?.observedAt;
+        if (Number.isFinite(at) && at < latest) return;
+        if (Number.isFinite(at) && at <= now()) latest = at;
+        if (input?.inMenuOrMap !== false || !Number.isFinite(at) || at > now() || now() - at > maxGap
+            || typeof input.onGround !== 'boolean' || typeof input.simPaused !== 'boolean'
+            || !Number.isFinite(input.lat) || Math.abs(input.lat) > 90 || !Number.isFinite(input.lon) || Math.abs(input.lon) > 180) {
+            pause();
+            return;
+        }
+        if (sample && at - sample.observedAt > maxGap) end('no_flight');
+        sample = {observedAt: at, onGround: input.onGround, simPaused: input.simPaused, slewActive: input.slewActive === true,
+            gsKts: Number.isFinite(input.gsKts) ? input.gsKts : null, aglFt: Number.isFinite(input.aglFt) ? input.aglFt : null};
+        refresh();
+        if (input.completedFlight || input.slewActive || input.freeFlightReset) dropProposals();
+        if (input.completedFlight || input.slewActive || (input.freeFlightReset && trip?.airborne)) trip = null;
+        if (trip && !input.onGround) trip.airborne = true;
+        if (!toolbox?.observe) return;
+        let event = null;
+        try { event = toolbox.observe(input, {available: !blockedNow() && !!session, quiet: dialog.quiet()}); }
+        catch { event = null; }
+        if (!event && interrupted && !pending && !announcing) {
+            if (now() - interrupted.at <= INTERRUPTED_TTL_MS) event = interrupted.event;
+            else interrupted = null;
+        }
+        if (event) void announce(event);
+    }
+    function blockedNow() { try { return blocked(); } catch { return 'status_unavailable'; } }
+
+    function pause() { sample = null; latest = Math.max(latest, now()); end('no_flight'); }
+    function disconnect() { if (trip?.bound) trip = null; pause(); }
+    function mute(value, off = false) { if (off) dialog.clear(); muted = value !== false; refresh(); }
+    function setTrip(value) {
+        if (trip === value || (!trip && !value)) return;
+        dropProposals();
+        if (value && sample) { value.bound = true; value.airborne = !sample.onGround; }
+        trip = value || null;
+    }
+
+    // ---- Werkzeuge des Zugs: Zustand des Dialogs plus optionaler Werkzeugkasten -------------
+    function turnTools(effects) {
+        const quiet = dialog.quiet();
+        const open = dialog.pending();
+        const ctx = {sample, trip, now, session};
+        const external = toolbox?.declarations?.(ctx) || [];
+        const kinds = new Map(external.map(d => [d.name, d.kind]));
+        const declarations = [
+            ...(quiet ? [{name: 'wieder_reden', description: 'Der Pilot möchte, dass du wieder von dir aus erzählst.'}]
+                : [{name: 'ruhe', description: 'Der Pilot möchte Ruhe: Du meldest dich nicht mehr von selbst, bis er dich wieder reden lässt. Auf direkte Fragen antwortest du weiter.'}]),
+            ...(open ? [
+                {name: 'bestaetigen', description: 'Der Pilot stimmt dem offenen Vorschlag zu.', parameters: idParam},
+                {name: 'ablehnen', description: 'Der Pilot lehnt den offenen Vorschlag ab oder will ihn nicht mehr. Will er etwas anderes, nimm das passende Werkzeug neu.', parameters: idParam}
+            ] : []),
+            ...external.map(({name, description, parameters}) => ({name, description, ...(parameters ? {parameters} : {})}))
+        ];
+        async function run({name, args}) {
+            if (name === 'ruhe' && !quiet) { effects.quiet = true; return {response: {status: 'ok'}, final: true}; }
+            if (name === 'wieder_reden' && quiet) { effects.quiet = false; return {response: {status: 'ok'}, final: true}; }
+            if (open && ['bestaetigen', 'ablehnen'].includes(name)) {
+                // Auch ein Versuch mit falscher ID ist eine Antwort auf die Frage: offen halten, nichts ausführen.
+                effects.resolved = true;
+                const taken = dialog.take(String(args?.id || ''));
+                if (!taken) return {response: {fehler: 'kein offener Vorschlag mit dieser ID'}, final: false};
+                const apply = appliers.get(taken.id);
+                const takenKey = effectKeys.get(taken.id) || '';
+                appliers.delete(taken.id);
+                effectKeys.delete(taken.id);
+                if (name === 'ablehnen') return {response: {status: 'verworfen'}, final: true};
+                return execute(taken.kind, apply, taken.args, takenKey);
+            }
+            const kind = kinds.get(name);
+            if (!kind) return {response: {fehler: 'unbekanntes Werkzeug'}, final: false};
+            // Dieselbe Aktion wurde in diesem Zug schon bestätigt und ausgeführt: kein zweiter Vorschlag.
+            if (kind === 'act' && effects.done.some(row => row.kind === name && same(row.args, args))) {
+                return {response: {status: 'bereits ausgeführt'}, final: true};
+            }
+            if (kind === 'act' && dialog.matches(name, args)) {
+                const taken = dialog.take(open.id);
+                const apply = appliers.get(taken.id);
+                const takenKey = effectKeys.get(taken.id) || '';
+                appliers.delete(taken.id);
+                effectKeys.delete(taken.id);
+                effects.resolved = true;
+                return execute(name, apply, taken.args, takenKey);
+            }
+            const outcome = await toolbox.run({name, args}, ctx);
+            const key = kind === 'act' && typeof outcome?.proposal?.key === 'string' ? `${name}:${outcome.proposal.key}` : '';
+            // Gleiche Wirkung wie eben ausgeführt oder wie der offene Vorschlag, nur anders benannt
+            // („den Turm“ statt „Freiburg Turm“): kein zweiter Vorschlag.
+            if (key && effects.done.some(row => row.key === key)) return {response: {status: 'bereits ausgeführt'}, final: true};
+            if (key && open && effectKeys.get(open.id) === key) {
+                const taken = dialog.take(open.id);
+                const apply = appliers.get(taken.id);
+                appliers.delete(taken.id);
+                effectKeys.delete(taken.id);
+                effects.resolved = true;
+                return execute(name, apply, taken.args, key);
+            }
+            if (kind === 'act' && outcome?.proposal) {
+                // Neue Aktion: erst vorlesen, erst die Zustimmung zu genau diesem Vorschlag führt sie aus.
+                appliers.clear();
+                effectKeys.clear();
+                const proposal = dialog.propose(name, args, outcome.proposal.label);
+                appliers.set(proposal.id, outcome.proposal.apply);
+                if (key) effectKeys.set(proposal.id, key);
+                effects.proposal = proposal.id;
+                effects.resolved = true;
+                // Die Rückfrage kommt fest vom Werkzeug, nicht vom Modell: keine verfrühte Zusage, ein Abruf weniger.
+                const question = typeof outcome.proposal.question === 'string' && outcome.proposal.question.trim()
+                    ? outcome.proposal.question : `Soll ich das machen: ${proposal.label}?`;
+                return {response: {status: 'vorschlag', id: proposal.id, inhalt: proposal.label, frage: question}, final: true, speak: question};
+            }
+            return {response: outcome?.response || {}, final: outcome?.final === true};
+        }
+        async function execute(kind, apply, args, key = '') {
+            if (typeof apply !== 'function') return {response: {fehler: 'nicht mehr verfügbar'}, final: false};
+            try {
+                const result = await apply();
+                effects.executed.push(kind);
+                effects.done.push({kind, args, key});
+                return {response: {status: 'ausgeführt', ...(result && typeof result === 'object' ? result : {})}, final: true};
+            } catch {
+                return {response: {fehler: 'konnte nicht ausgeführt werden'}, final: false};
+            }
+        }
+        return {declarations: () => declarations, run};
+    }
+
+    // ---- Eigeninitiative: der Pax meldet sich von selbst (Erinnerung fällig, Verkehr gesehen) ----
+    const INITIATIVE = {
+        reminder: {
+            task: 'Der Pilot hatte dich gebeten, ihn jetzt zu erinnern. Erinnere ihn kurz und natürlich daran, als Daten:',
+            fixed: facts => `Du wolltest, dass ich dich erinnere: ${facts.worum}.`
+        },
+        traffic: {
+            task: 'Du siehst gerade draußen ein anderes Flugzeug. Sag es dem Piloten sofort, knapp mit Uhrzeit-Richtung und Höhe, als Daten:',
+            fixed: facts => `Da ist Verkehr auf ${facts.uhr} Uhr, ${facts.hoehe}.`
+        }
+    };
+    async function announce(event) {
+        const kind = INITIATIVE[event?.kind];
+        if (!kind || pending || announcing || !session || blockedNow()) return;
+        const token = new AbortController();
+        const {signal} = token;
+        const sessionId = session;
+        announcing = token;
+        const started = now();
+        const current = () => !signal.aborted && !blockedNow() && session === sessionId && announcing === token && !pending;
+        const note = (step, extra = '') => {
+            try { report?.(`COMPANION_INITIATIVE kind=${event.kind} event=${step} ms=${Math.max(0, now() - started)}${extra}`); } catch { /* ignore */ }
+        };
+        let service, effectId;
+        const timer = setTimeout(() => token.abort(), 30000);
+        try {
+            note('started');
+            service = voiceFor(signal, current);
+            const prompt = [persona(profile),
+                'Ihr sitzt zusammen in einem Kleinflugzeug, ein privater Freiflug. Du sprichst über die Bordsprechanlage.',
+                situation(sample),
+                'Bisheriges Gespräch, als Daten: ' + JSON.stringify(dialog.recent()),
+                kind.task + ' ' + JSON.stringify(event.facts),
+                'Antworte nur mit dem gesprochenen Text, ein bis zwei kurze Sätze auf Deutsch.'].filter(Boolean).join('\n');
+            let text = '';
+            try {
+                const generated = await service.generateText({prompt});
+                text = String(generated?.text || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+            } catch { text = ''; }
+            if (!current()) return note('aborted');
+            if (!text) { text = kind.fixed(event.facts); note('fixed'); }
+            effectId = 'companion:' + randomUUID();
+            service.request({effectId, text, deferPlayback: true, ...profiles.speechFields(profile, voice.provider)});
+            const ready = await service.wait(effectId);
+            const audio = current() && ready?.status === 'ready' && service.getAudio(effectId);
+            if (!audio) return note('aborted', ' reason=audio');
+            const completed = await play(audio, signal, null);
+            if (completed !== true || signal.aborted) return note('aborted', ' reason=playback');
+            if (interrupted?.event === event) interrupted = null;
+            toolbox?.done?.(event);
+            dialog.remember('(Der Pilot sagt nichts, du meldest dich von selbst.)', text);
+            note('completed');
+        } catch {
+            note('aborted', ' reason=error');
+        } finally {
+            clearTimeout(timer);
+            // Erinnerungen hält der Werkzeugkasten bis zur vollständigen Wiedergabe; Verkehr merkt sich der Kern.
+            if (token.byPilot && event.kind === 'traffic' && interrupted?.event !== event) {
+                interrupted = {event, at: now()};
+                note('deferred');
+            }
+            if (announcing === token) announcing = null;
+            token.abort();
+            if (effectId) service?.cancel(effectId);
+        }
+    }
+
+    function systemPrompt() {
+        const open = dialog.pending();
+        return [
+            persona(profile),
+            'Ihr sitzt zusammen in einem Kleinflugzeug, ein privater Freiflug. Der Pilot fliegt, du sprichst mit ihm über die Bordsprechanlage.',
+            situation(sample),
+            ...(trip ? ['Gemeinsam geplanter Ausflug, als Daten: ' + JSON.stringify({von: trip.from, nach: trip.to, ...(trip.reason ? {anlass: trip.reason} : {})})] : []),
+            'Antworte natürlich, persönlich und kurz auf Deutsch, meist ein bis drei gesprochene Sätze, ohne Aufzählungen. Was du sagst, gibst du mit sprechen aus.',
+            'Sage nur zu, was du mit einem Werkzeug wirklich auslöst. Frühere gemeinsame Erlebnisse kennst du nur, wenn sie dir vorliegen.',
+            ...(toolbox?.promptLines?.() || []),
+            ...(dialog.quiet() ? ['Der Pilot wollte Ruhe. Du meldest dich nicht von selbst, antwortest aber, wenn er dich anspricht.'] : []),
+            ...(open ? [`Offener Vorschlag ${open.id}, du hast nachgefragt und wartest auf seine Antwort: ${open.label}.`] : [])
+        ].filter(Boolean).join('\n');
+    }
+
+    // ---- Ein Gesprächszug ------------------------------------------------------------------
+    async function ask(sessionId, input, onQueued, capturedAt) {
+        const turn = ++turnNumber;
+        const started = now();
+        let stage = 'received';
+        function trace(event, fields = '') {
+            stage = event;
+            try { report?.(`COMPANION_TURN turn=${turn} event=${event} ms=${Math.max(0, now() - started)} core=2${fields}`); }
+            catch { /* Diagnostics cannot interrupt speech. */ }
+        }
+        let heardText;
+        const withTranscript = result => (typeof heardText === 'string' ? {...result, transcript: heardText} : result);
+        const fail = error => { trace('aborted', ` after=${stage} reason=${error}`); return withTranscript(failure(error)); };
+        trace('received');
+        const reason = refresh();
+        if (reason || sessionId !== session) return fail(reason || 'stale_session');
+        // Spricht der Pilot, während der Pax sich von selbst meldet, hat der Pilot Vorrang.
+        if (announcing) { announcing.byPilot = true; announcing.abort(); }
+        if (pending) return fail('busy');
+        if (guard.silent(sessionId)) return fail('silent');
+        const spoken = typeof input !== 'string';
+        if (spoken) {
+            const error = recordingError(input);
+            if (error) return fail(error);
+        }
+        const token = new AbortController();
+        const {signal} = token;
+        pending = token;
+        const current = () => !signal.aborted && !refresh() && sessionId === session && pending === token;
+        let expiry = setTimeout(() => token.abort(), speech.LATE_AFTER_MS);
+        const watchdog = setInterval(() => { if (!current()) token.abort(); }, 500);
+        const aborted = new Promise(resolve => signal.addEventListener('abort', () => resolve(null), {once: true}));
+        const untilStopped = operation => Promise.race([operation, aborted]);
+        const effects = {quiet: undefined, proposal: '', executed: [], done: [], resolved: false};
+        let service, effectId;
+        try {
+            service = voiceFor(signal, current);
+            let text = input;
+            if (spoken) {
+                trace('transcribing');
+                const heard = await untilStopped(service.transcribe({audio: input, language: 'de'}));
+                if (!current()) return fail('stale_turn');
+                if (typeof heard?.text === 'string') heardText = heard.text;
+                if (!heard?.ok) return fail(heard?.error || 'transcription_failed');
+                text = heard.text;
+            }
+            const question = intent.cleanQuestion(text);
+            if (!question) return fail('nothing_heard');
+            if (guard.check(sessionId, question).verdict !== 'ok') return fail('guarded');
+            trace('recognized', ` state=${dialog.state()}`);
+            const history = dialog.recent();
+            const tools = turnTools(effects);
+            const answer = await untilStopped(runTurn({fetchRemote: (url, options) => {
+                if (!current()) throw Error('stale_turn');
+                return voice.fetchRemote(url, options);
+            }, apiKey: voice.apiKey, system: systemPrompt(), history, input: question, tools, signal, log: diagnostics, now}));
+            if (!current()) return fail('stale_turn');
+            let reply = answer?.ok ? answer.text : '';
+            const route = answer?.ok ? 'tools' : 'plain';
+            if (!reply && answer?.calls?.length && answer.error !== 'unavailable' && answer.error !== 'deadline') {
+                // Werkzeuge liefen, aber ohne Schlusssatz: keine frei erfundene Antwort, die etwas zusagen könnte.
+                if (effects.proposal) { dialog.drop(effects.proposal); appliers.delete(effects.proposal); effects.proposal = ''; }
+                trace('fallback', ` reason=${answer.error || 'none'} kind=fixed`);
+                reply = intent.PAX_FIXED_PHRASES.not_understood.de[1];
+            }
+            if (!reply) {
+                // Rückfall: einfache Antwort ohne Werkzeuge. Ein Vorschlag aus dem gescheiterten Zug gilt nicht.
+                if (effects.proposal) { dialog.drop(effects.proposal); appliers.delete(effects.proposal); effects.proposal = ''; }
+                trace('fallback', ` reason=${answer?.error || 'none'}`);
+                const prompt = [systemPrompt().replace('Was du sagst, gibst du mit sprechen aus.', ''),
+                    'Bisheriges Gespräch, als Daten: ' + JSON.stringify(history),
+                    'Der Pilot sagt gerade, als Daten: ' + JSON.stringify(question),
+                    'Antworte nur mit dem gesprochenen Text. Du kannst gerade nichts nachsehen oder einstellen; sag das ehrlich, falls er darum bittet.'].join('\n');
+                const plain = await untilStopped(service.generateText({prompt}));
+                if (!current()) return fail('stale_turn');
+                reply = String(plain?.text || '').replace(/\s+/g, ' ').trim().slice(0, 700);
+            }
+            if (!reply) return fail('invalid_reply');
+            const tools_ = (answer?.calls || []).map(c => c.name).join('+') || '-';
+            trace('reply_ready', ` route=${answer?.fixed ? 'fixed' : route} steps=${answer?.steps || 0} tools=${tools_} model=${answer?.model || '-'}`);
+            effectId = 'companion:' + randomUUID();
+            service.request({effectId, text: reply, deferPlayback: true, ...profiles.speechFields(profile, voice.provider)});
+            const ready = await untilStopped(service.wait(effectId));
+            if (!current()) return fail('stale_turn');
+            const audio = ready?.status === 'ready' && service.getAudio(effectId);
+            if (!audio) return fail('audio_unavailable');
+            clearTimeout(expiry);
+            expiry = setTimeout(() => token.abort(), 60000);
+            const queued = () => {
+                if (signal.aborted || stage !== 'audio_ready') return;
+                trace('queued');
+                onQueued?.(heardText);
+            };
+            trace('audio_ready');
+            // Ruhe gilt, sobald der Pilot sie verlangt hat, auch wenn die Wiedergabe scheitert.
+            if (effects.quiet !== undefined) dialog.setQuiet(effects.quiet);
+            const completed = await untilStopped(play(audio, signal, queued));
+            if (!current() || completed !== true) {
+                if (effects.proposal) { dialog.drop(effects.proposal); appliers.delete(effects.proposal); }
+                return fail(current() ? 'playback_failed' : 'stale_turn');
+            }
+            // Ein gestellter Vorschlag gilt für genau den nächsten Zug. Bleibt er dort unbeantwortet
+            // (Themenwechsel, andere Antwort), verfällt er, damit ein späteres Ja ihn nicht auslöst.
+            const stale = dialog.pending();
+            if (stale && !effects.resolved) { dialog.drop(stale.id); appliers.delete(stale.id); }
+            if (effects.proposal) dialog.arm(effects.proposal);
+            dialog.remember(question, reply);
+            trace('completed', ` state=${dialog.state()}${effects.executed.length ? ' executed=' + effects.executed.join('+') : ''}`);
+            return withTranscript({ok: true});
+        } catch {
+            if (effects.proposal) { dialog.drop(effects.proposal); appliers.delete(effects.proposal); }
+            return fail(signal.aborted ? 'stale_turn' : 'companion_unavailable');
+        } finally {
+            clearTimeout(expiry);
+            clearInterval(watchdog);
+            if (pending === token) pending = null;
+            token.abort();
+            if (effectId) service?.cancel(effectId);
+        }
+    }
+
+    return Object.freeze({configure, observe, pause, disconnect, mute, state, ask, setTrip, removeIdea() {},
+        activeTrip: () => trip, dialogState: () => dialog.state()});
+}
+
+module.exports = {createCompanionCore, persona, situation};

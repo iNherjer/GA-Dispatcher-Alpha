@@ -207,8 +207,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v714';
-const TRACKER_VERSION_CODE = 714;
+const TRACKER_VERSION = 'v715';
+const TRACKER_VERSION_CODE = 715;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -6087,6 +6087,19 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
         : Promise.resolve({ ok: false, error: 'mission_execution_authority_not_enabled' })),
       log: debugLog
     };
+    // Neuer Gesprächskern (Umbauplan Etappe 2a/3) ist Standard (User 15.12.2026). Der alte Weg bleibt nur bis
+    // zum Ende des Umbaus als Notausgang: Umgebungsvariable GA_COMPANION_CORE=legacy oder Datei
+    // companion-core.json {"core":"legacy"} im Tracker-Datenordner. Wirkt ab dem nächsten Tracker-Start.
+    const readCompanionCoreSwitch = () => {
+      try {
+        if (process.env.GA_COMPANION_CORE === 'legacy') return 'legacy';
+        const file = path.join(TRACKER_DATA_DIR, 'companion-core.json');
+        if (!fs.existsSync(file)) return 'v2';
+        const stat = fs.statSync(file);
+        if (!stat.isFile() || stat.size > 1024) return 'v2';
+        return JSON.parse(fs.readFileSync(file, 'utf8'))?.core === 'legacy' ? 'legacy' : 'v2';
+      } catch { return 'v2'; }
+    };
     let paxSpeechHandler;
     try {
       trackerCompanion = require('./tracker-companion-intercom').createCompanionIntercom({
@@ -6103,7 +6116,14 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
         // Each companion opts into file access separately.
         memory: TRACKER_COMPANION_SUPPORTED && voiceCredentials
           ? require('./tracker-companion-memory').createCompanionMemory({pilotId:String(syncId),directory:path.join(TRACKER_DATA_DIR,'companion-memory')}) : null,
-        missionSpeech: missionSpeechOptions
+        missionSpeech: missionSpeechOptions,
+        core: TRACKER_COMPANION_SUPPORTED ? readCompanionCoreSwitch() : '',
+        // Werkzeugkasten des neuen Kerns: nur Abruffunktionen, gerechnet wird erst bei Bedarf.
+        tools: TRACKER_COMPANION_SUPPORTED && voiceCredentials ? {
+          radioList: () => readPaxRadioList(),
+          tuneRadio: payload => tunePaxRadio(payload),
+          createSurroundings: options => require('./tracker-surroundings.js').createSurroundings({ ...options, log: debugLog })
+        } : null
       });
       paxSpeechHandler = trackerCompanion.handle;
       if (TRACKER_COMPANION_SUPPORTED && syncId && pin) {
@@ -8022,6 +8042,18 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 trackerCompanion?.observe({ observedAt: now, lat, lon, hdg, onGround: Boolean(onGround), slewActive: slew.active,
                   aglFt: (onGround === 0 || onGround === false) ? agl : null,
                   bankDeg: bank, vsFpm, gsKts: groundSpeedKts,
+                  // Werkzeugkasten des Freiflug-Passagiers (Umbauplan Etappe 3): Tank, Wetter, Verkehr auf Abruf.
+                  altFt: Number.isFinite(alt) ? Math.round(alt) : null,
+                  windKts: Number.isFinite(windKts) ? windKts : null, windDeg: Number.isFinite(windDeg) ? windDeg : null,
+                  windGustKts: Number.isFinite(windGustKts) ? windGustKts : null, tempC: Number.isFinite(tempC) ? tempC : null,
+                  visKm: Number.isFinite(visMeters) ? Math.round(visMeters / 100) / 10 : null,
+                  precipLabel: precipitation.precipLabel || null, inCloud: Number.isFinite(inCloud) ? inCloud > 0.5 : null,
+                  weatherFacts: paxWeatherFactsText,
+                  fuelWeightLbs: fuelData.fuelWeightLbs, fuelTotalGallons: fuelData.fuelTotalGallons,
+                  fuelWeightPerGallonLbs: fuelData.fuelWeightPerGallonLbs,
+                  ...resolveFuelTanks(raw, missionSmokeController.getPayloadAdapter() === 'pa24_accusim'),
+                  traffic: () => paxTrafficSample(withCrewTraffic(latestEfbTrafficSnapshot, latestEfbTrafficAt || Date.now()),
+                    latestEfbTrafficAt, lat, lon, Date.now(), trackerNavigationWarnings ? trackerNavigationWarnings.trafficAlerting() : []),
                   simPaused, inMenuOrMap: missionTelemetryInMenu || !validPosition,
                   freeFlightReset: freeFlightResult?.status === 'reset',
                   completedFlight: completed && { kind: completed.kind, endReason: completed.endReason,

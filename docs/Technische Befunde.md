@@ -421,3 +421,39 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
 - Antworttabelle: 3× `status=failed` mit Flash-Lite nach ~1,3 s, also Antwort erhalten, aber verworfen. Probe mit erfundener Rolle 4/4 gültig; der Grund liegt im echten Rollentext. Das Log nennt jetzt `reason` (empty, no_json, unclosed, json_error, not_object, unknown_keys, filtered), `chars` und `keys`.
 - Abschied-Rückfalltext: Ladungsnamen mit eigenem Schlusspunkt ergaben „..“. Satzende wird jetzt bereinigt.
 - Startszene ohne Ladung (Feldtest 13.12.2026): Ladung war auf einem anderen PC schon eingeladen. Der zweite PC startete den Lauf aus der Cloud neu, setzte das Manifest auf offen, nahm aber den alten Szenenplan ohne Ladung. Beim `scene.prepare` ergänzt der Tracker jetzt offene Abflug-Ladung aus dem Manifest, die im Plan fehlt (Log `MISSION_SCENE_START_CARGO_RESTORED`). Geladene Ladung, Ziel-Ladung, Bordausrüstung und Passagiere bleiben unberührt. Offen: Plan ganz ohne Startszene (`scene.prepare` leer) deckt das nicht ab. Gegenprobe: Mission auf PC A laden und einladen, auf PC B neu starten.
+
+### 15.12.2026 · Feldtest v714 (12:52–13:02 UTC) · Rückfrage-Schleife statt Ausfall der Spracherkennung
+
+- Beobachtung: Der Tester hielt die Spracherkennung am Ende für ausgefallen. Log: Alle 18 Beiträge wurden erkannt (meist 1–1,4 s), kein 429/Kontingent. t16–t18 und t6 enden mit `speech_only reason=unconfirmed_decision`. Es wurde jedes Mal der feste Satz „Da bin ich mir gerade unsicher. Sagst du mir noch mal genau, was du möchtest?“ gesprochen. Dreimal hintereinander wirkt das wie Nicht-Verstehen.
+- Ursache: Plan- und Pausenwünsche laufen über `flightMemory` (Zitat-/revision-Prüfung). Scheitert die Prüfung, greift seit v714 `rejectedReply` mit dem festen Rückfragesatz. Eine Wiederholung scheitert in der Regel genauso, eine Schleife ohne Ausweg.
+- Funk: Der Freiflug-Companion hat keine Funk- oder Nearest-Werkzeuge. `tunePaxRadio`/`check_nearest` gibt es nur in Missionen (Pax-Aufgaben). Planung: Nur t3 erreichte die Ausflugsprüfung (`route=candidate`). Seit v714 braucht eine Einladung zusätzlich `zielwortlaut` aus den Worten des Piloten.
+- t9: STT 8,9 s, Schema-Versuch bis 10 s, Textrückfall, danach `stale_turn` nach 23 s, keine Antwort. t15: Sprechen während Marens Antwort wird verworfen (`busy`/`pax_answering`).
+- Diagnosefehler: `intercom-aufnahmen/*-erkannt.txt` zeigt bei Companion-Beiträgen immer „(nichts erkannt: leer)“, weil `ask` kein `transcript` zurückgibt (desktop/main.js `keepPaxTranscript`). Das täuscht einen STT-Ausfall vor.
+- Konsequenz: Rückfrage bei wiederholtem Scheitern nicht wiederholen, sondern frei antworten und den Grund nennen. Freiflug-Werkzeuge (Funk) entweder anbinden oder Maren offen sagen lassen, dass sie das im Freiflug nicht kann. Transcript im Companion-Ergebnis zurückgeben.
+
+## 15.12.2026 · Gemini Function Calling: Pflicht-Werkzeug „sprechen“ verhindert Zusagen ohne Aktion
+
+- **Beobachtung:** Mit `functionCallingConfig.mode=AUTO` sagten Flash-Lite und 3 Flash bei Aufträgen oft „erledigt“ oder „mach ich“, ohne das Werkzeug aufzurufen (Merken, Erinnern, Verkehr, Ausflug). Mit `mode=ANY` und einer Funktion `sprechen{text}` kamen diese Aufträge in 31 von 35 Fällen richtig, bei 0,45 s p50 mit 3.5 Flash-Lite.
+- **Beleg:** `tools/companion-turn-probe.cjs`, 285 echte Abrufe am 15.12.2026, Auswertung im Umbauplan Abschnitt 10.
+- **Weitere Funde:** `gemini-3.8-flash` lehnt `thinkingLevel=minimal` mit HTTP 400 ab. `gemini-3-flash-preview` mit `mode=ANY` brauchte 5 bis 17 s. Das Missions-Muster mit `[AKTION]`-Zeile nannte einmal eine erfundene Frequenz, bevor es die Funkliste ansah.
+- **Konsequenz:** Der Freiflug-Gesprächskern nutzt Variante C. Für den Missions-Intercom ist das ein möglicher späterer Wechsel, aber kein Anlass zur sofortigen Änderung.
+- **Offen:** Stabilität über mehrere Tage und unter Last (Free Tier), sowie Englisch.
+
+## 15.12.2026 · Gemini TTS als Stream: erster Ton nach 0,9 s statt 2–3,6 s
+
+- **Beobachtung:** `gemini-3.8-flash-tts` mit `streamGenerateContent?alt=sse` liefert den ersten Audioteil nach etwa 0,9 s. Danach kommt Audio etwa dreimal schneller als in Echtzeit (9,8 s Audio in 3,1 s). Ohne Stream dauerte TTS 2,1 s für einen Satz und 3,6 s für drei Sätze, mit einem festen Sockel von etwa 1,7 s.
+- **Beleg:** `tools/companion-latency-probe.cjs` und Stream-Messung am 15.12.2026, je zwei bis drei Abrufe. Im Free Tier antwortete TTS nach etwa 14 schnellen Abrufen mit HTTP 429.
+- **Konsequenz:** Der größte Hebel für die Antwortzeit aller Pax-Stimmen ist eine Wiedergabe in Teilen (Tracker liest den Stream, Desktop spielt ab dem ersten Teil). Das braucht ein Protokoll zwischen Tracker und Desktop. Geplant als Etappe 2b im Freiflug-Umbau, auch für den Missions-Intercom nutzbar.
+- **Offen:** Teilgrößen und Lücken bei der Desktop-Wiedergabe, sowie das Verhalten unter dem Free-Tier-Limit.
+
+## 15.12.2026 · Flash-Lite meldet Ausführung trotz „noch nicht ausgeführt“
+
+- **Beobachtung:** Im neuen Gesprächskern sagte Flash-Lite nach einem Vorschlag mehrfach „schon erledigt“, obwohl die Werkzeugantwort ausdrücklich „noch nicht ausgeführt, frag nach“ meldete. Die einfache Textantwort ohne Werkzeuge versprach ebenfalls Aktionen, obwohl der Prompt sagte, dass gerade nichts eingestellt werden kann.
+- **Beleg:** `tools/companion-core-live-probe.cjs`, mehrere Läufe am 15.12.2026.
+- **Konsequenz:** Rückfragen zu wirkenden Aktionen spricht ein fester, vom Werkzeug gebildeter Satz. Nach Werkzeugaufrufen ohne Schlusssatz kommt ein fester Satz statt einer freien Antwort. Diese Absicherung liegt im Code, nicht in Prompt-Regeln.
+
+
+### 15.12.2026 – Freiflug-Passagier: Werkzeug doppelt angefordert nach Bestätigung
+- **Beobachtung:** Live-Probe mit Gemini 3.5 Flash-Lite. Auf „Ja, mach.“ ruft das Modell im selben Zug `bestaetigen` und noch einmal `standby_frequenz` auf, mit anderem Stationswort („den Turm“ statt „Freiburg Turm“).
+- **Beleg:** `tools/companion-core-live-probe.cjs`. Die Frequenz wurde einmal gedreht, danach stand ein neuer gleicher Vorschlag offen, und die Rückfrage kam erneut.
+- **Konsequenz:** Vergleich über die Wirkung statt über die Argumente. Der Werkzeugkasten gibt einen Schlüssel mit (die Frequenz). Gleiche Wirkung bestätigt den offenen Vorschlag oder gilt nach der Ausführung als erledigt. Für künftige wirkende Werkzeuge (Ziel setzen, Ausflug planen) ebenfalls einen Schlüssel vorsehen.

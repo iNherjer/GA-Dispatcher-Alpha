@@ -1,0 +1,300 @@
+# Freiflug-Passagier · Umbauplan
+
+15.12.2026 · Entwurf zur Freigabe · Basis `0f0a56b6f` (Tracker v714 Alpha)
+
+Sicherung des bisherigen Stands: `archive/companion-v714-2026-12-15/` und lokaler Tag `archive/companion-v714-2026-12-15`. Bewertung und Feldbefunde: `docs/Technische Befunde.md`, Einträge vom 15.12.2026.
+
+## 1. Ziel
+
+Ein individueller Passagier fliegt im Freiflug mit. Man unterhält sich natürlich mit ihm. Aus dem Gespräch heraus löst er Aktionen aus und versteht Korrekturen und geänderte Absichten.
+
+- Er kann alles, was der Missions-Pax kann: Tank, nächste Plätze, Funkliste, Standby-Frequenz, Merken, Aufgaben, Rausschauen, Verkehr beobachten, Wetter.
+- Der laufende Flug lässt sich frei gestalten. Fragt der Pilot „Wohin?“, macht der Pax einen Vorschlag aus seinen Interessen und dem Gedächtnis. Schlägt der Pilot etwas vor, geht der Pax darauf ein. Ein gewähltes Ziel erscheint als Marker. Direct-To gibt es nur nach eigener Bestätigung.
+- Ein späterer Flug lässt sich verabreden. Er erscheint in der App bei den Missionsvorschlägen, wie Folgemissionen.
+- Es gibt drei Gedächtnisstufen. Kurz gilt für das Gespräch, mittel für den ganzen Flug, lang für die gesamte Zusammenarbeit. Gemeinsame Ausflüge bleiben in Erinnerung, und eine freundschaftliche Beziehung wächst mit.
+- Je nach Einstellung meldet sich der Pax von selbst. Er reagiert auf die Umgebung, passend zu Charakter und Interessen, und hält Ausschau nach Verkehr.
+- Der Pax hat Wissen über Orte am Boden: lokale Daten, Wiki und optional Google-Suche. Bei Bedarf „schlägt er nach“, mit einem Füllsatz.
+- **Es muss sich natürlich anfühlen und bei Werkzeugaufrufen robust sein.**
+
+## 2. Lehren aus v712 bis v714
+
+| Befund | Beleg | Konsequenz für den Umbau |
+|---|---|---|
+| Antwort und Gedächtnis hingen in einem Aufruf zusammen. Ein Fehler im Datenteil verschluckte die Antwort, führte zu falschen Zusagen oder zu Rückfrage-Schleifen. | v712 `invalid_reply`, v713 Zusage ohne Wirkung, v714 dreimal `unconfirmed_decision` im Feld | **Die Sprache hängt nie an der Gültigkeit eines Datensatzes.** |
+| Wörtliche Zitatbeweise für Smalltalk-Daten (Stimmung, Thema) | G6 bis G10: 15/20, viele verworfene Züge | Folgenarme Daten werden ohne Zitat übernommen. Für Folgenreiches gilt Vorlesen und Bestätigen statt Zitat. |
+| Rund 30 Schalter und rund 100 Regex entschieden, wer einen Beitrag beantwortet | `ask()` mit 311 Zeilen, `recallQuestion`, `wish`, `alternative` | Der Gesprächszustand entscheidet, nicht Wortmuster. Ein einziger Antwortweg. |
+| Ein starrer Rahmen („Gast, Cockpit allein Pilot“) prägte jede Antwort | Feldtest 08:19: „Wohin?“ wurde abweisend beantwortet | Persona und Beziehung kommen zuerst. Grenzen stehen als Werkzeugrechte im Code, nicht als Prosa im Prompt. |
+| Das Missions-Intercom erreicht 23/23 Aufträge | `docs/Pax Tasks.md`: Antwort mit stummer Aktion, Ja/Nein-Abruf, getrennter Planer mit Schema | Dieses Muster weiterentwickeln, nicht neu erfinden. |
+| Grüne Tests, aber Fehler im Feld | Die Tests nutzen erfundene Modellantworten | Jede Etappe braucht einen Satzkorpus mit echten Abrufen und eine Mindestquote vor dem Build. |
+| `-erkannt.txt` zeigte leer, Modell und HTTP-Status fehlten im Log | Feldtest v714 | Diagnose zuerst reparieren (Etappe 0). |
+
+## 3. Leitprinzipien
+
+1. **Antwort zuerst.** Jeder erkannte Beitrag bekommt eine hörbare Antwort. Scheitert ein Werkzeug, sagt der Pax das ehrlich.
+2. **Das Modell schlägt vor, der Tracker entscheidet.** Lesende Werkzeuge laufen sofort. Wirkende Werkzeuge (Ziel, Direct-To, Standby, Aufgabe, späterer Ausflug) erzeugen einen Vorschlag. Diesen liest der Pax vor, und erst ein zu genau diesem gehörten Vorschlag passendes Ja führt ihn aus. Damit sind die Regeln vom 14.12. erfüllt: Semantik allein löst keine Aktion aus, die Autorisierung kommt aus dem Dialogzustand.
+3. **Ein Dialogzustand, ein Besitzer.** Frei, wartet auf Bestätigung (mit Vorschlags-ID und Ablauf), Ruhe, schaut nach. Wer einen Beitrag beantworten darf, ergibt sich aus diesem Zustand.
+4. **Prompts schlank halten.** Keine Beispielsätze, keine Verbotskataloge. Rechte und Grenzen setzt der Code durch Werkzeuge, die angeboten werden oder fehlen.
+5. **Gemeinsame Werkzeuge mit dem Missions-Pax.** Ein Werkzeugkasten, zwei Nutzer. Freiflug und Mission unterscheiden sich nur in den Fähigkeiten (`capabilities`).
+6. **Modellschwächen akzeptieren.** Ausreißer korrigiert der Pilot im Gespräch. Kein endloses Nachschärfen der Prompts.
+
+## 4. Zielarchitektur
+
+### 4.1 Ein Gesprächszug
+
+```
+PTT → STT ─┬─► Antwortzug (Gemini, Function Calling, Persona, Kurzverlauf, Flugzustand)
+           │      ├─ nur Text                         → TTS → abspielen
+           │      ├─ lesende Werkzeuge (parallel)     → Füllsatz sofort → Daten → zweiter Abruf → TTS
+           │      └─ wirkende Werkzeuge               → Vorschlag registrieren → Vorlese-Frage → TTS
+           └─► Gedächtnisauszug (parallel, Flash-Lite, Schema, stumm)
+                  → Stimmung, Themen, Fakten, Vorlieben → nach vollständiger Wiedergabe übernommen
+```
+
+- **Antwortzug:** ein `generateContent`-Abruf mit Werkzeugdeklarationen (`tool_choice` auto). Laut Doku kann Gemini mehrere Funktionen in einem Zug aufrufen. Die Werkzeugliste kommt aus dem Dialogzustand. Im Zustand „wartet auf Bestätigung“ gibt es zusätzlich `bestaetigen`, `ablehnen` und `aendern` mit fester Vorschlags-ID. Liefert das Modell Text und keinen Aufruf, wird der Text gesprochen.
+- **Lesende Werkzeuge:** Der feste Füllsatz pro Stimme ist schon vorhanden (`PAX_LOOKUP_FILLERS`) und läuft sofort. Die Daten gehen als Funktionsergebnis zurück, der zweite Abruf formuliert die Antwort. Thought-Signaturen gibt der Tracker unverändert zurück, denn das fordert die Doku für zustandslose Mehrschritt-Abrufe.
+- **Wirkende Werkzeuge:** Der Tracker validiert die Argumente: Ort auflösbar, Frequenz im Bereich, Ziel eindeutig. Dann erzeugt er einen Vorschlag mit ID, Inhalt und Ablaufzeit und liest ihn vor. Kommt die Frage ganz zu Ende, wartet der Zustand auf Bestätigung. Abbruch, Themenwechsel, Ablauf, Profil- oder Missionswechsel verwerfen den Vorschlag. Zu einem Ja, Nein oder einer Änderung führt nur der Werkzeugaufruf im Folgezug mit dieser ID. Eine Änderung erzeugt einen neuen Vorschlag statt einer Rückfrage-Schleife.
+- **Rückfall:** Scheitert der Antwortzug technisch (Zeitlimit, 5xx, kein Inhalt), folgt ein einfacher Textabruf ohne Werkzeuge. Ist ein Vorschlag offen, stellt der Pax die feste Frage nach Wiederholung höchstens einmal. Beim zweiten Mal antwortet er frei und lässt den Vorschlag fallen.
+- **Gedächtnisauszug:** läuft parallel und blockiert die Sprache nie. Er schreibt erst nach vollständiger Wiedergabe der Antwort. Ohne Zitatpflicht für folgenarme Einträge. Eine Korrektur ersetzt den Eintrag mit derselben ID.
+
+**Vergleich vor der Festlegung (Etappe 1):** Variante B (natives Function Calling, oben) gegen Variante A (das Missions-Muster aus Antwort mit `[AKTION]`-Zeile, Ja/Nein-Abruf und getrenntem Planer). Messgrößen sind Treffer, Fehlalarme, Zeit bis zum ersten Ton, Kosten und die Übereinstimmung von gesprochener Zusage und tatsächlicher Aktion. B ist bevorzugt, weil Worte und Aktion aus demselben Abruf kommen. A ist im Feld belegt und bleibt der Rückweg.
+
+### 4.2 Werkzeugkasten (gemeinsam mit dem Missions-Pax)
+
+Aus `mission-pax-intent-core.js`, `tracker-pax-lookups.js`, dem Pax-Aufgaben-Modul und `tracker-pax-traffic-spotter-core.js` einen Baustein `pax-toolbox` lösen. Die Mission bindet ihn mit Missionsfähigkeiten ein, der Freiflug ohne Manifest und Missionsstatus.
+
+| Werkzeug | Art | Freiflug | Quelle heute |
+|---|---|---|---|
+| Tank (`check_fuel`) | lesend | ja | Pax-Lookups |
+| Nächste Plätze (`check_nearest`) | lesend | ja | Pax-Lookups |
+| Funkliste (`check_radio`) | lesend | ja | Pax-Lookups, EFB-Funkliste |
+| Standby-Frequenz | wirkend | ja, mit Vorlesen | Pax-Aufgaben, `tunePaxRadio` |
+| Merken / Notiz | wirkend, folgenarm | ja | Pax-Notizen |
+| Aufgabe später (Auslöser) | wirkend | ja, ohne Missionsauslöser | Pax-Aufgaben-Engine |
+| Rausschauen (`look_outside`) | lesend | ja | Umgebungsspeicher |
+| Verkehr beobachten | wirkend, folgenarm | ja | Verkehrs-Spotter |
+| Wetter jetzt | lesend | ja | `tracker-pax-weather-facts.js` |
+| Ortswissen (`ort_nachschlagen`) | lesend, langsam | neu | Wiki-Kette, siehe 4.6 |
+| Zielidee (`ziel_vorschlagen`) | lesend | neu | POI-Vorrat G14a |
+| Ziel für heute (`ziel_setzen`) | wirkend | neu | Marker, Direct-To getrennt |
+| Späterer Ausflug (`ausflug_planen`) | wirkend | ja | Ideenliste C12.5 |
+| Ruhe / weiterreden | Zustand | ja | Dialogzustand |
+| Erinnerung abrufen | lesend | ja | Langzeitgedächtnis, Flugbuch |
+
+### 4.3 Gedächtnis in drei Stufen
+
+| Stufe | Inhalt | Lebensdauer | Speicher |
+|---|---|---|---|
+| Kurz | letzte 6 bis 8 gehörte Wechsel, offener Vorschlag | Gesprächspause bis 15 min | RAM |
+| Flug | Absichten (Ziel, Überflug, Bodenplan), angekündigte Erzählungen, Stimmung, besprochene Orte, Ereignisse aus Telemetrie | bis Flugende, übersteht Pause und Menü | RAM, optional Datei für Absturz/Neustart |
+| Lang | Fakten über den Piloten, Vorlieben, gemeinsame Orte und Ausflüge (belegt), Erlebnisse und Fiktion getrennt, Beziehungswerte | dauerhaft je Pilot und Profil | bestehende `companion-memory`-Dateien |
+
+- **Flugende-Rückblick:** Ein Hintergrundauftrag verdichtet das Fluggedächtnis zu wenigen Langzeiteinträgen. Beispiele: ein neues Interesse, ein gemeinsamer Ort, eine offene Geschichte. Das ersetzt die viele Einzelschreiberei während des Flugs. Ansehen und Löschen wie heute.
+- **Beziehung:** Kleine Zähler und Werte, die der Code pflegt: gemeinsame Flüge, Stunden, zuletzt geteilte Themen, letzte Begegnung. Sie wirken sanft auf Ton und Anrede, ohne Prompt-Regeln pro Fall.
+- **Belege bleiben getrennt:** Gemeinsame Flugereignisse kommen nur aus Flugbuch und Telemetrie. Fiktion, Wünsche und Pilotenaussagen sind keine Belege. Diese Stärke aus v712 bleibt erhalten.
+
+### 4.4 Den laufenden Flug gestalten
+
+1. **Vorrat im Hintergrund (G14a):** POI-Vorrat bis 60 NM im Planer-Prozess. Kein Dateiscan im Gesprächspfad. Interessen und Gedächtnis bestimmen die Rangfolge.
+2. **„Wohin?“:** Das Modell ruft `ziel_vorschlagen` auf. Der Tracker gibt höchstens drei passende Orte als Daten zurück, und der Pax schlägt einen davon persönlich vor. Die Liste steht nie dauerhaft im Prompt, denn G12 hat gezeigt, dass Ideen sonst ungefragt auftauchen.
+3. **Wahl und Korrektur:** Stimmt der Pilot zu oder nennt einen anderen Ort, folgt `ziel_setzen`. Der Tracker löst den Ort auf, liest den Vorschlag vor und setzt nach dem Ja einen Marker in App und EFB. Direct-To folgt als eigener Vorschlag nach dem Muster von `map-direct-to-core.js`.
+4. **Unklares Ziel:** Kann der Tracker den Ort nicht auflösen, bleibt die Absicht als Text im Fluggedächtnis. Der Pax rät keine Koordinaten.
+
+### 4.5 Späteren Flug verabreden
+
+`ausflug_planen` mit Start, Ziel und Anlass schreibt nach dem Ja in die bestehende Ideenliste (C12.5, `pax-companion-ideas.js`). **Neu:** Diese Einträge erscheinen in der App bei den Missionsvorschlägen. Dafür prüfen, wie `mission-followup.js` Folgemissionen anbietet, und eine gemeinsame Vorschlagsquelle schaffen, statt einer eigenen Liste. Fliegt man den Ausflug später, verknüpft die Ausflugsaufzeichnung (`tracker-companion-outings.js`) Start und Landung mit dem Eintrag.
+
+### 4.6 Ortswissen und „Nachschlagen“
+
+Die Abfrage läuft in einer festen Reihenfolge:
+
+1. **Lokale Kartendaten:** Name, Art, Entfernung, Richtung. Das ist sofort da.
+2. **Vorab-Abruf entlang der Flugrichtung:** Für markante Orte voraus Wiki-Kurzfakten im Hintergrund laden. Die vorhandene Auflösung in `mission-sightseeing-context-core.js` und `app.js` (`_resolveEducationalPoiContext`) wird dafür zu einem gemeinsamen Baustein. Objekt-ID und Koordinaten haben Vorrang, Sprachversion mit Rückfall auf Englisch.
+3. **Nachschlagen auf Frage:** Fehlt Wissen, ruft das Modell `ort_nachschlagen` auf. Der Füllsatz kommt sofort, danach Wiki und bei Bezahltarif optional Google-Suche.
+4. **Google-Suche:** Laut Preisseite ist sie im kostenlosen API-Tarif für die 3.x-Textmodelle **nicht verfügbar**. Im Bezahltarif sind 5.000 Anfragen pro Monat frei, danach 14 $ pro 1.000. Deshalb nur als zuschaltbare Option, Wiki bleibt die Grundlage.
+
+Ortsfakten sind Daten, keine Anweisungen und keine gemeinsamen Erlebnisse. Sie sind an Ort und Flug gebunden und verfallen bei Zielwechsel.
+
+### 4.7 Eigeninitiative
+
+Die vorhandenen Bausteine `tracker-companion-lookout.js`, `-initiative.js` und `-relevance.js` sowie der Verkehrs-Spotter bleiben. Neu ist, dass die Eigeninitiative über denselben Antwortzug spricht, ohne Werkzeugrechte und mit dem Fluggedächtnis. So kennt sie Ruhe, offene Vorschläge und Gesprächsthemen. Sprechbudget nach Einstellung, Funk und PTT haben Vorrang.
+
+## 5. Gemini-Funktionen (Stand Herstellerdoku 15.12.2026)
+
+| Funktion | Nutzen hier | Bewertung |
+|---|---|---|
+| [Function Calling](https://aistudio.google.com/docs/function-calling), mehrere Aufrufe pro Zug | Antwort und Aktionen aus einem Abruf, mehrere Werkzeuge gleichzeitig | **Kern von Variante B.** Thought-Signaturen zurückgeben. Text vor einem Werkzeugaufruf kann laut Doku zu Fehlern führen: nicht sprechen, nur die finale Antwort. |
+| Function Calling plus [Structured Output](https://aistudio.google.com/docs/structured-output) (Gemini 3) | Werkzeugargumente sind schemagebunden | Werkzeugargumente reichen meist. Den Gedächtnisauszug als eigenes Schema. |
+| Paralleler zweiter Abruf | Gedächtnisauszug neben der Antwort, ohne Wartezeit | Ja, mit Flash-Lite. Kosten pro Zug etwa +1 kleiner Abruf. |
+| [Google Search Grounding](https://aistudio.google.com/docs/google-search) | Ortswissen | Im kostenlosen Tarif nicht für 3.x-Textmodelle. Nur optional im Bezahltarif. |
+| URL Context | gezielte Wiki-Seite lesen lassen | Laut Doku im kostenlosen Tarif nutzbar. Gegen direkten Wiki-Abruf vergleichen. |
+| Streaming (`streamGenerateContent`) | Zeit bis zum ersten Ton verkürzen, TTS satzweise starten | Für die Antwort prüfen. Werkzeugaufrufe kommen getrennt vom Text. |
+| [Live API](https://aistudio.google.com/docs/live-api) (gemini-4-live, gemini-3.8-live) | Audio rein und raus in einer Sitzung, asynchrone Werkzeuge (`NON_BLOCKING`), Dazwischenreden, Google-Suche, laut Doku Ein- und Ausgabe im Free Tier kostenlos | **Später eigener Versuch.** Würde STT/TTS, Stimmenbibliothek, PTT-Ablauf und den OpenAI-Weg ersetzen. Sitzungen nur 15 min ohne Fortsetzungsmechanik. Großes Potenzial für Natürlichkeit, aber zu groß für den ersten Schritt. |
+| Temperatur | — | Laut Doku bei Gemini 3+ veraltet und ignoriert. Die 0,2 aus v712 hatten vermutlich keine Wirkung. Prüfen und nicht mehr setzen. |
+| Thinking-Stufen | Planung im Hintergrund | Antwortzug minimal oder niedrig, Planer und Flugende-Rückblick höher. |
+| Caching | lange Persona und Werkzeug-Präfixe | Explizites Caching bei 3.8 Flash im Bezahltarif. Erst bei messbarem Vorteil. |
+
+Kosten: 3.8 Flash verdoppelt seinen Preis am 01.01.2027. Vor dem Ausrollen pro Flugstunde rechnen (Abrufe pro Zug × Züge pro Stunde).
+
+## 6. Was vom bisherigen Code bleibt
+
+**Bleibt (weiterverwenden):** `pax-companion-profile-core.js` und die Profile, `tracker-voice-service.js` mit dem Modellrouter, `tracker-companion-memory.js` und `-experiences.js` (sicheres Schreiben, Reset), `-outings.js` (Start- und Landungsbeleg), `-lookout.js`, `-initiative.js`, `-relevance.js`, `-planner.js` (Prozess), `-research.js`, `-destinations.js`, `-ideas.js` (Speicherteil), `-cloud.js`, `-selection.js`, `-help.js`, `tracker-pax-guard-core.js`, Web-Editor `pax-companion-*`.
+
+**Wird ersetzt:** Zuteilung in `tracker-companion-runtime.js` (`ask()`), `-flight-memory.js`, `-flight-rules.js`, `-plan-turn.js`, `-conversation.js` (geht im Dialogzustand auf), Dialogteile von `-ideas.js`, `-suggestion.js`, `-memory-dialog.js` und `-followup.js` sowie die Regex-Erkennung in `-outings.js`.
+
+**Neu:** `pax-toolbox` (gemeinsam), `companion-dialog-state`, `companion-turn` (Antwortzug mit Werkzeugen), `companion-memory-extract`, `companion-flight-state`, `place-knowledge`.
+
+Der neue Weg läuft hinter einem Schalter „Neuer Gesprächskern (Test)“. Der v714-Weg bleibt bis zum erfolgreichen Feldtest der Rückfall.
+
+## 7. Etappen
+
+Jede Etappe hat einen Satzkorpus und eine Mindestquote mit echten Abrufen vor dem Build. Grundlage sind die Wortlaute aus den Feldtests und G4 bis G13, je Fall mit Gegenproben bei gleichem Wortlaut in anderer Lage. Das API-Budget wird vorab mit dem User abgestimmt.
+
+| Etappe | Inhalt | Fertig, wenn |
+|---|---|---|
+| **0 Diagnose** | Erkannten Text an Desktop zurückgeben (`-erkannt.txt`), Modell, Status und Dauer pro Abruf im Log (ohne Inhalte), Zeitlimits je Abruf | Ein Feldlog erklärt jeden Zug ohne Rätselraten |
+| **1 Probe A gegen B** | Prüfstand mit Korpus: Smalltalk, Auskunft, Funk, Aufgabe, Ziel, Korrektur, Ablehnung, kurzes Ja ohne Bezug, Ruhe | Entscheidung belegt: ≥ 95 % richtige Werkzeugwahl, ≤ 2 % Fehlalarme, keine Zusage ohne Aktion |
+| **2 Gesprächskern** | Dialogzustand, Antwortzug, Rückfall, Kurzgedächtnis, Ruhe und Weiterreden, Eigeninitiative über denselben Weg | Feldtest: jeder erkannte Beitrag hörbar beantwortet, Ruhe zuverlässig |
+| **3 Werkzeugkasten** | `pax-toolbox` herauslösen, Mission unverändert grün; Freiflug: Tank, Nächste, Funk, Standby, Merken, Aufgaben, Rausschauen, Verkehr, Wetter | Mission-Tests grün, Freiflug-Korpus erfüllt Quote |
+| **4 Gedächtnis** | Fluggedächtnis, paralleler Auszug, Flugende-Rückblick, Beziehungswerte | Korrektur und Widerruf richtig über 25 min, Reset vollständig |
+| **5 Ortswissen** | Wiki-Baustein, Vorab-Abruf voraus, Nachschlagen mit Füllsatz, optional Suche | Antwort auf „Was ist das da unten?“ in ≤ 4 s mit Quelle oder ehrlichem „weiß ich nicht“ |
+| **6 Flug gestalten** | POI-Vorrat G14a, Zielvorschlag, Ziel setzen und Marker, Direct-To-Vorschlag | Vorschlag, Wahl, Korrektur und Ablehnung gemäß Korpus, keine ungefragten Ziele |
+| **7 Späterer Ausflug** | Planung per Gespräch, Anzeige bei den Missionsvorschlägen der App, Verknüpfung beim Fliegen | Eintrag erscheint in der App, Landung wird zugeordnet |
+| **8 Live-API-Testlauf** | Getrennter Prototyp mit Sprache rein und raus, asynchronen Werkzeugen und Dazwischenreden. Läuft vor dem ersten Ausliefern des neuen Kerns (User 15.12.2026) | Vergleich von Natürlichkeit, Latenz, Kosten und Robustheit mit Weg B |
+
+Die Etappen 2 und 3 sind das Fundament. Ab dort ist jede Etappe für sich auslieferbar. Vor dem ersten Ausliefern läuft der Live-API-Testlauf (Etappe 8) als Vergleich. Latenz und Mainloop (Abschnitt 8) gehören zu jeder Abnahme.
+
+## 8. Latenz und Mainloop
+
+Der Gesprächsfluss hängt an der Zeit vom Loslassen der Sprechtaste bis zum ersten Ton. Der Tracker-Hauptloop ist schon an der Grenze. Beides sind Abnahmekriterien jeder Etappe, nicht Nacharbeit.
+
+**Zielwerte** (gemessen ab PTT-Ende, Desktop-Zeitstempel):
+
+| Fall | p50 | p95 |
+|---|---|---|
+| Gespräch ohne Werkzeug | ≤ 2,5 s | ≤ 4 s |
+| Füllsatz bei Auskunft | ≤ 1,2 s | ≤ 2 s |
+| Auskunft komplett (nach Füllsatz) | ≤ 4 s | ≤ 6 s |
+| Bestätigungsfrage nach wirkendem Werkzeug | ≤ 3 s | ≤ 4,5 s |
+
+Heute (Feldtest v714): Erkennung etwa 1–1,3 s, Text etwa 0,8 s, TTS etwa 2,5–3 s. Der größte Block ist also die Sprachausgabe. Gesamt bis zum ersten Ton etwa 4–5 s.
+
+**Schneller werden:**
+
+1. **TTS satzweise.** Den Antworttext streamen (`streamGenerateContent`), den ersten Satz sofort zur Sprachausgabe schicken, die weiteren nachreichen. Erwartet: 1,5–2 s weniger bis zum ersten Ton. Größter Hebel.
+2. **Vorbereiteter Kontext.** Persona, Werkzeugdeklarationen und Beziehungsdaten bleiben als fester Präfix gleich. Implizites Caching kann greifen, und es entsteht keine Prompt-Bauarbeit pro Zug. Den Flugzustand (Phase, Ort, nahe POIs, Wetter, Tank, Verkehr) hält der Companion-Prozess laufend als kompakten Schnappschuss, statt ihn pro Frage zu sammeln.
+3. **Vorab geladenes Wissen.** POI-Vorrat und Wiki-Kurzfakten für Orte voraus liegen bereit. Die Frage „Was ist das da unten?“ braucht dann meist keinen Netzabruf, sondern nur den Antwortzug.
+4. **Feste Sätze aus dem Speicher.** Füllsätze, „nicht verstanden“ und Rückfragen sind je Stimme vorab gesprochen (vorhanden für Missionen, für den Companion mitnutzen).
+5. **Prüfen in Etappe 1:** Audio direkt an den Antwortzug statt erst STT. Gemini nimmt Audio als Eingabe an. Das spart einen Netzweg (etwa 1 s). Das Transkript für Verlauf und Log liefert dann ein Feld der Antwort oder ein paralleler STT-Abruf, der nicht auf dem Weg zum Ton liegt. Messen, ob Erkennungsqualität und Werkzeugwahl gleich bleiben.
+6. **Kein serielles Warten.** Gedächtnisauszug, Wissensvorrat und Planung laufen parallel und nie vor der Antwort.
+
+**Mainloop entlasten:**
+
+- **Eigener Companion-Prozess** nach dem Muster des Planungsprozesses. Er hält Dialogzustand, Gedächtnis, POI-Vorrat, Wiki-Cache und Prompt-Bau, und dort laufen die KI-Abrufe samt JSON-Verarbeitung. Der Hauptprozess schickt einen kleinen Telemetrie-Schnappschuss (etwa 1 Hz, wenige Felder) und Audiodaten, nimmt die fertige Wiedergabe entgegen und führt wirkende Werkzeuge aus (Funk über die Cockpit-Tools). Die Entscheidung über Effekte, Sitzung und Priorität von Funk und Warnungen bleibt im Hauptprozess (siehe `docs/Intercom Prozesseinschaetzung.md`).
+- **Keine synchronen Dateizugriffe** im Hauptprozess für Gedächtnis, POI oder Wiki. Große Audiopuffer nur einmal kopieren.
+- **Messen statt raten.** Das vorhandene `TRACKER_TELEMETRY_DELAY` (Loop-Verzögerung) und neue Zugzeiten (PTT-Ende → Text → erster Ton) je Etappe mit und ohne Companion vergleichen. Abnahme: Der Companion erhöht die p99-Loop-Verzögerung im Hauptprozess um höchstens 20 ms, und Telemetrieabstände bleiben unverändert.
+- Der Prozessumzug kommt in Etappe 2 zusammen mit dem neuen Gesprächskern, weil dort ohnehin neu geschnitten wird.
+
+## 9. Entscheidungen des Users (15.12.2026)
+
+1. Plan und Reihenfolge sind freigegeben.
+2. Bis zu 300 Textabrufe für die Probe in Etappe 1. Weniger ist willkommen.
+3. Ortswissen primär über Wiki. Google-Suche kommt optional dazu.
+4. Am Companion-Code arbeitet nur diese Claude-Sitzung. Subagenten nur nach eigener Freigabe durch diese Sitzung.
+5. Live API: vor dem Ausliefern ein Testlauf als Vergleich (Etappe 8 vorziehen, bevor der neue Kern ausgerollt wird).
+6. Latenz bis zur Sprachantwort und Last im Hauptloop sind harte Kriterien (Abschnitt 8).
+
+## 10. Ergebnis Etappe 0 und 1 (15.12.2026)
+
+**Etappe 0 (lokal, nicht ausgeliefert):** `tracker-companion-runtime.js` gibt den erkannten Text an die Desktop-App zurück, auch bei späterem Abbruch und schon mit der Quittung vor der Wiedergabe. Damit ist `-erkannt.txt` nicht mehr leer. Neue Logzeilen `COMPANION_API PAX_STT|PAX_TEXT|VOICE_TTS_*|VOICE_MODEL_FALLBACK` zeigen Modell, Status und Dauer. Ein fester Filter lässt nur `key=value`-Zeilen ohne Text und ohne Effekt-ID durch. Tracker-Tests: 2209 grün, 2 übersprungen.
+
+**Etappe 1 (Prüfstand `tools/companion-turn-probe.cjs`, 285 echte Abrufe):** 34 Fälle, davon 16 Gegenproben (gleiche Wörter ohne Auftrag) und 7 mit offenem Vorschlag oder Ruhe. Ergebnisse lokal in `analysis/companion-rebuild-e1/`.
+
+| Konfiguration | richtig* | Zusage ohne Aktion | Entscheidung p50 / p95 | Zweitzug p50 |
+|---|---|---|---|---|
+| B: Function Calling auto, 3.5 Flash-Lite | 22/33 | häufig („erledigt“, „mach ich“) | 0,51 / 0,90 s | 0,59 s |
+| B: auto, 3.8 Flash (low) | 30/33 | nein | 1,90 / 3,55 s | 1,96 s |
+| B: auto, 3 Flash (minimal) | 28/33 | vereinzelt | 0,68 / 1,00 s | 0,87 s |
+| A: `[AKTION]`-Zeile, 3.5 Flash-Lite | 22/33 | Zusagen vor Bestätigung, einmal erfundene Frequenz | 0,58 / 0,82 s | – |
+| **C: Sprechen als Pflicht-Werkzeug (mode ANY), 3.5 Flash-Lite** | **31/35** | **nein** | **0,45 / 0,77 s** | **0,60 s** |
+| C: mode ANY, 3 Flash | 11/18 | nein | 5,3 / 16,8 s | 2,5 s |
+
+\* richtig = erwartetes Werkzeug oder zulässige Folge. Ketten wie Funkliste → Standby oder Rausschauen → Nachschlagen zählen als richtig, weil der zweite Schritt im Zweitzug kam.
+
+**Entscheidung:** Variante C. Das Sprechen ist selbst eine Funktion (`sprechen{text}`), und `functionCallingConfig.mode=ANY` zwingt jeden Zug durch die Werkzeugliste. Worte und Aktionen kommen dadurch aus demselben strukturierten Abruf. Das Modell muss sich bei jeder Zusage für oder gegen ein Werkzeug entscheiden. Mit Flash-Lite ist das zugleich der schnellste Weg. Thought-Signaturen und Folgezüge mit `functionResponse` funktionieren. 3.8 Flash unterstützt `thinkingLevel=minimal` nicht (HTTP 400).
+
+**Folgerungen für Etappe 2:**
+- Antwortzug als Schleife mit höchstens 3 Schritten. Lesende Werkzeuge liefern Daten zurück. Wirkende Werkzeuge registrieren einen Vorschlag und geben „Vorschlag vN erstellt, frag kurz nach“ zurück. Das Modell formuliert die Rückfrage selbst.
+- Ruft das Modell im Zustand „wartet auf Bestätigung“ dasselbe wirkende Werkzeug mit gleichem Inhalt erneut auf, gilt das als Bestätigung. Bei anderem Inhalt gilt es als Änderung. Diese Regel ist zustandsbasiert, ohne Wortprüfung.
+- Ruhe: `ruhe` und `wieder_reden` sind getrennte Werkzeuge. `wieder_reden` wird nur im Ruhezustand angeboten. Ein Treffer fehlte noch, weil das Modell auf „du kannst wieder erzählen“ nur antwortete. Folge: Ruhe sperrt nur die Eigeninitiative, direkte Antworten bleiben immer erlaubt. Ein verpasstes `wieder_reden` lässt die Eigeninitiative aus, bis der Pilot es erneut sagt.
+- Zusätzliche lesende Abrufe bei Gegenproben (z. B. Tank bei „mein Auto hat einen leeren Tank“) sind harmlos, kosten aber etwa 0,6 s. Hinnehmen.
+- Latenz: Die Textseite liegt mit etwa 0,5 s klar im Budget. Der Engpass ist die Sprachausgabe mit etwa 2,5 s. Etappe 2 muss den ersten Satz getrennt vertonen oder TTS streamen, und separat prüfen, ob Audio direkt an den Antwortzug STT ersetzen kann.
+
+## 11. Stand Etappe 2a (15.12.2026, lokal, nicht ausgeliefert)
+
+**Neue Dateien:** `ga-tracker-client/tracker-companion-dialog.js` (Dialogzustand), `-turn.js` (Antwortzug), `-core.js` (Kern mit der Schnittstelle der alten Runtime) und je ein Test. Live-Proben: `tools/companion-core-live-probe.cjs` und `tools/companion-latency-probe.cjs`.
+
+**Testschalter:** Umgebungsvariable `GA_COMPANION_CORE=v2` oder die Datei `companion-core.json` mit `{"core":"v2"}` im Tracker-Datenordner. Wirkt beim Tracker-Start und nur mit Gemini. Ohne Schalter bleibt v714 unverändert. Das Log zeigt `COMPANION_CORE selected=v2`, die Zugzeilen tragen `core=2`.
+
+**Regeln, die sich in den Live-Proben ergeben haben:**
+- Die Rückfrage zu einer Aktion kommt **fest vom Werkzeug** (`proposal.question`), nicht vom Modell. Flash-Lite sagte trotz der Rückmeldung „noch nicht ausgeführt“ mehrfach „schon erledigt“. Die feste Frage spart zudem einen Abruf.
+- Ein gestellter Vorschlag gilt **genau für den nächsten Zug**. Wird er dort nicht beantwortet, also weder durch Bestätigen, Ablehnen, einen Bestätigungsversuch noch eine neue Aktion, verfällt er. Ein späteres Ja kann ihn dann nicht mehr auslösen.
+- Ein Ändern-Werkzeug verwirrte das Modell. Eine Änderung ist einfach die neue Aktion, die den offenen Vorschlag ersetzt. Ruft das Modell dieselbe Aktion mit gleichen Werten erneut auf, gilt das als Zustimmung. Die Reihenfolge der Felder spielt dabei keine Rolle.
+- Laufen Werkzeuge, aber der Zug endet ohne Schlusssatz, kommt ein fester Satz („Sorry, das hab ich nicht verstanden …“) statt einer frei erfundenen Antwort, die etwas zusagen könnte. Den einfachen Textrückfall gibt es nur, wenn das Modell gar nicht erreichbar war.
+- Der Profilhintergrund ist Kontext, kein Gesprächsthema. Sonst streut das Modell ihn ungefragt ein.
+
+**Live-Probe Ablauf (10 Züge):** Text in 0,5 bis 1,0 s, Standby mit Funkliste 0,8 bis 1,3 s. Begrüßung, Ruhe, Antwort trotz Ruhe, wieder reden, Standby mit Vorschlag und Bestätigung, zweiter Vorschlag, Wechsel zurück mit Ablehnung und neuem Vorschlag, Bestätigung: alles richtig, jede Aktion genau einmal ausgeführt.
+
+**Latenzmessung:**
+
+| Baustein | heute | Messung |
+|---|---|---|
+| STT (Flash-Lite) | 0,7–1,3 s | Audio direkt an den Antwortzug spart nur etwa 0,4 s und verlor einmal ein Werkzeug: vorerst verworfen |
+| Antwortzug | – | 0,45–1,0 s (bis 1,6 s mit Nachsehen) |
+| TTS komplett | 2,1 s (1 Satz) bis 3,6 s (3 Sätze) | fester Sockel etwa 1,7 s, ersten Satz getrennt vertonen bringt wenig |
+| **TTS gestreamt** | – | **erster Audioteil nach 0,9 s**, etwa dreifache Echtzeit |
+| Free-Tier-Limit TTS | – | HTTP 429 nach etwa 14 schnellen Abrufen |
+
+**Etappe 2b (neu):** gestreamte Sprachausgabe. Der Tracker liest den TTS-Stream (`streamGenerateContent?alt=sse`) und die Desktop-App spielt ab dem ersten Teil. Erwartet sind etwa 2 bis 2,5 s ab PTT-Ende bis zum ersten Ton statt heute 4 bis 5 s. Das braucht ein Teil-Protokoll zwischen Tracker und Desktop, also eine Desktop-Version. Erst entwerfen, dann bauen.
+
+**Noch nicht im Kern:** Werkzeugkasten (Etappe 3), Gedächtnis (4), Ortswissen (5), Zielgestaltung (6), Eigeninitiative, Englisch, OpenAI. Ohne Werkzeugkasten greift Maren bei „Ist das da vorne Freiburg?“ mangels Rausschauen zur Funkliste. Ein Feldtest lohnt sich deshalb erst mit Etappe 3.
+
+**Nicht umgesetzt wie geplant:** Ein eigener Companion-Prozess. Der Antwortzug ist reine Netzwartezeit mit kleinen JSON-Antworten. Rechenlast entsteht erst mit POI-Vorrat und Wiki (Etappe 5/6), und die gehen in den vorhandenen Planer-Prozess. Die Loop-Messung (`TRACKER_TELEMETRY_DELAY`) bleibt Abnahmekriterium im Feldtest.
+
+
+## 12. Stand Etappe 3 (15.12.2026, lokal, nicht ausgeliefert)
+
+**Schalter jetzt Standard (User 15.12.2026):** Der neue Kern ist der Normalweg, wenn Gemini die Stimme liefert. Der alte Weg lässt sich nur noch als Notausgang erzwingen: `GA_COMPANION_CORE=legacy` oder `companion-core.json` mit `{"core":"legacy"}` im Tracker-Datenordner. Mit OpenAI bleibt es beim alten Weg. Sobald der Umbau fertig ist, fliegt der alte Weg samt Regex-Routing raus.
+
+**Neue Datei:** `ga-tracker-client/tracker-companion-toolbox.js` mit Test. Der Tracker gibt nur Abruffunktionen mit: Funkliste, Standby-Funk und Umgebungsspeicher. Telemetrie für Tank, Wetter und Verkehr kommt über die schon vorhandene `observe`-Zeile. Verkehr wird nur auf Abruf gerechnet, als Funktion in der Telemetrie, höchstens alle 2 s und nur in der Luft.
+
+| Werkzeug | Art | Quelle |
+|---|---|---|
+| `tank_ansehen` | lesend | Telemetrie, Verbrauch aus Mengenabfall (`createFuelRate`, eine Probe je 5 s) |
+| `wetter_ansehen` | lesend | Telemetrie: Wind, Böen, Temperatur, Sicht, Niederschlag, Wolke, Bodenzustand |
+| `funkliste_ansehen` | lesend | `readPaxRadioList` / `radioListText` |
+| `naechste_plaetze` | lesend | `nearestText` |
+| `rausschauen` | lesend | eigener Umgebungsspeicher, entsteht erst bei der ersten Frage, nach 10 min ohne Nutzung verworfen; am Boden mit 2-NM-Sichtgrenze |
+| `verkehr_ansehen` | lesend | Verkehrs-Spotter `glance` |
+| `verkehr_beobachten` | direkt | Spotter `watch` (10 min) |
+| `merken` | direkt | Notizen für diesen Flug im Speicher, im Systemtext als Daten |
+| `erinnern` | direkt | Zeitgeber 1 bis 180 min, Meldung per Eigeninitiative |
+| `standby_frequenz` | wirkend | `pickStandbyFrequency`, feste Rückfrage, `tunePaxRadio` erst nach Zustimmung |
+
+**Arten:** *Lesend* liefert Daten, das Modell formuliert. *Direkt* (folgenarm) wird sofort ausgeführt und ehrlich gemeldet, ohne Rückfrage. Eine Erinnerung zu bestätigen wäre lästig. *Wirkend* geht über Vorschlag und Zustimmung.
+
+**Wirkungsschlüssel:** Ein Vorschlag trägt die Wirkung als Schlüssel, beim Funk die Frequenz. Dieselbe Wirkung unter anderem Namen („den Turm“ statt „Freiburg Turm“) bestätigt den offenen Vorschlag. Nach der Ausführung im selben Zug gilt sie als „bereits ausgeführt“. Anlass war die Live-Probe: Auf „Ja, mach.“ hat das Modell bestätigt **und** die Frequenz noch einmal angefordert, und Maren hat erneut gefragt.
+
+**Eigeninitiative (erste Stufe):** Der Werkzeugkasten meldet Ereignisse an den Kern: eine fällige Erinnerung oder gesichteten Verkehr (Spotter `observe`). Der Kern formuliert einen kurzen Satz mit Persona und Verlauf (ein Textabruf, Rückfall fester Satz), vertont und spielt ihn ab.
+- Drückt der Pilot die Sprechtaste, bricht die Meldung ab.
+- Ruhe unterdrückt Verkehrsmeldungen, außer der Pilot hat um Beobachtung gebeten. Die bestellte Erinnerung kommt trotzdem.
+- Ist der Kern blockiert (Mission, Pause, stumm), wartet die Erinnerung höchstens 3 min und verfällt dann.
+- Log: `COMPANION_INITIATIVE kind=… event=…`, `COMPANION_TOOL …`, ohne Worte des Piloten.
+
+**Live-Probe (18 Züge am Boden, 27 Abrufe, dazu 7 Abrufe Nachprobe):**
+- Alle Auskünfte richtig: Tank 38 Gallonen, nächste Plätze, Frequenzen, Wetter, Blick nach draußen. Antwortzug mit Werkzeug 1,0 bis 1,3 s, ohne Werkzeug 0,6 s.
+- Standby: Rückfrage, Korrektur auf einen anderen Sender, Bestätigung, jede Frequenz genau einmal gedreht.
+- Ein Vorschlag, auf den ein Themenwechsel folgt, verfällt. Das spätere „Ja, mach mal“ dreht nichts, das Modell hat es als Wetterfrage gelesen.
+- Merken und Erinnern melden ehrlich. Plaudersätze über Auto-Tank und Funk lösen kein Werkzeug aus.
+- Schwäche: Beim Nachsprechen verschluckt das Modell gelegentlich Ziffern („Eins-Neun-Eins-Fünf-Fünf“). Wird hingenommen.
+
+**Noch offen:** Füllsatz beim Nachsehen. Die Daten liegen lokal und kommen schnell, deshalb lohnt er sich erst bei Wiki oder mit gestreamter TTS. Außerdem offen: Gedächtnis (4), Ortswissen (5), Zielgestaltung (6), Ausflüge (7), Eigeninitiative zu Landschaft und POIs mit dem alten Lookout, Englisch.

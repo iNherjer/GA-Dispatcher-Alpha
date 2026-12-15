@@ -70,7 +70,7 @@ test('parked from first sample, continuous through flight and landing, no invent
     const {start,rt,calls,plays,observe,state}=setup();
     const id=start();
     assert.ok(id);
-    assert.deepEqual(await rt.ask(id,wav),{ok:true});
+    assert.deepEqual(await rt.ask(id,wav),{ok:true,transcript:'Bist du schon da?'});
     assert.deepEqual(calls.map(c=>c.stage),['stt','text','tts']);
     const prompt=calls[1].body.contents[0].parts[0].text;
     assert.match(prompt,/Maren/);
@@ -285,4 +285,27 @@ test('schema timeout aborts the request and only retries for the same live turn'
         assert.equal(calls.length,switchProfile?1:2);
         assert.deepEqual(result,switchProfile?null:{plain:'Hallo.'});
     }
+});
+
+test('Etappe 0: model diagnostics pass only fixed key=value lines, never words or effect ids',async()=>{
+    const lines=[];
+    const {rt,start,state}=setup({report:line=>lines.push(line),reply:'Heute ist es herrlich ruhig.'});
+    state.target={deviceId:'pc'};
+    const result=await rt.ask(start(),wav,undefined,state.now);
+    assert.equal(result.ok,true);
+    const api=lines.filter(line=>line.startsWith('COMPANION_API '));
+    assert.ok(api.some(line=>/^COMPANION_API PAX_TEXT model=\S+ status=200 ms=\d+$/.test(line)),api.join('\n'));
+    assert.ok(api.every(line=>/^COMPANION_API [A-Z_]+(?: [A-Za-z]+=[\w.:-]+)*$/.test(line)));
+    assert.doesNotMatch(lines.join(' '),/Bist du|herrlich|companion:|mock/i);
+});
+
+test('Etappe 0: the recognized text returns to the desktop on success and after a later failure',async()=>{
+    const ok=setup();
+    assert.equal((await ok.rt.ask(ok.start(),wav)).transcript,'Bist du schon da?');
+    const failed=setup({reply:''});
+    const result=await failed.rt.ask(failed.start(),wav);
+    assert.equal(result.ok,false);
+    assert.equal(result.transcript,'Bist du schon da?');
+    const typed=setup();
+    assert.deepEqual(await typed.rt.ask(typed.start(),'Hallo'),{ok:true});
 });

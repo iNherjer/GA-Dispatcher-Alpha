@@ -8,7 +8,7 @@ const changed = () => ({ok:false,error:'pax_recipient_changed'});
 const off = {schema:'ga.companion-selection.v1',enabled:false};
 
 // A recording belongs to one uninterrupted recipient epoch, even across A -> B -> A.
-function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output, memory, previewLog, selectionDirectory, plannerProcess, lookout, random, now=Date.now}) {
+function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output, memory, previewLog, selectionDirectory, plannerProcess, lookout, random, core, tools, now=Date.now}) {
   const store=selectionDirectory && pilotId?.trim() ? createSelectionStore({directory:selectionDirectory,pilotId}) : null;
   const ideas=store && require('./tracker-companion-ideas').createIdeaStore({
     pilotId,directory:require('node:path').join(selectionDirectory,'companion-ideas'),now
@@ -19,14 +19,24 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
   // The control version is independent of audio preferences and conversation IDs.
   const instance=randomUUID();
   let profileId='', name='', mode='on', quietUntil=0, version=0, status=null;
-  const runtime = voice && createCompanionRuntime({
+  // Testschalter Umbau (Etappe 2a): neuer Gesprächskern nur für Gemini, sonst der bisherige Weg.
+  const useCore=core==='v2' && voice?.provider==='gemini';
+  if (core) previewLog?.(`COMPANION_CORE selected=${useCore?'v2':'legacy'}${useCore?'':core==='v2'?' reason=provider':' reason=switch'}`);
+  const runtime = voice && (useCore ? require('./tracker-companion-core').createCompanionCore({
+    pilotId, voice, now, report:previewLog,
+    // Werkzeugkasten (Etappe 3): Datenquellen kommen vom Tracker, ohne sie bleibt der Kern beim Gespräch.
+    toolbox:tools ? require('./tracker-companion-toolbox').createCompanionToolbox({...tools, now, random, log:previewLog}) : undefined,
+    currentPlan:()=>output?.geminiPlan?.() ?? voice.geminiPlan,
+    missionActive:()=>now()>=expires || !!readRun(),
+    play:(audio,signal,onQueued)=>output.playCompanion(audio,signal,onQueued)
+  }) : createCompanionRuntime({
     pilotId, voice, memory, ideas, plannerProcess, now, lookout, desktop:activity, random, report:previewLog,
     currentPlan:()=>output?.geminiPlan?.() ?? voice.geminiPlan,
     preview:!lookout && typeof previewLog==='function' ? require('./tracker-companion-initiative')
       .createInitiativePreview({now,desktop:activity,write:previewLog}) : null,
     missionActive:()=>now()>=expires || !!readRun(),
     play:(audio,signal,onQueued)=>output.playCompanion(audio,signal,onQueued)
-  });
+  }));
 
   function refresh() {
     if (retryAt && now()>=retryAt) persist();
@@ -153,7 +163,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
       if (recipient.session) {
         // Acknowledge before the desktop HTTP deadline, keeping the session busy through playback.
         let queued;
-        const ready=new Promise(resolve=>{ queued=()=>resolve({ok:true}); });
+        const ready=new Promise(resolve=>{ queued=transcript=>resolve({ok:true,...(typeof transcript==='string'?{transcript}:{})}); });
         const result=await Promise.race([runtime.ask(recipient.session,audio,queued,at),ready]);
         if (!current()) return changed();
         if (result.error==='busy') return {ok:false,error:'pax_answering'};
