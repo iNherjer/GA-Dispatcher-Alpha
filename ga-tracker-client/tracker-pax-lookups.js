@@ -114,16 +114,32 @@ function normalizeRadioList(raw, now = Date.now()) {
       frequency: wp && wp.frequency && text(wp.frequency.value, 30)
         ? { label: text(wp.frequency.label, 40) || 'Freq', value: text(wp.frequency.value, 30), source: text(wp.frequency.source, 80) } : null }))
       .filter(wp => wp.lat != null && wp.lon != null),
-    nearest: cleanNearest(raw.nearest, now)
+    nearest: cleanNearest(raw.nearest, now),
+    // Ohne Route (Freiflug, v716): Funkstellen der Luftraeume und Plaetze im Umkreis mit allen Frequenzen.
+    nearby: cleanNearby(raw.nearby)
   };
   return list;
+}
+
+function cleanNearby(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const stations = (Array.isArray(raw.stations) ? raw.stations : []).slice(0, 8).map(row => ({
+    name: text(row && row.name, 80), inside: row && row.inside === true, distNm: finite(row && row.distNm),
+    freqs: (Array.isArray(row && row.freqs) ? row.freqs : []).slice(0, 3).map(f => ({ label: text(f && f.label, 20) || 'Freq',
+      value: text(f && f.value, 30), station: text(f && f.station, 60) })).filter(f => f.value) })).filter(row => row.name && row.freqs.length);
+  const airports = (Array.isArray(raw.airports) ? raw.airports : []).slice(0, 8).map(apt => ({
+    icao: text(apt && apt.icao, 8).toUpperCase(), name: text(apt && apt.name, 60), distNm: finite(apt && apt.distNm),
+    freqs: cleanFreqs(apt && apt.freqs) })).filter(apt => (apt.icao || apt.name) && apt.freqs.length);
+  return stations.length || airports.length ? { stations, airports } : null;
 }
 
 function frequencyCount(list) {
   if (!list) return 0;
   const airport = apt => (apt ? apt.freqs.length : 0);
+  const nearby = list.nearby ? list.nearby.stations.reduce((sum, row) => sum + row.freqs.length, 0)
+    + list.nearby.airports.reduce((sum, apt) => sum + apt.freqs.length, 0) : 0;
   return (list.current ? 1 : 0) + airport(list.dep) + airport(list.dest) + list.enroute.reduce((sum, row) => sum + row.freqs.length, 0)
-    + list.airports.reduce((sum, apt) => sum + airport(apt), 0) + list.navaids.length;
+    + list.airports.reduce((sum, apt) => sum + airport(apt), 0) + list.navaids.length + nearby;
 }
 
 function radioListUsable(list, now = Date.now()) {
@@ -153,6 +169,13 @@ function radioListText(list, extra = {}) {
   if (pending.length) lines.push(`Ohne Frequenz auf der Liste: ${pending.join(', ')}`);
   if (list.navaids.length) lines.push(`Funkfeuer: ${list.navaids.map(nav => `${nav.type} ${nav.ident}${nav.name ? ` ${nav.name}` : ''}${nm(nav.routeDistNm)}: ${nav.freq.replace('.', ',')}`).join('; ')}`);
   airport('Ziel', list.dest);
+  if (list.nearby) {
+    const where = row => (row.inside ? 'ihr seid drin' : row.distNm != null ? `${String(row.distNm).replace('.', ',')} NM` : '');
+    if (list.nearby.stations.length) lines.push(`Luftraeume in der Umgebung: ${list.nearby.stations.map(row =>
+      `${row.name}${where(row) ? ` (${where(row)})` : ''}: ${freqText(row.freqs)}`).join('; ')}`);
+    if (list.nearby.airports.length) lines.push(`Plaetze in der Umgebung: ${list.nearby.airports.map(apt =>
+      `${apt.icao}${apt.name ? ` ${apt.name}` : ''}${apt.distNm != null ? ` (${String(apt.distNm).replace('.', ',')} NM)` : ''}: ${freqText(apt.freqs)}`).join('; ')}`);
+  }
   return lines.length ? `Funk-Liste (Radio-Menue):\n${lines.map(line => `- ${line}`).join('\n')}` : '';
 }
 
@@ -208,6 +231,23 @@ function pickStandbyFrequency(list, station, extra = {}) {
   if (/wegpunkt|waypoint/.test(want) && extra.next && extra.next.frequency) {
     const value = com(extra.next.frequency.value);
     return value ? { station: text(extra.next.frequency.label, 40) || 'naechster Wegpunkt', value } : null;
+  }
+  // Ohne Route (v716): zustaendige Stelle, Luftraeume und Plaetze der Umgebung, gleiche Namensregel.
+  if (list.current && hit(`${list.current.station} ${list.current.name}`)) {
+    const value = com(list.current.frequency);
+    if (value) return { station: text(list.current.station || list.current.name, 60), value };
+  }
+  const nearby = list.nearby || { stations: [], airports: [] };
+  // Platz vor Luftraum: „Freiburg Turm“ meint den Platz, auch wenn die Kontrollzone gleich heisst.
+  const near = nearby.airports.find(apt => hit(`${apt.icao} ${apt.name}`));
+  if (near) return pickIn(near.freqs, airportName(near));
+  const space = nearby.stations.find(row => hit(`${row.name} ${row.freqs.map(f => f.station).join(' ')}`));
+  if (space) return pickIn(space.freqs, space.name.replace(/\s*\[[^\]]*\]/g, ''));
+  // Nur eine Art genannt („den Turm“): der naechste Platz der Umgebung, der sie hat, hoechstens 10 NM entfernt.
+  const byLabel = !tokens.length && LABEL_WORDS.find(([asked]) => asked.test(want));
+  if (byLabel) {
+    const close = nearby.airports.find(apt => (apt.distNm == null || apt.distNm <= 10) && apt.freqs.some(f => byLabel[1].test(f.label)));
+    if (close) return pickIn(close.freqs, airportName(close));
   }
   return null;
 }

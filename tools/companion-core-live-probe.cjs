@@ -18,7 +18,16 @@ const data=new Map([['ga_saved_id','probe']]);
 const library=store.open({getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)});
 const maren=library.state.profiles[0];
 library.save(maren,{enabled:true});
-const RADIO={schema:'ga.radio-list.v1',generatedAt:Date.now(),
+// Freiflug ohne Route (Standard, wie im Feldtest v715); PROBE_ROUTE=1 nimmt die Routenliste.
+const FREE={schema:'ga.radio-list.v1',generatedAt:Date.now(),dep:null,dest:null,enroute:[],airports:[],navaids:[],waypoints:[],
+  current:{kind:'fis',frequency:'128.950',station:'LANGEN INFORMATION',name:'FIS LANGEN',at:Date.now()},
+  nearby:{stations:[{name:'LANGEN [FIS]',inside:true,distNm:0,freqs:[{label:'INFO',value:'128.950',station:'LANGEN INFORMATION'}]},
+    {name:'FREIBURG [CTR]',inside:true,distNm:0,freqs:[{label:'TWR',value:'118.255',station:'FREIBURG TOWER'}]}],
+    airports:[{icao:'EDTW',name:'Winzeln-Schramberg',distNm:0,freqs:[{label:'Information',value:'122.105'}]},
+      {icao:'EDTF',name:'Freiburg',distNm:24.5,freqs:[{label:'Turm',value:'118.255'},{label:'ATIS',value:'129.075'}]},
+      {icao:'EDSZ',name:'Rottweil-Zepfenhan',distNm:7.9,freqs:[{label:'Information',value:'123.505'}]}]},
+  nearest:{at:Date.now(),airports:[{icao:'EDTW',name:'Winzeln-Schramberg',kind:'Sonderlandeplatz',lat:48.2792,lon:8.4283,runways:[{designator:'05/23',meters:1240,surface:'Asphalt'}],frequency:{label:'Information',value:'122.105'}}]}};
+const ROUTE={schema:'ga.radio-list.v1',generatedAt:Date.now(),
   current:{kind:'fis',frequency:'119.155',station:'LANGEN INFORMATION',name:'FIS Langen',at:Date.now()},
   dep:{icao:'EDTF',name:'Freiburg',freqs:[{label:'TWR',value:'118.255'},{label:'ATIS',value:'129.075'}]},
   enroute:[{title:'Langen Information',meta:'FIS',freqs:[{label:'INFO',value:'119.155'}]}],
@@ -29,7 +38,7 @@ const RADIO={schema:'ga.radio-list.v1',generatedAt:Date.now(),
     {icao:'LFSB',name:'Basel-Mulhouse',kind:'Flughafen',lat:47.59,lon:7.53,runways:[{designator:'15/33',meters:3900,surface:'Asphalt'}],frequency:{label:'TWR',value:'118.300'}}]}};
 const tuned=[];
 const toolbox=createCompanionToolbox({
-  radioList:()=>normalizeRadioList(RADIO,Date.now()),
+  radioList:()=>normalizeRadioList(process.env.PROBE_ROUTE?ROUTE:FREE,Date.now()),
   tuneRadio:async p=>{tuned.push(p);return {ok:true};},
   createSurroundings:()=>({lookup:async()=>({status:'ok',features:[
     {kind:'mountain',unique:true,label:'Berg',name:'Schauinsland',distanceNm:6.2,side:'hinten rechts'},
@@ -47,7 +56,7 @@ const core=createCompanionCore({pilotId:'probe',missionActive:()=>false,report:l
   }},
   play:async()=>true});
 core.configure('probe',JSON.parse(JSON.stringify(library.selection())));
-const observe=()=>core.observe({observedAt:Date.now(),lat:48.0221,lon:7.8330,hdg:340,onGround:true,gsKts:0,altFt:800,simPaused:false,inMenuOrMap:false,
+const observe=()=>core.observe({observedAt:Date.now(),lat:process.env.PROBE_ROUTE?48.0221:48.2792,lon:process.env.PROBE_ROUTE?7.8330:8.4283,hdg:340,onGround:true,gsKts:0,altFt:800,simPaused:false,inMenuOrMap:false,
   fuelWeightLbs:228,fuelCapacityGal:53,fuelLeftGal:19,fuelRightGal:19,fuelLeftCapacityGal:26.5,fuelRightCapacityGal:26.5,
   windKts:7,windDeg:252,tempC:9.6,visKm:30,precipLabel:'kein Niederschlag'});
 const TURNS=(process.argv[3]?process.argv.slice(3):[

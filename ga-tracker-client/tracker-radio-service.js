@@ -125,12 +125,23 @@ function createTrackerRadioService(options = {}) {
   }
 
   // Liste fuer den Pax (und spaeter EFB/Web): Route + aktuell zustaendige Frequenz.
+  // Ohne Route (Freiflug) zusaetzlich die Umgebung: Funkstellen der Luftraeume um die Position und
+  // die Plaetze im Umkreis mit allen Frequenzen (Feldtest v715: sonst stand nur die FIS-Frequenz drin).
+  const NEARBY_AIRPORT_NM = 30;
+  function nearby() {
+    const point = state.spacesPoint;
+    const stations = point ? radioCore.nearbyAirspaceStations(state.spaces, point.lat, point.lon) : [];
+    const airports = state.nearest.filter(apt => apt.distNm <= NEARBY_AIRPORT_NM && Array.isArray(apt.freqs) && apt.freqs.length).slice(0, 8)
+      .map(apt => ({ icao: apt.icao, name: apt.name, distNm: Math.round(apt.distNm * 10) / 10, freqs: apt.freqs }));
+    return stations.length || airports.length ? { stations, airports } : null;
+  }
   function snapshot() {
     if (!state.list && !state.current && !state.nearest.length) return null;
     const base = state.list || { schema: radioCore.RADIO_LIST_SCHEMA, routeKey: '', generatedAt: now(), source: 'tracker',
       dep: null, dest: null, enroute: [], airports: [], navaids: [], waypoints: [] };
     return { ...base, current: state.current || null,
-      nearest: state.nearest.length ? { at: state.nearestAt, airports: state.nearest } : null };
+      nearest: state.nearest.length ? { at: state.nearestAt, airports: state.nearest } : null,
+      ...(state.list ? {} : { nearby: nearby() }) };
   }
 
   // Fuer Web und EFB: nur frische Werte (Anzeige wie getCurrentFrequencyInfo in sync.js).

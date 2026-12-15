@@ -93,3 +93,23 @@ test('a fixed sentence from a tool ends the turn and replaces the model words', 
         tools: tools({set_standby: () => ({response: {status: 'vorschlag'}, final: true, speak: 'Soll ich 119.155 ins Standby drehen?'})})});
     assert.deepEqual([r.text, r.fixed, f.bodies.length], ['Soll ich 119.155 ins Standby drehen?', true, 1]);
 });
+
+test('the last step offers only speech, so a tool loop ends with an honest sentence', async () => {
+    const {runTurn} = require('./tracker-companion-turn');
+    const seen = [];
+    let n = 0;
+    const fetchRemote = async (url, request) => {
+        const body = JSON.parse(request.body);
+        seen.push(body.tools[0].functionDeclarations.map(d => d.name));
+        n++;
+        const parts = n < 4 ? [{functionCall: {name: 'funkliste', args: {}}}] : [{functionCall: {name: 'sprechen', args: {text: 'Langen finde ich in der Liste nicht.'}}}];
+        return {ok: true, status: 200, json: async () => ({candidates: [{content: {parts}}]})};
+    };
+    const tools = {declarations: () => [{name: 'funkliste', description: 'x'}], run: async () => ({response: {fehler: 'nicht gefunden'}})};
+    const r = await runTurn({fetchRemote, apiKey: 'k', system: 's', input: 'Langen ins Standby', tools});
+    assert.equal(r.ok, true);
+    assert.equal(r.text, 'Langen finde ich in der Liste nicht.');
+    assert.equal(r.steps, 4);
+    assert.deepEqual(seen.at(-1), ['sprechen']);
+    assert.deepEqual(seen[0], ['sprechen', 'funkliste']);
+});

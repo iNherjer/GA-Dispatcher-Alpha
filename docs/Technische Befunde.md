@@ -457,3 +457,13 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
 - **Beobachtung:** Live-Probe mit Gemini 3.5 Flash-Lite. Auf „Ja, mach.“ ruft das Modell im selben Zug `bestaetigen` und noch einmal `standby_frequenz` auf, mit anderem Stationswort („den Turm“ statt „Freiburg Turm“).
 - **Beleg:** `tools/companion-core-live-probe.cjs`. Die Frequenz wurde einmal gedreht, danach stand ein neuer gleicher Vorschlag offen, und die Rückfrage kam erneut.
 - **Konsequenz:** Vergleich über die Wirkung statt über die Argumente. Der Werkzeugkasten gibt einen Schlüssel mit (die Frequenz). Gleiche Wirkung bestätigt den offenen Vorschlag oder gilt nach der Ausführung als erledigt. Für künftige wirkende Werkzeuge (Ziel setzen, Ausflug planen) ebenfalls einen Schlüssel vorsehen.
+
+### 15.12.2026 – Feldtest v715: Funk im Freiflug ohne Route blockiert
+- **Beobachtung:** Neuer Kern am Boden, natürlicher Ton und Auskünfte richtig. „Langen aufs Funkgerät“ endete viermal mit „Sorry, das hab ich nicht verstanden“. Die Funkliste enthielt kaum Daten.
+- **Beleg:** Tracker-Log 15.12.2026, 15:41–15:44 UTC, Züge 9, 10, 14, 15 und 17: `tools=funkliste_ansehen+standby_frequenz+funkliste_ansehen`, `fallback reason=steps kind=fixed`. Ohne Route bestand die Funkliste nur aus der aktuellen FIS-Frequenz (`RADIO_CURRENT … FIS_LANGEN`). Die Nearest-Plätze (`RADIO_NEAREST count=10`) standen nicht in der Liste. `pickStandbyFrequency` fand „Langen“ nicht, weil es die aktuelle Stelle nicht nach Namen durchsuchte.
+- **Konsequenz (lokal, für v716):**
+  - Ohne Route liefert der Funkdienst zusätzlich `nearby`: Lufträume der Umgebung mit Funkstellen (FIS bis 60 NM, sonst bis 20 NM, die Lufträume, in denen man ist, zuerst) und Plätze bis 30 NM mit allen Frequenzen. Dafür ist `radio-frequency-core.nearbyAirspaceStations` neu, und `nearestAirports` gibt zusätzlich `freqs` mit.
+  - `radioListText` zeigt die Umgebung. Mit Route ändert sich nichts.
+  - `pickStandbyFrequency` sucht danach auch in der aktuellen Stelle, in den Plätzen der Umgebung vor den Lufträumen und bei bloßem „Turm“ im nächsten Platz bis 10 NM. Das sind nur zusätzliche Rückfälle; Fälle, die bisher einen Treffer hatten, bleiben gleich.
+  - Antwortzug: Der letzte von 4 Schritten bietet nur noch `sprechen` an. Das Modell sagt dann ehrlich, was nicht ging, statt zwischen Werkzeugen zu pendeln.
+- **Latenz im Feld:** Antwort fertig nach 1,6 bis 2,3 s (mit Nachsehen bis 3,7 s), erster Ton nach 4,0 bis 6,3 s. Die TTS braucht 2,4 bis 4 s. Etappe 2b (gestreamte TTS) bleibt der größte Hebel.

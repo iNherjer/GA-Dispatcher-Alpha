@@ -31,6 +31,8 @@ Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- 15.12.2026 · [Tracker v716 Alpha](Tracker-v716-Release.md), Web v2697, EFB-Webassets 71601. Funkliste und Standby für den Freiflug-Passagier ohne Route, keine Werkzeugschleife mehr.
+
 - 15.12.2026 · [Tracker v715 Alpha](Tracker-v715-Release.md), Web v2696, EFB-Webassets 71501. Neuer Gesprächskern für den Freiflug-Passagier mit Werkzeugkasten und Eigeninitiative; alter Weg nur als Notausgang.
 
 - 15.12.2026 · [Tracker v714 Alpha](Tracker-v714-Release.md), Web v2695, EFB-Webassets 71401. Persönlichere Gespräche im Freiflug, offene Erzählungen und Rückfragen bei verworfenen Entscheidungen. Kartenversuch bleibt lokal.

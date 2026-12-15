@@ -33,6 +33,8 @@ test('station names are read as words, without ICAO code or doubled words', () =
     assert.equal(spokenStation('EDTF Freiburg TWR'), 'Freiburg Turm');
     assert.equal(spokenStation('Langen Information INFO'), 'Langen Information');
     assert.equal(spokenStation('EDSB Karlsruhe/Baden-Baden GND'), 'Karlsruhe/Baden-Baden Rollkontrolle');
+    assert.equal(spokenStation('FREIBURG [CTR] TWR'), 'Freiburg Turm');
+    assert.equal(spokenStation('LANGEN INFORMATION'), 'Langen Information');
 });
 
 test('read tools answer from telemetry and the radio list', async () => {

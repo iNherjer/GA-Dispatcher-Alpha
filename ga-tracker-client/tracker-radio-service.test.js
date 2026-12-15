@@ -82,3 +82,31 @@ test('a late route answer after the route was deleted or changed is dropped (fin
   assert.equal(service.routeList(), null, 'the deleted route does not come back');
   assert.ok(logs.some(line => /RADIO_LIST source=tracker status=dropped reason=route_changed/.test(line)), logs.join('\n'));
 });
+
+test('free flight without a route: nearby airspaces and airports with all frequencies, and standby finds them (field test v715)', async () => {
+  let clock = 2000000;
+  const ctr = { _id: 'c', name: 'CTR FREIBURG', type: 4, geometry: box(7.75, 47.95, 7.9, 48.1),
+    frequencies: [{ name: 'FREIBURG TOWER', value: '118.255', primary: true }] };
+  const data = {
+    aviation: { getPopupSnapshot: async () => ({ airspaces: [], navaids: [], airports: [
+      { icaoCode: 'EDTF', name: 'Freiburg', type: 2, geometry: { coordinates: [7.83, 48.02] },
+        frequencies: [{ name: 'TWR', value: '118.255' }, { name: 'ATIS', type: 15, value: '129.075' }, { name: 'GND', value: '121.805' }] },
+      { icaoCode: 'EDTB', name: 'Baden-Baden', type: 3, geometry: { coordinates: [7.6, 47.8] }, frequencies: [{ name: 'INFO', value: '123.655' }] }] }) },
+    airspaces: async () => [fis, ctr]
+  };
+  const service = createTrackerRadioService({ data, getRoute: () => null, now: () => clock });
+  service.observe({ lat: 48.02, lon: 7.83, alt: 800, agl: 0 });
+  for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve));
+  clock += 6000; service.observe({ lat: 48.02, lon: 7.83, alt: 800, agl: 0 });
+  const list = lookups.normalizeRadioList(service.snapshot(), clock);
+  assert.deepEqual(list.nearby.airports.map(apt => [apt.icao, apt.freqs.length]), [['EDTF', 3], ['EDTB', 1]]);
+  assert.ok(list.nearby.stations.some(row => row.inside && /FREIBURG/i.test(row.name)));
+  const text = lookups.radioListText(list);
+  assert.match(text, /Plaetze in der Umgebung: EDTF Freiburg \(0 NM\): Turm 118,255, ATIS 129,075, Rollkontrolle 121,805/);
+  assert.match(text, /Luftraeume in der Umgebung:/);
+  assert.deepEqual(lookups.pickStandbyFrequency(list, 'Langen Information'), { station: 'LANGEN INFORMATION', value: '128.950' });
+  assert.deepEqual(lookups.pickStandbyFrequency(list, 'den Turm'), { station: 'EDTF Freiburg Turm', value: '118.255' });
+  assert.deepEqual(lookups.pickStandbyFrequency(list, 'Baden-Baden'), { station: 'EDTB Baden-Baden Information', value: '123.655' });
+  assert.deepEqual(lookups.pickStandbyFrequency(list, 'Freiburg Turm'), { station: 'EDTF Freiburg Turm', value: '118.255' });
+  assert.equal(lookups.pickStandbyFrequency(list, 'Mond'), null);
+});

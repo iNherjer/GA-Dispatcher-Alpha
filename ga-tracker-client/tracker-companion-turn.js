@@ -64,7 +64,7 @@ function requestBody({entry, system, contents, declarations}) {
  * Returns {ok, text, calls, steps, model} or {ok:false, error}.
  */
 async function runTurn({fetchRemote, apiKey, system, history = [], input, tools, signal, log = () => {},
-    now = Date.now, models = MODELS, maxSteps = 3, attemptMs = 6000, turnMs = 11000}) {
+    now = Date.now, models = MODELS, maxSteps = 4, attemptMs = 6000, turnMs = 11000}) {
     const started = now();
     const contents = [];
     for (const row of history) {
@@ -82,8 +82,11 @@ async function runTurn({fetchRemote, apiKey, system, history = [], input, tools,
             const left = turnMs - (now() - started);
             if (left < 800 || signal?.aborted) return {ok: false, error: signal?.aborted ? 'aborted' : 'deadline', calls, steps: step - 1};
             const t0 = now();
+            // Letzter Schritt: nur noch sprechen. Das Modell sagt ehrlich, was es gefunden hat oder was nicht
+            // ging, statt weiter zwischen Werkzeugen zu pendeln (Feldtest v715: Funkliste/Standby im Kreis).
+            const last = step === maxSteps;
             result = await call({fetchRemote, apiKey, entry, signal, timeoutMs: Math.min(attemptMs, left),
-                body: requestBody({entry, system, contents, declarations: tools.declarations()})});
+                body: requestBody({entry, system, contents, declarations: last ? [] : tools.declarations()})});
             log(`COMPANION_API CORE_TURN model=${entry.model} status=${result.status} ms=${Math.max(0, now() - t0)} step=${step}`);
             if (result.data) break;
             if (result.status === 'aborted') return {ok: false, error: 'aborted', calls, steps: step - 1};

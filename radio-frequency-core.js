@@ -455,11 +455,43 @@ function nearestAirports(items, origin, options) {
         const primary = airportPrimaryFrequency(freqs);
         return { icao, name: text(item.name, 60), kind: AIRPORT_TYPES[type], lat: point.lat, lon: point.lon,
             distNm: distanceNm(lat, lon, point.lat, point.lon), runways: runwaySummary(item.runways),
-            frequency: primary ? { label: primary.label, value: primary.value } : null };
+            frequency: primary ? { label: primary.label, value: primary.value } : null,
+            // Alle Platzfrequenzen fuer die Funk-Liste ohne Route (Freiflug-Passagier, Tracker v716).
+            freqs: freqs.slice(0, 6).map(f => ({ label: f.label, value: f.value })) };
     }).filter(apt => apt && apt.distNm <= radiusNm).sort((a, b) => a.distNm - b.distNm).slice(0, limit);
 }
 
-return { nearestAirports, runwaySummary, RADIO_LIST_SCHEMA, routeQueryBounds, airspaceRouteOrder, preferredAirspaceFrequency, currentAirspacePriority,
+// Funkstellen der Lufträume rund um eine Position, fuer die Funk-Liste ohne Route (Tracker v716): Lufträume,
+// in denen man ist, zuerst; sonst nach Abstand zum Mittelpunkt. FIS-Sektoren sind gross (bis 60 NM),
+// Kontrollzonen, TMZ/RMZ und aehnliche bis 20 NM.
+function nearbyAirspaceStations(airspaces, lat, lon, options) {
+    const opts = options || {};
+    const la = finite(lat), lo = finite(lon);
+    if (la == null || lo == null) return [];
+    const rows = [], seen = new Set();
+    for (const as of Array.isArray(airspaces) ? airspaces : []) {
+        if (!as || !as.geometry || !Array.isArray(as.frequencies) || !as.frequencies.length) continue;
+        let ring = null;
+        if (as.geometry.type === 'Polygon') ring = as.geometry.coordinates[0];
+        else if (as.geometry.type === 'MultiPolygon' && as.geometry.coordinates[0]) ring = as.geometry.coordinates[0][0];
+        if (!ring || ring.length < 3) continue;
+        const inside = insideAirspace(as, la, lo);
+        let sumLat = 0, sumLon = 0;
+        ring.forEach(c => { sumLon += c[0]; sumLat += c[1]; });
+        const dist = inside ? 0 : distanceNm(la, lo, sumLat / ring.length, sumLon / ring.length);
+        const fis = as.type === 33;
+        if (dist > (fis ? (Number(opts.fisNm) || 60) : (Number(opts.otherNm) || 20))) continue;
+        const freqs = as.frequencies.filter(f => f && f.value).slice(0, 3)
+            .map(f => ({ label: compactFrequencyLabel(f.name), value: text(f.value, 30), station: text(f.name, 60) }));
+        const key = freqs.map(f => f.value).join('|');
+        if (!freqs.length || seen.has(key)) continue;
+        seen.add(key);
+        rows.push({ name: text(displayName(as), 80), fis, inside, distNm: Math.round(dist * 10) / 10, freqs });
+    }
+    return rows.sort((a, b) => (b.inside - a.inside) || (a.distNm - b.distNm)).slice(0, Number(opts.limit) || 8);
+}
+
+return { nearestAirports, nearbyAirspaceStations, runwaySummary, RADIO_LIST_SCHEMA, routeQueryBounds, airspaceRouteOrder, preferredAirspaceFrequency, currentAirspacePriority,
     compactFrequencyLabel, regionalFis, currentFrequency, airportFrequencies, airportPrimaryFrequency, airspaceRows,
     waypointFrequency, buildRadioList, distanceToRouteNm };
 });

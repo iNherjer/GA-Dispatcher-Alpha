@@ -298,3 +298,13 @@ Heute (Feldtest v714): Erkennung etwa 1–1,3 s, Text etwa 0,8 s, TTS etwa 2,5�
 - Schwäche: Beim Nachsprechen verschluckt das Modell gelegentlich Ziffern („Eins-Neun-Eins-Fünf-Fünf“). Wird hingenommen.
 
 **Noch offen:** Füllsatz beim Nachsehen. Die Daten liegen lokal und kommen schnell, deshalb lohnt er sich erst bei Wiki oder mit gestreamter TTS. Außerdem offen: Gedächtnis (4), Ortswissen (5), Zielgestaltung (6), Ausflüge (7), Eigeninitiative zu Landschaft und POIs mit dem alten Lookout, Englisch.
+
+## 13. Feldtest v715 und Nachbesserung (15.12.2026)
+
+Bodentest des Users: Der Ton war natürlich, und Tank, nächste Plätze, Wetter, Merken und Ruhe funktionierten. Funk ging nicht. Ohne geplanten Flug bestand die Funkliste nur aus der FIS-Frequenz, und „Langen ins Standby“ pendelte zwischen Liste und Standby bis zum Schrittlimit. Danach kam der feste Satz „nicht verstanden“.
+
+Nachbesserung für v716 (Einzelheiten in Technische Befunde vom 15.12.2026):
+- Funkliste im Freiflug mit Umgebung: Lufträume mit Funkstellen und Plätze bis 30 NM mit allen Frequenzen.
+- Standby findet die aktuelle Stelle, Plätze und Lufträume der Umgebung. Bei gleichem Namen geht der Platz vor.
+- Letzter Schritt nur Sprechen: kein Pendeln mehr, sondern ein ehrlicher Satz.
+- Live-Probe ohne Route (12 Abrufe): Frequenzen der Umgebung richtig genannt. Langen, Winzeln und Freiburg Turm samt Korrektur jeweils genau einmal gedreht. Für „Stuttgart Radar“ (nicht in der Liste) kam ein ehrlicher Satz.
