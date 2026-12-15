@@ -42,7 +42,15 @@ function setup(t,provider='gemini',temporaryOnly=false) {
       stage==='extract'?JSON.stringify(state.draft):stage==='story'?state.story ?? '{}':
       (prompt.includes('ausflugswunsch (Boolean)') || prompt.includes('soeben gehörte Planungsfrage')) ? state.raw ?? JSON.stringify({text:state.reply || 'Hallo!',aktivitaet:state.activity,ausflugswunsch:state.wants ?? false}) :
       state.reply || 'Hallo!';
-    const part=stage==='tts'?{inlineData:{data:'AQIDBA==',mimeType:'audio/L16;rate=24000'}}:{text};
+    const source=body.generationConfig?.responseSchema?.properties?.conversation?.properties.source.enum[0];
+    const structured=source && JSON.stringify({
+      ...(body.generationConfig.responseSchema.properties.plan?{plan:{status:'unchanged',type:'none',target:'none',value:'',revision:''}}:{}),
+      ...(state.flightAnswer?state.flightAnswer(source,body.generationConfig.responseSchema):{
+      text,conversation:{source,mode:'keep',value:''},changes:[]})
+    });
+    const candidateSource=prompt.match(/und source "([a-f0-9-]+)"/)?.[1];
+    const candidate=candidateSource && state.candidateAnswer && JSON.stringify(state.candidateAnswer(candidateSource));
+    const part=stage==='tts'?{inlineData:{data:'AQIDBA==',mimeType:'audio/L16;rate=24000'}}:{text:candidate || structured || text};
     return {ok:true,status:200,arrayBuffer:async()=>Buffer.from('voice'),json:async()=>provider==='openai'?
       {choices:[{message:{content:text}}]}:{candidates:[{finishReason:'STOP',content:{parts:[part]}}]}};
   };
@@ -1252,4 +1260,287 @@ for(const provider of ['gemini','openai']) test(provider+' only the final confir
   await ask('Wie geht es dir?');
   assert.doesNotMatch(calls.filter(c=>c.stage==='talk').at(-1).prompt,/kalte Wasser|baden gehen/);
   await settled(store);
+});
+
+for (const provider of ['gemini','openai']) test('C18 '+provider+' remembers the pilot on PC, masks address and excludes failed turns',async t=>{
+  const {state,ask,select,profile,calls,files}=setup(t,provider);
+  select(profiles.update(profile,{contextualRecall:true,address:'Jochen'}));
+  const last=()=>calls.filter(c=>c.stage==='talk').at(-1).prompt;
+  state.reply='Gute Idee, Jochen!';
+  await ask('Sollen wir einfach über Wolfach fliegen?');
+  assert.match(last(),/Jochen/);
+  state.reply='Eine schöne Runde.';
+  state.play=false;
+  assert.equal((await ask('Und über Hornberg?')).error,'playback_failed');
+  state.play=true;
+  await ask('Wohin wollten wir fliegen?');
+  assert.match(last(),/Wolfach.*Gute Idee/);
+  assert.doesNotMatch(last(),/Jochen|Hornberg|schöne Runde|Ein Ziel ist nicht bekannt/);
+  assert.equal(state.privateAudio,true);
+  assert.deepEqual(calls.map(c=>c.stage),['talk','tts','talk','tts','talk','tts']);
+  assert.deepEqual(files(),[]);
+});
+
+test('C18 recalled speech does not arm a planning invitation or supply history to a tool',async t=>{
+  const {state,ask,select,profile,calls,ideas}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  await ask('Der Schwarzwald ist heute klar.');
+  state.reply='Ach der Bodensee, da würde ich auch mal gern hin.';
+  await ask('Wovon träumst du?');
+  assert.match(calls.at(-2).prompt,/Schwarzwald/);
+  state.reply='Gut.';
+  await ask('Ja das können wir gern mal machen.');
+  assert.equal(calls.at(-2).stage,'talk');
+  assert.deepEqual(ideas.open(profile.id).list(),[]);
+  await ask(request);
+  assert.ok(calls.some(c=>c.stage==='extract'));
+  for(const c of calls.filter(c=>['probe','extract'].includes(c.stage))) assert.doesNotMatch(c.prompt,/Schwarzwald|Bodensee/);
+  await ask('Nein.');
+  await ask('Wie geht es dir?');
+  assert.doesNotMatch(calls.at(-2).prompt,/Schwarzwald|Bodensee|Lieblingsgetränk/);
+});
+
+for (const event of ['pause','mute','off','mission','switch','device','disconnect','slew','landing','disabled','failed recording']) {
+  test('C18 history boundary '+event,async t=>{
+    const {state,ask,rt,select,profile,calls,sample}=setup(t);
+    const p=profiles.update(profile,{contextualRecall:true});
+    select(p);
+    await ask('Ich sehe Wolfach.');
+    switch(event) {
+      case 'pause':rt.pause();break;
+      case 'mute':rt.mute(true);rt.mute(false);break;
+      case 'off':rt.mute(true,true);rt.mute(false);break;
+      case 'mission':state.mission=true;sample();state.mission=false;break;
+      case 'switch':select(profiles.duplicate(p));select(p);break;
+      case 'device':rt.pause();state.device='phone';sample();state.device='pc';break;
+      case 'disconnect':rt.disconnect();break;
+      case 'slew':state.position={slewActive:true};sample();state.position={};break;
+      case 'landing':sample({});break;
+      case 'disabled':select(profile);break;
+      case 'failed recording':assert.equal((await rt.ask(rt.state().sessionId,Buffer.alloc(1))).error,'audio_invalid');break;
+    }
+    await ask('Wohin schauen wir?');
+    assert.equal(calls.at(-2).prompt.includes('Wolfach'),['pause','mute','failed recording'].includes(event));
+  });
+}
+
+function flightReply(text,changes=[],mode='keep',value=''){
+  return source=>({text,conversation:{source,mode,value},changes:changes.map(op=>({source,...op}))});
+}
+test('G8 private topic survives 25 minutes, retirement removes all prior echoes and no file is written',async t=>{
+  const {ask,sample,select,profile,state,calls,files,spoken}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.flightAnswer=flightReply('Da bin ich gespannt.',[{operation:'add',target:'new',type:'thread',value:'Norwegen'}]);
+  assert.ok((await ask('Von meiner Reise nach Norwegen erzähle ich dir nachher noch.')).ok);
+  assert.equal(state.privateAudio,true);
+  for(let i=0;i<375;i++){state.now+=4000;sample();}
+  state.flightAnswer=flightReply('Von Norwegen.');
+  assert.ok((await ask('Was wollte ich dir erzählen?')).ok);
+  const prompt=calls.at(-2).prompt;
+  assert.match(prompt,/Der Pilot wollte.*Norwegen/);
+  assert.doesNotMatch(prompt,/Bisheriges Gespräch/);
+  assert.doesNotMatch(spoken.at(-1),/conversation|source|changes/);
+  const target=prompt.match(/"(m\d+_\d+)":"Norwegen"/)[1];
+  state.flightAnswer=flightReply('Okay.',[{operation:'close',target,type:'thread',value:'Reisegeschichte ist erledigt'}]);
+  assert.ok((await ask('Die Reisegeschichte ist erledigt.')).ok);
+  state.flightAnswer=flightReply('Hallo.');
+  await ask('Wie geht es dir?');
+  assert.doesNotMatch(calls.at(-2).prompt,/Norwegen/);
+  assert.deepEqual(files(),[]);
+});
+test('G8 pause requires heard acknowledgement and persists through direct replies',async t=>{
+  const {ask,select,profile,state,calls}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.flightAnswer=flightReply('Okay.',[],'pause','Ruhe');
+  state.play=false;
+  assert.equal((await ask('Ich möchte Ruhe.')).error,'playback_failed');
+  state.play=true;
+  assert.ok((await ask('Ich möchte Ruhe.')).ok);
+  assert.match(calls.at(-2).prompt,/derzeit aktiv/);
+  state.flightAnswer=flightReply('Gut.');
+  assert.ok((await ask('Wie geht es dir?')).ok);
+  assert.match(calls.at(-2).prompt,/derzeit pausiert/);
+  state.flightAnswer=flightReply('Gerne.',[],'resume','plaudern');
+  assert.ok((await ask('Wir können wieder plaudern.')).ok);
+  assert.match(calls.at(-2).prompt,/derzeit pausiert/);
+  state.flightAnswer=flightReply('Hallo.');
+  await ask('Hallo');
+  assert.match(calls.at(-2).prompt,/derzeit aktiv/);
+});
+test('G8 no playback on wrong evidence or action, no stale entry on return from mission',async t=>{
+  const {ask,sample,select,profile,state,calls,spoken}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  const op={operation:'add',target:'new',type:'thread',value:'Island'};
+  state.flightAnswer=flightReply('Okay.',[op]);
+  assert.equal((await ask('Später reden wir.')).error,'invalid_reply');
+  state.flightAnswer=flightReply('[AKTION: x]');
+  assert.equal((await ask('Hallo')).error,'invalid_reply');
+  assert.equal(spoken.length,0);
+  state.flightAnswer=flightReply('Okay.',[op]);
+  assert.ok((await ask('Von Island erzähle ich später.')).ok);
+  state.mission=true;sample();state.mission=false;
+  state.flightAnswer=flightReply('Hi.');
+  await ask('Hallo');
+  assert.doesNotMatch(calls.at(-2).prompt,/Island/);
+});
+for(const boundary of ['switch','device','landing','slew','disconnect','off']) test('G8 clears flight topic on '+boundary,async t=>{
+  const {rt,ask,sample,select,profile,state,calls}=setup(t);
+  const p=profiles.update(profile,{contextualRecall:true});
+  select(p);
+  state.flightAnswer=flightReply('Okay.',[{operation:'add',target:'new',type:'thread',value:'Schweden'}]);
+  assert.ok((await ask('Von Schweden erzähle ich später.')).ok);
+  state.flightAnswer=flightReply('Okay.');
+  await ask('Wie geht es dir?');
+  assert.match(calls.at(-2).prompt,/Der Pilot wollte.*Schweden/);
+  switch(boundary){
+    case 'switch':select(profiles.duplicate(p));select(p);break;
+    case 'device':state.device='phone';sample();state.device='pc';break;
+    case 'landing':sample({});break;
+    case 'slew':state.position={slewActive:true};sample();state.position={};break;
+    case 'disconnect':rt.disconnect();break;
+    case 'off':rt.mute(true,true);rt.mute(false);break;
+  }
+  await ask('Hallo');
+  assert.doesNotMatch(calls.at(-2).prompt,/Schweden/);
+});
+
+test('G8b past phrasing reads the active plan privately without opening personal threads or authorizing planning',async t=>{
+  const {ask,sample,select,profile,state,calls,ideas}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.flightAnswer=flightReply('Okay.',[{operation:'add',target:'new',type:'via',value:'Schiltach'}]);
+  assert.ok((await ask('Heute fliegen wir über Schiltach.')).ok);
+  state.flightAnswer=flightReply('Gut.',[{operation:'add',target:'new',type:'thread',value:'Norwegen'}]);
+  assert.ok((await ask('Von Norwegen erzähle ich später.')).ok);
+  for(let i=0;i<375;i++){state.now+=4000;sample();}
+  state.reply='Schiltach war unser Plan. Sollen wir einen Ausflug planen?';
+  assert.ok((await ask('Welches Ziel hatten wir für den Überflug im Kopf?')).ok);
+  assert.match(calls.at(-2).prompt,/Vorhaben dieses Freiflugs.*Schiltach/);
+  assert.doesNotMatch(calls.at(-2).prompt,/Norwegen|Bisheriges Gespräch|Eigeninitiative ist derzeit/);
+  assert.equal(state.privateAudio,true);
+  state.flightAnswer=flightReply('Okay.');
+  await ask('Ja, stimmt.');
+  assert.doesNotMatch(calls.at(-2).prompt,/Ein Ziel ist nicht bekannt|Sollen wir einen Ausflug planen/);
+  assert.equal(ideas.open(profile.id).list().length,0);
+  const count=calls.length;
+  await ask('Sind wir schon über Schiltach geflogen?');
+  assert.deepEqual(calls.slice(count).map(c=>c.stage),['tts']);
+});
+
+test('G8c tentative outing supports resuming speech without exposing flight history or writing an idea',async t=>{
+  const {ask,select,profile,state,calls,ideas}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.flightAnswer=flightReply('Okay.',[{operation:'add',target:'new',type:'thread',value:'Schweden'}]);
+  assert.ok((await ask('Von Schweden erzähle ich später.')).ok);
+  state.flightAnswer=flightReply('Gut.',[],'pause','Ruhe');
+  assert.ok((await ask('Ich möchte Ruhe.')).ok);
+  const phrase='So, ich bin wieder in Plauderlaune. Lass uns weiterreden.';
+  state.candidateAnswer=source=>({text:'Gern.',ausflugswunsch:false,conversation:{source,mode:'resume',value:'weiterreden'}});
+  state.play=false;
+  assert.equal((await ask(phrase)).error,'playback_failed');
+  state.play=true;
+  const count=calls.length;
+  assert.ok((await ask(phrase)).ok);
+  assert.deepEqual(calls.slice(count).map(c=>c.stage),['talk','tts']);
+  assert.match(calls.at(-2).prompt,/mode "resume"/);
+  assert.doesNotMatch(calls.at(-2).prompt,/Schweden|Bisheriges Gespräch|Aussagen und Vorhaben/);
+  assert.equal(state.privateAudio,true);
+  state.flightAnswer=flightReply('Hi.');
+  await ask('Wie geht es dir?');
+  assert.match(calls.at(-2).prompt,/derzeit aktiv/);
+  assert.match(calls.at(-2).prompt,/Schweden/);
+  assert.equal(ideas.open(profile.id).list().length,0);
+});
+test('G8c a real outing invitation cannot simultaneously change conversation mode',async t=>{
+  const {ask,select,profile,state,calls,spoken,ideas}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.candidateAnswer=source=>({text:'Gerne.',ausflugswunsch:true,aktivitaet:'',conversation:{source,mode:'pause',value:'Ausflug'}});
+  assert.ok((await ask('Lass uns einen Ausflug nach Freiburg machen.')).ok);
+  assert.match(spoken.at(-1),/Ausflug.*zusammenstellen/);
+  await ask('Nein.');
+  await ask('Hallo');
+  assert.match(calls.at(-2).prompt,/derzeit aktiv/);
+  assert.equal(ideas.open(profile.id).list().length,0);
+});
+test('G9 broad recall reads a plan but no evidence of an actual overflight',async t=>{
+  const {ask,select,profile,state,calls}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.flightAnswer=flightReply('Okay.',[{operation:'add',target:'new',type:'via',value:'Schiltach'},
+    {operation:'add',target:'new',type:'mood',value:'fröhlich'}]);
+  assert.ok((await ask('Heute fliegen wir über Schiltach.')).ok);
+  state.reply='Schiltach war vereinbart.';
+  assert.ok((await ask('Weißt du noch, was unser Plan für den Flug war?')).ok);
+  assert.match(calls.at(-2).prompt,/Vorhaben dieses Freiflugs.*Schiltach/);
+  assert.doesNotMatch(calls.at(-2).prompt,/"mood"|Bisheriges Gespräch/);
+  const count=calls.length;
+  await ask('Weißt du noch, wann unser Flug in Schiltach gelandet war?');
+  assert.deepEqual(calls.slice(count).map(c=>c.stage),['tts']);
+});
+test('G9 rejected future outing can offer a current via without exposing the original plan to the candidate',async t=>{
+  const {ask,select,profile,state,calls,spoken,ideas}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.flightAnswer=flightReply('Okay.',[{operation:'add',target:'new',type:'via',value:'Schiltach'}]);
+  assert.ok((await ask('Heute fliegen wir über Schiltach.')).ok);
+  state.candidateAnswer=()=>({text:'Klingt gut.',ausflugswunsch:false,viaAlternative:'Friedrichshafen'});
+  assert.ok((await ask('Vielleicht könnten wir stattdessen über Friedrichshafen fliegen. Was meinst du dazu?')).ok);
+  assert.doesNotMatch(calls.at(-2).prompt,/Schiltach/);
+  assert.match(spoken.at(-1),/Friedrichshafen statt Schiltach/);
+  state.flightAnswer=(source,schema)=>({...flightReply('Okay.')(source),plan:{status:'accept',type:'via',target:schema.properties.plan.properties.target.enum[1],value:'',revision:'Ja'}});
+  assert.ok((await ask('Ja, genau.')).ok);
+  state.flightAnswer=flightReply('Okay.');
+  await ask('Hallo');
+  assert.match(calls.at(-2).prompt,/Aussagen und Vorhaben.*Friedrichshafen/);
+  assert.equal(ideas.open(profile.id).list().length,0);
+});
+test('G10.1 private candidate read returns only the requested fields, with no tool or planning follow-up',async t=>{
+  const {ask,select,profile,state,calls,spoken,ideas}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.flightAnswer=flightReply('Okay.',[['thread','Schweden'],['via','Freiburg'],['ground','Baden'],['mood','angespannt']].map(([type,value])=>({type,value,target:'new',operation:'add'})));
+  assert.ok((await ask('Schweden Freiburg Baden angespannt')).ok);
+  state.candidateAnswer=()=>({text:'Ungeprüfter Text.',ausflugswunsch:false,lesen:['thread','via']});
+  state.reply='Schweden und Freiburg.';
+  const phrase='Was wollte ich dir erzählen und über welchen Ort wollen wir fliegen?';
+  const n=calls.length;
+  assert.ok((await ask(phrase)).ok);
+  assert.deepEqual(calls.slice(n).map(c=>c.stage),['talk','talk','tts']);
+  assert.doesNotMatch(calls[n].prompt,/Schweden|Freiburg|Baden|angespannt/);
+  assert.match(calls[n+1].prompt,/Schweden.*Freiburg/);
+  assert.doesNotMatch(calls[n+1].prompt,/Baden|angespannt|Ungeprüfter Text|ausflugswunsch/);
+  assert.equal(state.privateAudio,true);
+  assert.match(spoken.at(-1),/Schweden und Freiburg/);
+  state.flightAnswer=flightReply('Okay.');
+  await ask('Ja, stimmt.');
+  assert.doesNotMatch(calls.at(-2).prompt,/Schweden und Freiburg/);
+  assert.equal(ideas.open(profile.id).list().length,0);
+  for(const lesen of [['mood'],['ground','idea'],['flight'],true]){
+    state.candidateAnswer=()=>({text:'Okay.',ausflugswunsch:false,lesen});
+    const before=calls.length;
+    await ask(phrase);
+    assert.deepEqual(calls.slice(before).map(c=>c.stage),['talk','tts']);
+  }
+});
+test('G10.1 candidate ground decisions stay separate from the overflight and require playback and current evidence',async t=>{
+  const {ask,select,profile,state,calls,ideas}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.flightAnswer=flightReply('Okay.',[{operation:'add',target:'new',type:'via',value:'Freiburg'}]);
+  await ask('Wir überfliegen heute Freiburg.');
+  const first='Nach der Landung wollen wir ein Eis essen.';
+  state.candidateAnswer=source=>({text:'Gern.',ausflugswunsch:false,boden:{source,value:'Eis essen',revision:first}});
+  assert.ok((await ask(first)).ok);
+  assert.doesNotMatch(calls.at(-2).prompt,/Freiburg/);
+  const replace='Nach der Landung wollen wir jetzt lieber spazieren gehen statt Eis essen.';
+  state.candidateAnswer=source=>({text:'Gern.',ausflugswunsch:false,boden:{source,value:'spazieren gehen',revision:replace}});
+  state.play=false;
+  assert.equal((await ask(replace)).error,'playback_failed');
+  state.play=true;
+  state.flightAnswer=flightReply('Okay.');
+  await ask('Hallo');
+  assert.match(calls.at(-2).prompt,/Aussagen und Vorhaben.*Freiburg.*Eis essen/);
+  assert.ok((await ask(replace)).ok);
+  await ask('Hallo');
+  assert.match(calls.at(-2).prompt,/Aussagen und Vorhaben.*Freiburg.*spazieren gehen/);
+  state.candidateAnswer=()=>({text:'Gern.',ausflugswunsch:false,boden:{source:'old',value:'Eis essen',revision:first}});
+  await ask(first);
+  await ask('Hallo');
+  assert.match(calls.at(-2).prompt,/Aussagen und Vorhaben.*Freiburg.*spazieren gehen/);
+  assert.equal(ideas.open(profile.id).list().length,0);
 });

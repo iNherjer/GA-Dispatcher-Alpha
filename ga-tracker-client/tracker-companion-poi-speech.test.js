@@ -32,7 +32,9 @@ function fixture(t,settings={},directory=null,selectionDirectory,plannerProcess)
     const text=prompt.startsWith('Fordert')?JSON.stringify({task:true}):
       prompt.startsWith('Extrahiere')?JSON.stringify({action:'draft',from:'',to:'Bodensee',reason:''}):heard?(state.heard || 'Ja, schon oft.'):req.generationConfig?.response_mime_type ?
       JSON.stringify({text:state.line ?? 'Kennst du den Flugplatz?',...state.edit}) : 'Verstehe.';
-    const part=tts?{inlineData:{data:'AQIDBA==',mimeType:'audio/L16;rate=24000'}}:{text};
+    const source=req.generationConfig?.responseSchema?.properties?.conversation?.properties.source.enum[0];
+    const part=tts?{inlineData:{data:'AQIDBA==',mimeType:'audio/L16;rate=24000'}}:
+      {text:source && state.conversation?JSON.stringify({text:'Okay.',changes:[],conversation:{source,...state.conversation}}):text};
     return {ok:true,status:200,json:async()=>({candidates:[{finishReason:'STOP',content:{parts:[part]}}]})};
   };
   const router=createCompanionIntercom({pilotId:'a',now,selectionDirectory,plannerProcess,readRun:()=>state.run,output,lookout,
@@ -531,4 +533,32 @@ for(const erase of [false,true]) test('lake recall stays private and rechecks th
     await flush();
     assert.ok(f.logs.includes('COMPANION_POI result=played'));
   }
+});
+
+test('G8 private playback pauses POI speech, direct answers still work, resume reopens opportunities',async t=>{
+  const {state,fly,finish,router,clips,prompts}=fixture(t,{contextualRecall:true});
+  state.visible=false;
+  await fly(3);
+  async function talk(heard,mode,value){
+    state.heard=heard;
+    state.conversation={mode,value};
+    state.ms+=100;
+    const result=await router.handle(pcmToWav(Buffer.alloc(32000,4),16000),{capturedAt:state.ms});
+    assert.ok(result.ok,JSON.stringify(result));
+    finish();await flush();
+  }
+  await talk('Ich möchte Ruhe.','pause','Ruhe');
+  state.visible=true;
+  await fly(300);
+  assert.equal(clips.length,1);
+  await talk('Wie geht es dir?','keep','');
+  assert.match(prompts.at(-1),/derzeit pausiert/);
+  await fly(200);
+  assert.equal(clips.length,2);
+  await talk('Lass uns wieder plaudern.','resume','plaudern');
+  assert.match(prompts.at(-1),/derzeit pausiert/);
+  await fly(190);
+  assert.equal(clips.length,4);
+  assert.match(prompts.at(-1),/Flugplatz/);
+  finish();
 });

@@ -8,7 +8,7 @@ const {createCompanionRuntime} = require('./tracker-companion-runtime');
 
 const wav=pcmToWav(Buffer.alloc(32000,4),16000);
 const answer=text=>({ok:true,status:200,json:async()=>({candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]})});
-function setup({hold,reply='Ich sitze schon neben dir.'}={}) {
+function setup({hold,report,reply='Ich sitze schon neben dir.'}={}) {
     const data=new Map([['ga_saved_id','pilot']]);
     const library=store.open({getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)});
     const maren=library.state.profiles[0];
@@ -20,8 +20,8 @@ function setup({hold,reply='Ich sitze schon neben dir.'}={}) {
     const pause=async(stage,signal)=>{
         if (hold===stage) { started(signal); await latch; }
     };
-    const rt=createCompanionRuntime({pilotId:'pilot',missionActive:()=>{if(state.failed) throw Error('offline');return state.mission;},now:()=>state.now,
-        voice:{provider:'gemini',apiKey:'mock',audioControl:{snapshot:()=>({settings:state.settings})},
+    const rt=createCompanionRuntime({report,pilotId:'pilot',missionActive:()=>{if(state.failed) throw Error('offline');return state.mission;},now:()=>state.now,
+        voice:{provider:'gemini',apiKey:'mock',audioControl:{snapshot:()=>({settings:state.settings,target:state.target})},
             fetchRemote:async(url,request)=>{
                 const body=JSON.parse(request.body);
                 const stage=body.generationConfig?.speechConfig?'tts':
@@ -206,4 +206,45 @@ test('OpenAI text and audio path keeps the configured voice and never forwards s
     assert.equal(requests.length,2);
     assert.equal(requests[1].voice,'coral');
     assert.deepEqual(logs,[]);
+});
+
+test('C17 baseline: the same session routes a plan question and an unverified overflight to missing',async()=>{
+    const lines=[];
+    const {rt,start,state,calls}=setup({report:line=>lines.push(line),reply:'Eine kleine Runde!'});
+    state.target={deviceId:"pc"};
+    const session=start();
+    const turn=async text=>{
+        state.now+=100;
+        assert.ok((await rt.ask(session,text,undefined,state.now)).ok);
+    };
+    await turn('Sollen wir einfach über Wolfach fliegen?');
+    await turn('Wohin wollten wir fliegen?');
+    await turn('Weißt du noch, was unser Plan für den Flug war?');
+    await turn('Sind wir schon über Wolfach geflogen?');
+    assert.deepEqual(lines.filter(line=>line.includes('route=')).map(line=>line.split('route=')[1]),
+        ['conversation','conversation','missing','missing']);
+    const generated=calls.filter(c=>c.stage==='text');
+    assert.equal(generated.length,2);
+    assert.match(JSON.stringify(generated[0]),/Wolfach/);
+    assert.doesNotMatch(JSON.stringify(generated[1]),/Wolfach/);
+    assert.ok(lines.some(line=>line.includes('turn=2 event=recognized') && line.endsWith('previous=available')));
+    assert.doesNotMatch(lines.join(' '),/Wolfach|Runde|Maren|pilot|mock/i);
+});
+
+test('C17 diagnostics failures never block playback',async()=>{
+    const {rt,start,plays}=setup({report:()=>{throw Error('offline');}});
+    assert.ok((await rt.ask(start(),wav)).ok);
+    assert.equal(plays.length,1);
+});
+
+test('C17 interrupted recognition ends without an answer or a retained follow-up',async()=>{
+    const lines=[];
+    const {rt,start,waiting,release}=setup({hold:'stt',report:line=>lines.push(line)});
+    const result=rt.ask(start(),wav);
+    await waiting;
+    rt.mute(true);
+    release();
+    assert.equal((await result).error,'stale_turn');
+    assert.equal(lines.length,3);
+    assert.match(lines.at(-1),/event=aborted ms=0 after=transcribing reason=stale_turn$/);
 });

@@ -104,7 +104,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     }
     if (!profile) runtime?.disconnect();
     expires=profile && runtime ? (store ? Infinity : now()+90000) : 0;
-    if (profile && mode!=='on') runtime?.mute(true);
+    if (profile && mode!=='on') runtime?.mute(true,mode==='off');
     refresh();
     if (restored) return true;
     return changedSelection ? persist() : !retryAt;
@@ -136,7 +136,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     }
     mode=command.mode;
     quietUntil=mode==='quiet' ? now()+600000 : 0;
-    runtime.mute(mode!=='on');
+    runtime.mute(mode!=='on',mode==='off');
     return {ok:persist(),companion:snapshot()};
   }
 

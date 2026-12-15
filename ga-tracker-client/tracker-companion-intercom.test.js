@@ -453,3 +453,22 @@ test('muted companion cannot bind a new trip to an expired telemetry sample',t=>
   sample();
   assert.equal(router.flightIdeas({...owner,operation:'renew',token:started.token}).bound,true);
 });
+
+test('C17 desktop acknowledgement precedes playback and a mission abort cannot retain a turn',async()=>{
+  for (const interrupt of [false,true]) {
+    const lines=[];
+    const {select,sample,ask,output,mission}=fixture(undefined,{previewLog:line=>lines.push(line)});
+    select(maren,1); sample();
+    assert.equal((await ask()).ok,true);
+    const events=()=>lines.map(line=>line.match(/event=(\w+)/)[1]);
+    assert.deepEqual(events(),['received','transcribing','recognized','generating','reply_ready','audio_ready','queued']);
+    const claim={clientId:'desktop',effectId:output.getNextPlayback().effectId};
+    assert.ok(output.claimPlayback(claim).claimed);
+    if (interrupt) mission('cargo',true);
+    else output.releasePlayback({...claim,completed:true});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(events().slice(7),interrupt?['aborted']:['completed','followup']);
+    assert.match(lines.at(-1),interrupt?/after=queued reason=stale_turn/:/stored=yes/);
+    assert.doesNotMatch(lines.join(' '),/Maren|Hallo|Wer bist|mock|companion:/i);
+  }
+});

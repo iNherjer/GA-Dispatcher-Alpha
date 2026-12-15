@@ -27,15 +27,11 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 14.12.2026 · Flugbegleiter – Korrekturen und persönliche Rückblicke nach v711
-
-- **Artefakt** Tracker-EXE einschließlich EFB-Webassets, kein Desktop-Installer.
-- **Änderung** Die Begleitung kann mehrfache Korrekturen des Bodenplans bestätigen und nach belegtem Abschluss einen fiktiven Ich-Moment pro Ausflug lokal ablegen. Die bisherigen Flugbelege bleiben getrennt. Hinweise im Editor auf Deutsch und Englisch.
-- **Tests und Feldprüfung** Siehe [Companion-Prüfung](Flight%20Companions%20Pruefung.md) vom 14.12., Abschnitt „Ausflugskorrekturen und persönliche Rückblicke nach v711“. Im gepackten Tracker auch den Hintergrundplaner und das neue Modul tracker-companion-experiences.js prüfen.
-- **Doku beim Release** Voraussetzungen, zusätzliche KI-Anfrage, Datei .experiences.json und Gegenprobe nach Profilwechsel in der Tracker-Release-Notiz nennen.
-
+Keine offenen Einträge.
 
 ## Ausgeliefert
+
+- 15.12.2026 · [Tracker v712 Alpha](Tracker-v712-Release.md), Web v2693, EFB-Webassets 71201. Fluggedächtnis, Gesprächsruhe, mehrfache Korrekturen und optionale persönliche Rückblicke. Desktop und Stable unverändert. Feldprüfung von Hintergrundplaner, Profilwechsel und MSFS-EFB siehe Release-Notiz.
 
 - Ausgeliefert: [Tracker v711 Alpha](Tracker-v711-Release.md) (14.12.2026), Web v2690 – Ladung, Wetter und Temperatur gelten im Intercom als Hintergrund und kommen nur auf passende Frage (`mission-pax-intent-core.js`). Der Aufgabenplaner sieht das Gespräch nur noch einmal über `talkText`, nicht zusätzlich in der Lage (`tracker-pax-tasks-runtime.js`, `tracker-mission-execution-adapter.js`). Abschied-Rückfalltext ohne doppelten Punkt (`mission-farewell-voice-core.js`, Web v2689). `PAX_ANSWER_TABLE … status=failed` nennt jetzt `reason/chars/keys`. Feldtest: Pax erwähnt Kamera/Temperatur nur noch auf Nachfrage; nach dem nächsten Flug den Grund der Antworttabelle im Log nachsehen. Startszene ergänzt offene Abflug-Ladung, die ein alter Szenenplan nicht enthält (`tracker-mission-simulator-effects.js`, Log `MISSION_SCENE_START_CARGO_RESTORED`); Feldtest: Mission auf einem PC einladen, auf einem anderen neu starten. Doku beim Release: Tracker-Release-Notiz.
 

@@ -119,14 +119,16 @@ function retrospective(text) {
 
 // Only a question about a shared experience needs this fallback. General
 // knowledge, support and personal preferences have their own answer paths.
-function recallQuestion(text) {
+function recallQuestion(text, specificOnly=false) {
   const cue=/\b(?:wei(?:ß|ss)t du (?:eigentlich )?noch|erinnerst du dich|kannst du dich (?:noch )?(?=.{0,150}erinnern))\b/iu;
-  const event=/\b(?:ausflug|flug|flüge|gelandet|geflogen|landung|gestartet|damals|damalig\w*|war|waren|wir (?:mal |schon )?(?:waren|sind|hatten))\b/iu;
+  const event=/\b(?:ausflug|flüge|gelandet|geflogen|landung|gestartet|damals|damalig\w*|waren|wir (?:mal |schon )?(?:waren|sind|hatten))\b/iu;
+  const broad=/\b(?:flug|war)\b/iu;
   const shared=/\b(?:waren wir|sind wir .{0,80}(?:geflogen|gelandet|gestartet)|wann war (?:das|unser)|wie war unser|wann haben wir .{0,60}gemacht)\b/iu;
-  if (shared.test(text) || /\b(?:wie lange ist (?:es|das) her|wann (?:sind|waren) wir)\b/iu.test(text) && event.test(text)) return true;
+  if (shared.test(text) || /\b(?:wie lange ist (?:es|das) her|wann (?:sind|waren) wir)\b/iu.test(text) && (event.test(text) || broad.test(text))) return true;
   if (!cue.test(text)) return false;
   const rest=text.split(cue).at(-1).replace(/^[\s,?!.-]+/u,'').replace(/^erinnern[\s,?!.-]*/iu,'');
-  return !rest || event.test(rest) || /^(?:am|in|an (?:den|dem|die)|als wir|wie wir|wo wir|letztes jahr|den|die|das)\b/iu.test(rest)
+  if (specificOnly) return !broad.test(rest) || event.test(rest);
+  return !rest || event.test(rest) || broad.test(rest) || /^(?:am|in|an (?:den|dem|die)|als wir|wie wir|wo wir|letztes jahr|den|die|das)\b/iu.test(rest)
     || /^[\p{L}\d-]+[.?!]*$/u.test(rest);
 }
 function missingReply(text,traits,previous) {

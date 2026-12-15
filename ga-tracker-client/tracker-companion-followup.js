@@ -46,10 +46,11 @@ function createFollowup(now=Date.now) {
   function played(session,reply,topic=null) {
     const question=lastQuestion(reply);
     clear();
-    if (!session || (!question && !topic)) return;
+    if (!session || (!question && !topic)) return false;
     slot={session,question,topic,at:now()};
     timer=setTimeout(clear,lifetimeMs);
     timer.unref?.();
+    return true;
   }
   function takeTurn(session,capturedAt) {
     const entry=slot;
