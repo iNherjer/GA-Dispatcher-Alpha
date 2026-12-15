@@ -1942,6 +1942,53 @@ function createTrackerVoiceService(options = {}) {
     return { text: String(generated.generatedText || '').trim(), textModel: generated.textModel || '' };
   }
 
+  // Private Gemini companion dialogue only. Use the user's Pax model order.
+  // Reserve the second attempt for plain speech without any write permissions.
+  async function companionAnswer({prompt,schema,plainPrompt,valid}) {
+    if(provider!=='gemini' || !apiKey || !canGenerateVoice() || !valid()) return null;
+    const request=normalizeVoiceRequest({effectId:'companion-answer',prompt:plainPrompt,kind:'direct',paxMenuRequest:true,language:'de'});
+    const [model,backup]=modelRouter.order(request.textModels.gemini,'pax');
+    const budget=modelRouter.attemptTimeoutMs('pax');
+    if(!model || !schema || !prompt || prompt.length>24000) return null;
+    async function attempt(name,structured) {
+      const config=boardingVoiceCore.geminiTextGenerationConfig(name,true);
+      const generationConfig=structured ? {
+        responseMimeType:'application/json',responseSchema:schema,temperature:0.2,
+        ...(config.thinkingConfig?{thinkingConfig:config.thinkingConfig}:{})
+      } : config;
+      const started=now();
+      let status='error';
+      try {
+        const result=await timedAttempt(structured?budget:Math.min(budget,5000),async signal=>{
+          const response=await fetchRemote('https://generativelanguage.googleapis.com/v1beta/models/'+name+':generateContent',{
+            method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
+            body:JSON.stringify({contents:[{parts:[{text:structured?prompt:request.prompt}]}],generationConfig})
+          });
+          status=String(response.status || (response.ok?200:'error'));
+          if(!response.ok)return response.status===401 || response.status===403 ? {blocked:true} : null;
+          const data=await response.json();
+          const candidate=geminiCandidateText(data);
+          if(data.promptFeedback?.blockReason || !['','STOP','MAX_TOKENS'].includes(candidate.finishReason))return {blocked:true};
+          if(!structured)return {plain:settleGeminiText(candidate).text};
+          status='json';
+          const plan=JSON.parse(candidate.text);
+          if(typeof plan?.text!=='string' || !plan.text.trim())return null;
+          status='200';
+          return {plan};
+        });
+        if(!result?.timedOut)return result;
+        status='timeout';
+      } catch { /* No provider content in diagnostics. */ }
+      finally { modelRouter.report(name,status,now()-started,'pax'); }
+      return null;
+    }
+    const result=await attempt(model,true);
+    if(!valid() || result?.blocked)return null;
+    if(result?.plan)return result;
+    const fallback=backup && await attempt(backup,false);
+    return valid() && fallback?.plain ? fallback : null;
+  }
+
   // Geplante Aufgaben: Plan als JSON (Schema aus mission-pax-task-registry.js). Kein Job, kein TTS.
   async function planPaxTask(input = {}) {
     const prompt = String(input.prompt || '');
@@ -1976,6 +2023,7 @@ function createTrackerVoiceService(options = {}) {
     generateText,
     checkMemoryIntent,
     planPaxTask,
+    companionAnswer,
     setGeminiPlan: plan => modelRouter.setPlan(plan),
     setSttPin: value => (typeof modelRouter.setSttPin === 'function' ? modelRouter.setSttPin(value) : ''),
     geminiPlan: () => modelRouter.plan(),

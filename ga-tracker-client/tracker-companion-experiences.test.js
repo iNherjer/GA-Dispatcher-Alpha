@@ -102,5 +102,51 @@ for(const mode of ['profile','edit','reset','inactive']) test('ignore a delayed 
   if(mode==='reset') f.notes.confirm(f.notes.propose({action:'reset'}).token,true);
   if(mode==='inactive') f.state.current=false;
   finish({anekdote:sentence});await flush();
-  assert.equal(f.file(),undefined);
+  if(mode==='reset')assert.equal(f.file(),undefined);
+  else {
+    const saved=f.store('A').open(profile,()=>true).experience(row);
+    assert.equal(saved.anlassGeplant,'baden gehen');
+    assert.equal(saved.fiktiveAnekdote,undefined);
+  }
+});
+
+for(const bytes of [12,262145])test('reset damaged sidecar of '+bytes+' bytes after fresh confirmation',async t=>{
+  const f=fixture(t);
+  f.fly();await flush();
+  const target=path.join(f.directory,f.file());
+  fs.writeFileSync(target,'!'.repeat(bytes));
+  const pending=f.notes.propose({action:'reset'});
+  fs.appendFileSync(target,'?');
+  assert.equal(f.notes.confirm(pending.token,true).error,'memory_changed');
+  assert.ok(f.notes.confirm(f.notes.propose({action:'reset'}).token,true).ok);
+  assert.deepEqual(fs.readdirSync(f.directory),[]);
+});
+test('failed sidecar removal restores the original memory',async t=>{
+  const f=fixture(t);
+  f.fly();await flush();
+  const target=path.join(f.directory,f.file());
+  const files=()=>fs.readdirSync(f.directory).sort().map(key=>fs.readFileSync(path.join(f.directory,key)));
+  const before=files();
+  const unlink=fs.unlinkSync;
+  const mock=t.mock.method(fs,'unlinkSync',file=>{
+    if(file===target)throw Error('locked');
+    return unlink(file);
+  });
+  assert.equal(f.notes.confirm(f.notes.propose({action:'reset'}).token,true).error,'memory_unavailable');
+  mock.mock.restore();
+  assert.deepEqual(files(),before);
+});
+test('pending fiction respects manual edits and activity excludes the exact region prefix',async t=>{
+  const f=fixture(t);
+  let finish;
+  f.state.idea.reason='Bodensee - baden gehen';
+  f.state.answer=new Promise(resolve=>{finish=resolve;});
+  f.fly();
+  const file=path.join(f.directory,f.file());
+  const data=JSON.parse(fs.readFileSync(file));
+  assert.equal(data.entries[0].plannedActivity,'baden gehen');
+  data.entries[0].plannedActivity='wandern gehen';
+  fs.writeFileSync(file,JSON.stringify(data));
+  finish({anekdote:sentence});await flush();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)),data);
 });

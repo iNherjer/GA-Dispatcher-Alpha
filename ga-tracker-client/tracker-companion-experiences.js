@@ -19,7 +19,9 @@ function fiction(s) {
 }
 function plan(row,idea) {
   if (!idea || idea.to!==row.to) return null;
-  const reason=idea.reason || '';
+  const raw=idea.reason || '';
+  const prefix=row.region && row.region+' - ';
+  const reason=prefix && raw.toLowerCase().startsWith(prefix.toLowerCase()) ? raw.slice(prefix.length) : raw;
   const onlyRegion=row.region && reason.toLowerCase()===row.region.toLowerCase();
   const plannedActivity=!onlyRegion && activity(reason) ? reason : undefined;
   const plannedVisit=safeName(idea.extra) ? idea.extra : undefined;
@@ -83,14 +85,19 @@ function createArchive({file,owner}) {
       return matches.length===1 ? matches[0] : null;
     } catch { return null; }
   }
-  function add(entry) {
+  function add(entry,expected) {
     const {raw,entries}=read();
-    if (entries.some(item=>same(item,entry))) return false;
-    if (entry.fiction && entries.some(e=>e.fiction===entry.fiction)) {
+    const index=entries.findIndex(item=>same(item,entry));
+    if (expected) {
+      if (index<0 || JSON.stringify(entries[index])!==JSON.stringify(expected) ||
+          !fiction(entry.fiction) || entries.some(e=>e.fiction===entry.fiction)) return false;
+      entries[index]={...entries[index],fiction:entry.fiction};
+    } else if (index>=0) return false;
+    if (!expected && entry.fiction && entries.some(e=>e.fiction===entry.fiction)) {
       entry={...entry};
       delete entry.fiction;
     }
-    const payload=JSON.stringify({schema,owner,entries:[entry,...entries]},null,2)+'\n';
+    const payload=JSON.stringify({schema,owner,entries:expected ? entries : [entry,...entries]},null,2)+'\n';
     if (Buffer.byteLength(payload)>limit) return false;
     const tmp=file+'.'+randomUUID()+'.tmp';
     try {
@@ -100,7 +107,25 @@ function createArchive({file,owner}) {
       return true;
     } finally { try { fs.unlinkSync(tmp); } catch {} }
   }
-  function snapshot() { return read().raw; }
+  // Reset is allowed for damaged sidecars. Keep the preview bound to this
+  // regular file even when it exceeds the normal parser's byte limit.
+  function snapshot() {
+    try {
+      const stat=fs.lstatSync(file,{bigint:true});
+      if (!stat.isFile()) throw Error('invalid_experiences');
+      const stamp=[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
+      if (stat.size>limit) return stamp;
+      const bytes=fs.readFileSync(file);
+      let data;
+      try { data=JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/u,'')); }
+      catch { /* Corruption must not prevent an explicit reset. */ }
+      if (data?.owner!==undefined && data.owner!==owner) throw Error('wrong_owner');
+      return stamp+':'+require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+    } catch (e) {
+      if (e.code==='ENOENT') return null;
+      throw e;
+    }
+  }
   function clear(expected) {
     if (snapshot()!==expected) throw Error('experiences_changed');
     if (!expected) return;

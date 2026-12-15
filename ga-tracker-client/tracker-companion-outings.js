@@ -23,13 +23,12 @@ function createOutings(notes,now,planner,options) {
     const {profile,idea,current}=options;
     const stories=require('./tracker-companion-experiences');
     const entry=stories.plan(row,idea(id));
-    if (!entry || !current()) return;
+    if (!entry || !current() || !notes.attachExperience(row,entry)) return;
     let answer;
     try { answer=await planner.experience(stories.prompt(profile,entry)); }
     catch { /* The confirmed activity remains useful on its own. */ }
     if (!current() || JSON.stringify(stories.plan(row,idea(id)))!==JSON.stringify(entry)) return;
-    if (stories.fiction(answer?.anekdote)) entry.fiction=answer.anekdote;
-    notes.attachExperience(row,entry);
+    if (stories.fiction(answer?.anekdote)) notes.attachExperience(row,{...entry,fiction:answer.anekdote},entry);
   }
   let active,last,start,landing;
   function reset() { active=last=start=landing=undefined; }

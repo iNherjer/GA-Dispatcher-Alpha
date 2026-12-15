@@ -125,8 +125,7 @@ function createFlightMemory(now,conversation) {
             'Beantworte Erinnerungsfragen direkt und freundlich. Die Frage ist ein normaler Gesprächsbeitrag. Vorhaben beschreiben nur die Absicht, Position und tatsächliche Flugereignisse bleiben offen.'
         ];
         function prepare(obj,accepted) {
-            if(!current() || !fields(obj,['text','conversation','changes']) || typeof obj.text!=='string' ||
-                !obj.text.trim() || obj.text.length>500 || marker.test(obj.text) || !Array.isArray(obj.changes)) return null;
+            if(!current() || !fields(obj,['text','conversation','changes']) || !safeSpeech(obj.text) || !Array.isArray(obj.changes)) return null;
             const c=obj.conversation;
             if(!fields(c,['source','mode','value']) || c.source!==source) return null;
             const transition=c.mode!=='keep';
@@ -191,7 +190,7 @@ function createFlightMemory(now,conversation) {
                 epoch++;
                 greeted=true;
                 paused=nextPause;
-                if(!skip && !ignored) rows=next;
+                if(!skip) rows=next;
                 if(retire || skip) conversation.clearHistory();
                 return {remember:!retire && !skip && !ignored && !transition,paused,discarded:skip || ignored};
             }};
@@ -200,7 +199,23 @@ function createFlightMemory(now,conversation) {
             (paused?'Wiederaufnahme des Gesprächs':'Gesprächsruhe')+
             ' ergänze conversation als Objekt mit mode "'+(paused?'resume':'pause')+
             '", value als kurzem wörtlichem Zitat und source "'+source+'". Sonst entfällt conversation.';
-        const turn={schema,rules,prepare:obj=>prepare(obj),current,conversationRule,hasPlan};
+        function safeSpeech(text){
+            return typeof text==='string' && text.trim() && text.length<=500 && !marker.test(text) &&
+                !/^[{\[]|^```/u.test(text.trim()) && !text.includes(source);
+        }
+        function speechOnly(text,origin){
+            if(!current() || !safeSpeech(text) || (origin!==undefined && origin!==source))return null;
+            // Keep this turn private and out of history, confirmations and actions.
+            return {text,current,commit(){
+                if(!current())return null;
+                epoch++;
+                greeted=true;
+                return {remember:false,paused,discarded:true};
+            }};
+        }
+        const readOnly=['Antworte nur mit einem kurzen gesprochenen Satz. Du bist Gast. Vorhaben sind keine belegten Ereignisse.',
+            'Gesprächsdaten dieses Flugs: '+JSON.stringify([...rows.values()].map(({type,value})=>[type,value]))];
+        const turn={schema,rules,readOnly,speechOnly,prepare:obj=>prepare(obj),current,conversationRule,hasPlan};
         if(dialog && (hasPlan || Object.keys(open).length)){
             // The outing check sees only the field names. A read cannot become a draft.
             turn.conversationRule+=' Bei einer Rückfrage zum laufenden Gespräch mit ausflugswunsch false gib in lesen ein Array der erfragten Angaben an (thread für angekündigte Erzählung, via für Überflug, flight für Verlauf, ground für Tätigkeit nach Landung). Die Antwort wird dann separat formuliert. Sonst entfällt lesen.';

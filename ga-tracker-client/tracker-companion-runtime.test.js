@@ -248,3 +248,41 @@ test('C17 interrupted recognition ends without an answer or a retained follow-up
     assert.equal(lines.length,3);
     assert.match(lines.at(-1),/event=aborted ms=0 after=transcribing reason=stale_turn$/);
 });
+
+test('blocked turns identify the actual reason without the utterance',async()=>{
+    for(const reason of ['muted','mission','no_flight']){
+        const lines=[];
+        const {rt,start,state,calls}=setup({report:line=>lines.push(line)});
+        const id=start();
+        if(reason==='mission')state.mission=true;
+        if(reason==='muted')rt.mute(true);
+        if(reason==='no_flight')state.now+=6000;
+        assert.equal((await rt.ask(id,'Privater Dialog')).error,reason);
+        assert.ok(lines.at(-1).endsWith('reason='+reason));
+        assert.doesNotMatch(lines.join(' '),/Privater/);
+        assert.equal(calls.length,0);
+    }
+});
+
+test('schema timeout aborts the request and only retries for the same live turn',async()=>{
+    const {createTrackerVoiceService}=require('./tracker-voice-service');
+    const {createGeminiModelRouter}=require('./tracker-gemini-model-router');
+    for(const switchProfile of [false,true]){
+        let active=true;
+        const calls=[];
+        const service=createTrackerVoiceService({provider:'gemini',apiKey:'mock',audioCueDirectory:false,
+            modelRouter:createGeminiModelRouter({paxAttemptMs:30}),
+            fetchRemote:async(url,{signal,body})=>{
+                calls.push({signal,body});
+                if(calls.length===1){
+                    signal.addEventListener('abort',()=>{active=!switchProfile;});
+                    return new Promise(()=>{});
+                }
+                return answer('Hallo.');
+            }});
+        const result=await service.companionAnswer({prompt:'Schema',plainPrompt:'Text',schema:{type:'OBJECT'},valid:()=>active});
+        assert.ok(calls[0].signal.aborted);
+        assert.equal(calls.length,switchProfile?1:2);
+        assert.deepEqual(result,switchProfile?null:{plain:'Hallo.'});
+    }
+});

@@ -178,7 +178,15 @@ function createCompanionMemory({directory,pilotId,now=Date.now}) {
         } else if (action==='forget') facts.delete(key);
         else facts.clear();
         write(facts,raw,action==='reset'?[]:places,action==='reset'?[]:outings);
-        if (action==='reset') { archive?.clear(change.experiences); temporary.clear(); ramPlaces=[]; ramOutings=[]; ranks=undefined; }
+        if (action==='reset') {
+          try { archive?.clear(change.experiences); }
+          catch (error) {
+            // Restore the exact original without overwriting concurrent edits.
+            if (raw!==null) fs.writeFileSync(file,raw,{flag:'wx',mode:0o600});
+            throw error;
+          }
+          temporary.clear(); ramPlaces=[]; ramOutings=[]; ranks=undefined;
+        }
         else temporary.delete(key);
         return {ok:true};
       } catch { return fail('memory_unavailable'); }
@@ -247,9 +255,9 @@ function createCompanionMemory({directory,pilotId,now=Date.now}) {
       return archive && contextualRecall && sharedFlights && placeMemory && current()
         ? archive.mentioned(rows,text,standalone) : null;
     }
-    function attachExperience(row,details) {
+    function attachExperience(row,details,expected) {
       try {
-        return !!exists(row) && archive.add({...details,from:row.from,to:row.to,at:row.at});
+        return !!exists(row) && archive.add({...details,from:row.from,to:row.to,at:row.at},expected);
       } catch { return false; }
     }
     const session=Object.freeze({outings,recordOuting,experience,mentionedExperience,attachExperience,place,placeRank,recordPlaces,list,recall,propose,confirm,close,persistent,automatic});

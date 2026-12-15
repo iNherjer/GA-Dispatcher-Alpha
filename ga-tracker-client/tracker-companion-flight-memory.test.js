@@ -97,3 +97,19 @@ test('G10.2 ungrounded temporary additions and unsupported thread closures canno
  assert.doesNotMatch(context,/gut gelaunt/);
  history.clear();
 });
+
+test('unproven thread close leaves independent updates intact',()=>{
+  const memory=createFlightMemory(Date.now,createConversation(Date.now));
+  begin(memory,'Norwegen').commit();
+  const turn=memory.begin('Ich bin entspannt.');
+  const source=turn.schema.properties.conversation.properties.source.enum[0];
+  const target=turn.schema.properties.changes.items.properties.target.enum[1];
+  const reply=turn.prepare({text:'Okay.',conversation:{source,mode:'keep',value:''},changes:[
+    {source,operation:'close',target,type:'thread',value:''},
+    {source,operation:'add',target:'new',type:'mood',value:'entspannt'}
+  ]});
+  assert.ok(reply.commit().discarded);
+  const prompt=memory.begin('Hallo').rules.join(' ');
+  assert.match(prompt,/Norwegen/);
+  assert.match(prompt,/entspannt/);
+});

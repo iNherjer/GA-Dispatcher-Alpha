@@ -31,6 +31,8 @@ Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- 15.12.2026 · [Tracker v713 Alpha](Tracker-v713-Release.md), Web v2694, EFB-Webassets 71301. Freiflug-Antworten bei verworfenen Gedächtnisänderungen, Gemini-Tarifwahl, Reset und Ausflugsanlass nach der Landung. Desktop und Stable unverändert.
+
 - 15.12.2026 · [Tracker v712 Alpha](Tracker-v712-Release.md), Web v2693, EFB-Webassets 71201. Fluggedächtnis, Gesprächsruhe, mehrfache Korrekturen und optionale persönliche Rückblicke. Desktop und Stable unverändert. Feldprüfung von Hintergrundplaner, Profilwechsel und MSFS-EFB siehe Release-Notiz.
 
 - Ausgeliefert: [Tracker v711 Alpha](Tracker-v711-Release.md) (14.12.2026), Web v2690 – Ladung, Wetter und Temperatur gelten im Intercom als Hintergrund und kommen nur auf passende Frage (`mission-pax-intent-core.js`). Der Aufgabenplaner sieht das Gespräch nur noch einmal über `talkText`, nicht zusätzlich in der Lage (`tracker-pax-tasks-runtime.js`, `tracker-mission-execution-adapter.js`). Abschied-Rückfalltext ohne doppelten Punkt (`mission-farewell-voice-core.js`, Web v2689). `PAX_ANSWER_TABLE … status=failed` nennt jetzt `reason/chars/keys`. Feldtest: Pax erwähnt Kamera/Temperatur nur noch auf Nachfrage; nach dem nächsten Flug den Grund der Antworttabelle im Log nachsehen. Startszene ergänzt offene Abflug-Ladung, die ein alter Szenenplan nicht enthält (`tracker-mission-simulator-effects.js`, Log `MISSION_SCENE_START_CARGO_RESTORED`); Feldtest: Mission auf einem PC einladen, auf einem anderen neu starten. Doku beim Release: Tracker-Release-Notiz.

@@ -21,6 +21,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
   let profileId='', name='', mode='on', quietUntil=0, version=0, status=null;
   const runtime = voice && createCompanionRuntime({
     pilotId, voice, memory, ideas, plannerProcess, now, lookout, desktop:activity, random, report:previewLog,
+    currentPlan:()=>output?.geminiPlan?.() ?? voice.geminiPlan,
     preview:!lookout && typeof previewLog==='function' ? require('./tracker-companion-initiative')
       .createInitiativePreview({now,desktop:activity,write:previewLog}) : null,
     missionActive:()=>now()>=expires || !!readRun(),

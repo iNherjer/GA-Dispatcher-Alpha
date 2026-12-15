@@ -43,16 +43,20 @@ function setup(t,provider='gemini',temporaryOnly=false) {
       (prompt.includes('ausflugswunsch (Boolean)') || prompt.includes('soeben gehörte Planungsfrage')) ? state.raw ?? JSON.stringify({text:state.reply || 'Hallo!',aktivitaet:state.activity,ausflugswunsch:state.wants ?? false}) :
       state.reply || 'Hallo!';
     const source=body.generationConfig?.responseSchema?.properties?.conversation?.properties.source.enum[0];
-    const structured=source && JSON.stringify({
+    if(stage==='talk'){
+      (state.urls??=[]).push(url);
+      if(state.down || (source && state.status))return {ok:false,status:state.status || 503};
+    }
+    const structured=source && (state.malformed || JSON.stringify({
       ...(body.generationConfig.responseSchema.properties.plan?{plan:{status:'unchanged',type:'none',target:'none',value:'',revision:''}}:{}),
       ...(state.flightAnswer?state.flightAnswer(source,body.generationConfig.responseSchema):{
       text,conversation:{source,mode:'keep',value:''},changes:[]})
-    });
+    }));
     const candidateSource=prompt.match(/und source "([a-f0-9-]+)"/)?.[1];
     const candidate=candidateSource && state.candidateAnswer && JSON.stringify(state.candidateAnswer(candidateSource));
     const part=stage==='tts'?{inlineData:{data:'AQIDBA==',mimeType:'audio/L16;rate=24000'}}:{text:candidate || structured || text};
     return {ok:true,status:200,arrayBuffer:async()=>Buffer.from('voice'),json:async()=>provider==='openai'?
-      {choices:[{message:{content:text}}]}:{candidates:[{finishReason:'STOP',content:{parts:[part]}}]}};
+      {choices:[{message:{content:text}}]}:{candidates:[{finishReason:stage==='talk' && state.blocked?'SAFETY':'STOP',content:{parts:[part]}}]}};
   };
   const voice={provider,fetchRemote,apiKey:'mock',audioControl:{snapshot:()=>({
     settings:{enabled:true,paxEnabled:true},target:{deviceId:state.device || 'pc'}
@@ -1367,15 +1371,17 @@ test('G8 pause requires heard acknowledgement and persists through direct replie
   await ask('Hallo');
   assert.match(calls.at(-2).prompt,/derzeit aktiv/);
 });
-test('G8 no playback on wrong evidence or action, no stale entry on return from mission',async t=>{
+test('G8 speaks without saving wrong evidence, blocks actions, no stale entry on return from mission',async t=>{
   const {ask,sample,select,profile,state,calls,spoken}=setup(t);
   select(profiles.update(profile,{contextualRecall:true}));
   const op={operation:'add',target:'new',type:'thread',value:'Island'};
   state.flightAnswer=flightReply('Okay.',[op]);
-  assert.equal((await ask('Später reden wir.')).error,'invalid_reply');
+  assert.ok((await ask('Später reden wir.')).ok);
+  assert.ok(state.privateAudio);
   state.flightAnswer=flightReply('[AKTION: x]');
   assert.equal((await ask('Hallo')).error,'invalid_reply');
-  assert.equal(spoken.length,0);
+  assert.equal(spoken.length,1);
+  assert.doesNotMatch(calls.at(-1).prompt,/Island|Später reden/);
   state.flightAnswer=flightReply('Okay.',[op]);
   assert.ok((await ask('Von Island erzähle ich später.')).ok);
   state.mission=true;sample();state.mission=false;
@@ -1543,4 +1549,62 @@ test('G10.1 candidate ground decisions stay separate from the overflight and req
   await ask('Hallo');
   assert.match(calls.at(-2).prompt,/Aussagen und Vorhaben.*Freiburg.*spazieren gehen/);
   assert.equal(ideas.open(profile.id).list().length,0);
+});
+
+for(const plan of ['free','paid_lite','paid'])test('schema quota uses one private plain reply for '+plan,async t=>{
+  const {voice,ask,profile,select,state,spoken,calls}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  voice.geminiPlan=plan;
+  state.status=429;
+  state.reply='Prima.';
+  assert.ok((await ask('Hallo')).ok);
+  assert.equal(state.urls.length,2);
+  assert.match(state.urls[0],plan==='paid'?/gemini-3\.8-flash/:/gemini-3\.5-flash-lite/);
+  assert.notEqual(state.urls[0],state.urls[1]);
+  assert.equal(spoken.length,1);
+  assert.ok(state.privateAudio);
+  assert.doesNotMatch(calls.at(-2).prompt,/changes|source|JSON/);
+  state.status=0;
+  await ask('Wie geht es dir?');
+  assert.doesNotMatch(calls.at(-2).prompt,/Prima/);
+});
+test('failed fallback stops after two calls, authentication errors stop immediately',async t=>{
+  const {ask,profile,select,state,spoken}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.down=true;
+  assert.equal((await ask('Hallo')).error,'companion_unavailable');
+  assert.equal(state.urls.length,2);
+  state.status=403;
+  assert.equal((await ask('Hallo')).error,'companion_unavailable');
+  assert.equal(state.urls.length,3);
+  assert.equal(spoken.length,0);
+});
+test('duplicate mood cannot suppress speech or replace the first entry',async t=>{
+  const {ask,profile,select,state,spoken,calls}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  for(const value of ['angespannt','gelassen']){
+    state.flightAnswer=flightReply('Okay.',[{operation:'add',target:'new',type:'mood',value}]);
+    assert.ok((await ask('Ich bin '+value+'.')).ok);
+  }
+  assert.equal(spoken.length,2);
+  state.flightAnswer=flightReply('Hallo.');
+  await ask('Hallo');
+  assert.match(calls.at(-2).prompt,/angespannt/);
+  assert.doesNotMatch(calls.at(-2).prompt,/gelassen/);
+});
+test('malformed provider JSON retries once, blocked content and wrong turn never play',async t=>{
+  const {ask,profile,select,state,spoken}=setup(t);
+  select(profiles.update(profile,{contextualRecall:true}));
+  state.malformed='{';
+  assert.ok((await ask('Hallo')).ok);
+  assert.equal(state.urls.length,2);
+  state.blocked=true;
+  assert.equal((await ask('Hallo')).error,'companion_unavailable');
+  assert.equal(state.urls.length,3);
+  state.blocked=false;
+  state.malformed=null;
+  state.flightAnswer=()=>flightReply('Alte Antwort.')('stale');
+  assert.equal((await ask('Hallo')).error,'invalid_reply');
+  assert.equal(state.urls.length,4);
+  assert.equal(spoken.length,1);
 });
