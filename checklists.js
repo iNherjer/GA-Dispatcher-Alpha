@@ -1096,7 +1096,7 @@
                     <span class="checklist-tool-icon" aria-hidden="true">📻</span>
                     <span>
                         <span class="checklist-tool-name">Radio</span>
-                        <span class="checklist-tool-count">${route.length >= 2 ? tx('cl.home.radioRoute', 'Start · Enroute · Ziel') : tx('cl.home.radioNoRoute', 'Frequenzen nach Route')}</span>
+                        <span class="checklist-tool-count">${route.length >= 2 ? tx('cl.home.radioRoute', 'Start · Enroute · Ziel') : (live ? tx('cl.home.radioFree', 'Umgebung · Plätze · FIS') : tx('cl.home.radioNoRoute', 'Frequenzen nach Route'))}</span>
                     </span>
                     <span class="checklist-tool-arrow" aria-hidden="true">›</span>
                 </button>
@@ -2969,7 +2969,9 @@ ${routeLines}`;
 
     async function fetchRouteOpenAip(path, bounds, limit, signal) {
         if (!bounds) return [];
-        if (['airspaces', 'navaids'].includes(path) && typeof window.gaGetAviationCollectionForBounds === 'function') {
+        // Plätze ebenfalls aus der gehosteten Luftfahrt-Datenbank: Die OpenAIP-bbox-Abfrage ist seit Web v2439
+        // stillgelegt (HTTP 410), Nearest und „Plätze entlang der Route“ blieben sonst leer (Befund 15.12.2026).
+        if (['airspaces', 'navaids', 'airports'].includes(path) && typeof window.gaGetAviationCollectionForBounds === 'function') {
             return window.gaGetAviationCollectionForBounds(path, {
                 west: bounds.minLon, south: bounds.minLat, east: bounds.maxLon, north: bounds.maxLat
             });
@@ -3011,7 +3013,7 @@ ${routeLines}`;
     }
 
     async function ensureRadioTool(force = false) {
-        const key = getRouteKey();
+        const key = radioToolKey();
         const entry = toolState.radio;
         if (!force && isCacheFresh(entry, key)) return;
         if (entry.loading && entry.key === key && !force) return;
@@ -3022,9 +3024,14 @@ ${routeLines}`;
         entry.error = '';
         entry.controller = window.gaChecklistHost?.createAbortController?.() || new AbortController();
         const controller = entry.controller;
-        const commitAllowed = () => entry.key === key && entry.controller === controller && getRouteKey() === key;
+        const commitAllowed = () => entry.key === key && entry.controller === controller && radioToolKey() === key;
         if (state.view === 'radio') render();
         try {
+            const freeOrigin = radioFreeOrigin();
+            if (freeOrigin) {
+                await ensureFreeRadioTool(entry, freeOrigin, key, controller, commitAllowed);
+                return;
+            }
             const route = getRoutePoints();
             if (!force && route.length >= 2 && typeof window.gaTrackerRadioList === 'function') {
                 const list = await window.gaTrackerRadioList().catch(() => null);
@@ -3117,6 +3124,61 @@ ${routeLines}`;
                 if (state.view === 'radio') render();
             }
         }
+    }
+
+    // Freiflug (keine Route, aber Live-Position): Funk der Umgebung statt der Route. Der Schluessel wechselt
+    // nach etwa 6 NM, dann laedt das Menue die Umgebung neu (Tracker v716).
+    const RADIO_FREE_AIRPORT_NM = 30, RADIO_FREE_NAVAID_NM = 40;
+    function radioFreeOrigin() {
+        return getRoutePoints().length < 2 ? getLiveAircraftPosition() : null;
+    }
+    function radioToolKey() {
+        const origin = radioFreeOrigin();
+        return origin ? `free:${origin.lat.toFixed(1)},${origin.lon.toFixed(1)}` : getRouteKey();
+    }
+
+    async function ensureFreeRadioTool(entry, origin, key, controller, commitAllowed) {
+        // Kurzes Stueck um die Position: dieselbe Luftraum-Auswahl wie entlang einer Route ergibt die
+        // Lufträume, in denen das Flugzeug gerade ist (FIS, CTR, TMZ ...).
+        const area = [{ lat: origin.lat, lon: origin.lon - 0.002 }, { lat: origin.lat, lon: origin.lon + 0.002 }];
+        const [aptItems, navItems, airspaceItems] = await Promise.all([
+            fetchRouteOpenAip('airports', routeBounds([origin], RADIO_FREE_AIRPORT_NM), 250, controller.signal).catch(() => []),
+            fetchRouteOpenAip('navaids', routeBounds([origin], RADIO_FREE_NAVAID_NM), 120, controller.signal).catch(() => []),
+            fetchRouteOpenAip('airspaces', routeBounds([origin], 5), 400, controller.signal).catch(() => null)
+        ]);
+        let radioAirspaces = null;
+        if (Array.isArray(airspaceItems) && window.GANavigationWarnings?.prepareAirspaces) {
+            radioAirspaces = window.GANavigationWarnings.prepareAirspaces(airspaceItems.filter(as => radioAirspaceRouteOrder(as, area) !== null));
+            if (typeof fetchAirportFreq === 'function') {
+                const ctrAirports = new Set(radioAirspaces.filter(as => Number(as?.type) === 4 || /\bCTR\b/i.test(as?.name || ''))
+                    .map(as => radioCtrAirport(as)?.icao).filter(Boolean));
+                await Promise.all(Array.from(ctrAirports).filter(icao => radioAirportNeedsFrequencyLoad(icao))
+                    .map(icao => loadRadioAirportFrequencies(icao)));
+            }
+        }
+        const airports = aptItems.map(normalizeToolAirport)
+            .filter(a => a?.icao && Number.isFinite(a.lat) && Number.isFinite(a.lon))
+            .map(a => ({ ...a, routeDist: navBetween(origin.lat, origin.lon, a.lat, a.lon).dist }))
+            .filter(a => a.routeDist <= RADIO_FREE_AIRPORT_NM)
+            .sort((a, b) => a.routeDist - b.routeDist)
+            .slice(0, 12);
+        airports.forEach(a => {
+            if (typeof fetchAirportFreq === 'function' && radioAirportNeedsFrequencyLoad(a.icao)) {
+                loadRadioAirportFrequencies(a.icao).then(() => { if (state.view === 'radio') window.gaChecklistRefresh?.(); });
+            }
+        });
+        if (airports.length) setTimeout(() => { if (state.view === 'radio') render(); }, 1100);
+        const navaids = navItems.filter(n => n?.geometry?.coordinates).map(n => {
+            const lat = Number(n.geometry.coordinates[1]), lon = Number(n.geometry.coordinates[0]);
+            const typeLabel = typeof getOpenAipNavaidTypeLabel === 'function' ? getOpenAipNavaidTypeLabel(n.type) : 'Funkfeuer';
+            return { name: n.name || n.identifier || 'Funkfeuer', ident: n.identifier || n.designator || '', lat, lon,
+                freq: n.frequency?.value || n.frequency || n.frequencies?.[0]?.value || '', typeLabel,
+                radioKind: GARadioTuningCore.navaidKind(typeLabel), routeDist: navBetween(origin.lat, origin.lon, lat, lon).dist };
+        }).filter(n => n.radioKind && Number.isFinite(n.lat) && Number.isFinite(n.lon) && n.routeDist <= RADIO_FREE_NAVAID_NM)
+            .sort((a, b) => a.routeDist - b.routeDist).slice(0, 8);
+        if (!commitAllowed()) return;
+        entry.data = { free: true, origin, area, dep: null, dest: null, airports, navaids, radioAirspaces, generatedAt: Date.now() };
+        entry.updatedAt = Date.now();
     }
 
     function renderAirportContext(key, apt) {
@@ -3223,15 +3285,20 @@ ${routeLines}`;
         setTitle('Radio');
         const entry = toolState.radio;
         const data = entry.data;
-        const airRows = data?.trackerEnroute || airspaceFreqRows(data?.radioAirspaces || activeAirspaces);
+        const free = data?.free === true;
+        const airRows = data?.trackerEnroute || (free ? airspaceFreqRows(data.radioAirspaces || [], data.area)
+            : airspaceFreqRows(data?.radioAirspaces || activeAirspaces));
+        // Im Freiflug zeigt das Abstandsschild rechts schon die Entfernung vom Flugzeug; keine zweite Zeile.
+        const distMeta = nm => free ? '' : tx('cl.radio.offRoute', '{nm} NM neben Route', { nm });
         const currentStation = radioCurrentStation();
         bodyEl.innerHTML = `
             <div class="route-tool-radio-page">
             ${toolTopline('radio')}
             ${entry.error ? `<div class="route-tool-warning">${escapeHtml(entry.error)}</div>` : ''}
-            ${data ? renderFreqBlock('Start', data.dep, `radio_start_${data.dep?.icao || 'none'}`) : ''}
+            ${free ? `<div class="route-tool-row-meta">${escapeHtml(tx('cl.radio.freeHint', 'Keine Route geplant: Frequenzen rund um das Flugzeug.'))}</div>` : ''}
+            ${data && !free ? renderFreqBlock('Start', data.dep, `radio_start_${data.dep?.icao || 'none'}`) : ''}
             <div class="route-tool-section">
-                <div class="route-tool-section-title">Enroute / FIS</div>
+                <div class="route-tool-section-title">${free ? escapeHtml(tx('cl.radio.airspacesHere', 'Lufträume hier / FIS')) : 'Enroute / FIS'}</div>
                 ${airRows.length ? airRows.map(r => `
                     <div class="route-tool-row route-tool-radio-airspace${radioRowIsCurrent(r, currentStation) ? ' route-tool-radio-current' : ''}">
                         <div class="radio-airspace-heading">
@@ -3246,7 +3313,7 @@ ${routeLines}`;
                 `).join('') : renderToolEmpty(entry.loading ? 'Lufträume/FIS werden geladen...' : 'Keine Enroute-Frequenzen gefunden.')}
             </div>
             <div class="route-tool-section">
-                <div class="route-tool-section-title">${tx('cl.radio.airportsAlong', 'Plätze entlang der Route')}</div>
+                <div class="route-tool-section-title">${free ? tx('cl.radio.airportsNear', 'Plätze in der Umgebung') : tx('cl.radio.airportsAlong', 'Plätze entlang der Route')}</div>
                 ${data?.airports?.length ? data.airports.map(a => {
                     const freqs = getFreqLines(a.icao);
                     const key = `radio_${a.icao}_${Math.round(a.routeDist * 10)}`;
@@ -3255,7 +3322,7 @@ ${routeLines}`;
                         <button class="route-tool-airport-main" type="button" data-action="radio-airport-menu" data-key="${escapeAttr(key)}">
                             <span>
                                 <span class="route-tool-row-title">${escapeHtml(a.icao)} · ${escapeHtml(a.name)}</span>
-                                <span class="route-tool-row-meta">${tx('cl.radio.offRoute', '{nm} NM neben Route', { nm: fmtNm(a.routeDist) })}</span>
+                                ${free ? '' : `<span class="route-tool-row-meta">${distMeta(fmtNm(a.routeDist))}</span>`}
                             </span>
                             ${radioNavigationBadge(a)}<span class="checklist-tool-arrow" aria-hidden="true">›</span>
                         </button>
@@ -3266,9 +3333,9 @@ ${routeLines}`;
             </div>
             <div class="route-tool-section">
                 <div class="route-tool-section-title">${tx('cl.radio.navaids', 'Funkfeuer')}</div>
-                ${data?.navaids?.length ? data.navaids.map(n => `<div class="route-tool-row"><div class="route-tool-row-title radio-target-title"><span>${escapeHtml((n.typeLabel || tx('cl.radio.navaid', 'Funkfeuer')).replace(/^DVOR/, 'VOR'))} ${escapeHtml(n.ident || '')} ${escapeHtml(n.name)}</span>${radioNavigationBadge(n)}</div><div class="route-tool-row-meta">${tx('cl.radio.offRoute', '{nm} NM neben Route', { nm: fmtNm(n.routeDist) })}</div>${n.freq ? renderRadioFrequencyRows([{label: tx('cl.radio.frequency', 'Frequenz'), value: n.freq}], n.radioKind) : ''}</div>`).join('') : renderToolEmpty(entry.loading ? 'Funkfeuer werden geladen...' : 'Keine Funkfeuer entlang der Route gefunden.')}
+                ${data?.navaids?.length ? data.navaids.map(n => `<div class="route-tool-row"><div class="route-tool-row-title radio-target-title"><span>${escapeHtml((n.typeLabel || tx('cl.radio.navaid', 'Funkfeuer')).replace(/^DVOR/, 'VOR'))} ${escapeHtml(n.ident || '')} ${escapeHtml(n.name)}</span>${radioNavigationBadge(n)}</div>${free ? '' : `<div class="route-tool-row-meta">${distMeta(fmtNm(n.routeDist))}</div>`}${n.freq ? renderRadioFrequencyRows([{label: tx('cl.radio.frequency', 'Frequenz'), value: n.freq}], n.radioKind) : ''}</div>`).join('') : renderToolEmpty(entry.loading ? 'Funkfeuer werden geladen...' : 'Keine Funkfeuer entlang der Route gefunden.')}
             </div>
-            ${data ? renderFreqBlock('Ziel', data.dest, `radio_dest_${data.dest?.icao || 'none'}`) : renderToolEmpty(entry.loading ? 'Radio-Daten werden geladen...' : 'Keine Radio-Daten.')}
+            ${data ? (free ? '' : renderFreqBlock('Ziel', data.dest, `radio_dest_${data.dest?.icao || 'none'}`)) : renderToolEmpty(entry.loading ? 'Radio-Daten werden geladen...' : 'Keine Radio-Daten.')}
             </div>
         `;
         updateRadioNavigationBadges();
@@ -5278,7 +5345,7 @@ ${routeLines}`;
     setInterval(() => {
         if (document.visibilityState !== 'visible' || !isDrawerOpen() || !bodyEl) return;
         if (state.view === 'radio') {
-            if (toolState.radio.key !== getRouteKey()) ensureRadioTool(false);
+            if (toolState.radio.key !== radioToolKey()) ensureRadioTool(false);
             updateRadioNavigationBadges();
             return;
         }

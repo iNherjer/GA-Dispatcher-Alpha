@@ -1315,7 +1315,7 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
                     <span class="checklist-tool-icon" aria-hidden="true">📻</span>
                     <span>
                         <span class="checklist-tool-name">Radio</span>
-                        <span class="checklist-tool-count">${route.length >= 2 ? tx('cl.home.radioRoute', 'Start · Enroute · Ziel') : tx('cl.home.radioNoRoute', 'Frequenzen nach Route')}</span>
+                        <span class="checklist-tool-count">${route.length >= 2 ? tx('cl.home.radioRoute', 'Start · Enroute · Ziel') : live ? tx('cl.home.radioFree', 'Umgebung · Plätze · FIS') : tx('cl.home.radioNoRoute', 'Frequenzen nach Route')}</span>
                     </span>
                     <span class="checklist-tool-arrow" aria-hidden="true">›</span>
                 </button>
@@ -3079,7 +3079,7 @@ ${routeLines}`;
                   }
                 }, _callee6);
               }));
-              return function (_x34, _x35) {
+              return function (_x39, _x40) {
                 return _ref12.apply(this, arguments);
               };
             }())));
@@ -3522,7 +3522,7 @@ ${routeLines}`;
             }
             return _context9.a(2, []);
           case 1:
-            if (!(['airspaces', 'navaids'].includes(path) && typeof window.gaGetAviationCollectionForBounds === 'function')) {
+            if (!(['airspaces', 'navaids', 'airports'].includes(path) && typeof window.gaGetAviationCollectionForBounds === 'function')) {
               _context9.n = 2;
               break;
             }
@@ -3604,7 +3604,8 @@ ${routeLines}`;
   }
   function ensureRadioTool() {
     return _ensureRadioTool.apply(this, arguments);
-  }
+  } // Freiflug (keine Route, aber Live-Position): Funk der Umgebung statt der Route. Der Schluessel wechselt
+  // nach etwa 6 NM, dann laedt das Menue die Umgebung neu (Tracker v716).
   function _ensureRadioTool() {
     _ensureRadioTool = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee0() {
       var _window$gaChecklistHo21, _window$gaChecklistHo22;
@@ -3613,6 +3614,7 @@ ${routeLines}`;
         entry,
         controller,
         commitAllowed,
+        freeOrigin,
         route,
         list,
         dep,
@@ -3637,7 +3639,7 @@ ${routeLines}`;
         while (1) switch (_context0.p = _context0.n) {
           case 0:
             force = _args0.length > 0 && _args0[0] !== undefined ? _args0[0] : false;
-            key = getRouteKey();
+            key = radioToolKey();
             entry = toolState.radio;
             if (!(!force && isCacheFresh(entry, key))) {
               _context0.n = 1;
@@ -3658,39 +3660,49 @@ ${routeLines}`;
             entry.error = '';
             entry.controller = ((_window$gaChecklistHo21 = window.gaChecklistHost) === null || _window$gaChecklistHo21 === void 0 || (_window$gaChecklistHo22 = _window$gaChecklistHo21.createAbortController) === null || _window$gaChecklistHo22 === void 0 ? void 0 : _window$gaChecklistHo22.call(_window$gaChecklistHo21)) || new AbortController();
             controller = entry.controller;
-            commitAllowed = () => entry.key === key && entry.controller === controller && getRouteKey() === key;
+            commitAllowed = () => entry.key === key && entry.controller === controller && radioToolKey() === key;
             if (state.view === 'radio') render();
             _context0.p = 3;
-            route = getRoutePoints();
-            if (!(!force && route.length >= 2 && typeof window.gaTrackerRadioList === 'function')) {
-              _context0.n = 6;
-              break;
-            }
-            _context0.n = 4;
-            return window.gaTrackerRadioList().catch(() => null);
-          case 4:
-            list = _context0.v;
-            if (!(list && list.routeKey === radioRouteKey(route))) {
-              _context0.n = 6;
-              break;
-            }
-            if (commitAllowed()) {
+            freeOrigin = radioFreeOrigin();
+            if (!freeOrigin) {
               _context0.n = 5;
               break;
             }
+            _context0.n = 4;
+            return ensureFreeRadioTool(entry, freeOrigin, key, controller, commitAllowed);
+          case 4:
             return _context0.a(2);
           case 5:
-            entry.data = radioDataFromTracker(list, route);
-            entry.updatedAt = Date.now();
-            return _context0.a(2);
+            route = getRoutePoints();
+            if (!(!force && route.length >= 2 && typeof window.gaTrackerRadioList === 'function')) {
+              _context0.n = 8;
+              break;
+            }
+            _context0.n = 6;
+            return window.gaTrackerRadioList().catch(() => null);
           case 6:
-            dep = getCurrentAirport('dep');
-            dest = getCurrentAirport('dest');
-            if (!(typeof fetchAirportFreq === 'function')) {
+            list = _context0.v;
+            if (!(list && list.routeKey === radioRouteKey(route))) {
+              _context0.n = 8;
+              break;
+            }
+            if (commitAllowed()) {
               _context0.n = 7;
               break;
             }
-            _context0.n = 7;
+            return _context0.a(2);
+          case 7:
+            entry.data = radioDataFromTracker(list, route);
+            entry.updatedAt = Date.now();
+            return _context0.a(2);
+          case 8:
+            dep = getCurrentAirport('dep');
+            dest = getCurrentAirport('dest');
+            if (!(typeof fetchAirportFreq === 'function')) {
+              _context0.n = 9;
+              break;
+            }
+            _context0.n = 9;
             return Promise.all([{
               airport: dep,
               type: 'dep'
@@ -3698,79 +3710,79 @@ ${routeLines}`;
               airport: dest,
               type: 'dest'
             }].filter(row => radioAirportNeedsFrequencyLoad(row.airport.icao)).map(row => loadRadioAirportFrequencies(row.airport.icao, row.type)));
-          case 7:
+          case 9:
             if (!(route.length >= 2 && typeof fetchRouteAirspaces === 'function')) {
+              _context0.n = 13;
+              break;
+            }
+            _context0.p = 10;
+            hasAirspaces = typeof activeAirspaces !== 'undefined' && Array.isArray(activeAirspaces) && activeAirspaces.length;
+            if (!(force || !hasAirspaces)) {
               _context0.n = 11;
               break;
             }
-            _context0.p = 8;
-            hasAirspaces = typeof activeAirspaces !== 'undefined' && Array.isArray(activeAirspaces) && activeAirspaces.length;
-            if (!(force || !hasAirspaces)) {
-              _context0.n = 9;
-              break;
-            }
-            _context0.n = 9;
+            _context0.n = 11;
             return fetchRouteAirspaces(route.map(p => ({
               lat: p.lat,
               lng: p.lon
             })));
-          case 9:
-            _context0.n = 11;
-            break;
-          case 10:
-            _context0.p = 10;
-            _t1 = _context0.v;
           case 11:
+            _context0.n = 13;
+            break;
+          case 12:
+            _context0.p = 12;
+            _t1 = _context0.v;
+          case 13:
             if (!(typeof activeAirspaces !== 'undefined' && Array.isArray(activeAirspaces) && typeof fetchAirportFreq === 'function')) {
-              _context0.n = 13;
+              _context0.n = 15;
               break;
             }
             if (!(typeof globalAirports !== 'undefined' && !globalAirports && typeof loadGlobalAirports === 'function')) {
-              _context0.n = 12;
+              _context0.n = 14;
               break;
             }
-            _context0.n = 12;
+            _context0.n = 14;
             return loadGlobalAirports();
-          case 12:
+          case 14:
             ctrAirports = new Set(activeAirspaces.filter(as => Number(as === null || as === void 0 ? void 0 : as.type) === 4 || /\bCTR\b/i.test((as === null || as === void 0 ? void 0 : as.name) || '')).map(as => {
               var _radioCtrAirport;
               return (_radioCtrAirport = radioCtrAirport(as)) === null || _radioCtrAirport === void 0 ? void 0 : _radioCtrAirport.icao;
             }).filter(Boolean));
-            _context0.n = 13;
+            _context0.n = 15;
             return Promise.all(Array.from(ctrAirports).filter(icao => radioAirportNeedsFrequencyLoad(icao)).map(icao => loadRadioAirportFrequencies(icao)));
-          case 13:
+          case 15:
             bounds = routeBounds(route, 10);
             airports = [];
             navaids = [];
             radioAirspaces = null;
             if (!(bounds && route.length >= 2)) {
-              _context0.n = 16;
+              _context0.n = 18;
               break;
             }
-            _context0.n = 14;
+            _context0.n = 16;
             return Promise.all([fetchRouteOpenAip('airports', bounds, 120, controller.signal).catch(() => []), fetchRouteOpenAip('navaids', bounds, 120, controller.signal).catch(() => []), fetchRouteOpenAip('airspaces', bounds, 800, controller.signal).catch(() => null)]);
-          case 14:
+          case 16:
             _yield$Promise$all = _context0.v;
             _yield$Promise$all2 = _slicedToArray(_yield$Promise$all, 3);
             aptItems = _yield$Promise$all2[0];
             navItems = _yield$Promise$all2[1];
             airspaceItems = _yield$Promise$all2[2];
             if (!(Array.isArray(airspaceItems) && (_window$GANavigationW2 = window.GANavigationWarnings) !== null && _window$GANavigationW2 !== void 0 && _window$GANavigationW2.prepareAirspaces)) {
-              _context0.n = 15;
+              _context0.n = 17;
               break;
             }
             radioAirspaces = window.GANavigationWarnings.prepareAirspaces(airspaceItems.filter(as => radioAirspaceRouteOrder(as, route) !== null));
             if (!(typeof fetchAirportFreq === 'function')) {
-              _context0.n = 15;
+              _context0.n = 17;
               break;
             }
             airportsForRadio = new Set(radioAirspaces.filter(as => Number(as === null || as === void 0 ? void 0 : as.type) === 4 || /\bCTR\b/i.test((as === null || as === void 0 ? void 0 : as.name) || '')).map(as => {
               var _radioCtrAirport2;
               return (_radioCtrAirport2 = radioCtrAirport(as)) === null || _radioCtrAirport2 === void 0 ? void 0 : _radioCtrAirport2.icao;
             }).filter(Boolean));
-            _context0.n = 15;
+            _context0.n = 17;
             return Promise.all(Array.from(airportsForRadio).filter(icao => radioAirportNeedsFrequencyLoad(icao)).map(icao => loadRadioAirportFrequencies(icao)));
-          case 15:
+          case 17:
             airports = aptItems.map(normalizeToolAirport).filter(a => (a === null || a === void 0 ? void 0 : a.icao) && Number.isFinite(a.lat) && Number.isFinite(a.lon) && a.icao !== dep.icao && a.icao !== dest.icao).map(a => _objectSpread(_objectSpread({}, a), {}, {
               routeDist: distancePointToRouteNm(a.lat, a.lon, route)
             })).filter(a => a.routeDist <= 8).sort((a, b) => a.routeDist - b.routeDist).slice(0, 10);
@@ -3804,13 +3816,13 @@ ${routeLines}`;
                 routeDist: distancePointToRouteNm(lat, lon, route)
               };
             }).filter(n => n.radioKind && Number.isFinite(n.lat) && Number.isFinite(n.lon) && n.routeDist <= 12).sort((a, b) => a.routeDist - b.routeDist);
-          case 16:
+          case 18:
             if (commitAllowed()) {
-              _context0.n = 17;
+              _context0.n = 19;
               break;
             }
             return _context0.a(2);
-          case 17:
+          case 19:
             entry.data = {
               dep,
               dest,
@@ -3820,26 +3832,137 @@ ${routeLines}`;
               generatedAt: Date.now()
             };
             entry.updatedAt = Date.now();
-            _context0.n = 19;
+            _context0.n = 21;
             break;
-          case 18:
-            _context0.p = 18;
+          case 20:
+            _context0.p = 20;
             _t10 = _context0.v;
             if (commitAllowed() && (_t10 === null || _t10 === void 0 ? void 0 : _t10.name) !== 'AbortError') entry.error = 'Radio-Daten konnten nicht geladen werden.';
-          case 19:
-            _context0.p = 19;
+          case 21:
+            _context0.p = 21;
             if (commitAllowed()) {
               entry.loading = false;
               entry.controller = null;
               if (state.view === 'radio') render();
             }
-            return _context0.f(19);
-          case 20:
+            return _context0.f(21);
+          case 22:
             return _context0.a(2);
         }
-      }, _callee0, null, [[8, 10], [3, 18, 19, 20]]);
+      }, _callee0, null, [[10, 12], [3, 20, 21, 22]]);
     }));
     return _ensureRadioTool.apply(this, arguments);
+  }
+  var RADIO_FREE_AIRPORT_NM = 30,
+    RADIO_FREE_NAVAID_NM = 40;
+  function radioFreeOrigin() {
+    return getRoutePoints().length < 2 ? getLiveAircraftPosition() : null;
+  }
+  function radioToolKey() {
+    var origin = radioFreeOrigin();
+    return origin ? `free:${origin.lat.toFixed(1)},${origin.lon.toFixed(1)}` : getRouteKey();
+  }
+  function ensureFreeRadioTool(_x12, _x13, _x14, _x15, _x16) {
+    return _ensureFreeRadioTool.apply(this, arguments);
+  }
+  function _ensureFreeRadioTool() {
+    _ensureFreeRadioTool = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee1(entry, origin, key, controller, commitAllowed) {
+      var _window$GANavigationW3;
+      var area, _yield$Promise$all3, _yield$Promise$all4, aptItems, navItems, airspaceItems, radioAirspaces, ctrAirports, airports, navaids;
+      return _regenerator().w(function (_context1) {
+        while (1) switch (_context1.n) {
+          case 0:
+            // Kurzes Stueck um die Position: dieselbe Luftraum-Auswahl wie entlang einer Route ergibt die
+            // Lufträume, in denen das Flugzeug gerade ist (FIS, CTR, TMZ ...).
+            area = [{
+              lat: origin.lat,
+              lon: origin.lon - 0.002
+            }, {
+              lat: origin.lat,
+              lon: origin.lon + 0.002
+            }];
+            _context1.n = 1;
+            return Promise.all([fetchRouteOpenAip('airports', routeBounds([origin], RADIO_FREE_AIRPORT_NM), 250, controller.signal).catch(() => []), fetchRouteOpenAip('navaids', routeBounds([origin], RADIO_FREE_NAVAID_NM), 120, controller.signal).catch(() => []), fetchRouteOpenAip('airspaces', routeBounds([origin], 5), 400, controller.signal).catch(() => null)]);
+          case 1:
+            _yield$Promise$all3 = _context1.v;
+            _yield$Promise$all4 = _slicedToArray(_yield$Promise$all3, 3);
+            aptItems = _yield$Promise$all4[0];
+            navItems = _yield$Promise$all4[1];
+            airspaceItems = _yield$Promise$all4[2];
+            radioAirspaces = null;
+            if (!(Array.isArray(airspaceItems) && (_window$GANavigationW3 = window.GANavigationWarnings) !== null && _window$GANavigationW3 !== void 0 && _window$GANavigationW3.prepareAirspaces)) {
+              _context1.n = 2;
+              break;
+            }
+            radioAirspaces = window.GANavigationWarnings.prepareAirspaces(airspaceItems.filter(as => radioAirspaceRouteOrder(as, area) !== null));
+            if (!(typeof fetchAirportFreq === 'function')) {
+              _context1.n = 2;
+              break;
+            }
+            ctrAirports = new Set(radioAirspaces.filter(as => Number(as === null || as === void 0 ? void 0 : as.type) === 4 || /\bCTR\b/i.test((as === null || as === void 0 ? void 0 : as.name) || '')).map(as => {
+              var _radioCtrAirport3;
+              return (_radioCtrAirport3 = radioCtrAirport(as)) === null || _radioCtrAirport3 === void 0 ? void 0 : _radioCtrAirport3.icao;
+            }).filter(Boolean));
+            _context1.n = 2;
+            return Promise.all(Array.from(ctrAirports).filter(icao => radioAirportNeedsFrequencyLoad(icao)).map(icao => loadRadioAirportFrequencies(icao)));
+          case 2:
+            airports = aptItems.map(normalizeToolAirport).filter(a => (a === null || a === void 0 ? void 0 : a.icao) && Number.isFinite(a.lat) && Number.isFinite(a.lon)).map(a => _objectSpread(_objectSpread({}, a), {}, {
+              routeDist: navBetween(origin.lat, origin.lon, a.lat, a.lon).dist
+            })).filter(a => a.routeDist <= RADIO_FREE_AIRPORT_NM).sort((a, b) => a.routeDist - b.routeDist).slice(0, 12);
+            airports.forEach(a => {
+              if (typeof fetchAirportFreq === 'function' && radioAirportNeedsFrequencyLoad(a.icao)) {
+                loadRadioAirportFrequencies(a.icao).then(() => {
+                  var _window$gaChecklistRe2, _window12;
+                  if (state.view === 'radio') (_window$gaChecklistRe2 = (_window12 = window).gaChecklistRefresh) === null || _window$gaChecklistRe2 === void 0 || _window$gaChecklistRe2.call(_window12);
+                });
+              }
+            });
+            if (airports.length) setTimeout(() => {
+              if (state.view === 'radio') render();
+            }, 1100);
+            navaids = navItems.filter(n => {
+              var _n$geometry2;
+              return n === null || n === void 0 || (_n$geometry2 = n.geometry) === null || _n$geometry2 === void 0 ? void 0 : _n$geometry2.coordinates;
+            }).map(n => {
+              var _n$frequency2, _n$frequencies2;
+              var lat = Number(n.geometry.coordinates[1]),
+                lon = Number(n.geometry.coordinates[0]);
+              var typeLabel = typeof getOpenAipNavaidTypeLabel === 'function' ? getOpenAipNavaidTypeLabel(n.type) : 'Funkfeuer';
+              return {
+                name: n.name || n.identifier || 'Funkfeuer',
+                ident: n.identifier || n.designator || '',
+                lat,
+                lon,
+                freq: ((_n$frequency2 = n.frequency) === null || _n$frequency2 === void 0 ? void 0 : _n$frequency2.value) || n.frequency || ((_n$frequencies2 = n.frequencies) === null || _n$frequencies2 === void 0 || (_n$frequencies2 = _n$frequencies2[0]) === null || _n$frequencies2 === void 0 ? void 0 : _n$frequencies2.value) || '',
+                typeLabel,
+                radioKind: GARadioTuningCore.navaidKind(typeLabel),
+                routeDist: navBetween(origin.lat, origin.lon, lat, lon).dist
+              };
+            }).filter(n => n.radioKind && Number.isFinite(n.lat) && Number.isFinite(n.lon) && n.routeDist <= RADIO_FREE_NAVAID_NM).sort((a, b) => a.routeDist - b.routeDist).slice(0, 8);
+            if (commitAllowed()) {
+              _context1.n = 3;
+              break;
+            }
+            return _context1.a(2);
+          case 3:
+            entry.data = {
+              free: true,
+              origin,
+              area,
+              dep: null,
+              dest: null,
+              airports,
+              navaids,
+              radioAirspaces,
+              generatedAt: Date.now()
+            };
+            entry.updatedAt = Date.now();
+          case 4:
+            return _context1.a(2);
+        }
+      }, _callee1);
+    }));
+    return _ensureFreeRadioTool.apply(this, arguments);
   }
   function renderAirportContext(key, apt) {
     if (!(apt !== null && apt !== void 0 && apt.icao)) return '';
@@ -3950,15 +4073,21 @@ ${routeLines}`;
     setTitle('Radio');
     var entry = toolState.radio;
     var data = entry.data;
-    var airRows = (data === null || data === void 0 ? void 0 : data.trackerEnroute) || airspaceFreqRows((data === null || data === void 0 ? void 0 : data.radioAirspaces) || activeAirspaces);
+    var free = (data === null || data === void 0 ? void 0 : data.free) === true;
+    var airRows = (data === null || data === void 0 ? void 0 : data.trackerEnroute) || (free ? airspaceFreqRows(data.radioAirspaces || [], data.area) : airspaceFreqRows((data === null || data === void 0 ? void 0 : data.radioAirspaces) || activeAirspaces));
+    // Im Freiflug zeigt das Abstandsschild rechts schon die Entfernung vom Flugzeug; keine zweite Zeile.
+    var distMeta = nm => free ? '' : tx('cl.radio.offRoute', '{nm} NM neben Route', {
+      nm
+    });
     var currentStation = radioCurrentStation();
     bodyEl.innerHTML = `
             <div class="route-tool-radio-page">
             ${toolTopline('radio')}
             ${entry.error ? `<div class="route-tool-warning">${escapeHtml(entry.error)}</div>` : ''}
-            ${data ? renderFreqBlock('Start', data.dep, `radio_start_${((_data$dep = data.dep) === null || _data$dep === void 0 ? void 0 : _data$dep.icao) || 'none'}`) : ''}
+            ${free ? `<div class="route-tool-row-meta">${escapeHtml(tx('cl.radio.freeHint', 'Keine Route geplant: Frequenzen rund um das Flugzeug.'))}</div>` : ''}
+            ${data && !free ? renderFreqBlock('Start', data.dep, `radio_start_${((_data$dep = data.dep) === null || _data$dep === void 0 ? void 0 : _data$dep.icao) || 'none'}`) : ''}
             <div class="route-tool-section">
-                <div class="route-tool-section-title">Enroute / FIS</div>
+                <div class="route-tool-section-title">${free ? escapeHtml(tx('cl.radio.airspacesHere', 'Lufträume hier / FIS')) : 'Enroute / FIS'}</div>
                 ${airRows.length ? airRows.map(r => `
                     <div class="route-tool-row route-tool-radio-airspace${radioRowIsCurrent(r, currentStation) ? ' route-tool-radio-current' : ''}">
                         <div class="radio-airspace-heading">
@@ -3973,7 +4102,7 @@ ${routeLines}`;
                 `).join('') : renderToolEmpty(entry.loading ? 'Lufträume/FIS werden geladen...' : 'Keine Enroute-Frequenzen gefunden.')}
             </div>
             <div class="route-tool-section">
-                <div class="route-tool-section-title">${tx('cl.radio.airportsAlong', 'Plätze entlang der Route')}</div>
+                <div class="route-tool-section-title">${free ? tx('cl.radio.airportsNear', 'Plätze in der Umgebung') : tx('cl.radio.airportsAlong', 'Plätze entlang der Route')}</div>
                 ${data !== null && data !== void 0 && (_data$airports = data.airports) !== null && _data$airports !== void 0 && _data$airports.length ? data.airports.map(a => {
       var freqs = getFreqLines(a.icao);
       var key = `radio_${a.icao}_${Math.round(a.routeDist * 10)}`;
@@ -3982,9 +4111,7 @@ ${routeLines}`;
                         <button class="route-tool-airport-main" type="button" data-action="radio-airport-menu" data-key="${escapeAttr(key)}">
                             <span>
                                 <span class="route-tool-row-title">${escapeHtml(a.icao)} · ${escapeHtml(a.name)}</span>
-                                <span class="route-tool-row-meta">${tx('cl.radio.offRoute', '{nm} NM neben Route', {
-        nm: fmtNm(a.routeDist)
-      })}</span>
+                                ${free ? '' : `<span class="route-tool-row-meta">${distMeta(fmtNm(a.routeDist))}</span>`}
                             </span>
                             ${radioNavigationBadge(a)}<span class="checklist-tool-arrow" aria-hidden="true">›</span>
                         </button>
@@ -3995,14 +4122,12 @@ ${routeLines}`;
             </div>
             <div class="route-tool-section">
                 <div class="route-tool-section-title">${tx('cl.radio.navaids', 'Funkfeuer')}</div>
-                ${data !== null && data !== void 0 && (_data$navaids = data.navaids) !== null && _data$navaids !== void 0 && _data$navaids.length ? data.navaids.map(n => `<div class="route-tool-row"><div class="route-tool-row-title radio-target-title"><span>${escapeHtml((n.typeLabel || tx('cl.radio.navaid', 'Funkfeuer')).replace(/^DVOR/, 'VOR'))} ${escapeHtml(n.ident || '')} ${escapeHtml(n.name)}</span>${radioNavigationBadge(n)}</div><div class="route-tool-row-meta">${tx('cl.radio.offRoute', '{nm} NM neben Route', {
-      nm: fmtNm(n.routeDist)
-    })}</div>${n.freq ? renderRadioFrequencyRows([{
+                ${data !== null && data !== void 0 && (_data$navaids = data.navaids) !== null && _data$navaids !== void 0 && _data$navaids.length ? data.navaids.map(n => `<div class="route-tool-row"><div class="route-tool-row-title radio-target-title"><span>${escapeHtml((n.typeLabel || tx('cl.radio.navaid', 'Funkfeuer')).replace(/^DVOR/, 'VOR'))} ${escapeHtml(n.ident || '')} ${escapeHtml(n.name)}</span>${radioNavigationBadge(n)}</div>${free ? '' : `<div class="route-tool-row-meta">${distMeta(fmtNm(n.routeDist))}</div>`}${n.freq ? renderRadioFrequencyRows([{
       label: tx('cl.radio.frequency', 'Frequenz'),
       value: n.freq
     }], n.radioKind) : ''}</div>`).join('') : renderToolEmpty(entry.loading ? 'Funkfeuer werden geladen...' : 'Keine Funkfeuer entlang der Route gefunden.')}
             </div>
-            ${data ? renderFreqBlock('Ziel', data.dest, `radio_dest_${((_data$dest = data.dest) === null || _data$dest === void 0 ? void 0 : _data$dest.icao) || 'none'}`) : renderToolEmpty(entry.loading ? 'Radio-Daten werden geladen...' : 'Keine Radio-Daten.')}
+            ${data ? free ? '' : renderFreqBlock('Ziel', data.dest, `radio_dest_${((_data$dest = data.dest) === null || _data$dest === void 0 ? void 0 : _data$dest.icao) || 'none'}`) : renderToolEmpty(entry.loading ? 'Radio-Daten werden geladen...' : 'Keine Radio-Daten.')}
             </div>
         `;
     updateRadioNavigationBadges();
@@ -4377,7 +4502,7 @@ ${routeLines}`;
     return _ensureNearestTool.apply(this, arguments);
   }
   function _ensureNearestTool() {
-    _ensureNearestTool = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee1() {
+    _ensureNearestTool = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee10() {
       var _window$gaChecklistHo23, _window$gaChecklistHo24;
       var force,
         origin,
@@ -4388,16 +4513,16 @@ ${routeLines}`;
         b,
         items,
         airports,
-        _args1 = arguments,
+        _args10 = arguments,
         _t11;
-      return _regenerator().w(function (_context1) {
-        while (1) switch (_context1.p = _context1.n) {
+      return _regenerator().w(function (_context10) {
+        while (1) switch (_context10.p = _context10.n) {
           case 0:
-            force = _args1.length > 0 && _args1[0] !== undefined ? _args1[0] : false;
+            force = _args10.length > 0 && _args10[0] !== undefined ? _args10[0] : false;
             origin = getLiveAircraftPosition();
             entry = toolState.nearest;
             if (origin) {
-              _context1.n = 1;
+              _context10.n = 1;
               break;
             }
             abortToolRequest('nearest');
@@ -4405,22 +4530,22 @@ ${routeLines}`;
             entry.error = 'Keine frische Live-Position. Nearest nutzt bewusst nicht die Karte als Ersatz für das Flugzeug.';
             entry.loading = false;
             if (state.view === 'nearest') render();
-            return _context1.a(2);
+            return _context10.a(2);
           case 1:
             originKey = `${origin.lat.toFixed(2)},${origin.lon.toFixed(2)}`;
             movedNm = entry.origin ? navBetween(entry.origin.lat, entry.origin.lon, origin.lat, origin.lon).dist : Infinity;
             key = `nearest:${originKey}`;
             if (!(!force && isCacheFresh(entry, entry.key, NEAREST_CACHE_TTL_MS) && movedNm < NEAREST_MOVE_REFRESH_NM)) {
-              _context1.n = 2;
+              _context10.n = 2;
               break;
             }
-            return _context1.a(2);
+            return _context10.a(2);
           case 2:
             if (!(entry.loading && !force)) {
-              _context1.n = 3;
+              _context10.n = 3;
               break;
             }
-            return _context1.a(2);
+            return _context10.a(2);
           case 3:
             abortToolRequest('nearest');
             entry.loading = true;
@@ -4429,15 +4554,15 @@ ${routeLines}`;
             entry.error = '';
             entry.controller = ((_window$gaChecklistHo23 = window.gaChecklistHost) === null || _window$gaChecklistHo23 === void 0 || (_window$gaChecklistHo24 = _window$gaChecklistHo23.createAbortController) === null || _window$gaChecklistHo24 === void 0 ? void 0 : _window$gaChecklistHo24.call(_window$gaChecklistHo23)) || new AbortController();
             if (state.view === 'nearest') render();
-            _context1.p = 4;
+            _context10.p = 4;
             b = routeBounds([{
               lat: origin.lat,
               lon: origin.lon
             }], NEAREST_RADIUS_NM);
-            _context1.n = 5;
+            _context10.n = 5;
             return fetchRouteOpenAip('airports', b, 250, entry.controller.signal);
           case 5:
-            items = _context1.v;
+            items = _context10.v;
             airports = items.map(normalizeToolAirport).filter(a => (a === null || a === void 0 ? void 0 : a.icao) && Number.isFinite(a.lat) && Number.isFinite(a.lon)).map(a => _objectSpread(_objectSpread({}, a), {}, {
               nav: navBetween(origin.lat, origin.lon, a.lat, a.lon)
             })).filter(a => a.nav.dist <= NEAREST_RADIUS_NM).sort((a, b) => a.nav.dist - b.nav.dist).slice(0, 30);
@@ -4447,22 +4572,22 @@ ${routeLines}`;
               generatedAt: Date.now()
             };
             entry.updatedAt = Date.now();
-            _context1.n = 7;
+            _context10.n = 7;
             break;
           case 6:
-            _context1.p = 6;
-            _t11 = _context1.v;
+            _context10.p = 6;
+            _t11 = _context10.v;
             if ((_t11 === null || _t11 === void 0 ? void 0 : _t11.name) !== 'AbortError') entry.error = 'Nearest konnte nicht geladen werden.';
           case 7:
-            _context1.p = 7;
+            _context10.p = 7;
             entry.loading = false;
             entry.controller = null;
             if (state.view === 'nearest') render();
-            return _context1.f(7);
+            return _context10.f(7);
           case 8:
-            return _context1.a(2);
+            return _context10.a(2);
         }
-      }, _callee1, null, [[4, 6, 7, 8]]);
+      }, _callee10, null, [[4, 6, 7, 8]]);
     }));
     return _ensureNearestTool.apply(this, arguments);
   }
@@ -4886,34 +5011,34 @@ ${routeLines}`;
     maybePullKvChecklists();
     maybePullCommunity(false);
   }
-  function openChecklist(_x12) {
+  function openChecklist(_x17) {
     return _openChecklist.apply(this, arguments);
   }
   function _openChecklist() {
-    _openChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee10(id) {
+    _openChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee11(id) {
       var _checklist$chapters$;
       var chapterId,
         communityId,
         checklist,
-        _args10 = arguments;
-      return _regenerator().w(function (_context10) {
-        while (1) switch (_context10.n) {
+        _args11 = arguments;
+      return _regenerator().w(function (_context11) {
+        while (1) switch (_context11.n) {
           case 0:
-            chapterId = _args10.length > 1 && _args10[1] !== undefined ? _args10[1] : '';
+            chapterId = _args11.length > 1 && _args11[1] !== undefined ? _args11[1] : '';
             if (!String(id).startsWith('community:')) {
-              _context10.n = 1;
+              _context11.n = 1;
               break;
             }
             communityId = String(id).slice('community:'.length);
-            _context10.n = 1;
+            _context11.n = 1;
             return ensureCommunityDetail(communityId);
           case 1:
             checklist = getChecklist(id);
             if (checklist) {
-              _context10.n = 2;
+              _context11.n = 2;
               break;
             }
-            return _context10.a(2);
+            return _context11.a(2);
           case 2:
             state.selectedId = checklist.id;
             state.activeChapterId = chapterId || state.activeChapterId || ((_checklist$chapters$ = checklist.chapters[0]) === null || _checklist$chapters$ === void 0 ? void 0 : _checklist$chapters$.id) || '';
@@ -4924,9 +5049,9 @@ ${routeLines}`;
             setStatus('');
             render();
           case 3:
-            return _context10.a(2);
+            return _context11.a(2);
         }
-      }, _callee10);
+      }, _callee11);
     }));
     return _openChecklist.apply(this, arguments);
   }
@@ -5024,26 +5149,26 @@ ${routeLines}`;
     return _saveEditorDraft.apply(this, arguments);
   }
   function _saveEditorDraft() {
-    _saveEditorDraft = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee11() {
+    _saveEditorDraft = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee12() {
       var _sanitized$chapters$;
       var draft, error, previous, now, sanitized, result, _t12;
-      return _regenerator().w(function (_context11) {
-        while (1) switch (_context11.p = _context11.n) {
+      return _regenerator().w(function (_context12) {
+        while (1) switch (_context12.p = _context12.n) {
           case 0:
             draft = state.editorDraft;
             if (draft) {
-              _context11.n = 1;
+              _context12.n = 1;
               break;
             }
-            return _context11.a(2);
+            return _context12.a(2);
           case 1:
             error = validateDraft(draft);
             if (!error) {
-              _context11.n = 2;
+              _context12.n = 2;
               break;
             }
             setStatus(error, 'error');
-            return _context11.a(2);
+            return _context12.a(2);
           case 2:
             previous = customLists.find(item => item.id === draft.id);
             now = Date.now();
@@ -5066,39 +5191,39 @@ ${routeLines}`;
             persistUiState();
             setStatus('Lokal gespeichert.', 'good');
             render();
-            _context11.p = 3;
+            _context12.p = 3;
             if (!sanitized.published) {
-              _context11.n = 5;
+              _context12.n = 5;
               break;
             }
-            _context11.n = 4;
+            _context12.n = 4;
             return publishCommunityChecklist(sanitized);
           case 4:
-            _context11.n = 6;
+            _context12.n = 6;
             break;
           case 5:
             if (!(previous !== null && previous !== void 0 && previous.published)) {
-              _context11.n = 6;
+              _context12.n = 6;
               break;
             }
-            _context11.n = 6;
+            _context12.n = 6;
             return unpublishCommunityChecklist(previous);
           case 6:
-            _context11.n = 7;
+            _context12.n = 7;
             return backupChecklistToKv(sanitized);
           case 7:
-            result = _context11.v;
+            result = _context12.v;
             if (result === 'synced') setStatus(sanitized.published ? 'Gespeichert und veröffentlicht.' : 'Gespeichert und gesichert.', 'good');
-            _context11.n = 9;
+            _context12.n = 9;
             break;
           case 8:
-            _context11.p = 8;
-            _t12 = _context11.v;
+            _context12.p = 8;
+            _t12 = _context12.v;
             setStatus(`${txPhrase('Lokal gespeichert.')} ${txPhrase(communityStatusMessage(_t12))}`, 'warn');
           case 9:
-            return _context11.a(2);
+            return _context12.a(2);
         }
-      }, _callee11, null, [[3, 8]]);
+      }, _callee12, null, [[3, 8]]);
     }));
     return _saveEditorDraft.apply(this, arguments);
   }
@@ -5107,29 +5232,29 @@ ${routeLines}`;
     if (idx >= 0) customLists[idx] = checklist;else customLists.push(checklist);
     saveCustomLists();
   }
-  function deleteChecklist(_x13) {
+  function deleteChecklist(_x18) {
     return _deleteChecklist.apply(this, arguments);
   }
   function _deleteChecklist() {
-    _deleteChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee12(id) {
+    _deleteChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee13(id) {
       var checklist, _t13, _t14;
-      return _regenerator().w(function (_context12) {
-        while (1) switch (_context12.p = _context12.n) {
+      return _regenerator().w(function (_context13) {
+        while (1) switch (_context13.p = _context13.n) {
           case 0:
             checklist = getChecklist(id);
             if (!(!checklist || !checklist.editable)) {
-              _context12.n = 1;
+              _context13.n = 1;
               break;
             }
-            return _context12.a(2);
+            return _context13.a(2);
           case 1:
             if (confirm(tx('cl.confirmDelete', 'Checkliste "{title}" löschen?', {
               title: checklist.title
             }))) {
-              _context12.n = 2;
+              _context13.n = 2;
               break;
             }
-            return _context12.a(2);
+            return _context13.a(2);
           case 2:
             customLists = customLists.filter(item => item.id !== id);
             delete progressByChecklist[id];
@@ -5138,18 +5263,18 @@ ${routeLines}`;
             saveProgress();
             writeJson(VISIBLE_STORAGE_KEY, visibilityPrefs);
             if (!checklist.published) {
-              _context12.n = 6;
+              _context13.n = 6;
               break;
             }
-            _context12.p = 3;
-            _context12.n = 4;
+            _context13.p = 3;
+            _context13.n = 4;
             return unpublishCommunityChecklist(checklist);
           case 4:
-            _context12.n = 6;
+            _context13.n = 6;
             break;
           case 5:
-            _context12.p = 5;
-            _t13 = _context12.v;
+            _context13.p = 5;
+            _t13 = _context13.v;
           case 6:
             if (state.selectedId === id) {
               state.selectedId = '';
@@ -5159,20 +5284,20 @@ ${routeLines}`;
             }
             setStatus('Gelöscht.', 'good');
             render();
-            _context12.p = 7;
-            _context12.n = 8;
+            _context13.p = 7;
+            _context13.n = 8;
             return saveKvIndex();
           case 8:
-            _context12.n = 10;
+            _context13.n = 10;
             break;
           case 9:
-            _context12.p = 9;
-            _t14 = _context12.v;
+            _context13.p = 9;
+            _t14 = _context13.v;
             setStatus('Lokal gelöscht, Cloud-Index nicht aktualisiert.', 'warn');
           case 10:
-            return _context12.a(2);
+            return _context13.a(2);
         }
-      }, _callee12, null, [[7, 9], [3, 5]]);
+      }, _callee13, null, [[7, 9], [3, 5]]);
     }));
     return _deleteChecklist.apply(this, arguments);
   }
@@ -5309,45 +5434,45 @@ ${routeLines}`;
       }
     };
   }
-  function exportChecklist(_x14) {
+  function exportChecklist(_x19) {
     return _exportChecklist.apply(this, arguments);
   }
   function _exportChecklist() {
-    _exportChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee13(id) {
+    _exportChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee14(id) {
       var checklist, code, _t15;
-      return _regenerator().w(function (_context13) {
-        while (1) switch (_context13.p = _context13.n) {
+      return _regenerator().w(function (_context14) {
+        while (1) switch (_context14.p = _context14.n) {
           case 0:
             checklist = getChecklist(id);
             if (checklist) {
-              _context13.n = 1;
+              _context14.n = 1;
               break;
             }
-            return _context13.a(2);
+            return _context14.a(2);
           case 1:
             code = SHARE_PREFIX + encodeUtf8Base64(JSON.stringify(sharePayload(checklist)));
-            _context13.p = 2;
+            _context14.p = 2;
             if (!(!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function')) {
-              _context13.n = 3;
+              _context14.n = 3;
               break;
             }
             throw new Error('clipboard_unavailable');
           case 3:
-            _context13.n = 4;
+            _context14.n = 4;
             return navigator.clipboard.writeText(code);
           case 4:
             setStatus('Share-Code kopiert.', 'good');
-            _context13.n = 6;
+            _context14.n = 6;
             break;
           case 5:
-            _context13.p = 5;
-            _t15 = _context13.v;
+            _context14.p = 5;
+            _t15 = _context14.v;
             window.prompt(txPhrase('Share-Code'), code);
             setStatus('Share-Code bereit.', 'good');
           case 6:
-            return _context13.a(2);
+            return _context14.a(2);
         }
-      }, _callee13, null, [[2, 5]]);
+      }, _callee14, null, [[2, 5]]);
     }));
     return _exportChecklist.apply(this, arguments);
   }
@@ -5367,13 +5492,13 @@ ${routeLines}`;
     return _importChecklist.apply(this, arguments);
   }
   function _importChecklist() {
-    _importChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee14() {
+    _importChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee15() {
       var textarea, _fresh$chapters$, incoming, now, fresh, result, _t16, _t17;
-      return _regenerator().w(function (_context14) {
-        while (1) switch (_context14.p = _context14.n) {
+      return _regenerator().w(function (_context15) {
+        while (1) switch (_context15.p = _context15.n) {
           case 0:
             textarea = document.getElementById('checklistImportText');
-            _context14.p = 1;
+            _context15.p = 1;
             incoming = decodeShareCode((textarea === null || textarea === void 0 ? void 0 : textarea.value) || '');
             now = Date.now();
             fresh = sanitizeChecklist(incoming, {
@@ -5387,7 +5512,7 @@ ${routeLines}`;
             fresh.published = false;
             fresh.communityId = '';
             if (fresh.chapters.length) {
-              _context14.n = 2;
+              _context15.n = 2;
               break;
             }
             throw new Error('empty_checklist');
@@ -5399,29 +5524,29 @@ ${routeLines}`;
             persistUiState();
             setStatus('Importiert.', 'good');
             render();
-            _context14.p = 3;
-            _context14.n = 4;
+            _context15.p = 3;
+            _context15.n = 4;
             return backupChecklistToKv(fresh);
           case 4:
-            result = _context14.v;
+            result = _context15.v;
             if (result === 'synced') setStatus('Importiert und gesichert.', 'good');
-            _context14.n = 6;
+            _context15.n = 6;
             break;
           case 5:
-            _context14.p = 5;
-            _t16 = _context14.v;
+            _context15.p = 5;
+            _t16 = _context15.v;
             setStatus('Importiert, Cloud nicht erreichbar.', 'warn');
           case 6:
-            _context14.n = 8;
+            _context15.n = 8;
             break;
           case 7:
-            _context14.p = 7;
-            _t17 = _context14.v;
+            _context15.p = 7;
+            _t17 = _context15.v;
             setStatus('Import-Code ungültig.', 'error');
           case 8:
-            return _context14.a(2);
+            return _context15.a(2);
         }
-      }, _callee14, null, [[3, 5], [1, 7]]);
+      }, _callee15, null, [[3, 5], [1, 7]]);
     }));
     return _importChecklist.apply(this, arguments);
   }
@@ -5460,68 +5585,68 @@ ${routeLines}`;
     var credentials = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : getCredentials();
     return credentials ? `CHK_${encodedSyncId(credentials.id)}_${safeId(checklistId, 'custom')}` : '';
   }
-  function kvFetch(_x15, _x16) {
+  function kvFetch(_x20, _x21) {
     return _kvFetch.apply(this, arguments);
   }
   function _kvFetch() {
-    _kvFetch = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee15(key, credentials) {
+    _kvFetch = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee16(key, credentials) {
       var url;
-      return _regenerator().w(function (_context15) {
-        while (1) switch (_context15.n) {
+      return _regenerator().w(function (_context16) {
+        while (1) switch (_context16.n) {
           case 0:
             url = `${getSyncBaseUrl()}${encodeURIComponent(key)}?pin=${encodeURIComponent(credentials.pin)}`;
-            return _context15.a(2, fetch(url, {
+            return _context16.a(2, fetch(url, {
               headers: {
                 'X-Pilot-PIN': credentials.pin
               }
             }));
         }
-      }, _callee15);
+      }, _callee16);
     }));
     return _kvFetch.apply(this, arguments);
   }
-  function kvGet(_x17, _x18) {
+  function kvGet(_x22, _x23) {
     return _kvGet.apply(this, arguments);
   }
   function _kvGet() {
-    _kvGet = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee16(key, credentials) {
+    _kvGet = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee17(key, credentials) {
       var res;
-      return _regenerator().w(function (_context16) {
-        while (1) switch (_context16.n) {
+      return _regenerator().w(function (_context17) {
+        while (1) switch (_context17.n) {
           case 0:
-            _context16.n = 1;
+            _context17.n = 1;
             return kvFetch(key, credentials);
           case 1:
-            res = _context16.v;
+            res = _context17.v;
             if (!(res.status === 404)) {
-              _context16.n = 2;
+              _context17.n = 2;
               break;
             }
-            return _context16.a(2, null);
+            return _context17.a(2, null);
           case 2:
             if (res.ok) {
-              _context16.n = 3;
+              _context17.n = 3;
               break;
             }
             throw new Error(`kv_get_${res.status}`);
           case 3:
-            return _context16.a(2, res.json());
+            return _context17.a(2, res.json());
         }
-      }, _callee16);
+      }, _callee17);
     }));
     return _kvGet.apply(this, arguments);
   }
-  function kvPut(_x19, _x20, _x21) {
+  function kvPut(_x24, _x25, _x26) {
     return _kvPut.apply(this, arguments);
   }
   function _kvPut() {
-    _kvPut = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee17(key, payload, credentials) {
+    _kvPut = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee18(key, payload, credentials) {
       var url, res;
-      return _regenerator().w(function (_context17) {
-        while (1) switch (_context17.n) {
+      return _regenerator().w(function (_context18) {
+        while (1) switch (_context18.n) {
           case 0:
             url = `${getSyncBaseUrl()}${encodeURIComponent(key)}?pin=${encodeURIComponent(credentials.pin)}`;
-            _context17.n = 1;
+            _context18.n = 1;
             return fetch(url, {
               method: 'POST',
               headers: {
@@ -5534,16 +5659,16 @@ ${routeLines}`;
               keepalive: true
             });
           case 1:
-            res = _context17.v;
+            res = _context18.v;
             if (res.ok) {
-              _context17.n = 2;
+              _context18.n = 2;
               break;
             }
             throw new Error(`kv_put_${res.status}`);
           case 2:
-            return _context17.a(2, res.json());
+            return _context18.a(2, res.json());
         }
-      }, _callee17);
+      }, _callee18);
     }));
     return _kvPut.apply(this, arguments);
   }
@@ -5567,32 +5692,7 @@ ${routeLines}`;
     return _saveKvIndex.apply(this, arguments);
   }
   function _saveKvIndex() {
-    _saveKvIndex = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee18() {
-      var credentials;
-      return _regenerator().w(function (_context18) {
-        while (1) switch (_context18.n) {
-          case 0:
-            credentials = getCredentials();
-            if (credentials) {
-              _context18.n = 1;
-              break;
-            }
-            return _context18.a(2, 'local');
-          case 1:
-            _context18.n = 2;
-            return kvPut(kvIndexKey(credentials), kvIndexPayload(credentials), credentials);
-          case 2:
-            return _context18.a(2, 'synced');
-        }
-      }, _callee18);
-    }));
-    return _saveKvIndex.apply(this, arguments);
-  }
-  function backupChecklistToKv(_x22) {
-    return _backupChecklistToKv.apply(this, arguments);
-  }
-  function _backupChecklistToKv() {
-    _backupChecklistToKv = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee19(checklist) {
+    _saveKvIndex = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee19() {
       var credentials;
       return _regenerator().w(function (_context19) {
         while (1) switch (_context19.n) {
@@ -5605,18 +5705,43 @@ ${routeLines}`;
             return _context19.a(2, 'local');
           case 1:
             _context19.n = 2;
+            return kvPut(kvIndexKey(credentials), kvIndexPayload(credentials), credentials);
+          case 2:
+            return _context19.a(2, 'synced');
+        }
+      }, _callee19);
+    }));
+    return _saveKvIndex.apply(this, arguments);
+  }
+  function backupChecklistToKv(_x27) {
+    return _backupChecklistToKv.apply(this, arguments);
+  }
+  function _backupChecklistToKv() {
+    _backupChecklistToKv = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee20(checklist) {
+      var credentials;
+      return _regenerator().w(function (_context20) {
+        while (1) switch (_context20.n) {
+          case 0:
+            credentials = getCredentials();
+            if (credentials) {
+              _context20.n = 1;
+              break;
+            }
+            return _context20.a(2, 'local');
+          case 1:
+            _context20.n = 2;
             return kvPut(kvChecklistKey(checklist.id, credentials), {
               kind: 'checklist-v1',
               checklist,
               lastModified: Date.now()
             }, credentials);
           case 2:
-            _context19.n = 3;
+            _context20.n = 3;
             return saveKvIndex();
           case 3:
-            return _context19.a(2, 'synced');
+            return _context20.a(2, 'synced');
         }
-      }, _callee19);
+      }, _callee20);
     }));
     return _backupChecklistToKv.apply(this, arguments);
   }
@@ -5624,7 +5749,7 @@ ${routeLines}`;
     return _maybePullKvChecklists.apply(this, arguments);
   }
   function _maybePullKvChecklists() {
-    _maybePullKvChecklists = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee20() {
+    _maybePullKvChecklists = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee21() {
       var force,
         credentials,
         now,
@@ -5645,45 +5770,45 @@ ${routeLines}`;
         _checklist,
         entrySignature,
         nextIndex,
-        _args20 = arguments,
+        _args21 = arguments,
         _t18,
         _t19,
         _t20,
         _t21,
         _t22;
-      return _regenerator().w(function (_context20) {
-        while (1) switch (_context20.p = _context20.n) {
+      return _regenerator().w(function (_context21) {
+        while (1) switch (_context21.p = _context21.n) {
           case 0:
-            force = _args20.length > 0 && _args20[0] !== undefined ? _args20[0] : false;
+            force = _args21.length > 0 && _args21[0] !== undefined ? _args21[0] : false;
             if (!window.gaChecklistHost) {
-              _context20.n = 1;
+              _context21.n = 1;
               break;
             }
-            return _context20.a(2);
+            return _context21.a(2);
           case 1:
             credentials = getCredentials();
             if (!(!credentials || kvPullInProgress)) {
-              _context20.n = 2;
+              _context21.n = 2;
               break;
             }
-            return _context20.a(2);
+            return _context21.a(2);
           case 2:
             now = Date.now();
             if (!(!force && now - lastKvPullAt < 60000)) {
-              _context20.n = 3;
+              _context21.n = 3;
               break;
             }
-            return _context20.a(2);
+            return _context21.a(2);
           case 3:
             kvPullInProgress = true;
             lastKvPullAt = now;
-            _context20.p = 4;
-            _context20.n = 5;
+            _context21.p = 4;
+            _context21.n = 5;
             return kvGet(kvIndexKey(credentials), credentials);
           case 5:
-            _t18 = _context20.v;
+            _t18 = _context21.v;
             if (_t18) {
-              _context20.n = 6;
+              _context21.n = 6;
               break;
             }
             _t18 = {
@@ -5694,53 +5819,53 @@ ${routeLines}`;
           case 6:
             index = _t18;
             if (Array.isArray(index.entries)) {
-              _context20.n = 7;
+              _context21.n = 7;
               break;
             }
-            return _context20.a(2);
+            return _context21.a(2);
           case 7:
             remoteLists = [];
             fetchedRemoteIds = new Set();
             failedRemoteIds = new Set();
             _iterator4 = _createForOfIteratorHelper(index.entries.slice(0, 80));
-            _context20.p = 8;
+            _context21.p = 8;
             _iterator4.s();
           case 9:
             if ((_step4 = _iterator4.n()).done) {
-              _context20.n = 14;
+              _context21.n = 14;
               break;
             }
             _entry = _step4.value;
-            _context20.p = 10;
-            _context20.n = 11;
+            _context21.p = 10;
+            _context21.n = 11;
             return kvGet(kvChecklistKey(_entry.id, credentials), credentials);
           case 11:
-            payload = _context20.v;
+            payload = _context21.v;
             checklist = sanitizeCustomList((payload === null || payload === void 0 ? void 0 : payload.checklist) || payload);
             if (checklist) {
               remoteLists.push(checklist);
               fetchedRemoteIds.add(checklist.id);
             }
-            _context20.n = 13;
+            _context21.n = 13;
             break;
           case 12:
-            _context20.p = 12;
-            _t19 = _context20.v;
+            _context21.p = 12;
+            _t19 = _context21.v;
             failedRemoteIds.add(String((_entry === null || _entry === void 0 ? void 0 : _entry.id) || ''));
           case 13:
-            _context20.n = 9;
+            _context21.n = 9;
             break;
           case 14:
-            _context20.n = 16;
+            _context21.n = 16;
             break;
           case 15:
-            _context20.p = 15;
-            _t20 = _context20.v;
+            _context21.p = 15;
+            _t20 = _context21.v;
             _iterator4.e(_t20);
           case 16:
-            _context20.p = 16;
+            _context21.p = 16;
             _iterator4.f();
-            return _context20.f(16);
+            return _context21.f(16);
           case 17:
             changed = false;
             remoteLists.forEach(remote => {
@@ -5771,34 +5896,34 @@ ${routeLines}`;
               return Number(checklist.updatedAt || 0) > Number(remote.updatedAt || 0);
             });
             _iterator5 = _createForOfIteratorHelper(pendingUploads);
-            _context20.p = 18;
+            _context21.p = 18;
             _iterator5.s();
           case 19:
             if ((_step5 = _iterator5.n()).done) {
-              _context20.n = 21;
+              _context21.n = 21;
               break;
             }
             _checklist = _step5.value;
-            _context20.n = 20;
+            _context21.n = 20;
             return kvPut(kvChecklistKey(_checklist.id, credentials), {
               kind: 'checklist-v1',
               checklist: _checklist,
               lastModified: Date.now()
             }, credentials);
           case 20:
-            _context20.n = 19;
+            _context21.n = 19;
             break;
           case 21:
-            _context20.n = 23;
+            _context21.n = 23;
             break;
           case 22:
-            _context20.p = 22;
-            _t21 = _context20.v;
+            _context21.p = 22;
+            _t21 = _context21.v;
             _iterator5.e(_t21);
           case 23:
-            _context20.p = 23;
+            _context21.p = 23;
             _iterator5.f();
-            return _context20.f(23);
+            return _context21.f(23);
           case 24:
             entrySignature = entries => JSON.stringify((entries || []).map(entry => ({
               id: String((entry === null || entry === void 0 ? void 0 : entry.id) || ''),
@@ -5810,30 +5935,30 @@ ${routeLines}`;
             })).sort((a, b) => a.id.localeCompare(b.id)));
             nextIndex = kvIndexPayload(credentials);
             if (!(pendingUploads.length || entrySignature(index.entries) !== entrySignature(nextIndex.entries))) {
-              _context20.n = 26;
+              _context21.n = 26;
               break;
             }
-            _context20.n = 25;
+            _context21.n = 25;
             return kvPut(kvIndexKey(credentials), nextIndex, credentials);
           case 25:
             if (!changed && (state.view === 'list' || state.view === 'manager')) {
               setStatus('Lokale Listen in der Cloud ergänzt.', 'good');
             }
           case 26:
-            _context20.n = 28;
+            _context21.n = 28;
             break;
           case 27:
-            _context20.p = 27;
-            _t22 = _context20.v;
+            _context21.p = 27;
+            _t22 = _context21.v;
             if (state.view === 'list' || state.view === 'manager') setStatus('Cloud-Listen nicht erreichbar.', 'warn');
           case 28:
-            _context20.p = 28;
+            _context21.p = 28;
             kvPullInProgress = false;
-            return _context20.f(28);
+            return _context21.f(28);
           case 29:
-            return _context20.a(2);
+            return _context21.a(2);
         }
-      }, _callee20, null, [[18, 22, 23, 24], [10, 12], [8, 15, 16, 17], [4, 27, 28, 29]]);
+      }, _callee21, null, [[18, 22, 23, 24], [10, 12], [8, 15, 16, 17], [4, 27, 28, 29]]);
     }));
     return _maybePullKvChecklists.apply(this, arguments);
   }
@@ -5841,78 +5966,78 @@ ${routeLines}`;
     return _maybePullCommunity.apply(this, arguments);
   }
   function _maybePullCommunity() {
-    _maybePullCommunity = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee21() {
+    _maybePullCommunity = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee22() {
       var force,
         now,
         _window$gaRunWhenAwak,
-        _window12,
+        _window13,
         res,
         _data2,
         nextMeta,
         known,
-        _args21 = arguments,
+        _args22 = arguments,
         _t23;
-      return _regenerator().w(function (_context21) {
-        while (1) switch (_context21.p = _context21.n) {
+      return _regenerator().w(function (_context22) {
+        while (1) switch (_context22.p = _context22.n) {
           case 0:
-            force = _args21.length > 0 && _args21[0] !== undefined ? _args21[0] : false;
+            force = _args22.length > 0 && _args22[0] !== undefined ? _args22[0] : false;
             if (!window.gaChecklistHost) {
-              _context21.n = 1;
+              _context22.n = 1;
               break;
             }
-            return _context21.a(2);
+            return _context22.a(2);
           case 1:
             if (!communityPullInProgress) {
-              _context21.n = 2;
+              _context22.n = 2;
               break;
             }
-            return _context21.a(2);
+            return _context22.a(2);
           case 2:
             now = Date.now();
             if (!(!force && !isCommunityUiActive())) {
-              _context21.n = 3;
+              _context22.n = 3;
               break;
             }
-            return _context21.a(2);
+            return _context22.a(2);
           case 3:
             if (!isNetworkSleeping('checklists.community')) {
-              _context21.n = 4;
+              _context22.n = 4;
               break;
             }
-            (_window$gaRunWhenAwak = (_window12 = window).gaRunWhenAwake) === null || _window$gaRunWhenAwak === void 0 || _window$gaRunWhenAwak.call(_window12, 'checklists-community', () => maybePullCommunity(true));
-            return _context21.a(2);
+            (_window$gaRunWhenAwak = (_window13 = window).gaRunWhenAwake) === null || _window$gaRunWhenAwak === void 0 || _window$gaRunWhenAwak.call(_window13, 'checklists-community', () => maybePullCommunity(true));
+            return _context22.a(2);
           case 4:
             if (!(!force && now - lastCommunityPullAt < COMMUNITY_POLL_INTERVAL_MS)) {
-              _context21.n = 5;
+              _context22.n = 5;
               break;
             }
-            return _context21.a(2);
+            return _context22.a(2);
           case 5:
             if (acquireCommunityPollLock(force)) {
-              _context21.n = 6;
+              _context22.n = 6;
               break;
             }
-            return _context21.a(2);
+            return _context22.a(2);
           case 6:
             communityPullInProgress = true;
             lastCommunityPullAt = now;
-            _context21.p = 7;
-            _context21.n = 8;
+            _context22.p = 7;
+            _context22.n = 8;
             return fetch(`${getCommunityApiUrl()}?limit=120&t=${Date.now()}`, {
               cache: 'no-store'
             });
           case 8:
-            res = _context21.v;
+            res = _context22.v;
             if (res.ok) {
-              _context21.n = 9;
+              _context22.n = 9;
               break;
             }
             throw new Error(`community_${res.status}`);
           case 9:
-            _context21.n = 10;
+            _context22.n = 10;
             return res.json();
           case 10:
-            _data2 = _context21.v;
+            _data2 = _context22.v;
             nextMeta = Array.isArray(_data2.items) ? _data2.items.map(sanitizeCommunityMeta).filter(Boolean) : [];
             known = new Set(nextMeta.map(meta => meta.id));
             Object.keys(communitySubscriptions).forEach(id => {
@@ -5923,63 +6048,63 @@ ${routeLines}`;
             });
             communityMeta = nextMeta;
             saveCommunityState();
-            _context21.n = 11;
+            _context22.n = 11;
             return refreshSubscribedCommunityContent(false);
           case 11:
             if (state.view === 'manager' || state.view === 'list' || state.view === 'home') render();
-            _context21.n = 13;
+            _context22.n = 13;
             break;
           case 12:
-            _context21.p = 12;
-            _t23 = _context21.v;
+            _context22.p = 12;
+            _t23 = _context22.v;
             if (state.view === 'manager') setStatus('Community nicht erreichbar.', 'warn');
           case 13:
-            _context21.p = 13;
+            _context22.p = 13;
             communityPullInProgress = false;
-            return _context21.f(13);
+            return _context22.f(13);
           case 14:
-            return _context21.a(2);
+            return _context22.a(2);
         }
-      }, _callee21, null, [[7, 12, 13, 14]]);
+      }, _callee22, null, [[7, 12, 13, 14]]);
     }));
     return _maybePullCommunity.apply(this, arguments);
   }
-  function ensureCommunityDetail(_x23) {
+  function ensureCommunityDetail(_x28) {
     return _ensureCommunityDetail.apply(this, arguments);
   }
   function _ensureCommunityDetail() {
-    _ensureCommunityDetail = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee22(id) {
+    _ensureCommunityDetail = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee23(id) {
       var meta, cached, res, data, checklist;
-      return _regenerator().w(function (_context22) {
-        while (1) switch (_context22.n) {
+      return _regenerator().w(function (_context23) {
+        while (1) switch (_context23.n) {
           case 0:
             meta = communityMeta.find(item => item.id === id);
             cached = communityCache[id];
             if (!(cached && (!meta || Number(cached.communityUpdatedAt || 0) >= Number(meta.updatedAt || 0)))) {
-              _context22.n = 1;
+              _context23.n = 1;
               break;
             }
-            return _context22.a(2, cached);
+            return _context23.a(2, cached);
           case 1:
-            _context22.n = 2;
+            _context23.n = 2;
             return fetch(`${getCommunityApiUrl(`/${encodeURIComponent(id)}`)}?t=${Date.now()}`, {
               cache: 'no-store'
             });
           case 2:
-            res = _context22.v;
+            res = _context23.v;
             if (res.ok) {
-              _context22.n = 3;
+              _context23.n = 3;
               break;
             }
             throw new Error(`community_detail_${res.status}`);
           case 3:
-            _context22.n = 4;
+            _context23.n = 4;
             return res.json();
           case 4:
-            data = _context22.v;
+            data = _context23.v;
             checklist = communityChecklistFromRecord(data.checklist || data);
             if (checklist) {
-              _context22.n = 5;
+              _context23.n = 5;
               break;
             }
             throw new Error('community_detail_invalid');
@@ -5987,9 +6112,9 @@ ${routeLines}`;
             communityCache[id] = checklist;
             saveCommunityState();
             pruneProgress(checklist);
-            return _context22.a(2, checklist);
+            return _context23.a(2, checklist);
         }
-      }, _callee22);
+      }, _callee23);
     }));
     return _ensureCommunityDetail.apply(this, arguments);
   }
@@ -5997,112 +6122,112 @@ ${routeLines}`;
     return _refreshSubscribedCommunityContent.apply(this, arguments);
   }
   function _refreshSubscribedCommunityContent() {
-    _refreshSubscribedCommunityContent = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee23() {
+    _refreshSubscribedCommunityContent = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee24() {
       var force,
         ids,
         _iterator6,
         _step6,
         _loop3,
-        _args24 = arguments,
+        _args25 = arguments,
         _t25;
-      return _regenerator().w(function (_context24) {
-        while (1) switch (_context24.p = _context24.n) {
+      return _regenerator().w(function (_context25) {
+        while (1) switch (_context25.p = _context25.n) {
           case 0:
-            force = _args24.length > 0 && _args24[0] !== undefined ? _args24[0] : false;
+            force = _args25.length > 0 && _args25[0] !== undefined ? _args25[0] : false;
             ids = Object.keys(communitySubscriptions).filter(id => communitySubscriptions[id]);
             _iterator6 = _createForOfIteratorHelper(ids);
-            _context24.p = 1;
+            _context25.p = 1;
             _loop3 = /*#__PURE__*/_regenerator().m(function _loop3() {
               var id, meta, cached, _t24;
-              return _regenerator().w(function (_context23) {
-                while (1) switch (_context23.p = _context23.n) {
+              return _regenerator().w(function (_context24) {
+                while (1) switch (_context24.p = _context24.n) {
                   case 0:
                     id = _step6.value;
                     meta = communityMeta.find(item => item.id === id);
                     cached = communityCache[id];
                     if (!(!force && cached && meta && Number(cached.communityUpdatedAt || 0) >= Number(meta.updatedAt || 0))) {
-                      _context23.n = 1;
+                      _context24.n = 1;
                       break;
                     }
-                    return _context23.a(2, 1);
+                    return _context24.a(2, 1);
                   case 1:
-                    _context23.p = 1;
-                    _context23.n = 2;
+                    _context24.p = 1;
+                    _context24.n = 2;
                     return ensureCommunityDetail(id);
                   case 2:
-                    _context23.n = 4;
+                    _context24.n = 4;
                     break;
                   case 3:
-                    _context23.p = 3;
-                    _t24 = _context23.v;
+                    _context24.p = 3;
+                    _t24 = _context24.v;
                   case 4:
-                    return _context23.a(2);
+                    return _context24.a(2);
                 }
               }, _loop3, null, [[1, 3]]);
             });
             _iterator6.s();
           case 2:
             if ((_step6 = _iterator6.n()).done) {
-              _context24.n = 5;
+              _context25.n = 5;
               break;
             }
-            return _context24.d(_regeneratorValues(_loop3()), 3);
+            return _context25.d(_regeneratorValues(_loop3()), 3);
           case 3:
-            if (!_context24.v) {
-              _context24.n = 4;
+            if (!_context25.v) {
+              _context25.n = 4;
               break;
             }
-            return _context24.a(3, 4);
+            return _context25.a(3, 4);
           case 4:
-            _context24.n = 2;
+            _context25.n = 2;
             break;
           case 5:
-            _context24.n = 7;
+            _context25.n = 7;
             break;
           case 6:
-            _context24.p = 6;
-            _t25 = _context24.v;
+            _context25.p = 6;
+            _t25 = _context25.v;
             _iterator6.e(_t25);
           case 7:
-            _context24.p = 7;
+            _context25.p = 7;
             _iterator6.f();
-            return _context24.f(7);
+            return _context25.f(7);
           case 8:
-            return _context24.a(2);
+            return _context25.a(2);
         }
-      }, _callee23, null, [[1, 6, 7, 8]]);
+      }, _callee24, null, [[1, 6, 7, 8]]);
     }));
     return _refreshSubscribedCommunityContent.apply(this, arguments);
   }
-  function setCommunitySubscribed(_x24, _x25) {
+  function setCommunitySubscribed(_x29, _x30) {
     return _setCommunitySubscribed.apply(this, arguments);
   }
   function _setCommunitySubscribed() {
-    _setCommunitySubscribed = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee24(id, subscribed) {
+    _setCommunitySubscribed = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee25(id, subscribed) {
       var _t26;
-      return _regenerator().w(function (_context25) {
-        while (1) switch (_context25.p = _context25.n) {
+      return _regenerator().w(function (_context26) {
+        while (1) switch (_context26.p = _context26.n) {
           case 0:
             if (!subscribed) {
-              _context25.n = 5;
+              _context26.n = 5;
               break;
             }
             communitySubscriptions[id] = true;
             setStatus('Lade Community-Liste...', '');
-            _context25.p = 1;
-            _context25.n = 2;
+            _context26.p = 1;
+            _context26.n = 2;
             return ensureCommunityDetail(id);
           case 2:
             setStatus('Community-Liste abonniert.', 'good');
-            _context25.n = 4;
+            _context26.n = 4;
             break;
           case 3:
-            _context25.p = 3;
-            _t26 = _context25.v;
+            _context26.p = 3;
+            _t26 = _context26.v;
             delete communitySubscriptions[id];
             setStatus('Community-Liste nicht erreichbar.', 'error');
           case 4:
-            _context25.n = 6;
+            _context26.n = 6;
             break;
           case 5:
             delete communitySubscriptions[id];
@@ -6112,57 +6237,57 @@ ${routeLines}`;
             saveCommunityState();
             render();
           case 7:
-            return _context25.a(2);
+            return _context26.a(2);
         }
-      }, _callee24, null, [[1, 3]]);
+      }, _callee25, null, [[1, 3]]);
     }));
     return _setCommunitySubscribed.apply(this, arguments);
   }
-  function copyCommunity(_x26) {
+  function copyCommunity(_x31) {
     return _copyCommunity.apply(this, arguments);
   }
   function _copyCommunity() {
-    _copyCommunity = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee25(id) {
+    _copyCommunity = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee26(id) {
       var checklist, _t27;
-      return _regenerator().w(function (_context26) {
-        while (1) switch (_context26.p = _context26.n) {
-          case 0:
-            _context26.p = 0;
-            _context26.n = 1;
-            return ensureCommunityDetail(id);
-          case 1:
-            checklist = _context26.v;
-            _context26.n = 2;
-            return copyChecklistToCustom(checklist);
-          case 2:
-            _context26.n = 4;
-            break;
-          case 3:
-            _context26.p = 3;
-            _t27 = _context26.v;
-            setStatus('Community-Kopie nicht möglich.', 'error');
-          case 4:
-            return _context26.a(2);
-        }
-      }, _callee25, null, [[0, 3]]);
-    }));
-    return _copyCommunity.apply(this, arguments);
-  }
-  function copyChecklistToCustom(_x27) {
-    return _copyChecklistToCustom.apply(this, arguments);
-  }
-  function _copyChecklistToCustom() {
-    _copyChecklistToCustom = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee26(source) {
-      var _copy$chapters$;
-      var copy, _t28;
       return _regenerator().w(function (_context27) {
         while (1) switch (_context27.p = _context27.n) {
           case 0:
+            _context27.p = 0;
+            _context27.n = 1;
+            return ensureCommunityDetail(id);
+          case 1:
+            checklist = _context27.v;
+            _context27.n = 2;
+            return copyChecklistToCustom(checklist);
+          case 2:
+            _context27.n = 4;
+            break;
+          case 3:
+            _context27.p = 3;
+            _t27 = _context27.v;
+            setStatus('Community-Kopie nicht möglich.', 'error');
+          case 4:
+            return _context27.a(2);
+        }
+      }, _callee26, null, [[0, 3]]);
+    }));
+    return _copyCommunity.apply(this, arguments);
+  }
+  function copyChecklistToCustom(_x32) {
+    return _copyChecklistToCustom.apply(this, arguments);
+  }
+  function _copyChecklistToCustom() {
+    _copyChecklistToCustom = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee27(source) {
+      var _copy$chapters$;
+      var copy, _t28;
+      return _regenerator().w(function (_context28) {
+        while (1) switch (_context28.p = _context28.n) {
+          case 0:
             if (source) {
-              _context27.n = 1;
+              _context28.n = 1;
               break;
             }
-            return _context27.a(2);
+            return _context28.a(2);
           case 1:
             copy = copyChecklistForEditing(source);
             upsertCustom(copy);
@@ -6173,19 +6298,19 @@ ${routeLines}`;
             persistUiState();
             setStatus('Als eigene Kopie hinzugefügt.', 'good');
             render();
-            _context27.p = 2;
-            _context27.n = 3;
+            _context28.p = 2;
+            _context28.n = 3;
             return backupChecklistToKv(copy);
           case 3:
-            _context27.n = 5;
+            _context28.n = 5;
             break;
           case 4:
-            _context27.p = 4;
-            _t28 = _context27.v;
+            _context28.p = 4;
+            _t28 = _context28.v;
           case 5:
-            return _context27.a(2);
+            return _context28.a(2);
         }
-      }, _callee26, null, [[2, 4]]);
+      }, _callee27, null, [[2, 4]]);
     }));
     return _copyChecklistToCustom.apply(this, arguments);
   }
@@ -6204,44 +6329,44 @@ ${routeLines}`;
       }))
     };
   }
-  function communityResponseError(_x28, _x29) {
+  function communityResponseError(_x33, _x34) {
     return _communityResponseError.apply(this, arguments);
   }
   function _communityResponseError() {
-    _communityResponseError = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee27(res, fallback) {
+    _communityResponseError = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee28(res, fallback) {
       var message, _data3, text, error, _t29, _t30;
-      return _regenerator().w(function (_context28) {
-        while (1) switch (_context28.p = _context28.n) {
+      return _regenerator().w(function (_context29) {
+        while (1) switch (_context29.p = _context29.n) {
           case 0:
             message = fallback || `community_${res.status}`;
-            _context28.p = 1;
-            _context28.n = 2;
+            _context29.p = 1;
+            _context29.n = 2;
             return res.json();
           case 2:
-            _data3 = _context28.v;
+            _data3 = _context29.v;
             message = (_data3 === null || _data3 === void 0 ? void 0 : _data3.error) || (_data3 === null || _data3 === void 0 ? void 0 : _data3.message) || message;
-            _context28.n = 7;
+            _context29.n = 7;
             break;
           case 3:
-            _context28.p = 3;
-            _t29 = _context28.v;
-            _context28.p = 4;
-            _context28.n = 5;
+            _context29.p = 3;
+            _t29 = _context29.v;
+            _context29.p = 4;
+            _context29.n = 5;
             return res.text();
           case 5:
-            text = _context28.v;
+            text = _context29.v;
             if (text) message = text.slice(0, 180);
-            _context28.n = 7;
+            _context29.n = 7;
             break;
           case 6:
-            _context28.p = 6;
-            _t30 = _context28.v;
+            _context29.p = 6;
+            _t30 = _context29.v;
           case 7:
             error = new Error(message);
             error.status = res.status;
-            return _context28.a(2, error);
+            return _context29.a(2, error);
         }
-      }, _callee27, null, [[4, 6], [1, 3]]);
+      }, _callee28, null, [[4, 6], [1, 3]]);
     }));
     return _communityResponseError.apply(this, arguments);
   }
@@ -6256,23 +6381,23 @@ ${routeLines}`;
     if (/failed to fetch|network/i.test(message)) return 'Community nicht erreichbar.';
     return 'Community-Änderung fehlgeschlagen.';
   }
-  function publishCommunityChecklist(_x30) {
+  function publishCommunityChecklist(_x35) {
     return _publishCommunityChecklist.apply(this, arguments);
   }
   function _publishCommunityChecklist() {
-    _publishCommunityChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee28(checklist) {
+    _publishCommunityChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee29(checklist) {
       var credentials, res, data, communityId, idx;
-      return _regenerator().w(function (_context29) {
-        while (1) switch (_context29.n) {
+      return _regenerator().w(function (_context30) {
+        while (1) switch (_context30.n) {
           case 0:
             credentials = getCredentials();
             if (credentials) {
-              _context29.n = 1;
+              _context30.n = 1;
               break;
             }
             throw new Error('publish_requires_login');
           case 1:
-            _context29.n = 2;
+            _context30.n = 2;
             return fetch(getCommunityApiUrl(), {
               method: 'POST',
               headers: {
@@ -6286,20 +6411,20 @@ ${routeLines}`;
               })
             });
           case 2:
-            res = _context29.v;
+            res = _context30.v;
             if (res.ok) {
-              _context29.n = 4;
+              _context30.n = 4;
               break;
             }
-            _context29.n = 3;
+            _context30.n = 3;
             return communityResponseError(res, `publish_${res.status}`);
           case 3:
-            throw _context29.v;
+            throw _context30.v;
           case 4:
-            _context29.n = 5;
+            _context30.n = 5;
             return res.json();
           case 5:
-            data = _context29.v;
+            data = _context30.v;
             communityId = data.id || checklist.communityId || checklist.id;
             idx = customLists.findIndex(item => item.id === checklist.id);
             if (idx >= 0) {
@@ -6308,33 +6433,33 @@ ${routeLines}`;
               customLists[idx].communityUpdatedAt = data.updatedAt ? Number(data.updatedAt) : Date.now();
               saveCustomLists();
             }
-            _context29.n = 6;
+            _context30.n = 6;
             return maybePullCommunity(true);
           case 6:
-            return _context29.a(2, data);
+            return _context30.a(2, data);
         }
-      }, _callee28);
+      }, _callee29);
     }));
     return _publishCommunityChecklist.apply(this, arguments);
   }
-  function unpublishCommunityChecklist(_x31) {
+  function unpublishCommunityChecklist(_x36) {
     return _unpublishCommunityChecklist.apply(this, arguments);
   }
   function _unpublishCommunityChecklist() {
-    _unpublishCommunityChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee29(checklist) {
+    _unpublishCommunityChecklist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee30(checklist) {
       var credentials, id, res;
-      return _regenerator().w(function (_context30) {
-        while (1) switch (_context30.n) {
+      return _regenerator().w(function (_context31) {
+        while (1) switch (_context31.n) {
           case 0:
             credentials = getCredentials();
             if (!(!credentials || !(checklist.communityId || checklist.id))) {
-              _context30.n = 1;
+              _context31.n = 1;
               break;
             }
             throw new Error('unpublish_requires_login');
           case 1:
             id = checklist.communityId || checklist.id;
-            _context30.n = 2;
+            _context31.n = 2;
             return fetch(getCommunityApiUrl(), {
               method: 'POST',
               headers: {
@@ -6348,98 +6473,98 @@ ${routeLines}`;
               })
             });
           case 2:
-            res = _context30.v;
+            res = _context31.v;
             if (res.ok) {
-              _context30.n = 4;
+              _context31.n = 4;
               break;
             }
-            _context30.n = 3;
+            _context31.n = 3;
             return communityResponseError(res, `unpublish_${res.status}`);
           case 3:
-            throw _context30.v;
+            throw _context31.v;
           case 4:
             delete communitySubscriptions[id];
             delete communityCache[id];
             communityMeta = communityMeta.filter(meta => meta.id !== id);
             saveCommunityState();
-            return _context30.a(2, res.json());
+            return _context31.a(2, res.json());
         }
-      }, _callee29);
+      }, _callee30);
     }));
     return _unpublishCommunityChecklist.apply(this, arguments);
   }
-  function setCustomPublished(_x32, _x33) {
+  function setCustomPublished(_x37, _x38) {
     return _setCustomPublished.apply(this, arguments);
   }
   function _setCustomPublished() {
-    _setCustomPublished = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee30(id, published) {
+    _setCustomPublished = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee31(id, published) {
       var checklist, idx, previous, _t31;
-      return _regenerator().w(function (_context31) {
-        while (1) switch (_context31.p = _context31.n) {
+      return _regenerator().w(function (_context32) {
+        while (1) switch (_context32.p = _context32.n) {
           case 0:
             checklist = getChecklist(id);
             if (!(!checklist || checklist.source !== 'custom')) {
-              _context31.n = 1;
+              _context32.n = 1;
               break;
             }
-            return _context31.a(2);
+            return _context32.a(2);
           case 1:
             if (!(published && !getCredentials())) {
-              _context31.n = 2;
+              _context32.n = 2;
               break;
             }
             setStatus('Veröffentlichen braucht Pilot-ID/PIN Login.', 'error');
             render();
-            return _context31.a(2);
+            return _context32.a(2);
           case 2:
             idx = customLists.findIndex(item => item.id === id);
             if (!(idx < 0)) {
-              _context31.n = 3;
+              _context32.n = 3;
               break;
             }
-            return _context31.a(2);
+            return _context32.a(2);
           case 3:
             previous = clone(customLists[idx]);
             customLists[idx].published = !!published;
             if (published && !customLists[idx].communityId) customLists[idx].communityId = customLists[idx].id;
             customLists[idx].updatedAt = Date.now();
             saveCustomLists();
-            _context31.p = 4;
+            _context32.p = 4;
             if (!published) {
-              _context31.n = 6;
+              _context32.n = 6;
               break;
             }
-            _context31.n = 5;
+            _context32.n = 5;
             return publishCommunityChecklist(customLists[idx]);
           case 5:
             setStatus('Veröffentlicht.', 'good');
-            _context31.n = 8;
+            _context32.n = 8;
             break;
           case 6:
-            _context31.n = 7;
+            _context32.n = 7;
             return unpublishCommunityChecklist(previous);
           case 7:
             customLists[idx].published = false;
             saveCustomLists();
             setStatus('Veröffentlichung entfernt.', 'good');
           case 8:
-            _context31.n = 9;
+            _context32.n = 9;
             return backupChecklistToKv(customLists[idx]);
           case 9:
-            _context31.n = 11;
+            _context32.n = 11;
             break;
           case 10:
-            _context31.p = 10;
-            _t31 = _context31.v;
+            _context32.p = 10;
+            _t31 = _context32.v;
             customLists[idx] = previous;
             saveCustomLists();
             setStatus(communityStatusMessage(_t31), 'error');
           case 11:
             render();
           case 12:
-            return _context31.a(2);
+            return _context32.a(2);
         }
-      }, _callee30, null, [[4, 10]]);
+      }, _callee31, null, [[4, 10]]);
     }));
     return _setCustomPublished.apply(this, arguments);
   }
@@ -6874,7 +6999,7 @@ ${routeLines}`;
     var _window$gaChecklistHo15;
     if (document.visibilityState !== 'visible' || !isDrawerOpen() || !bodyEl) return;
     if (state.view === 'radio') {
-      if (toolState.radio.key !== getRouteKey()) ensureRadioTool(false);
+      if (toolState.radio.key !== radioToolKey()) ensureRadioTool(false);
       updateRadioNavigationBadges();
       return;
     }

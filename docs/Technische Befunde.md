@@ -467,3 +467,9 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
   - `pickStandbyFrequency` sucht danach auch in der aktuellen Stelle, in den Plätzen der Umgebung vor den Lufträumen und bei bloßem „Turm“ im nächsten Platz bis 10 NM. Das sind nur zusätzliche Rückfälle; Fälle, die bisher einen Treffer hatten, bleiben gleich.
   - Antwortzug: Der letzte von 4 Schritten bietet nur noch `sprechen` an. Das Modell sagt dann ehrlich, was nicht ging, statt zwischen Werkzeugen zu pendeln.
 - **Latenz im Feld:** Antwort fertig nach 1,6 bis 2,3 s (mit Nachsehen bis 3,7 s), erster Ton nach 4,0 bis 6,3 s. Die TTS braucht 2,4 bis 4 s. Etappe 2b (gestreamte TTS) bleibt der größte Hebel.
+
+### 15.12.2026 – Plätze-Abfrage der Kartenwerkzeuge lief noch über die stillgelegte OpenAIP-bbox
+- **Beobachtung:** Nearest im Web zeigte „Nearest konnte nicht geladen werden“, und „Plätze entlang der Route“ im Radio-Menü blieb leer.
+- **Beleg:** `checklists.js` `fetchRouteOpenAip('airports', …)` fragte `ga-proxy …/api/airports?bbox=` ab. Der Proxy antwortet mit HTTP 410 `openaip_bbox_retired`, seit Web v2439. Lufträume und Funkfeuer gingen schon über `gaGetAviationCollectionForBounds`, Plätze nicht.
+- **Konsequenz:** Plätze laufen jetzt ebenfalls über die gehostete Luftfahrt-Datenbank, in Web und EFB. Das Radio-Menü hat einen Freiflug-Modus: Ohne Route, aber mit Live-Position zeigt es die Lufträume am Flugzeug (FIS, CTR …), Plätze bis 30 NM mit Frequenzen und Funkfeuer bis 40 NM. Nach etwa 6 NM lädt es neu.
+- **Offen:** Die Seiten Wetter, Warnungen und Platz brauchen weiterhin eine Route.

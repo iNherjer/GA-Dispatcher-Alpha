@@ -134,3 +134,24 @@ test('failed legacy label refresh preserves usable saved frequencies',async()=>{
  vm.createContext(context);vm.runInContext(source.slice(a,b),context);
  await context.loadRadioAirportFrequencies('EDDS');assert.deepEqual(Array.from(context.freqCache.EDDS),old);
 });
+
+test('free flight without a route: Radio lists airspaces at the aircraft, nearby airports and navaids by distance',async()=>{
+ const a=source.indexOf('    async function ensureRadioTool('),b=source.indexOf('    function renderAirportContext(',a);
+ const entry={key:'',data:null,loading:false,controller:null};
+ const fis={name:'LANGEN',type:33,frequencies:[{name:'LANGEN INFORMATION',value:'128.950'}],geometry:box(-1,1)};
+ const far={name:'FAR CTR',type:4,frequencies:[{name:'TWR',value:'119.000'}],geometry:box(3,4)};
+ const apt=(icao,lon)=>({icao,name:icao,lat:0,lon});
+ const context={AbortController,toolState:{radio:entry},state:{view:'radio'},window:{gaChecklistHost:{},GANavigationWarnings:{prepareAirspaces:x=>x}},
+  getRouteKey:()=>'no-route',isCacheFresh:()=>false,abortToolRequest:()=>{},render:()=>{},setTimeout:()=>{},
+  getRoutePoints:()=>[],getLiveAircraftPosition:()=>({lat:0,lon:0}),getFreqLines:()=>[],fetchAirportFreq:async()=>{},
+  radioAirportNeedsFrequencyLoad:()=>false,radioCtrAirport:()=>null,routeBounds:()=>({}),
+  navBetween:(la,lo,lb,lob)=>({dist:Math.abs(lob-lo)*60}),
+  fetchRouteOpenAip:async path=>path==='airports'?[apt('EDFAR',0.6),apt('EDNEAR',0.1)]:path==='airspaces'?[fis,far]:[{name:'VOR X',type:3,frequency:{value:'113.000'},geometry:{coordinates:[0.2,0]}}],
+  normalizeToolAirport:x=>x,getOpenAipNavaidTypeLabel:()=>'VOR',GARadioTuningCore:require('../radio-tuning-core')};
+ vm.createContext(context);vm.runInContext(source.slice(source.indexOf('    function radioAirspaceRouteOrder('),source.indexOf('    function airspaceFreqRows('))+source.slice(a,b),context);
+ await context.ensureRadioTool();
+ assert.equal(entry.error||'','');assert.equal(entry.key,'free:0.0,0.0');assert.equal(entry.data.free,true);
+ assert.deepEqual(entry.data.airports.map(x=>[x.icao,x.routeDist]),[['EDNEAR',6]]);
+ assert.deepEqual(entry.data.radioAirspaces.map(x=>x.name),['LANGEN']);
+ assert.equal(entry.data.navaids[0].routeDist,12);
+});
