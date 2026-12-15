@@ -16,3 +16,6 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 ## Verifikation
 
 - Tracker-Lauf: 2.247 bestanden, 2 übersprungen, 0 Fehler. `tools/radio-menu.test.cjs` 14/14, i18n-Prüfung ok. Im Browser ohne Route bei EDTW geprüft: FIS Langen, 12 Plätze mit Frequenzen, 4 Funkfeuer, Nearest wieder befüllt.
+- Quellstand `e92a1b44c` · [Release v717](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v717)
+- Windows x64 · 200.910.816 Bytes · öffentlicher Download bytegleich mit dem Build
+- SHA-256 `70587a52da8d9e4391355ff99f62ca0d4c3712079e63879b8bdaab26c16b06b0`
