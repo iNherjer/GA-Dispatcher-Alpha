@@ -92,7 +92,7 @@ function createTrackerRadioService(options = {}) {
     const gen = generation;
     state.nearestPending = data.aviation.getPopupSnapshot({ lat: point.lat, lon: point.lon, radiusNm: NEAREST_RADIUS_NM, bounds }).then(payload => {
       if (gen !== generation) return;
-      state.nearest = radioCore.nearestAirports(payload?.airports, point, { radiusNm: NEAREST_RADIUS_NM, limit: 10 });
+      state.nearest = radioCore.nearestAirports(payload?.airports, point, { radiusNm: NEAREST_RADIUS_NM, limit: 16 });
       state.nearestPoint = { lat: point.lat, lon: point.lon };
       const first = state.nearest[0];
       const logKey = `${state.nearest.length}|${first?.icao || first?.name || ''}`;
@@ -131,7 +131,7 @@ function createTrackerRadioService(options = {}) {
   function nearby() {
     const point = state.spacesPoint;
     const stations = point ? radioCore.nearbyAirspaceStations(state.spaces, point.lat, point.lon) : [];
-    const airports = state.nearest.filter(apt => apt.distNm <= NEARBY_AIRPORT_NM && Array.isArray(apt.freqs) && apt.freqs.length).slice(0, 8)
+    const airports = state.nearest.filter(apt => apt.distNm <= NEARBY_AIRPORT_NM && Array.isArray(apt.freqs) && apt.freqs.length).slice(0, 14)
       .map(apt => ({ icao: apt.icao, name: apt.name, distNm: Math.round(apt.distNm * 10) / 10, freqs: apt.freqs }));
     return stations.length || airports.length ? { stations, airports } : null;
   }

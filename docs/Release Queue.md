@@ -31,6 +31,8 @@ Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- 16.12.2026 · [Tracker v718 Alpha](Tracker-v718-Release.md), Web v2699, EFB-Webassets 71801. Freiflug-Funkliste mit bis zu 14 Plätzen, keine leeren Zusagen im letzten Schritt.
+
 - 15.12.2026 · [Tracker v717 Alpha](Tracker-v717-Release.md), Web v2698, EFB-Webassets 71701. Radio im Freiflug mit Umgebung; Plätze für Nearest und Radio aus der gehosteten Datenbank statt der stillgelegten OpenAIP-bbox.
 
 - 15.12.2026 · [Tracker v716 Alpha](Tracker-v716-Release.md), Web v2697, EFB-Webassets 71601. Funkliste und Standby für den Freiflug-Passagier ohne Route, keine Werkzeugschleife mehr.

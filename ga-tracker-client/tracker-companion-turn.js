@@ -85,6 +85,9 @@ async function runTurn({fetchRemote, apiKey, system, history = [], input, tools,
             // Letzter Schritt: nur noch sprechen. Das Modell sagt ehrlich, was es gefunden hat oder was nicht
             // ging, statt weiter zwischen Werkzeugen zu pendeln (Feldtest v715: Funkliste/Standby im Kreis).
             const last = step === maxSteps;
+            // Ohne Werkzeuge darf das Modell nichts mehr zusagen (Feldtest v717: „ich such das mal raus“, dann nichts).
+            if (last && step > 1) contents[contents.length - 1] = {role: 'user', parts: [...contents[contents.length - 1].parts,
+                {text: 'In diesem Zug kannst du nichts mehr nachsehen oder einstellen. Sag knapp, was du gefunden hast oder was nicht ging.'}]};
             result = await call({fetchRemote, apiKey, entry, signal, timeoutMs: Math.min(attemptMs, left),
                 body: requestBody({entry, system, contents, declarations: last ? [] : tools.declarations()})});
             log(`COMPANION_API CORE_TURN model=${entry.model} status=${result.status} ms=${Math.max(0, now() - t0)} step=${step}`);

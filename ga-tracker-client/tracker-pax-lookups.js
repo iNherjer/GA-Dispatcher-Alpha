@@ -127,7 +127,7 @@ function cleanNearby(raw) {
     name: text(row && row.name, 80), inside: row && row.inside === true, distNm: finite(row && row.distNm),
     freqs: (Array.isArray(row && row.freqs) ? row.freqs : []).slice(0, 3).map(f => ({ label: text(f && f.label, 20) || 'Freq',
       value: text(f && f.value, 30), station: text(f && f.station, 60) })).filter(f => f.value) })).filter(row => row.name && row.freqs.length);
-  const airports = (Array.isArray(raw.airports) ? raw.airports : []).slice(0, 8).map(apt => ({
+  const airports = (Array.isArray(raw.airports) ? raw.airports : []).slice(0, 14).map(apt => ({
     icao: text(apt && apt.icao, 8).toUpperCase(), name: text(apt && apt.name, 60), distNm: finite(apt && apt.distNm),
     freqs: cleanFreqs(apt && apt.freqs) })).filter(apt => (apt.icao || apt.name) && apt.freqs.length);
   return stations.length || airports.length ? { stations, airports } : null;
@@ -212,7 +212,10 @@ function pickStandbyFrequency(list, station, extra = {}) {
     if (!rows.length) return null;
     const byLabel = LABEL_WORDS.find(([asked]) => asked.test(want));
     const row = (byLabel && rows.find(item => byLabel[1].test(item.label))) || rows.find(item => !/ATIS/i.test(item.label)) || rows[0];
-    return { station: [name, row.label].filter(Boolean).join(' '), value: row.value };
+    // Traegt die Frequenz schon den Stationsnamen („DONAUESCHINGEN INFORMATION“), reicht dieser.
+    const first = String(row.label || '').split(/\s+/)[0].toLowerCase();
+    const named = first.length > 3 && String(name || '').toLowerCase().includes(first);
+    return { station: named ? row.label : [name, row.label].filter(Boolean).join(' '), value: row.value };
   };
   const airportName = apt => [apt.icao, apt.name].filter(Boolean).join(' ');
   if (/ziel|destination|zielplatz/.test(want) && list.dest) return pickIn(list.dest.freqs, airportName(list.dest));

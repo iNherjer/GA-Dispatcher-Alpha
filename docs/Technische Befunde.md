@@ -473,3 +473,12 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
 - **Beleg:** `checklists.js` `fetchRouteOpenAip('airports', …)` fragte `ga-proxy …/api/airports?bbox=` ab. Der Proxy antwortet mit HTTP 410 `openaip_bbox_retired`, seit Web v2439. Lufträume und Funkfeuer gingen schon über `gaGetAviationCollectionForBounds`, Plätze nicht.
 - **Konsequenz:** Plätze laufen jetzt ebenfalls über die gehostete Luftfahrt-Datenbank, in Web und EFB. Das Radio-Menü hat einen Freiflug-Modus: Ohne Route, aber mit Live-Position zeigt es die Lufträume am Flugzeug (FIS, CTR …), Plätze bis 30 NM mit Frequenzen und Funkfeuer bis 40 NM. Nach etwa 6 NM lädt es neu.
 - **Offen:** Die Seiten Wetter, Warnungen und Platz brauchen weiterhin eine Route.
+
+### 15.12.2026 – Feldtest v717: „Donaueschingen ins Standby“ nicht gefunden
+- **Beobachtung:** Maren sagte zu, Donaueschingen zu suchen, stellte dann aber nichts ein.
+- **Beleg:** Tracker-Log 17:25:33 UTC, Zug 2: `tools=standby_frequenz+funkliste_ansehen+standby_frequenz steps=4`. Nachgestellt mit echten Daten bei EDTW: Die Umgebungsliste war bei 8 Plätzen abgeschnitten, Segelfluggelände füllten die Plätze, und EDTD (18,7 NM) lag auf Rang 9. Im letzten Schritt ohne Werkzeuge versprach das Modell zu suchen.
+- **Konsequenz (lokal):**
+  - Nearest im Tracker auf 16 Plätze erweitert, die Umgebungsliste auf 14 Plätze bis 30 NM.
+  - Der letzte Schritt sagt dem Modell, dass es nichts mehr nachsehen kann.
+  - Trägt die Frequenz schon den Stationsnamen, nennt Maren nur diesen („Donaueschingen Information“).
+- **Ohne Fehler:** Nach Zug 2 kam keine weitere Sprachaufnahme im Tracker an; das Log endet 17:27 UTC.
