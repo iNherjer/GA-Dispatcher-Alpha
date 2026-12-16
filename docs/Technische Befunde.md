@@ -517,10 +517,41 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
 - **Konsequenz:** Der Tracker fragt eine feste Zeichenzahl ab (`exchars=800`) und kürzt selbst am Satzende.
 
 ### 16.12.2026 – EFB: Geländewarnung scheitert mit NotSupportedError (Testerlog v717)
-- **Beobachtung:** Im Ingame-EFB meldet `map-terrain-avoid.js` immer wieder `NotSupportedError (DOM Exception 9)`. Im Testerlog vom 16.12.2026 stehen 69 `window-error`.
-- **Verdacht:** Coherent unterstützt die Canvas-Pixelabfrage für Höhenkacheln nicht, also `getContext('2d', {willReadFrequently})` oder `getImageData` auf Fremdbildern. Die Geländevermeidung wäre im EFB dann wirkungslos.
-- **Offen:** Gegenprobe im Sim, ob die Geländeanzeige im EFB etwas zeigt. Gegebenenfalls Pixel im Tracker auswerten statt im EFB.
+- **Beobachtung:** Im Ingame-EFB meldet `map-terrain-avoid.js` wiederholt `NotSupportedError (DOM Exception 9)`, im Testerlog vom 16.12.2026 69-mal als `window-error`, details=293.
+- **Ursache bestätigt:**
+  - details ist die Zeilennummer (`tracker-efb-bootstrap-inline.js` meldet `event.lineno`).
+  - Zeile 293 der EFB-Kopie `ga-tracker-client/efb-web-assets/map-terrain-avoid.js` ist `ctx.getImageData(...)`.
+  - Coherent GT kann kein Canvas-Readback. Fremdbilder sind es nicht, die Kacheln kommen vom selben Ursprung über den Tracker.
+  - Schon am 18.10.2026 analysiert (`docs/EFB-Development-Plan.md`, Abschnitt Terrain-Avoid-Analyse; `analysis/terrain-coherent-2026-10-18/`), aber nie behoben.
+- **Folge:**
+  - Die farbige Terrain-Avoid-Ebene im EFB bleibt leer.
+  - Das Promise der Kachel hängt, Leaflets `done()` kommt nie. Pro neuer Quellkachel gibt es einen Fehler.
+  - Die akustische Geländewarnung des Trackers läuft getrennt über pngjs und ist nicht betroffen.
+- **Vorschlag:**
+  - A: im EFB bei NotSupportedError einmal sauber abschalten, mit Statustext statt Fehler-Spam.
+  - B: Der Tracker färbt die Kacheln mit pngjs ein und liefert fertige PNGs.
+  - Entschieden (User 16.12.2026): B. Umgesetzt lokal:
+    - `tracker-terrain-avoid-tiles.js` und `/api/v1/terrain-avoid-tiles/z/x/y.png?alt&warn&safe`.
+    - Das EFB zeigt Bilder über `gaTerrainAvoidColoredTileUrl`, das Web bleibt beim Canvas.
+    - Etwa 5 ms je Kachel, Hauptloop höchstens 4 ms; komprimiert wird im zlib-Thread-Pool.
+    - Sim-Gegenprobe offen.
 
 ### 16.12.2026 – Companion: langsamer Gemini-Abend verschluckt eine Antwort (Testerlog v717)
 - **Beobachtung:** Ein Zug brauchte 16 s bis zum Text: STT-Timeout nach 7 s, dann Rückfall, dazu ein Timeout von Flash-Lite nach 6 s. Danach brach die 23-s-Grenze die noch laufende Vertonung ab (`stale_turn`). Die TTS dauerte an diesem Abend 3 bis 9 s, zeitweise mit 3.1-Rückfallmodell.
 - **Konsequenz:** Spricht für gestreamte Sprachausgabe (Etappe 2b). Die 23-s-Grenze bleibt, damit keine veraltete Antwort kommt.
+
+### 16.12.2026 – Pax meldet Schiffe als Verkehr (Testerflug Buenos Aires, v717)
+- **Beobachtung:** Maren meldete Verkehr, darunter Schiffe auf dem Río de la Plata.
+- **Ursache (wahrscheinlich):**
+  - Der Verkehrsfilter lässt Objekte ohne Kategorie als Flugzeug durch.
+  - Schiffe melden SIM ON GROUND 0. Die Regel „unter 20 ft AGL und langsam ist Boden“ greift nicht, wenn die Höhe über Grund fehlt oder größer ist.
+  - Das Log zeigt nur die drei nächsten Kontakte, der Beleg dafür fehlt also.
+- **Konsequenz:** Nur der Pax-Ausguck (`paxTrafficSample` in `tracker.js`) zählt langsam (unter 40 kt) und tief (unter 300 ft AGL) nicht als Flugverkehr. Die zentralen Verkehrsdaten für EFB, Relay und Warnungen bleiben unverändert. `TRAFFIC_SNAPSHOT` nennt jetzt `categories=…`.
+- **Offen:** Mit dem nächsten Log prüfen, welche Kategorie Schiffe melden. Falls sie leer ist, eventuell den Grundfilter `trafficIsAircraft` schärfen. Das betrifft andere Verkehrsnutzer und braucht Freigabe.
+
+## 16.12.2026 – Companion: Nebenänderungen neben einer Rückfrage
+
+- **Beobachtung:** In der Live-Probe hat Flash-Lite in einem Schritt `erinnerung_beenden`, `erinnern_ort` (zweimal) und `erinnern` parallel aufgerufen. Gesprochen wurde nur die feste Rückfrage. Die Tank-Erinnerung war still beendet, eine fremde Wiederholung still angelegt.
+- **Beleg:** Probe-Log `tools=erinnerung_beenden+erinnern_ort+erinnern_ort+erinnern`, danach `reminder ended`.
+- **Konsequenz:** `tracker-companion-core.js` führt direkte Werkzeuge nicht aus, wenn derselbe Schritt ein Vorschlagswerkzeug (act) enthält. Antwort an das Modell: „nicht ausgeführt, erst die Rückfrage abwarten“. Die Gegenprobe live war sauber.
+- **Gilt für:** den Freiflug-Kern. Der Missions-Intercom soll das bei der Nacharbeit übernehmen (Umbauplan §17).

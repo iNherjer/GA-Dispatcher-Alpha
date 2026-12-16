@@ -962,6 +962,27 @@ function createTrackerEfbHttpServer(options = {}) {
       }
       return;
     }
+    if (pathname.startsWith('/api/v1/terrain-avoid-tiles/')) {
+      // Fertig eingefärbt (Coherent kann kein getImageData). Höhen ganzzahlig in ft.
+      const coords = /^\/api\/v1\/terrain-avoid-tiles\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})\.png$/.exec(pathname);
+      const int = name => {
+        const raw = requestUrl ? requestUrl.searchParams.get(name) : null;
+        return raw !== null && /^-?\d{1,5}$/.test(raw) ? Number(raw) : NaN;
+      };
+      const [z, x, y] = coords ? coords.slice(1).map(Number) : [];
+      const values = [int('alt'), int('warn'), int('safe')];
+      if (!coords || z > 18 || x >= 2 ** z || y >= 2 ** z || !values.every(Number.isInteger)) {
+        jsonResponse(response, 400, { error: 'invalid_terrain_avoid_tile' });
+      } else if (!options.profileData?.terrainAvoidTile) {
+        jsonResponse(response, 503, { error: 'terrain_unavailable' });
+      } else {
+        try { tileResponse(response, { body: await options.profileData.terrainAvoidTile(z, x, y, ...values) }); }
+        catch (error) {
+          jsonResponse(response, error?.message === 'invalid_terrain_avoid_tile' ? 400 : 502, { error: 'terrain_avoid_tile_unavailable' });
+        }
+      }
+      return;
+    }
     if (pathname.startsWith('/api/v1/terrain-tiles/')) {
       const coords = /^\/api\/v1\/terrain-tiles\/(\d{1,2})\/(\d{1,4})\/(\d{1,4})\.png$/.exec(pathname);
       const [z, x, y] = coords ? coords.slice(1).map(Number) : [];

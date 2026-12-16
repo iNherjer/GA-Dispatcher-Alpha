@@ -15,6 +15,8 @@ function isGpsLive(maxAgeMs) {
     return !!(window.lastLiveGpsPos && Date.now() - window.lastLiveGpsPos.t < (maxAgeMs || 30000));
 }
 window.gaTerrainAvoidTileUrl = function(z,x,y) { return '/api/v1/terrain-tiles/' + z + '/' + x + '/' + y + '.png'; };
+// Coherent kann kein getImageData: der Tracker liefert Terrain-Avoid-Kacheln fertig eingefärbt.
+window.gaTerrainAvoidColoredTileUrl = function(z,x,y,alt,warn,safe) { return '/api/v1/terrain-avoid-tiles/' + z + '/' + x + '/' + y + '.png?alt=' + alt + '&warn=' + warn + '&safe=' + safe; };
 var calcNav = window.GANavigationWarnings.calcNav;
 var getDestinationPoint = window.GANavigationWarnings.getDestinationPoint;
 var applyAirspaceLimitHeuristics = window.GANavigationWarnings.applyAirspaceLimitHeuristics;

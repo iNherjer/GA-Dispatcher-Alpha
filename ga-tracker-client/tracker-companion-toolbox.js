@@ -13,6 +13,7 @@ const lookups = require('./tracker-pax-lookups');
 const landscape = require('../mission-pax-landscape-core.js');
 const {createPaxTrafficSpotter} = require('./tracker-pax-traffic-spotter-core');
 const {createFuelRate} = require('../mission-pax-task-engine.js');
+const {languageForIcao, norm: placeNorm} = require('./tracker-place-knowledge');
 
 const S = (properties = {}, required = []) => ({type: 'object', properties, required});
 const GROUND_VIEW_NM = 2;
@@ -20,6 +21,8 @@ const TRAFFIC_STEP_MS = 2000;
 const MAX_NOTES = 12;
 const MAX_REMINDERS = 5;
 const REMINDER_MAX_DELAY_MS = 3 * 60 * 1000; // länger blockiert (Mission, Pause): verfällt
+// Ortserinnerung: fällig im Umkreis; mit „Minuten vorher“ zählt die Restflugzeit über Grund.
+const PLACE_RADIUS_NM = 2;
 const SURROUNDINGS_IDLE_MS = 10 * 60 * 1000;
 const DIRECTIONS = {vorne: 'ahead', links: 'left', rechts: 'right', hinten: 'behind', unten: 'below'};
 const KIND_WORDS = {strasse: 'road', bruecke: 'bridge', fluss: 'river', see: 'lake', ort: 'place', burg: 'castle',
@@ -27,6 +30,9 @@ const KIND_WORDS = {strasse: 'road', bruecke: 'bridge', fluss: 'river', see: 'la
 // Arten, zu denen Nachschlagen lohnt (Straßen, Brücken, Türme meist nicht).
 const KNOWLEDGE_KINDS = new Set(['place', 'castle', 'church', 'mountain', 'lake', 'river']);
 const SEEN_TTL_MS = 10 * 60 * 1000;
+// Englischer Text wird von Maren auf Deutsch erzählt; die Quelle sagt ihr, woher er stammt.
+const LANGUAGE_NAMES = {en: 'englische', es: 'spanische', fr: 'französische', it: 'italienische', pt: 'portugiesische', nl: 'niederländische'};
+const source = found => (found.language && found.language !== 'de' ? `${LANGUAGE_NAMES[found.language] || found.language + '-'} Wikipedia` : 'Wikipedia');
 const landscapeWords = value => String(value || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const RELATION = {higher: 'höher als wir', lower: 'tiefer als wir', level: 'etwa auf unserer Höhe', unknown: 'Höhe unklar'};
 
@@ -132,15 +138,90 @@ function createCompanionToolbox(options = {}) {
         // Was schon nachgeschlagen ist, kommt mit. Für die zwei nächsten Treffer lädt das
         // Ortswissen still vor, damit „Erzähl mehr“ sofort beantwortet ist.
         const out = {umgebung: described.text};
-        seen = (found.features || []).filter(f => f.name && KNOWLEDGE_KINDS.has(f.kind)).map(f => ({name: f.name, kind: f.kind, at: now()}));
+        // Nachschlagen am Punkt des gesehenen Objekts (sonst am Flugzeug): bei gleichnamigen Artikeln gewinnt
+        // der nächstgelegene, also der zum besprochenen Objekt.
+        seen = (found.features || []).filter(f => f.name && KNOWLEDGE_KINDS.has(f.kind)).map(f => ({name: f.name, kind: f.kind,
+            lat: Number.isFinite(f.at?.lat) ? f.at.lat : where.lat, lon: Number.isFinite(f.at?.lon) ? f.at.lon : where.lon, at: now()}));
         if (placeKnowledge) {
-            const worth = (found.features || []).filter(f => KNOWLEDGE_KINDS.has(f.kind) && f.name);
-            const ready = worth.map(f => ({f, hit: placeKnowledge.known({name: f.name, kind: f.kind, lat: where.lat, lon: where.lon})}))
+            const ready = seen.map(f => ({f, hit: placeKnowledge.known({name: f.name, kind: f.kind, lat: f.lat, lon: f.lon})}))
                 .filter(row => row.hit).slice(0, 2);
-            if (ready.length) out.schon_nachgeschlagen = ready.map(row => ({name: row.f.name, wissen: row.hit.text, quelle: 'Wikipedia'}));
-            for (const f of worth.slice(0, 2)) void placeKnowledge.lookup({name: f.name, kind: f.kind, lat: where.lat, lon: where.lon});
+            if (ready.length) out.schon_nachgeschlagen = ready.map(row => ({name: row.f.name, wissen: row.hit.text, quelle: source(row.hit)}));
+            for (const f of seen.slice(0, 2)) void placeKnowledge.lookup({name: f.name, kind: f.kind, lat: f.lat, lon: f.lon, localLanguage: localLanguage()});
         }
         return out;
+    }
+
+    // Landessprache fürs Nachschlagen: ICAO-Präfix des nächsten bekannten Flugplatzes aus der Funkliste.
+    function localLanguage() {
+        let list = null;
+        try { list = radioList(); } catch { /* Ohne Funkliste bleibt es bei Deutsch und Englisch. */ }
+        const icao = list?.nearest?.airports?.find(apt => apt.icao)?.icao || list?.airports?.find(apt => apt.icao)?.icao || list?.dep?.icao || '';
+        return languageForIcao(icao);
+    }
+
+    function distanceNm(a, b) {
+        const dLat = (b.lat - a.lat) * 60, dLon = (b.lon - a.lon) * 60 * Math.cos(a.lat * Math.PI / 180);
+        return Math.hypot(dLat, dLon);
+    }
+
+    // Frequenz aus der Funkliste als Vorschlag (sofort per Werkzeug oder später aus einer Erinnerung).
+    function standbyProposal(station) {
+        const list = radioList();
+        if (!lookups.radioListUsable(list, now())) return {fehler: 'Funkliste gerade leer'};
+        const pick = lookups.pickStandbyFrequency(list, clean(station, 80));
+        if (!pick) return {fehler: 'keine passende Frequenz in der Funkliste'};
+        const spoken = spokenFrequency(pick.value);
+        const name = spokenStation(pick.station);
+        return {proposal: {
+            key: pick.value,
+            label: `${name} ${spoken} ins Standby von COM 1`,
+            question: `Soll ich dir ${name} auf ${spoken} ins Standby drehen?`,
+            apply: async () => {
+                const tuned = await tuneRadio({index: 1, value: pick.value});
+                log(`COMPANION_TOOL standby ok=${tuned?.ok === true}${tuned?.ok ? '' : ` error=${clean(tuned?.error, 40) || 'failed'}`}`);
+                if (tuned?.ok !== true) throw new Error('tune_failed');
+                return {frequenz: spoken, station: name};
+            }
+        }};
+    }
+
+    // Ort für eine Erinnerung finden: erst Flugplätze der Nearest-Liste (Kennung oder alle Namenswörter),
+    // dann Wikipedia mit Koordinaten. Bestätigt wird später per Rückfrage mit dem gefundenen Ort.
+    async function locate(name, kind) {
+        const where = position();
+        if (!where) return null;
+        const wanted = placeNorm(name).split(' ').filter(Boolean);
+        if (!kind || kind === 'airfield') {
+            let list = null;
+            try { list = radioList(); } catch { list = null; }
+            const airport = (list?.nearest?.airports || []).find(apt => {
+                if (String(apt.icao || '').toUpperCase() === String(name).trim().toUpperCase()) return true;
+                const have = new Set(placeNorm(`${apt.icao} ${apt.name}`).split(' '));
+                return wanted.length && wanted.every(word => have.has(word));
+            });
+            if (airport) return {title: [airport.name, airport.icao].filter(Boolean).join(' '), description: 'Flugplatz',
+                at: {lat: airport.lat, lon: airport.lon}};
+        }
+        if (!placeKnowledge) return null;
+        const found = await placeKnowledge.lookup({name, kind, lat: where.lat, lon: where.lon, radiusKm: 150, farKm: 400,
+            timeoutMs: 3000, localLanguage: localLanguage()});
+        return found.status === 'ok' && found.at ? {title: found.title, description: found.description || '', at: found.at} : null;
+    }
+
+    function addReminder(row) {
+        reminders.push({id: ++reminderId, ...row});
+        log(`COMPANION_TOOL reminder kind=${row.place ? 'place' : row.every ? 'repeat' : 'time'}${row.radio ? ' radio=1' : ''} open=${reminders.length}`);
+    }
+
+    function reminderView(row) {
+        const view = {id: row.id, worum: row.topic};
+        if (row.place) {
+            view.ort = row.place.title;
+            if (row.place.minutesBefore) view.minuten_vorher = row.place.minutesBefore;
+        } else if (row.due) view.in_minuten = Math.max(0, Math.round((row.due - now()) / 60000));
+        if (row.every) view.alle_minuten = Math.round(row.every / 60000);
+        if (row.radio) view.funk = row.radio;
+        return view;
     }
 
     async function lookUp(args = {}) {
@@ -155,9 +236,10 @@ function createCompanionToolbox(options = {}) {
         const match = seen.filter(f => now() - f.at <= SEEN_TTL_MS && (!kind || f.kind === kind))
             .find(f => { const map = landscapeWords(f.name); return said.length && said.every((word, i) => map[i] === word); });
         if (match) { name = match.name; kind = match.kind; }
-        const found = await placeKnowledge.lookup({name, kind, lat: where.lat, lon: where.lon, radiusKm: 40});
-        if (found.status === 'ok') return {nachgeschlagen: {name: found.title, wissen: found.text, quelle: 'Wikipedia'}};
-        if (found.status === 'none') return {status: 'dazu nichts Verlässliches gefunden'};
+        const found = await placeKnowledge.lookup({name, kind, lat: match ? match.lat : where.lat, lon: match ? match.lon : where.lon,
+            radiusKm: 40, timeoutMs: 3000, localLanguage: localLanguage()});
+        if (found.status === 'ok') return {nachgeschlagen: {name: found.title, wissen: found.text, quelle: source(found)}};
+        if (found.status === 'none') return {status: 'dazu nichts Verlässliches gefunden', hinweis: 'sag ehrlich, dass du darüber nichts weißt'};
         return {fehler: 'Nachschlagen klappt gerade nicht'};
     }
 
@@ -192,9 +274,19 @@ function createCompanionToolbox(options = {}) {
         {name: 'verkehr_beobachten', kind: 'direct', description: 'Der Pilot bittet dich, die nächsten zehn Minuten besonders auf Verkehr zu achten und ihn zu melden.'},
         {name: 'merken', kind: 'direct', description: 'Merkt sich etwas für diesen Flug, um das der Pilot ausdrücklich bittet.',
             parameters: S({inhalt: {type: 'string', description: 'Was du dir merken sollst, knapp mit Zusammenhang'}}, ['inhalt'])},
-        {name: 'erinnern', kind: 'direct', description: 'Stellt eine Erinnerung: Nach der Zeit meldest du dich und erinnerst den Piloten.',
+        {name: 'erinnern', kind: 'direct', description: 'Stellt eine Erinnerung nach Zeit, einmal oder wiederkehrend. Mit funk bietest du beim Erinnern an, diese Frequenz einzustellen.',
             parameters: S({minuten: {type: 'integer', description: 'In wie vielen Minuten, 1 bis 180'},
-                worum: {type: 'string', description: 'Woran du erinnern sollst'}}, ['minuten', 'worum'])},
+                alle_minuten: {type: 'integer', description: 'Wiederkehrend alle so viele Minuten, 1 bis 120, bis er es beendet oder ihr landet'},
+                worum: {type: 'string', description: 'Woran du erinnern sollst'},
+                funk: {type: 'string', description: 'Welche Stelle du dann ins Standby drehen sollst, falls er das möchte'}}, ['worum'])},
+        {name: 'erinnern_ort', kind: 'act', description: 'Stellt eine Erinnerung für einen Ort: über dem Ort oder einige Minuten davor. Mit funk bietest du dort an, diese Frequenz einzustellen. Das Werkzeug sucht den Ort und fragt selbst nach, welcher gemeint ist. Nimm es für jeden genannten Ort, auch einen, den du nicht kennst.',
+            parameters: S({ort: {type: 'string', description: 'Ort, Flugplatz (Name oder Kennung), Berg, See …'},
+                art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'},
+                minuten_vorher: {type: 'integer', description: 'So viele Minuten vor Erreichen des Orts, 1 bis 60; leer heißt beim Überfliegen'},
+                worum: {type: 'string', description: 'Woran du erinnern sollst'},
+                funk: {type: 'string', description: 'Welche Stelle du dort ins Standby drehen sollst, falls er das möchte'}}, ['ort', 'worum'])},
+        {name: 'erinnerung_beenden', kind: 'direct', description: 'Beendet eine offene Erinnerung, auch eine wiederkehrende.',
+            parameters: S({id: {type: 'integer', description: 'Nummer der Erinnerung aus den offenen Erinnerungen'}}, ['id'])},
         {name: 'standby_frequenz', kind: 'act', description: 'Dreht eine Frequenz aus der Funkliste ins Standby von COM 1. Nur auf Bitte des Piloten.',
             parameters: S({station: {type: 'string', description: 'Welche Stelle, z. B. Ziel, Start, zuständig, Langen Information, Freiburg Turm'}}, ['station'])}
     ];
@@ -232,32 +324,56 @@ function createCompanionToolbox(options = {}) {
                 return {response: {status: 'gemerkt', inhalt: text}, final: true};
             }
             case 'erinnern': {
-                const minutes = Number.isInteger(a.minuten) ? a.minuten : Math.round(Number(a.minuten));
+                const whole = value => (value == null || value === '' ? null : Math.round(Number(value)));
+                const every = whole(a.alle_minuten);
+                const minutes = whole(a.minuten) ?? every;
                 const topic = clean(a.worum, 160);
-                if (!(minutes >= 1 && minutes <= 180) || !topic) return {response: {fehler: 'Zeit 1 bis 180 Minuten und Anlass nötig'}};
+                if (!(minutes >= 1 && minutes <= 180) || (every != null && !(every >= 1 && every <= 120)) || !topic) {
+                    return {response: {fehler: 'Zeit 1 bis 180 Minuten (wiederkehrend 1 bis 120) und Anlass nötig'}};
+                }
                 if (reminders.length >= MAX_REMINDERS) return {response: {fehler: 'schon zu viele Erinnerungen offen'}};
-                reminders.push({id: ++reminderId, topic, due: now() + minutes * 60000});
-                log(`COMPANION_TOOL reminder minutes=${minutes} open=${reminders.length}`);
-                return {response: {status: 'Erinnerung gestellt', in_minuten: minutes, worum: topic}, final: true};
+                const radio = clean(a.funk, 80);
+                if (radio && !tuneRadio) return {response: {fehler: 'Funk einstellen geht gerade nicht'}};
+                addReminder({topic, due: now() + minutes * 60000, every: every ? every * 60000 : 0, radio});
+                return {response: {status: 'Erinnerung gestellt', in_minuten: minutes, ...(every ? {alle_minuten: every} : {}), worum: topic}, final: true};
             }
-            case 'standby_frequenz': {
-                const list = radioList();
-                if (!lookups.radioListUsable(list, now())) return {response: {fehler: 'Funkliste gerade leer'}};
-                const pick = lookups.pickStandbyFrequency(list, clean(a.station, 80));
-                if (!pick) return {response: {fehler: 'keine passende Frequenz in der Funkliste', tipp: 'schau in die Funkliste'}};
-                const spoken = spokenFrequency(pick.value);
-                const station = spokenStation(pick.station);
+            case 'erinnern_ort': {
+                const topic = clean(a.worum, 160);
+                const name = clean(a.ort, 80);
+                const kind = KIND_WORDS[a.art] || '';
+                const before = a.minuten_vorher == null || a.minuten_vorher === '' ? 0 : Math.round(Number(a.minuten_vorher));
+                if (!name || !topic || !(before >= 0 && before <= 60)) return {response: {fehler: 'Ort und Anlass nötig, Minuten vorher 1 bis 60'}};
+                if (reminders.length >= MAX_REMINDERS) return {response: {fehler: 'schon zu viele Erinnerungen offen'}};
+                const radio = clean(a.funk, 80);
+                if (radio && !tuneRadio) return {response: {fehler: 'Funk einstellen geht gerade nicht'}};
+                const place = await locate(name, kind);
+                if (!place) return {response: {fehler: 'Ort nicht sicher gefunden', hinweis: 'sag ehrlich, dass du diesen Ort nicht kennst; er kann ihn genauer nennen, etwa mit Nachbarort oder Kennung'}};
+                const when = before ? `etwa ${before} Minuten vorher` : 'wenn wir darüber sind';
+                const named = place.description ? `${place.title}, ${place.description}` : place.title;
+                const ask = before ? `etwa ${before} Minuten vorher erinnern` : 'erinnern, wenn wir darüber sind';
                 return {proposal: {
-                    key: pick.value,
-                    label: `${station} ${spoken} ins Standby von COM 1`,
-                    question: `Soll ich dir ${station} auf ${spoken} ins Standby drehen?`,
+                    key: `${place.title}|${before}|${topic}`,
+                    label: `Erinnerung ${when}: ${place.title}, ${topic}`,
+                    question: `${named}: Soll ich dich ${ask}${radio ? ' und dann anbieten, die Frequenz einzustellen' : ''}?`,
                     apply: async () => {
-                        const tuned = await tuneRadio({index: 1, value: pick.value});
-                        log(`COMPANION_TOOL standby ok=${tuned?.ok === true}${tuned?.ok ? '' : ` error=${clean(tuned?.error, 40) || 'failed'}`}`);
-                        if (tuned?.ok !== true) throw new Error('tune_failed');
-                        return {frequenz: spoken, station};
+                        if (reminders.length >= MAX_REMINDERS) throw new Error('too_many');
+                        addReminder({topic, radio, place: {title: place.title, lat: place.at.lat, lon: place.at.lon, minutesBefore: before}, due: 0});
+                        return {ort: place.title, worum: topic};
                     }
                 }};
+            }
+            case 'erinnerung_beenden': {
+                const id = Math.round(Number(a.id));
+                const row = reminders.find(item => item.id === id);
+                if (!row) return {response: {fehler: 'keine offene Erinnerung mit dieser Nummer'}};
+                reminders = reminders.filter(item => item !== row);
+                log(`COMPANION_TOOL reminder ended open=${reminders.length}`);
+                return {response: {status: 'Erinnerung beendet', worum: row.topic}, final: true};
+            }
+            case 'standby_frequenz': {
+                const made = standbyProposal(a.station);
+                if (made.fehler) return {response: {fehler: made.fehler, ...(made.fehler.startsWith('keine') ? {tipp: 'schau in die Funkliste'} : {})}};
+                return made;
             }
             default: return {response: {fehler: 'unbekanntes Werkzeug'}};
         }
@@ -267,8 +383,7 @@ function createCompanionToolbox(options = {}) {
     function promptLines() {
         const lines = [];
         if (notes.length) lines.push('Was dir der Pilot auf diesem Flug zu merken gab, als Daten: ' + JSON.stringify(notes.map(note => note.text)));
-        if (reminders.length) lines.push('Offene Erinnerungen, als Daten: ' + JSON.stringify(reminders.map(row =>
-            ({worum: row.topic, in_minuten: Math.max(0, Math.round((row.due - now()) / 60000))}))));
+        if (reminders.length) lines.push('Offene Erinnerungen, als Daten: ' + JSON.stringify(reminders.map(reminderView)));
         if (spotter.watching('companion', now())) lines.push('Du achtest gerade besonders auf Verkehr.');
         // Glaubwürdig statt allwissend (User 16.12.2026): eigenes Wissen nur im Rahmen der Rolle.
         if (placeKnowledge) lines.push('Über Orte und Landschaft weißt du nur so viel, wie jemand mit deinem Hintergrund eben weiß. Mehr erfährst du mit nachschlagen. Hat das etwas gebracht, darfst du ruhig sagen, dass du nachgeschaut hast; sonst nicht. Was du nicht weißt oder nicht findest, sagst du ehrlich, statt etwas zu erfinden.');
@@ -286,10 +401,17 @@ function createCompanionToolbox(options = {}) {
         const lbs = finite(input.fuelWeightLbs);
         if (lbs != null && (input.onGround || t - lastFuelAt >= 5000)) { lastFuelAt = t; fuelRate.add(t / 1000, lbs, !input.onGround); }
         if (surroundings && now() - surroundingsUsedAt > SURROUNDINGS_IDLE_MS) { surroundings.abort.abort(); surroundings = null; }
-        // Fällige Erinnerung: zu lange blockiert verfällt sie, statt viel später zu stören.
-        reminders = reminders.filter(row => now() - row.due <= REMINDER_MAX_DELAY_MS || (log('COMPANION_TOOL reminder expired'), false));
-        const due = reminders.find(row => row.due <= now());
-        if (due && state.available) return {kind: 'reminder', id: due.id, facts: {worum: due.topic}};
+        placeReminders(input);
+        // Fällige Erinnerung: zu lange blockiert verfällt sie, statt viel später zu stören. Wiederkehrende
+        // springen dann auf den nächsten Termin. Mit der Landung wird ohnehin alles zurückgesetzt.
+        reminders = reminders.filter(row => {
+            if (!row.due || now() - row.due <= REMINDER_MAX_DELAY_MS) return true;
+            if (row.every) { row.due = now() + row.every; return true; }
+            log('COMPANION_TOOL reminder expired');
+            return false;
+        });
+        const due = reminders.find(row => row.due && row.due <= now());
+        if (due && state.available) return reminderEvent(due);
         if (typeof input.traffic !== 'function' || input.onGround || t - lastTrafficAt < TRAFFIC_STEP_MS) return null;
         lastTrafficAt = t;
         const sample = contacts();
@@ -303,8 +425,36 @@ function createCompanionToolbox(options = {}) {
             hoehe: RELATION[sighting.relation] || RELATION.unknown, beobachtet: sighting.watching}};
     }
 
+    // Ortserinnerung wird fällig im Umkreis oder, mit „Minuten vorher“, bei passender Restflugzeit im Anflug.
+    function placeReminders(input) {
+        const here = position();
+        if (!here) return;
+        const gs = finite(input.gsKts);
+        for (const row of reminders) {
+            if (!row.place || row.due) continue;
+            const dist = distanceNm(here, row.place);
+            const closing = row.place.lastNm != null && dist < row.place.lastNm;
+            row.place.lastNm = dist;
+            const eta = !input.onGround && gs >= 40 && closing ? dist / gs * 60 : null;
+            if (dist <= PLACE_RADIUS_NM || (row.place.minutesBefore && eta != null && eta <= row.place.minutesBefore)) row.due = now();
+        }
+    }
+
+    // Spätere Aktion (Variante 1, User 16.12.2026): Beim Erinnern wird die Frequenz erst jetzt aus der
+    // Funkliste gewählt und als Vorschlag angeboten; ausgeführt wird nur nach seinem Ja.
+    function reminderEvent(row) {
+        const facts = {worum: row.topic, ...(row.place ? {ort: row.place.title} : {})};
+        if (!row.radio) return {kind: 'reminder', id: row.id, facts};
+        const made = standbyProposal(row.radio);
+        if (made.fehler) return {kind: 'reminder', id: row.id, facts: {...facts, funk_hinweis: `${made.fehler} (${row.radio})`}};
+        return {kind: 'reminder', id: row.id, facts, action: {name: 'standby_frequenz', args: {station: row.radio}, ...made.proposal}};
+    }
+
     function done(event) {
-        if (event?.kind === 'reminder') reminders = reminders.filter(row => row.id !== event.id);
+        if (event?.kind !== 'reminder') return;
+        const row = reminders.find(item => item.id === event.id);
+        if (row?.every) row.due = now() + row.every;
+        else reminders = reminders.filter(item => item.id !== event.id);
     }
 
     function reset() {

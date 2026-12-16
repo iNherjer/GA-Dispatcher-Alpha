@@ -43,8 +43,8 @@ const toolbox=createCompanionToolbox({
   radioList:()=>normalizeRadioList(process.env.PROBE_ROUTE?ROUTE:FREE,Date.now()),
   tuneRadio:async p=>{tuned.push(p);return {ok:true};},
   createSurroundings:()=>({lookup:async()=>({status:'ok',features:[
-    {kind:'mountain',unique:true,label:'Berg',name:'Schauinsland',distanceNm:6.2,side:'hinten rechts'},
-    {kind:'place',unique:false,label:'Ort',name:'Freiburg im Breisgau',distanceNm:1.4,side:'rechts'},
+    {kind:'mountain',unique:true,label:'Berg',name:'Schauinsland',distanceNm:6.2,side:'hinten rechts',at:{lat:47.911,lon:7.898}},
+    {kind:'place',unique:false,label:'Ort',name:'Freiburg im Breisgau',distanceNm:1.4,side:'rechts',at:{lat:47.995,lon:7.85}},
     {kind:'airfield',unique:true,label:'Flugplatz',name:'Flugplatz Freiburg',distanceNm:0.1,side:'fast unter uns'}]})}),
   // Ortswissen (Etappe 5): echtes Wikipedia, kein Gemini-Budget.
   placeKnowledge:require('../ga-tracker-client/tracker-place-knowledge').createPlaceKnowledge({fetchRemote:globalThis.fetch,log:l=>lines.push(l)}),

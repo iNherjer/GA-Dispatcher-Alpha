@@ -421,3 +421,79 @@ Hingenommen:
 - Restschwäche (hinnehmen): Findet das Nachschlagen nichts, ergänzt Maren manchmal mit allgemein Bekanntem. Das passt zur Rolle, solange sie es nicht als nachgeschlagen ausgibt.
 
 **Tests:** `tracker-place-knowledge.test.js` (Auswahl, Kürzen, Speicher, Zeitlimit, 429, Reihenfolge) und drei neue Werkzeugkasten-Tests.
+
+**Nachtrag Ausland (16.12.2026, lokal, nach v721):**
+- Die Karte nennt Orte in der Landessprache („Basílica de Nuestra Señora del Pilar“). Die englische Wikipedia übersetzt die Titel und trifft deshalb nicht.
+- Reihenfolge der Suche:
+  - deutsch im Umkreis,
+  - dann die Landessprache,
+  - dann englisch (im deutschsprachigen Raum übersprungen),
+  - danach ohne Umkreis deutsch und Landessprache.
+- Die Landessprache kommt aus dem ICAO-Präfix des nächsten Flugplatzes der Funkliste. Das ist eine feste Tabelle, keine Semantik.
+- Unter gleich guten Treffern gewinnt der nächstgelegene. Artikel über 150 km entfernt zählen nicht, außer bei Flüssen.
+- Die Quelle wird mitgegeben („spanische Wikipedia“), Maren erzählt auf Deutsch.
+- Netzprobe Buenos Aires:
+  - Pilar-Basilika, Kathedrale und San Francisco richtig.
+  - San Ignacio ehrlich nichts, statt der gleichnamigen Kirche in Junín 250 km entfernt.
+  - Sacré-Cœur de Montmartre richtig.
+
+## 16. Erinnerungen nach Zeit, Ort und mit späterer Aktion (16.12.2026, lokal, nicht ausgeliefert)
+
+**User-Entscheidung 16.12.2026:**
+- Wiederkehrende und ortsabhängige Erinnerungen.
+- Bei einem Ort fragt Maren mit dem gefundenen Ziel zurück, so ist der exakte Ort bestätigt. Danach gilt ein Umkreis.
+- Spätere Aktion nach Variante 1: Beim Erinnern fragt Maren, ob sie einstellen soll. Ein Ja genügt.
+
+**Werkzeuge**
+- `erinnern` (direkt):
+  - `minuten` und/oder `alle_minuten`, dazu `worum` und optional `funk`.
+  - Wiederkehrend bis `erinnerung_beenden` oder zur Landung.
+  - Wird eine wiederkehrende Erinnerung zu lange blockiert, springt sie auf den nächsten Termin.
+- `erinnern_ort` (Vorschlag mit fester Rückfrage):
+  - Felder `ort`, `art`, optional `minuten_vorher`, `worum`, optional `funk`.
+  - Ort zuerst aus der Nearest-Liste (Kennung oder alle Namenswörter), sonst Wikipedia mit Koordinaten und Kurzbeschreibung (bis 400 km).
+  - Rückfrage etwa: „Wolfach, Stadt im Ortenaukreis in Deutschland: Soll ich dich erinnern, wenn wir darüber sind?“ Erst das Ja legt die Erinnerung an.
+  - Umkreis einheitlich 2 NM.
+  - Mit `minuten_vorher` löst die Restflugzeit (Grundgeschwindigkeit, nur im Anflug) aus.
+  - Mit der Landung wird alles zurückgesetzt.
+- `erinnerung_beenden {id}`: Offene Erinnerungen stehen mit Nummer im Systemtext.
+
+**Spätere Aktion:**
+- Beim Auslösen wählt der Werkzeugkasten die Frequenz frisch aus der Funkliste.
+- Der Kern hängt die feste Frage an den Erinnerungssatz und schaltet den Vorschlag nach vollständiger Wiedergabe scharf (`COMPANION_INITIATIVE … event=proposal`). Das nächste Ja führt aus.
+- Fehlt die Frequenz, sagt Maren das (`funk_hinweis`).
+
+**Tests:** Wiederholung und Beenden, Flugplatz mit Minuten vorher samt Funkangebot, Wikipedia-Ort mit Umkreis, Kern mit Ja nach der Erinnerung.
+
+**Wie weit gesucht wird:**
+- Flugplätze aus der Nearest-Liste.
+- Sonst Wikipedia um die Position, gesucht wird im Umkreis von 150 km.
+- Akzeptiert werden Artikel bis 400 km.
+- Findet sich nichts, sagt Maren ehrlich, dass sie den Ort nicht kennt, und bittet um Nachbarort oder Kennung.
+
+**Live-Probe 16.12.2026 (15 Abrufe genehmigt, 15 verbraucht, Flash-Lite, 0,7 bis 1,6 s je Zug):**
+- „Alle fünf Minuten Tank“ und das Beenden liefen sauber.
+- „Basel, zehn Minuten davor“ führte zur Rückfrage „Basel-Mulhouse LFSB, Flugplatz: … 10 Minuten vorher … Frequenz einstellen?“; nach dem Ja war die Erinnerung mit Funk angelegt.
+- Wolfach kam mit Rückfrage samt Kurzbeschreibung.
+- Fehler gefunden und behoben: Das Modell rief neben `erinnern_ort` noch `erinnerung_beenden` und `erinnern` auf, die liefen still mit.
+  - Jetzt führt der Kern direkte Änderungen nicht aus, wenn derselbe Schritt einen Vorschlag mit Rückfrage enthält (Test im Kern).
+  - Gegenprobe live sauber.
+- Ein erfundener Ort („Hintertupfingen-Nord“): Das Modell scherzte und versprach die Erinnerung, ohne das Werkzeug zu rufen.
+  - Die Werkzeugbeschreibung sagt jetzt, dass jeder genannte Ort damit geprüft wird.
+  - Noch nicht live nachgeprüft.
+
+**Lageabgleich mit dem Rausschauen (User-Freigabe 16.12.2026, bewusst schlank):**
+- `mission-pax-landscape-core.js` liefert zusätzlich `at` (nächster Punkt des Objekts); die Missionen lesen das Feld nicht.
+- Nachschlagen und Vorladen suchen an diesem Punkt statt am Flugzeug. Sonst ändert sich nichts.
+- Die bestehende Auswahl nimmt bei mehreren gleich guten Artikeln den nächstgelegenen. Der Punkt wirkt also nur bei Mehrdeutigkeit (gleichnamige Kirchen); ein eindeutiger Name bleibt unberührt.
+- Eine erste Fassung mit Peilung, Rückrechnung und Radius je Art wurde nach dem User-Hinweis „nicht overengineeren“ verworfen.
+
+## 17. Merkliste: Nacharbeit Missions-Intercom (User 16.12.2026)
+
+Die Umbauten des Freiflug-Kerns sollen später auch in den Intercom der Missionen. Dort läuft noch der alte Weg. Zu übernehmen:
+- Werkzeugkern mit festen Rückfragen und Vorschlag mit Ja (statt Absichtserkennung).
+- Erinnerungen nach Zeit, Ort, wiederkehrend und mit späterer Funkaktion.
+- Ortswissen (Nachschlagen, Landessprache, Vorladen beim Rausschauen) und die Rollenzeile „glaubwürdig statt allwissend“.
+- Gedächtnis-Sitzungen (wo zur Mission passend) und Vergessen mit Rückfrage.
+- Verkehrsmeldungen nur für fliegende Kontakte (Schiffe raus, schon für beide Wege in `paxTrafficSample`).
+- Gestreamte Sprachausgabe (Etappe 2b), sobald sie steht.

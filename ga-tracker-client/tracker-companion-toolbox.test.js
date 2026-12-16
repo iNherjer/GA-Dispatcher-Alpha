@@ -149,8 +149,10 @@ test('nachschlagen: offered only with place knowledge; looks up near the aircraf
     box.observe(sample({onGround: false}));
     assert.deepEqual((await box.run({name: 'nachschlagen', args: {name: 'Feldberg', art: 'berg'}})).response,
         {nachgeschlagen: {name: 'Feldberg (Schwarzwald)', wissen: 'Der Feldberg ist mit 1493 m der höchste Berg des Schwarzwalds.', quelle: 'Wikipedia'}});
-    assert.deepEqual(asked[0], {name: 'Feldberg', kind: 'mountain', lat: 48, lon: 7.8, radiusKm: 40});
-    assert.deepEqual((await box.run({name: 'nachschlagen', args: {name: 'Atlantis'}})).response, {status: 'dazu nichts Verlässliches gefunden'});
+    assert.deepEqual(asked[0], {name: 'Feldberg', kind: 'mountain', lat: 48, lon: 7.8, radiusKm: 40, timeoutMs: 3000, localLanguage: 'de'});
+    assert.deepEqual((await box.run({name: 'nachschlagen', args: {name: 'Atlantis'}})).response, {status: 'dazu nichts Verlässliches gefunden', hinweis: 'sag ehrlich, dass du darüber nichts weißt'});
+    placeKnowledge.lookup = async () => ({status: 'ok', title: 'Teatro Colón', text: 'The Teatro Colón is the main opera house in Buenos Aires.', language: 'en'});
+    assert.equal((await box.run({name: 'nachschlagen', args: {name: 'Teatro Colón'}})).response.nachgeschlagen.quelle, 'englische Wikipedia');
 });
 
 test('rausschauen brings what is already looked up and quietly preloads the two nearest places', async () => {
@@ -182,4 +184,71 @@ test('nachschlagen uses the full map name and kind when the model shortens a nam
     await box.run({name: 'nachschlagen', args: {name: 'Freiburger Münster'}});
     await box.run({name: 'nachschlagen', args: {name: 'Freiburg', art: 'burg'}});
     assert.deepEqual(asked.map(r => [r.name, r.kind]), [['Freiburg im Breisgau', 'place'], ['Freiburger Münster', ''], ['Freiburg', 'castle']]);
+});
+
+test('erinnern: repeating every n minutes until ended; the open list carries numbers', async () => {
+    const {box, sample, advance} = setup();
+    box.observe(sample({onGround: false}));
+    const set = await box.run({name: 'erinnern', args: {alle_minuten: 5, worum: 'Tank wechseln'}});
+    assert.equal(set.response.alle_minuten, 5);
+    for (let round = 0; round < 2; round++) {
+        advance(5 * 60000);
+        const event = box.observe(sample({onGround: false}), {available: true});
+        assert.deepEqual(event.facts, {worum: 'Tank wechseln'});
+        box.done(event);
+        assert.equal(box.observe(sample({onGround: false}), {available: true}), null);
+    }
+    assert.match(box.promptLines().join('\n'), /"id":1,"worum":"Tank wechseln","in_minuten":5,"alle_minuten":5/);
+    assert.equal((await box.run({name: 'erinnerung_beenden', args: {id: 1}})).response.status, 'Erinnerung beendet');
+    advance(5 * 60000);
+    assert.equal(box.observe(sample({onGround: false}), {available: true}), null);
+    assert.doesNotMatch(box.promptLines().join('\n'), /Tank wechseln/);
+});
+
+test('erinnern_ort: asks back with the place found, fires minutes before and offers the frequency only then', async () => {
+    const raw = {...RADIO, dep: {icao: 'EDTF', name: 'Freiburg', freqs: [{label: 'TWR', value: '118.255'}]},
+        nearest: {airports: [{icao: 'EDTF', name: 'Freiburg', lat: 48.0208, lon: 7.8325}]}};
+    let t = 1_000_000;
+    const tuned = [];
+    const list = require('./tracker-pax-lookups').normalizeRadioList(raw, t);
+    const box = createCompanionToolbox({now: () => t, log: () => {}, radioList: () => list,
+        tuneRadio: async payload => { tuned.push(payload); return {ok: true}; }});
+    // 30 NM östlich, Kurs West, 120 kt: 15 Minuten bis Freiburg.
+    const at = lon => ({observedAt: t, lat: 48.0208, lon, hdg: 270, onGround: false, gsKts: 120});
+    box.observe(at(7.8325 + 30 / (60 * Math.cos(48.02 * Math.PI / 180))));
+    const out = await box.run({name: 'erinnern_ort', args: {ort: 'Freiburg', art: 'flugplatz', minuten_vorher: 10, worum: 'Platzfrequenz', funk: 'Freiburg Turm'}});
+    assert.equal(out.proposal.question, 'Freiburg EDTF, Flugplatz: Soll ich dich etwa 10 Minuten vorher erinnern und dann anbieten, die Frequenz einzustellen?');
+    assert.equal(box.promptLines().join('\n').includes('Platzfrequenz'), false, 'nothing set before the yes');
+    await out.proposal.apply();
+    assert.equal(tuned.length, 0);
+    t += 60000;
+    assert.equal(box.observe(at(7.8325 + 26 / (60 * Math.cos(48.02 * Math.PI / 180))), {available: true}), null, '13 minutes out');
+    t += 60000;
+    const event = box.observe(at(7.8325 + 19 / (60 * Math.cos(48.02 * Math.PI / 180))), {available: true});
+    assert.equal(event.kind, 'reminder');
+    assert.deepEqual(event.facts, {worum: 'Platzfrequenz', ort: 'Freiburg EDTF'});
+    assert.equal(event.action.name, 'standby_frequenz');
+    assert.match(event.action.question, /118,255/);
+    assert.equal(tuned.length, 0, 'the frequency waits for the yes');
+    await event.action.apply();
+    assert.deepEqual(tuned, [{index: 1, value: '118.255'}]);
+    box.done(event);
+    t += 60000;
+    assert.equal(box.observe(at(7.84), {available: true}), null, 'fires once');
+});
+
+test('erinnern_ort: other places come from Wikipedia with a short description; overflying fires within the radius', async () => {
+    const placeKnowledge = {lookup: async request => (request.name === 'Wolfach'
+        ? {status: 'ok', title: 'Wolfach', text: 'Wolfach ist eine Stadt im Ortenaukreis.', at: {lat: 48.2994, lon: 8.2228}, description: 'Stadt im Ortenaukreis in Deutschland'}
+        : {status: 'none'}), known: () => null};
+    const {box, sample, advance} = setup({placeKnowledge});
+    box.observe(sample({onGround: false, gsKts: 100}));
+    const out = await box.run({name: 'erinnern_ort', args: {ort: 'Wolfach', worum: 'Foto machen'}});
+    assert.equal(out.proposal.question, 'Wolfach, Stadt im Ortenaukreis in Deutschland: Soll ich dich erinnern, wenn wir darüber sind?');
+    await out.proposal.apply();
+    assert.equal((await box.run({name: 'erinnern_ort', args: {ort: 'Atlantis', worum: 'x'}})).response.fehler, 'Ort nicht sicher gefunden');
+    advance(1000);
+    assert.equal(box.observe(sample({onGround: false, lat: 48.25, lon: 8.2228}), {available: true}), null, '3 NM away');
+    advance(1000);
+    assert.deepEqual(box.observe(sample({onGround: false, lat: 48.285, lon: 8.2228}), {available: true}).facts, {worum: 'Foto machen', ort: 'Wolfach'});
 });

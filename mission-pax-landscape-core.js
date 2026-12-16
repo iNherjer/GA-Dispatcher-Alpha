@@ -250,11 +250,11 @@ function evaluate(json, position = {}, request = {}) {
       const rel = hdg == null ? 0 : relative(bearingDeg(lat, lon, plat, plon), hdg);
       if (request.direction === 'below' ? dist > belowRadius(kind) : (request.direction && hdg != null && !inSector(rel, request.direction, request.clock))) continue;
       if (dist > RADIUS_M) continue;
-      if (!pick || dist < pick.dist) pick = { dist, rel };
+      if (!pick || dist < pick.dist) pick = { dist, rel, at: [plat, plon] };
     }
     if (!pick) continue;
     const key = `${kind}:${name}`;
-    if (!best.has(key) || best.get(key).dist > pick.dist) best.set(key, { kind, name, dist: pick.dist, rel: pick.rel });
+    if (!best.has(key) || best.get(key).dist > pick.dist) best.set(key, { kind, name, dist: pick.dist, rel: pick.rel, at: pick.at });
   }
   const all = [...best.values()].sort((a, b) => a.dist - b.dist);
   const perKind = all.reduce((acc, entry) => ({ ...acc, [entry.kind]: (acc[entry.kind] || 0) + 1 }), {});
@@ -265,7 +265,10 @@ function evaluate(json, position = {}, request = {}) {
     name: entry.name,
     distanceNm: Math.round(entry.dist * NM_PER_M * 10) / 10,
     side: hdg == null ? null : (entry.dist < 900 ? 'fast unter uns'
-      : request.direction === 'clock' ? `auf ${clockWord(entry.rel)} Uhr` : sideWord(entry.rel))
+      : request.direction === 'clock' ? `auf ${clockWord(entry.rel)} Uhr` : sideWord(entry.rel)),
+    // Zusatz (Freiflug-Ortswissen, User-Freigabe 16.12.2026): nächster Punkt des Objekts, damit Nachschlagen
+    // dasselbe Objekt meint. Missionen lesen das Feld nicht.
+    ...(entry.at ? { at: { lat: entry.at[0], lon: entry.at[1] } } : {})
   }));
 }
 

@@ -1064,3 +1064,18 @@ test('desktop mission speech still reaches the EFB HTTP server after companion s
   assert.equal(submitted[0].intent,'pax_eta');
   assert.equal(submitted[0].runId,'test');
 });
+
+test('colored Terrain Avoid tiles: integer altitude parameters only, rendered by the tracker', async t => {
+  const calls = [];
+  const server = createTrackerEfbHttpServer({ port:0,hello:createTrackerEfbHttpHello({trackerVersion:'v398',trackerVersionCode:398}),
+    profileData:{terrainAvoidTile:async(...args)=>{calls.push(args);return Buffer.from('colored png');}}
+  });
+  t.after(()=>server.stop());const address=await server.start();
+  const image=await request(address,'/api/v1/terrain-avoid-tiles/15/17000/11400.png?alt=4500&warn=500&safe=1000');
+  assert.equal(image.statusCode,200);assert.equal(image.headers['content-type'],'image/png');assert.equal(image.body,'colored png');
+  assert.deepEqual(calls,[[15,17000,11400,4500,500,1000]]);
+  for(const path of ['19/0/0.png?alt=1&warn=1&safe=1','2/4/0.png?alt=1&warn=1&safe=1','2/0/0.png?alt=x&warn=1&safe=1','2/0/0.png?alt=1&warn=1','2/0/0.png?alt=1.5&warn=1&safe=1']) {
+    assert.equal((await request(address,'/api/v1/terrain-avoid-tiles/'+path)).statusCode,400,path);
+  }
+  assert.equal(calls.length,1);
+});

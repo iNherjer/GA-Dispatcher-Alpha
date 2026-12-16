@@ -387,3 +387,44 @@ test('memory: forgetting one entry asks with its content and deletes only after 
     const file = path.join(directory, fs.readdirSync(directory)[0]);
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).entries, []);
 });
+
+test('initiative with a later action: the reminder asks, the next yes runs it (variant 1)', async () => {
+    const lines = [];
+    let applied = 0;
+    const events = [{kind: 'reminder', id: 3, facts: {worum: 'Platzfrequenz', ort: 'Flugplatz Freiburg'},
+        action: {name: 'standby_frequenz', args: {station: 'Freiburg Turm'}, key: '118.255', label: 'Freiburg Turm 118,255 ins Standby von COM 1',
+            question: 'Soll ich dir Freiburg Turm auf 118,255 ins Standby drehen?', apply: async () => { applied++; return {frequenz: '118,255'}; }}}];
+    const {seen, box} = eventToolbox(events, {declarations: () => [{name: 'standby_frequenz', kind: 'act', description: 'Funk'}]});
+    const {core, state, calls, turn} = setup({toolbox: box, plain: 'Wir sind gleich bei Freiburg.', report: l => lines.push(l),
+        turns: [body => {
+            assert.match(body.systemInstruction.parts[0].text, /Offener Vorschlag v\d+/);
+            return [fn('bestaetigen', {id: 'v1'}), say('Ist drin.')];
+        }]});
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 10 && !seen.done.length; i++) await settle();
+    const spoken = calls.filter(c => c.stage === 'tts').map(c => JSON.stringify(c.body)).join('\n');
+    assert.match(spoken, /Wir sind gleich bei Freiburg\. Soll ich dir Freiburg Turm auf 118,255 ins Standby drehen\?/);
+    assert.match(JSON.stringify(calls.find(c => c.stage === 'text').body), /diese Frage folgt direkt/);
+    assert.ok(lines.some(l => /COMPANION_INITIATIVE kind=reminder event=proposal/.test(l)));
+    const result = await turn('Ja bitte');
+    assert.ok(result.ok);
+    assert.equal(applied, 1);
+});
+
+test('a step that asks back does not silently run direct changes beside it (live probe 16.12.2026)', async () => {
+    const ran = [];
+    const box = {
+        declarations: () => [{name: 'erinnern_ort', kind: 'act', description: 'Ort'}, {name: 'erinnerung_beenden', kind: 'direct', description: 'Ende'}],
+        promptLines: () => [],
+        run: async ({name, args}) => {
+            ran.push(name);
+            if (name === 'erinnern_ort') return {proposal: {label: 'Erinnerung über Wolfach', question: 'Wolfach: Soll ich dich erinnern, wenn wir darüber sind?', apply: async () => ({})}};
+            return {response: {status: 'beendet', id: args.id}};
+        }
+    };
+    const {turn} = setup({toolbox: box, turns: [() => [fn('erinnerung_beenden', {id: 1}), fn('erinnern_ort', {ort: 'Wolfach'}), say('Mach ich.')]]});
+    const result = await turn('Erinner mich über Wolfach');
+    assert.ok(result.ok);
+    assert.deepEqual(ran, ['erinnern_ort'], 'the unrelated ending did not run');
+});

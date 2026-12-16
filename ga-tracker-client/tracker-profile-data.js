@@ -87,12 +87,19 @@ function profilePoints(value) {
 function createProfileData(data) {
   let terrainTail = Promise.resolve();
   let dwdWeather;
-  return {
+  let terrainAvoid;
+  const api = {
     async terrainTile(z, x, y) {
       if (![z, x, y].every(Number.isInteger) || z < 0 || z > 13 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) throw new Error('invalid_terrain_tile_coordinates');
       return data.cache.get(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`, {
         ttlMs: 86400000, limit: 1024 * 1024, validate: validatePng
       });
+    },
+    // Fertig eingefärbte Terrain-Avoid-Kachel fürs Ingame-EFB (Coherent kann kein Canvas-Readback).
+    terrainAvoidTile(z, x, y, altFt, warnFt, safeFt) {
+      terrainAvoid ??= require('./tracker-terrain-avoid-tiles').createTerrainAvoidTiles({
+        sourceTile: (sz, sx, sy) => api.terrainTile(sz, sx, sy), log: typeof data.log === 'function' ? data.log : () => {} });
+      return terrainAvoid.render(z, x, y, altFt, warnFt, safeFt);
     },
     async resource(input, options = {}) {
       const request = resourceUrl(input, options.body);
@@ -248,5 +255,6 @@ function createProfileData(data) {
     },
     async airspaces(input) { return data.airspaces(profilePoints(input)); }
   };
+  return api;
 }
 module.exports = { createProfileData, resourceUrl, profilePoints };

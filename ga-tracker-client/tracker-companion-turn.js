@@ -115,7 +115,7 @@ async function runTurn({fetchRemote, apiKey, system, history = [], input, tools,
                 continue;
             }
             let outcome;
-            try { outcome = await tools.run(fc); }
+            try { outcome = await tools.run(fc, functionCalls); }
             catch { outcome = {response: {fehler: 'nicht verfügbar'}, final: false}; }
             if (signal?.aborted) return {ok: false, error: 'aborted', calls, steps: step};
             calls.push({name: fc.name, args: fc.args, outcome});

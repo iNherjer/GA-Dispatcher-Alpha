@@ -77,8 +77,14 @@ function paxTrafficSample(list, listAt, lat, lon, at, alerting) {
   const age = at - listAt;
   if (age < 0 || age > TRAFFIC_MAX_AGE_MS) return null;
   const lonSpan = 0.1 / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  // Pax meldet nur Flugverkehr: langsam und tief (Schiffe auf dem Wasser melden nicht „am Boden“,
+  // Testerflug Buenos Aires 16.12.2026) ist kein Flugzeug in der Luft. Schwebende Hubschrauber über 300 ft bleiben.
+  const flying = ac => {
+    const gs = Number(ac.gs), agl = Number(ac.agl);
+    return !(Number.isFinite(gs) && gs < 40 && !(Number.isFinite(agl) && agl >= 300));
+  };
   const contacts = extrapolateTraffic(Array.isArray(list) ? list : [], age)
-    .filter(ac => ac && ac.id != null && !ac.gnd && Number.isFinite(ac.lat) && Number.isFinite(ac.lon)
+    .filter(ac => ac && ac.id != null && !ac.gnd && flying(ac) && Number.isFinite(ac.lat) && Number.isFinite(ac.lon)
       && Math.abs(ac.lat - lat) <= 0.1 && Math.abs(ac.lon - lon) <= lonSpan)
     .slice(0, 40)
     .map(ac => ({ id: String(ac.id), lat: ac.lat, lon: ac.lon, alt: Number.isFinite(Number(ac.alt)) ? Math.round(Number(ac.alt)) : null, gnd: false }));
@@ -207,8 +213,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v721';
-const TRACKER_VERSION_CODE = 721;
+const TRACKER_VERSION = 'v722';
+const TRACKER_VERSION_CODE = 722;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -8419,7 +8425,11 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
             const kept = [...ids].filter(id => previousTrafficIds.has(id)).length;
             trackerLog(`[TRAFFIC] ${all.length} Objekte → ${aircraft.length} Luftfahrzeuge → ${airborne.length} in der Luft + ${ground.length} am Boden gesendet | IDs wie zuvor ${kept}/${ids.size}`);
             const nearest = aircraft.slice(0, 3).map(({ ac, d }) => `${ac.callsign || ac.id}:${d.toFixed(1)}nm/${ac.alt}ft${ac.onGround ? '/gnd' : ''}${Number.isFinite(ac.agl) ? '/agl' + ac.agl : ''}/${ac.kind || '?'}`).join(' ');
-            debugLog(`TRAFFIC_SNAPSHOT own=${ownObjectId} objects=${all.length} aircraft=${aircraft.length} airborne=${airborne.length} ground=${ground.length} sameIds=${kept}/${ids.size} nearest=${nearest || '-'}`);
+            // Welche Objektarten im Umkreis stecken (Gegenprobe Schiffe im Pax-Verkehr, 16.12.2026).
+            const categories = {};
+            for (const ac of all) { const c = String(ac.category || '-').slice(0, 16) || '-'; categories[c] = (categories[c] || 0) + 1; }
+            const categoryText = Object.entries(categories).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c, n]) => `${c.replace(/[^A-Za-z0-9-]/g, '')}:${n}`).join(',');
+            debugLog(`TRAFFIC_SNAPSHOT own=${ownObjectId} objects=${all.length} aircraft=${aircraft.length} airborne=${airborne.length} ground=${ground.length} sameIds=${kept}/${ids.size} nearest=${nearest || '-'} categories=${categoryText || '-'}`);
           }
           previousTrafficIds = ids;
         }, 500);

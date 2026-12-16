@@ -371,6 +371,29 @@ function terrainAvoidPaintTileCanvas(canvas, coords, aircraftAltFt, done) {
     }).catch(() => finalize());
 }
 
+// Ingame-EFB: Coherent GT kann kein Canvas-Readback (getImageData). Dort färbt der Tracker die Kacheln
+// und liefert fertige Bilder (window.gaTerrainAvoidColoredTileUrl aus der EFB-Brücke). Im Browser fehlt
+// die Funktion, dort bleibt es beim Einfärben auf der Zeichenfläche.
+function terrainAvoidColoredTileUrl(coords, aircraftAltFt) {
+    if (typeof window.gaTerrainAvoidColoredTileUrl !== 'function' || !coords || !Number.isFinite(aircraftAltFt)) return '';
+    return window.gaTerrainAvoidColoredTileUrl(coords.z, coords.x, coords.y, Math.round(aircraftAltFt / 10) * 10,
+        Math.round(terrainAvoidWarnFt), Math.round(terrainAvoidSafeFt));
+}
+
+// Neues Bild erst laden, dann tauschen: kein Flackern beim Höhenwechsel.
+function terrainAvoidSwapTileImage(img, url, done) {
+    if (!img || !url) { if (typeof done === 'function') done(); return; }
+    if (img.getAttribute('data-ta-src') === url) { if (typeof done === 'function') done(); return; }
+    img.setAttribute('data-ta-src', url);
+    const next = new Image();
+    next.onload = () => {
+        if (img.getAttribute('data-ta-src') === url) img.src = url;
+        if (typeof done === 'function') done();
+    };
+    next.onerror = () => { if (typeof done === 'function') done(); };
+    next.src = url;
+}
+
 function terrainAvoidRepaintVisibleTiles(aircraftAltFt) {
     if (!terrainAvoidOverlayLayer || !map || !map.hasLayer(terrainAvoidOverlayLayer)) return false;
     if (!Number.isFinite(aircraftAltFt)) return false;
@@ -379,11 +402,12 @@ function terrainAvoidRepaintVisibleTiles(aircraftAltFt) {
     let paintedAny = false;
     Object.keys(tiles).forEach((key) => {
         const rec = tiles[key];
-        const canvas = rec && rec.el;
+        const el = rec && rec.el;
         const coords = rec && rec.coords;
-        if (!canvas || !coords) return;
+        if (!el || !coords) return;
         paintedAny = true;
-        terrainAvoidPaintTileCanvas(canvas, coords, aircraftAltFt);
+        if (el.tagName === 'IMG') terrainAvoidSwapTileImage(el, terrainAvoidColoredTileUrl(coords, aircraftAltFt));
+        else terrainAvoidPaintTileCanvas(el, coords, aircraftAltFt);
     });
     return paintedAny;
 }
@@ -392,6 +416,17 @@ function ensureTerrainAvoidOverlayLayer() {
     if (terrainAvoidOverlayLayer || typeof L === 'undefined') return;
     const TerrainAvoidGridLayer = L.GridLayer.extend({
         createTile: function(coords, done) {
+            if (typeof window.gaTerrainAvoidColoredTileUrl === 'function') {
+                const img = L.DomUtil.create('img', 'leaflet-tile');
+                img.alt = '';
+                const finish = () => { if (typeof done === 'function') done(null, img); };
+                const altFt = (window.mapHints && window.mapHints.terrainAvoid === false) || !terrainAvoidCanRenderNow()
+                    ? NaN : getTerrainAvoidAircraftAltFt();
+                const url = terrainAvoidColoredTileUrl(coords, altFt);
+                if (!url) { finish(); return img; }
+                terrainAvoidSwapTileImage(img, url, finish);
+                return img;
+            }
             const tile = L.DomUtil.create('canvas', 'leaflet-tile');
             const size = this.getTileSize();
             tile.width = size.x;

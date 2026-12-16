@@ -517,6 +517,16 @@ im EFB-Test sperren. Noch keine Runtimeänderung, Umsetzung oder Veröffentlichu
 Analyse/Reproduktion lokal: `analysis/terrain-coherent-2026-10-18/Findings.md`.
 Offizielle Quelle: https://coherent-labs.com/Documentation/cpp-gt/db/d12/rendering_guide.html
 
+## Terrain Avoid im EFB: Tracker färbt (16.12.2026, lokal)
+
+Umsetzung des Vorschlags vom 18.10.2026 (Testerlog v717: weiterhin DOM 9 bei `getImageData`, 69 Meldungen).
+- `ga-tracker-client/tracker-terrain-avoid-tiles.js` dekodiert die Terrarium-Kacheln mit pngjs und färbt sie nach dem Farbvertrag von `getTerrainAvoidRgbaBytes`. Über Zoom 13 wird die Quellkachel vergrößert. Kodiert wird mit pngjs (`pack()`, ohne Filter); zlib läuft im Thread-Pool.
+- Cache: 64 dekodierte Quellen und 160 fertige Kacheln.
+- Abruf: `/api/v1/terrain-avoid-tiles/{z}/{x}/{y}.png?alt=&warn=&safe=` (ganzzahlige ft). Das EFB rundet die Höhe auf 10 ft.
+- `map-terrain-avoid.js`: Gibt es `window.gaTerrainAvoidColoredTileUrl` (nur EFB-Brücke), erzeugt die Ebene `<img>`-Kacheln und tauscht sie beim Höhenwechsel vorgeladen. Ohne die Funktion (Web) bleibt der Canvas-Weg unverändert.
+- Messung lokal: erste Kachel 16 ms inklusive Dekodieren, danach etwa 5 ms je Neufärbung, Hauptloop-Verzögerung höchstens 4 ms.
+- Offen: Abnahme im Sim (sichtbare Kacheln, Umfärben beim Steigen und Sinken, keine `window-error` mehr).
+
 ## Watch-Medienskin – Tracker v564 Alpha (18.10.2026)
 
 Dritter, unabhängig vom Designpreset wählbarer Medienskin: kompaktes Metallgehäuse,

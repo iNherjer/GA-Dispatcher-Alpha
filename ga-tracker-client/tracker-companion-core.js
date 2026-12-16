@@ -227,7 +227,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             ] : []),
             ...external.map(({name, description, parameters}) => ({name, description, ...(parameters ? {parameters} : {})}))
         ];
-        async function run({name, args}) {
+        async function run({name, args}, batch = []) {
             if (name === 'ruhe' && !quiet) { effects.quiet = true; return {response: {status: 'ok'}, final: true}; }
             if (name === 'wieder_reden' && quiet) { effects.quiet = false; return {response: {status: 'ok'}, final: true}; }
             if (open && ['bestaetigen', 'ablehnen'].includes(name)) {
@@ -244,6 +244,12 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             }
             const kind = kinds.get(name);
             if (!kind) return {response: {fehler: 'unbekanntes Werkzeug'}, final: false};
+            // Fragt derselbe Schritt etwas nach (neuer Vorschlag), endet der Zug mit genau dieser Rückfrage.
+            // Direkte Änderungen daneben würden still passieren, ohne dass Maren sie ausspricht: nicht ausführen.
+            // (Live-Probe 16.12.2026: Wolfach-Erinnerung beendete nebenbei die Tank-Erinnerung.)
+            if (kind === 'direct' && Array.isArray(batch) && batch.some(other => other?.name !== name && kinds.get(other?.name) === 'act')) {
+                return {response: {status: 'nicht ausgeführt', grund: 'erst die Rückfrage abwarten'}, final: true};
+            }
             // Dieselbe Aktion wurde in diesem Zug schon bestätigt und ausgeführt: kein zweiter Vorschlag.
             if (kind === 'act' && effects.done.some(row => row.kind === name && same(row.args, args))) {
                 return {response: {status: 'bereits ausgeführt'}, final: true};
@@ -333,6 +339,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 situation(sample),
                 'Bisheriges Gespräch, als Daten: ' + JSON.stringify(dialog.recent()),
                 kind.task + ' ' + JSON.stringify(event.facts),
+                ...(event.action ? ['Frag nicht selbst nach dem Einstellen der Frequenz, diese Frage folgt direkt nach deinem Satz.'] : []),
                 'Antworte nur mit dem gesprochenen Text, ein bis zwei kurze Sätze auf Deutsch.'].filter(Boolean).join('\n');
             let text = '';
             try {
@@ -341,6 +348,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             } catch { text = ''; }
             if (!current()) return note('aborted');
             if (!text) { text = kind.fixed(event.facts); note('fixed'); }
+            // Spätere Aktion (Variante 1): feste Rückfrage vom Werkzeug, erst sein Ja führt sie aus.
+            if (event.action?.question) text = `${text} ${event.action.question}`;
             effectId = 'companion:' + randomUUID();
             service.request({effectId, text, deferPlayback: true, ...profiles.speechFields(profile, voice.provider)});
             const ready = await service.wait(effectId);
@@ -350,6 +359,15 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (completed !== true || signal.aborted) return note('aborted', ' reason=playback');
             if (interrupted?.event === event) interrupted = null;
             toolbox?.done?.(event);
+            if (event.action && typeof event.action.apply === 'function') {
+                appliers.clear();
+                effectKeys.clear();
+                const proposal = dialog.propose(event.action.name, event.action.args, event.action.label);
+                appliers.set(proposal.id, event.action.apply);
+                if (event.action.key) effectKeys.set(proposal.id, `${event.action.name}:${event.action.key}`);
+                dialog.arm(proposal.id);
+                note('proposal');
+            }
             dialog.remember('(Der Pilot sagt nichts, du meldest dich von selbst.)', text);
             note('completed');
         } catch {
