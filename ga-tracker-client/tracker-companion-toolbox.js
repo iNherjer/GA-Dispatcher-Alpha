@@ -2,7 +2,7 @@
 // Werkzeugkasten des Freiflug-Passagiers (docs/Freiflug-Passagier Umbauplan.md, Etappe 3).
 // Nutzt die Bausteine des Missions-Pax (Pax-Lookups, Umgebungsspeicher, Verkehrs-Spotter, Verbrauchsrechnung)
 // und gibt dem Gesprächskern Werkzeuge mit festen Arten:
-// - read:   liest Daten, Antwort formuliert das Modell (Tank, Funk, Plätze, Wetter, Rausschauen, Verkehr)
+// - read:   liest Daten, Antwort formuliert das Modell (Tank, Funk, Plätze, Wetter, Rausschauen, Nachschlagen, Verkehr)
 // - direct: folgenarm, wird sofort ausgeführt und ehrlich gemeldet (Merken, Erinnern, Verkehr beobachten)
 // - act:    wirkt aufs Flugzeug, erst Vorschlag mit fester Rückfrage, dann Zustimmung (Standby-Frequenz)
 // Eigeninitiative (Erinnerung fällig, Verkehr gesichtet) liefert observe() als Ereignis; sprechen tut der Kern.
@@ -24,6 +24,10 @@ const SURROUNDINGS_IDLE_MS = 10 * 60 * 1000;
 const DIRECTIONS = {vorne: 'ahead', links: 'left', rechts: 'right', hinten: 'behind', unten: 'below'};
 const KIND_WORDS = {strasse: 'road', bruecke: 'bridge', fluss: 'river', see: 'lake', ort: 'place', burg: 'castle',
     kirche: 'church', turm: 'tower', berg: 'mountain', flugplatz: 'airfield'};
+// Arten, zu denen Nachschlagen lohnt (Straßen, Brücken, Türme meist nicht).
+const KNOWLEDGE_KINDS = new Set(['place', 'castle', 'church', 'mountain', 'lake', 'river']);
+const SEEN_TTL_MS = 10 * 60 * 1000;
+const landscapeWords = value => String(value || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const RELATION = {higher: 'höher als wir', lower: 'tiefer als wir', level: 'etwa auf unserer Höhe', unknown: 'Höhe unklar'};
 
 const finite = value => (value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
@@ -47,9 +51,11 @@ function createCompanionToolbox(options = {}) {
     const tuneRadio = typeof options.tuneRadio === 'function' ? options.tuneRadio : null;
     const createSurroundings = typeof options.createSurroundings === 'function' ? options.createSurroundings : null;
     const log = typeof options.log === 'function' ? options.log : () => {};
+    // Ortswissen (Etappe 5): Wikipedia über tracker-place-knowledge, nur Netzwartezeit.
+    const placeKnowledge = options.placeKnowledge && typeof options.placeKnowledge.lookup === 'function' ? options.placeKnowledge : null;
     const spotter = createPaxTrafficSpotter({random: options.random});
     let last = null, fuelRate = createFuelRate(), notes = [], reminders = [], reminderId = 0;
-    let lastTrafficAt = -Infinity, lastFuelAt = -Infinity, surroundings = null, surroundingsUsedAt = 0;
+    let lastTrafficAt = -Infinity, lastFuelAt = -Infinity, surroundings = null, surroundingsUsedAt = 0, seen = [];
 
     function position() {
         return last && finite(last.lat) != null && finite(last.lon) != null
@@ -123,7 +129,36 @@ function createCompanionToolbox(options = {}) {
         const ground = last?.onGround === true;
         const described = landscape.describe(request, found.features || [], found.status, where, ground ? {groundViewNm: GROUND_VIEW_NM} : {});
         log(`COMPANION_TOOL look_outside status=${found.status} features=${(found.features || []).length} ms=${Math.max(0, now() - started)}`);
-        return {umgebung: described.text};
+        // Was schon nachgeschlagen ist, kommt mit. Für die zwei nächsten Treffer lädt das
+        // Ortswissen still vor, damit „Erzähl mehr“ sofort beantwortet ist.
+        const out = {umgebung: described.text};
+        seen = (found.features || []).filter(f => f.name && KNOWLEDGE_KINDS.has(f.kind)).map(f => ({name: f.name, kind: f.kind, at: now()}));
+        if (placeKnowledge) {
+            const worth = (found.features || []).filter(f => KNOWLEDGE_KINDS.has(f.kind) && f.name);
+            const ready = worth.map(f => ({f, hit: placeKnowledge.known({name: f.name, kind: f.kind, lat: where.lat, lon: where.lon})}))
+                .filter(row => row.hit).slice(0, 2);
+            if (ready.length) out.schon_nachgeschlagen = ready.map(row => ({name: row.f.name, wissen: row.hit.text, quelle: 'Wikipedia'}));
+            for (const f of worth.slice(0, 2)) void placeKnowledge.lookup({name: f.name, kind: f.kind, lat: where.lat, lon: where.lon});
+        }
+        return out;
+    }
+
+    async function lookUp(args = {}) {
+        const where = position();
+        if (!where) return {fehler: 'Position unbekannt'};
+        let name = clean(args.name, 80);
+        if (!name) return {fehler: 'Welcher Ort?'};
+        let kind = KIND_WORDS[args.art] || '';
+        // Kürzt das Modell einen Namen aus dem letzten Rausschauen („Freiburg“ statt „Freiburg im Breisgau“),
+        // gelten voller Name und Art aus der Karte. Abgleich nur gegen gezeigte Kartendaten, Wortanfang für Wortanfang.
+        const said = landscapeWords(name);
+        const match = seen.filter(f => now() - f.at <= SEEN_TTL_MS && (!kind || f.kind === kind))
+            .find(f => { const map = landscapeWords(f.name); return said.length && said.every((word, i) => map[i] === word); });
+        if (match) { name = match.name; kind = match.kind; }
+        const found = await placeKnowledge.lookup({name, kind, lat: where.lat, lon: where.lon, radiusKm: 40});
+        if (found.status === 'ok') return {nachgeschlagen: {name: found.title, wissen: found.text, quelle: 'Wikipedia'}};
+        if (found.status === 'none') return {status: 'dazu nichts Verlässliches gefunden'};
+        return {fehler: 'Nachschlagen klappt gerade nicht'};
     }
 
     function glance() {
@@ -150,6 +185,9 @@ function createCompanionToolbox(options = {}) {
                 uhr: {type: 'integer', description: 'Richtung als Uhrzeit, 12 ist vorne, 3 rechts'},
                 arten: {type: 'array', items: {type: 'string', enum: kindList}, description: 'Nur diese Arten suchen, leer für alles'}
             })},
+        {name: 'nachschlagen', kind: 'read', description: 'Schlägt kurz bei Wikipedia nach, was es über einen Ort, Berg, See, Fluss, eine Burg oder Kirche in der Nähe zu wissen gibt. Für alles, was über dein eigenes Wissen hinausgeht.',
+            parameters: S({name: {type: 'string', description: 'Name genau wie von rausschauen geliefert, sonst wie der Pilot ihn nennt'},
+                art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'}}, ['name'])},
         {name: 'verkehr_ansehen', kind: 'read', description: 'Schaut gezielt nach anderen Flugzeugen in der Nähe. Kann etwas übersehen.'},
         {name: 'verkehr_beobachten', kind: 'direct', description: 'Der Pilot bittet dich, die nächsten zehn Minuten besonders auf Verkehr zu achten und ihn zu melden.'},
         {name: 'merken', kind: 'direct', description: 'Merkt sich etwas für diesen Flug, um das der Pilot ausdrücklich bittet.',
@@ -163,7 +201,8 @@ function createCompanionToolbox(options = {}) {
 
     function declarations() {
         return TOOLS.filter(tool => tool.name !== 'standby_frequenz' || tuneRadio)
-            .filter(tool => tool.name !== 'rausschauen' || createSurroundings);
+            .filter(tool => tool.name !== 'rausschauen' || createSurroundings)
+            .filter(tool => tool.name !== 'nachschlagen' || placeKnowledge);
     }
 
     async function run({name, args} = {}) {
@@ -178,6 +217,7 @@ function createCompanionToolbox(options = {}) {
             }
             case 'naechste_plaetze': return read(lookups.nearestText(radioList(), position() || {}), 'keine Plätze in der Liste');
             case 'rausschauen': return {response: await lookOutside(a)};
+            case 'nachschlagen': return {response: await lookUp(a)};
             case 'verkehr_ansehen': return {response: glance()};
             case 'verkehr_beobachten': {
                 if (last?.onGround) return {response: {status: 'nicht möglich, ihr steht am Boden'}, final: true};
@@ -230,6 +270,8 @@ function createCompanionToolbox(options = {}) {
         if (reminders.length) lines.push('Offene Erinnerungen, als Daten: ' + JSON.stringify(reminders.map(row =>
             ({worum: row.topic, in_minuten: Math.max(0, Math.round((row.due - now()) / 60000))}))));
         if (spotter.watching('companion', now())) lines.push('Du achtest gerade besonders auf Verkehr.');
+        // Glaubwürdig statt allwissend (User 16.12.2026): eigenes Wissen nur im Rahmen der Rolle.
+        if (placeKnowledge) lines.push('Über Orte und Landschaft weißt du nur so viel, wie jemand mit deinem Hintergrund eben weiß. Mehr erfährst du mit nachschlagen. Hat das etwas gebracht, darfst du ruhig sagen, dass du nachgeschaut hast; sonst nicht. Was du nicht weißt oder nicht findest, sagst du ehrlich, statt etwas zu erfinden.');
         return lines;
     }
 
@@ -266,7 +308,7 @@ function createCompanionToolbox(options = {}) {
     }
 
     function reset() {
-        notes = []; reminders = []; fuelRate = createFuelRate();
+        notes = []; reminders = []; fuelRate = createFuelRate(); seen = [];
         if (surroundings) { surroundings.abort.abort(); surroundings = null; }
     }
 

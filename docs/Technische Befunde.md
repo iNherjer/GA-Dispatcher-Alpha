@@ -504,3 +504,23 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
 - **Beobachtung:** Der Rückblick nach einem Tracker-Neustart setzte den offenen Langzeiteintrag „Bodensee am Wochenende“ unter vergessen, obwohl die Sitzung dazu nichts enthielt. Danach wusste Maren nichts mehr davon.
 - **Ursache:** Der Rückblick bekam erlaubt, „erledigte“ Einträge zu löschen, sieht aber nur die Notizen einer Sitzung.
 - **Konsequenz:** Der Rückblick darf nur noch ergänzen und ersetzen. Löschen geht nur einzeln per Sprache mit Rückfrage oder von Hand in der Datei.
+
+### 16.12.2026 – Wikipedia-API drosselt schnelle anonyme Abrufe
+- **Beobachtung:** In der Ortswissen-Probe antwortete die Wikipedia-API nach rund 15 schnellen Abrufen von einer IP mit 429. Danach scheiterte jedes Nachschlagen eine Weile.
+- **Beleg:** Wenige Minuten später liefen 8 Abrufe nacheinander und 3 gleichzeitige mit einer Kennung samt Projekt-URL ohne 429 durch.
+- **Konsequenz:** `tracker-place-knowledge.js` ruft nacheinander ab, sendet eine Kennung mit URL, beachtet `retry-after` und speichert Ergebnisse 6 h. Eine Wikimedia-Kennung ohne Kontaktweg wird schneller gedrosselt.
+- **Offen:** Wie oft das im Flug vorkommt (Log `COMPANION_PLACE … status=busy http=429`).
+
+### 16.12.2026 – Wikipedia-Einleitung bricht bei Abkürzungen ab
+- **Beobachtung:** Mit `exsentences=3` endete die Einleitung zu Freiburg nach „abgekürzt Freiburg i.“.
+- **Ursache:** Die Satzzählung der API wertet den Punkt einer Abkürzung als Satzende.
+- **Konsequenz:** Der Tracker fragt eine feste Zeichenzahl ab (`exchars=800`) und kürzt selbst am Satzende.
+
+### 16.12.2026 – EFB: Geländewarnung scheitert mit NotSupportedError (Testerlog v717)
+- **Beobachtung:** Im Ingame-EFB meldet `map-terrain-avoid.js` immer wieder `NotSupportedError (DOM Exception 9)`. Im Testerlog vom 16.12.2026 stehen 69 `window-error`.
+- **Verdacht:** Coherent unterstützt die Canvas-Pixelabfrage für Höhenkacheln nicht, also `getContext('2d', {willReadFrequently})` oder `getImageData` auf Fremdbildern. Die Geländevermeidung wäre im EFB dann wirkungslos.
+- **Offen:** Gegenprobe im Sim, ob die Geländeanzeige im EFB etwas zeigt. Gegebenenfalls Pixel im Tracker auswerten statt im EFB.
+
+### 16.12.2026 – Companion: langsamer Gemini-Abend verschluckt eine Antwort (Testerlog v717)
+- **Beobachtung:** Ein Zug brauchte 16 s bis zum Text: STT-Timeout nach 7 s, dann Rückfall, dazu ein Timeout von Flash-Lite nach 6 s. Danach brach die 23-s-Grenze die noch laufende Vertonung ab (`stale_turn`). Die TTS dauerte an diesem Abend 3 bis 9 s, zeitweise mit 3.1-Rückfallmodell.
+- **Konsequenz:** Spricht für gestreamte Sprachausgabe (Etappe 2b). Die 23-s-Grenze bleibt, damit keine veraltete Antwort kommt.

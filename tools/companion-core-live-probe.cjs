@@ -12,6 +12,8 @@ const apiKey=process.env.GEMINI_API_KEY || fs.readFileSync(path.join(__dirname,'
   .match(/^GEMINI_API_KEY\s*=\s*["']?([^"'\s]+)/m)?.[1];
 const budget=Number(process.argv[2]);
 if (!Number.isInteger(budget)||budget<1||budget>40) { console.error('Budget 1..40'); process.exit(1); }
+const PLACES=['Was ist das da rechts für eine Stadt?','Erzähl mir ein bisschen mehr über die Stadt.','Und der Berg hinten rechts, was ist das für einer?','Wie hoch ist der eigentlich?',
+  'Weißt du, seit wann es das Freiburger Münster gibt?','Kennst du den Kaiserstuhl?','Wer hat eigentlich Atlantis gegründet?','Wie geht\'s dir heute?','Was weißt du über die Burg Hohenzollern?'];
 let calls=0;
 const fake=()=>({ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{inlineData:{data:'AQIDBA==',mimeType:'audio/L16;rate=24000'}}]}}]})});
 const data=new Map([['ga_saved_id','probe']]);
@@ -44,6 +46,8 @@ const toolbox=createCompanionToolbox({
     {kind:'mountain',unique:true,label:'Berg',name:'Schauinsland',distanceNm:6.2,side:'hinten rechts'},
     {kind:'place',unique:false,label:'Ort',name:'Freiburg im Breisgau',distanceNm:1.4,side:'rechts'},
     {kind:'airfield',unique:true,label:'Flugplatz',name:'Flugplatz Freiburg',distanceNm:0.1,side:'fast unter uns'}]})}),
+  // Ortswissen (Etappe 5): echtes Wikipedia, kein Gemini-Budget.
+  placeKnowledge:require('../ga-tracker-client/tracker-place-knowledge').createPlaceKnowledge({fetchRemote:globalThis.fetch,log:l=>lines.push(l)}),
   log:l=>lines.push(l)
 });
 const lines=[],spokenTexts=[];
@@ -56,10 +60,11 @@ const core=createCompanionCore({pilotId:'probe',missionActive:()=>false,report:l
   }},
   play:async()=>true});
 core.configure('probe',JSON.parse(JSON.stringify(library.selection())));
-const observe=()=>core.observe({observedAt:Date.now(),lat:process.env.PROBE_ROUTE?48.0221:48.2792,lon:process.env.PROBE_ROUTE?7.8330:8.4283,hdg:340,onGround:true,gsKts:0,altFt:800,simPaused:false,inMenuOrMap:false,
+const AIR=!!process.env.PROBE_AIR;
+const observe=()=>core.observe({observedAt:Date.now(),lat:AIR?48.03:process.env.PROBE_ROUTE?48.0221:48.2792,lon:AIR?7.80:process.env.PROBE_ROUTE?7.8330:8.4283,hdg:AIR?90:340,onGround:!AIR,gsKts:AIR?100:0,aglFt:AIR?3000:null,altFt:AIR?4000:800,simPaused:false,inMenuOrMap:false,
   fuelWeightLbs:228,fuelCapacityGal:53,fuelLeftGal:19,fuelRightGal:19,fuelLeftCapacityGal:26.5,fuelRightCapacityGal:26.5,
   windKts:7,windDeg:252,tempC:9.6,visKm:30,precipLabel:'kein Niederschlag'});
-const TURNS=(process.argv[3]?process.argv.slice(3):[
+const TURNS=(process.argv[3]?process.argv.slice(3):process.env.PROBE_PLACES?PLACES:[
   'Hallo Maren, na, wie geht\'s dir?','Wie viel Sprit haben wir drin?','Wo ist der nächste Flugplatz von hier?',
   'Welche Frequenzen gibt\'s hier in der Nähe?','Wie ist das Wetter gerade?','Was siehst du da draußen?',
   'Dreh mir mal den Turm ins Standby.','Ja, mach.',
@@ -75,7 +80,7 @@ const TURNS=(process.argv[3]?process.argv.slice(3):[
     const mine=lines.slice(before);
     const ready=mine.find(l=>l.includes('event=reply_ready'))||'';
     console.log(`\nPILOT: ${text}\n  ${r.ok?'ok':r.error} ${Date.now()-t0}ms state=${core.dialogState()} ${ready.replace(/.*reply_ready ms=\d+ core=2 /,'')}`);
-    for (const l of mine.filter(l=>/COMPANION_API CORE_TURN|COMPANION_TOOL/.test(l))) console.log('  '+l);
+    for (const l of mine.filter(l=>/COMPANION_API CORE_TURN|COMPANION_TOOL|COMPANION_PLACE/.test(l))) console.log('  '+l);
     if (tuned.length>tunedBefore) console.log('  FUNK: '+JSON.stringify(tuned.slice(tunedBefore)));
     if (spokenTexts.length) console.log('  MAREN: '+spokenTexts.pop());
     if (calls>=budget) break;

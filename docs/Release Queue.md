@@ -31,6 +31,7 @@ Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- 16.12.2026 · [Tracker v721 Alpha](Tracker-v721-Release.md), Web v2702, EFB-Webassets 72101. Ortswissen des Freiflug-Passagiers (Nachschlagen bei Wikipedia, Vorladen beim Rausschauen).
 - 16.12.2026 · [Tracker v720 Alpha](Tracker-v720-Release.md), Web v2701, EFB-Webassets 72001. Gedächtnis des Freiflug-Passagiers (Sitzungen, Langzeitdatei, Vergessen mit Rückfrage).
 - 16.12.2026 · [Tracker v719 Alpha](Tracker-v719-Release.md), Web v2700, EFB-Webassets 71901. Wetter, Warnungen und Platz im Freiflug.
 

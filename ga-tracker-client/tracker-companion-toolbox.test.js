@@ -136,3 +136,50 @@ test('traffic: glance on demand, sightings only airborne and quiet only when wat
     assert.equal(event.facts.beobachtet, true);
     assert.match(event.facts.hoehe, /tiefer/);
 });
+
+test('nachschlagen: offered only with place knowledge; looks up near the aircraft and says where it comes from', async () => {
+    const asked = [];
+    const placeKnowledge = {lookup: async request => { asked.push(request); return request.name === 'Feldberg'
+        ? {status: 'ok', title: 'Feldberg (Schwarzwald)', text: 'Der Feldberg ist mit 1493 m der höchste Berg des Schwarzwalds.'} : {status: 'none'}; },
+    known: () => null};
+    const {box, sample} = setup({placeKnowledge});
+    assert.ok(!setup().box.declarations().some(d => d.name === 'nachschlagen'));
+    assert.ok(box.declarations().some(d => d.name === 'nachschlagen'));
+    assert.ok(box.promptLines().some(line => /so viel, wie jemand mit deinem Hintergrund/.test(line)));
+    box.observe(sample({onGround: false}));
+    assert.deepEqual((await box.run({name: 'nachschlagen', args: {name: 'Feldberg', art: 'berg'}})).response,
+        {nachgeschlagen: {name: 'Feldberg (Schwarzwald)', wissen: 'Der Feldberg ist mit 1493 m der höchste Berg des Schwarzwalds.', quelle: 'Wikipedia'}});
+    assert.deepEqual(asked[0], {name: 'Feldberg', kind: 'mountain', lat: 48, lon: 7.8, radiusKm: 40});
+    assert.deepEqual((await box.run({name: 'nachschlagen', args: {name: 'Atlantis'}})).response, {status: 'dazu nichts Verlässliches gefunden'});
+});
+
+test('rausschauen brings what is already looked up and quietly preloads the two nearest places', async () => {
+    const preloaded = [];
+    const placeKnowledge = {
+        lookup: async request => { preloaded.push(request.name); return {status: 'none'}; },
+        known: ({name}) => (name === 'Schauinsland' ? {status: 'ok', title: 'Schauinsland', text: 'Hausberg von Freiburg.'} : null)
+    };
+    const {box, sample} = setup({placeKnowledge, createSurroundings: () => ({lookup: async () => ({status: 'ok', features: [
+        {kind: 'place', unique: true, label: 'Ort', name: 'Freiburg im Breisgau', distanceNm: 1.4, side: 'rechts'},
+        {kind: 'mountain', unique: true, label: 'Berg', name: 'Schauinsland', distanceNm: 6.2, side: 'hinten rechts'},
+        {kind: 'road', unique: true, label: 'Strasse', name: 'A 5', distanceNm: 2, side: 'links'},
+        {kind: 'lake', unique: true, label: 'See', name: 'Flückigersee', distanceNm: 3, side: 'vorne'}]})})});
+    box.observe(sample({onGround: false}));
+    const out = (await box.run({name: 'rausschauen', args: {richtung: 'rundum'}})).response;
+    assert.deepEqual(out.schon_nachgeschlagen, [{name: 'Schauinsland', wissen: 'Hausberg von Freiburg.', quelle: 'Wikipedia'}]);
+    assert.deepEqual(preloaded, ['Freiburg im Breisgau', 'Schauinsland']);
+});
+
+test('nachschlagen uses the full map name and kind when the model shortens a name it just saw', async () => {
+    const asked = [];
+    const placeKnowledge = {lookup: async request => { asked.push(request); return {status: 'none'}; }, known: () => null};
+    const {box, sample} = setup({placeKnowledge, createSurroundings: () => ({lookup: async () => ({status: 'ok', features: [
+        {kind: 'place', unique: true, label: 'Ort', name: 'Freiburg im Breisgau', distanceNm: 1.4, side: 'rechts'}]})})});
+    box.observe(sample({onGround: false}));
+    await box.run({name: 'rausschauen', args: {}});
+    asked.length = 0;
+    await box.run({name: 'nachschlagen', args: {name: 'Freiburg'}});
+    await box.run({name: 'nachschlagen', args: {name: 'Freiburger Münster'}});
+    await box.run({name: 'nachschlagen', args: {name: 'Freiburg', art: 'burg'}});
+    assert.deepEqual(asked.map(r => [r.name, r.kind]), [['Freiburg im Breisgau', 'place'], ['Freiburger Münster', ''], ['Freiburg', 'castle']]);
+});

@@ -386,3 +386,38 @@ Hingenommen:
 - Prüfung über 25 min mit echter Telemetrie.
 - Ob der Sim beim Verlassen des Flugs zuverlässig SimStop meldet (sonst endet die Sitzung erst beim nächsten Start).
 - Langzeitwissen in der Profil-Oberfläche anzeigen.
+
+## 15. Stand Etappe 5 Ortswissen (16.12.2026, lokal, nicht ausgeliefert)
+
+**Ziel (User 16.12.2026):** Der Pax antwortet glaubwürdig und seiner Rolle angemessen, nicht wie ein allwissender Experte. Wenn er etwas nachschlägt, darf er das sagen.
+
+**Baustein `tracker-place-knowledge.js`**
+- Wikipedia-Umkreissuche `nearcoord:{r}km,{lat},{lon} {Name}` (de), 20 Treffer mit Einleitung (800 Zeichen), Seiteneigenschaften und Koordinaten. Ein Abruf dauert 0,2 bis 0,4 s.
+- Auswahl ohne Semantik, nur über Kartendaten:
+  - gleicher Titel, bei Klammerzusatz („Hohenzollern (Berg)“) passend zur Kartenart;
+  - sonst Titel aus Name und Artwort („Burg Hohenzollern“);
+  - bei Flüssen und ohne Art der nächstgelegene gleichnamige Artikel;
+  - Begriffsklärungen nie.
+- Nichts im Umkreis → einmal ohne Umkreis (Flüsse haben ihre Koordinate an Quelle oder Mündung, Fernes wie „die Burg Hohenzollern“).
+- Kürzen: bis 480 Zeichen am Satzende; die erste Klammer nach dem Namen (Aussprache, Lautschrift) fällt weg.
+- Zwischenspeicher je Name und Art, gilt im Umkreis von 25 km für 6 h, höchstens 80 Namen. Laufende Abrufe werden geteilt.
+- Abrufe laufen nacheinander (Wikimedia-Regel). Kennung mit Projekt-URL. Bei 429 Pause nach `retry-after`, sonst 30 s, höchstens 5 min.
+- Log `COMPANION_PLACE lookup status=… ms=… chars=…`, ohne Namen.
+
+**Werkzeugkasten**
+- Neues Lese-Werkzeug `nachschlagen {name, art}`. Antwort mit Quelle Wikipedia, oder „dazu nichts Verlässliches gefunden“, oder „Nachschlagen klappt gerade nicht“.
+- Kürzt das Modell einen Namen aus dem letzten `rausschauen` („Freiburg“), gelten voller Kartenname und Art. Abgleich nur gegen gezeigte Kartendaten, Wortanfang für Wortanfang, 10 min gültig.
+- `rausschauen` bringt schon Nachgeschlagenes mit (`schon_nachgeschlagen`, höchstens 2) und lädt still für die zwei nächsten Orte, Burgen, Kirchen, Berge, Seen oder Flüsse vor. Kein Dauer-Vorabruf, weil die Kacheln im Hauptprozess dekodiert werden.
+- Rollenzeile im Systemtext: Wissen nur so weit wie der eigene Hintergrund, mehr per nachschlagen, Nachschauen darf hörbar sein, wenn es etwas gebracht hat, Unbekanntes ehrlich.
+- `tracker.js` reicht `placeKnowledge` in den Werkzeugkasten.
+
+**Live-Proben (Budget 40, verbraucht 40)**
+- „Was ist das da rechts für eine Stadt?“ → Freiburg im Breisgau, 1,4 s; die Einleitung liegt dabei schon im Speicher.
+- „Erzähl mir mehr über die Stadt.“ → nachschlagen, 1,5 s, Fakten aus Wikipedia, mit „Ich habe eben mal nachgeschaut“.
+- Münster (Baubeginn um 1200, fertig 1513), Schauinsland (1284 m, Silberbergbau) korrekt mit Quelle.
+- „Wie geht’s dir?“ ohne Werkzeug, 0,5–0,6 s.
+- Atlantis: ehrlich „Legende“, ohne erfundene Fakten.
+- Erster Lauf: Wikipedia drosselte nach vielen schnellen Abrufen (429). Maren sagte danach „mein Lexikon streikt“ und ergänzte eigenes Allgemeinwissen. Danach: Abrufe in Reihe, Kennung mit URL, Retry-After; zweiter Lauf ohne 429.
+- Restschwäche (hinnehmen): Findet das Nachschlagen nichts, ergänzt Maren manchmal mit allgemein Bekanntem. Das passt zur Rolle, solange sie es nicht als nachgeschlagen ausgibt.
+
+**Tests:** `tracker-place-knowledge.test.js` (Auswahl, Kürzen, Speicher, Zeitlimit, 429, Reihenfolge) und drei neue Werkzeugkasten-Tests.
