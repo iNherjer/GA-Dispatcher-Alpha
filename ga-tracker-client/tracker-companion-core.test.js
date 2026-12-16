@@ -11,13 +11,13 @@ const say = text => ({functionCall: {name: 'sprechen', args: {text}}});
 const fn = (name, args = {}) => ({functionCall: {name, args}});
 
 // turns: list of handlers (body) => parts for each tool-turn request, in order.
-function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren', toolbox, playOk = true, report, play} = {}) {
+function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren', toolbox, playOk = true, report, play, recall} = {}) {
     const data = new Map([['ga_saved_id', 'pilot']]);
     const library = store.open({getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value)});
     const maren = library.state.profiles[0];
     const state = {now: 10000, mission: false, heard, turnFail: 0};
     const calls = [], plays = [];
-    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox,
+    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox, recall,
         voice: {provider: 'gemini', apiKey: 'mock', audioControl: {snapshot: () => ({settings: {enabled: true, paxEnabled: true}, target: {deviceId: 'pc'}})},
             fetchRemote: async (url, request) => {
                 const body = JSON.parse(request.body);
@@ -326,4 +326,64 @@ test('same effect under another name: confirms the open proposal, and is not pro
     await turn('Ja, den Tower');
     assert.equal(applied.length, 2, 'same key under another name confirms');
     assert.equal(core.dialogState(), 'free');
+});
+
+test('memory: prompt lines and tools of recall reach the turn; it learns only after the answer was fully heard', async () => {
+    const seen = [];
+    const recall = {
+        setProfile: profile => seen.push(['profile', profile?.name]),
+        observe: input => { if (input.completedFlight) seen.push(['landed']); },
+        sessionEnd: reason => seen.push(['end', reason]),
+        promptLines: () => ['Was du aus diesem Flug weißt, als Daten: [{"id":"F2","text":"Er will nach Freiburg."}]'],
+        declarations: () => [{name: 'vergessen', kind: 'direct', description: 'Eintrag löschen.', parameters: {type: 'object', properties: {id: {type: 'string'}}, required: ['id']}}],
+        run: async ({name, args}) => { seen.push(['run', name, args.id]); return {response: {status: 'vergessen'}, final: true}; },
+        afterTurn: (user, reply) => seen.push(['learn', user, reply])
+    };
+    let playOk = false;
+    const {turn, calls, core, state} = setup({recall, play: async (audio, signal, queued) => { queued?.(); return playOk; }, turns: [
+        () => [say('Nach Freiburg also.')],
+        body => { assert.ok(names(body).includes('vergessen')); return [fn('vergessen', {id: 'F2'}), say('Schon vergessen.')]; }
+    ]});
+    assert.deepEqual(seen[0], ['profile', 'Maren']);
+    assert.equal((await turn('Wir fliegen nach Freiburg')).ok, false, 'playback failed');
+    assert.ok(!seen.some(row => row[0] === 'learn'), 'nothing learned from an unheard answer');
+    assert.match(turnBodies(calls)[0].systemInstruction.parts[0].text, /Er will nach Freiburg/);
+    playOk = true;
+    assert.equal((await turn('Vergiss das mit Freiburg')).ok, true);
+    assert.deepEqual(seen.filter(row => row[0] !== 'profile'), [['run', 'vergessen', 'F2'], ['learn', 'Vergiss das mit Freiburg', 'Schon vergessen.']]);
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: true, gsKts: 0, simPaused: false, inMenuOrMap: false, completedFlight: {kind: 'free'}});
+    assert.deepEqual(seen.at(-1), ['landed']);
+    state.mission = true;
+    core.state();
+    assert.deepEqual(seen.at(-1), ['end', 'mission']);
+});
+
+test('memory: forgetting one entry asks with its content and deletes only after the confirmation', async () => {
+    const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+    const {createCompanionRecall} = require('./tracker-companion-recall');
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'core-recall-'));
+    let clock = 0;
+    const answer = {neu: [{art: 'pilot', text: 'du in Wolfach wohnst'}], ersetzt: [], vergessen: []};
+    const recall = createCompanionRecall({pilotId: 'pilot', directory, apiKey: 'k', now: () => clock, fetchRemote: async () => ({ok: true, status: 200,
+        json: async () => ({candidates: [{content: {parts: [{text: JSON.stringify(answer)}]}}]})})});
+    const {turn, maren, calls} = setup({recall, turns: [
+        body => { assert.ok(names(body).includes('vergessen')); assert.ok(!names(body).includes('alles_vergessen')); return [fn('vergessen', {id: recall.snapshot().long[0].id}), say('x')]; },
+        body => { const id = body.systemInstruction.parts[0].text.match(/Offener Vorschlag (v\d+)/)[1]; return [fn('bestaetigen', {id}), say('Erledigt.')]; }
+    ]});
+    recall.setProfile({...maren, fileMemory: true, personalPreferences: true});
+    await recall.afterTurn('Ich wohne in Wolfach.', 'Schön.');
+    clock = 10 * 60000;
+    await recall.sessionEnd('test');
+    answer.neu = [];
+    assert.equal(recall.snapshot().long.length, 1);
+    assert.equal((await turn('Vergiss bitte, wo ich wohne')).ok, true);
+    const tts = calls.filter(c => c.stage === 'tts').map(c => JSON.stringify(c.body));
+    assert.match(tts.at(-1), /Soll ich vergessen, dass du in Wolfach wohnst\?/);
+    assert.equal(recall.snapshot().long.length, 1, 'only asked, nothing deleted yet');
+    assert.equal((await turn('Ja')).ok, true);
+    await recall.idle();
+    assert.deepEqual(recall.snapshot().long, []);
+    const file = path.join(directory, fs.readdirSync(directory)[0]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).entries, []);
 });

@@ -4,8 +4,8 @@
 // wählen kann. Antwort zuerst: jeder erkannte Beitrag bekommt eine hörbare Antwort. Das Modell schlägt
 // Werkzeuge vor, der Dialogzustand entscheidet. Keine Wortmuster, keine Regex-Zuteilung.
 // Werkzeugkasten (Etappe 3) kommt von außen (tracker-companion-toolbox.js), ebenso seine Ereignisse für
-// Eigeninitiative (fällige Erinnerung, gesichteter Verkehr). Noch nicht enthalten: Gedächtnis (4),
-// Ortswissen (5), Zielgestaltung (6). Der Kern ist nur für Gemini; OpenAI bleibt beim alten Weg.
+// Eigeninitiative (fällige Erinnerung, gesichteter Verkehr). Gedächtnis (Etappe 4) kommt als recall
+// (tracker-companion-recall.js). Noch nicht enthalten: Ortswissen (5), Zielgestaltung (6). Der Kern ist nur für Gemini; OpenAI bleibt beim alten Weg.
 
 const {randomUUID} = require('node:crypto');
 const profiles = require('../pax-companion-profile-core');
@@ -58,7 +58,7 @@ function situation(sample) {
     return `Jetzt: Ihr seid in der Luft${agl}${gs}.`;
 }
 
-function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox}) {
+function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox, recall}) {
     if (typeof pilotId !== 'string' || !pilotId.trim() || typeof missionActive !== 'function'
         || typeof play !== 'function' || typeof voice?.fetchRemote !== 'function' || voice.provider !== 'gemini') {
         throw new TypeError('Invalid companion core dependencies');
@@ -124,6 +124,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         if (!['paused', 'muted', 'no_flight'].includes(reason)) dialog.clear();
         dropProposals();
         if (reason === 'mission' || reason === 'status_unavailable') { trip = null; toolbox?.reset?.(); }
+        if (reason === 'mission') recall?.sessionEnd('mission');
         announcing?.abort();
         if (!session && !pending) return;
         session = null;
@@ -163,6 +164,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             dialog.clear();
             toolbox?.reset?.();
             profile = next;
+            recall?.setProfile(next);
             muted = false;
         }
         return {ok: true};
@@ -182,6 +184,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         sample = {observedAt: at, onGround: input.onGround, simPaused: input.simPaused, slewActive: input.slewActive === true,
             gsKts: Number.isFinite(input.gsKts) ? input.gsKts : null, aglFt: Number.isFinite(input.aglFt) ? input.aglFt : null};
         refresh();
+        try { recall?.observe(input); } catch { /* Gedächtnis darf die Telemetrie nie stören. */ }
         if (input.completedFlight || input.slewActive || input.freeFlightReset) dropProposals();
         if (input.completedFlight || input.slewActive || (input.freeFlightReset && trip?.airborne)) trip = null;
         if (trip && !input.onGround) trip.airborne = true;
@@ -198,7 +201,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     function blockedNow() { try { return blocked(); } catch { return 'status_unavailable'; } }
 
     function pause() { sample = null; latest = Math.max(latest, now()); end('no_flight'); }
-    function disconnect() { if (trip?.bound) trip = null; pause(); }
+    function disconnect() { if (trip?.bound) trip = null; pause(); try { recall?.sessionEnd('sim'); } catch { /* Gedächtnis darf nie stören. */ } }
     function mute(value, off = false) { if (off) dialog.clear(); muted = value !== false; refresh(); }
     function setTrip(value) {
         if (trip === value || (!trip && !value)) return;
@@ -212,7 +215,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const quiet = dialog.quiet();
         const open = dialog.pending();
         const ctx = {sample, trip, now, session};
-        const external = toolbox?.declarations?.(ctx) || [];
+        const external = [...(toolbox?.declarations?.(ctx) || []), ...(recall?.declarations?.() || [])];
+        const recallNames = new Set((recall?.declarations?.() || []).map(d => d.name));
         const kinds = new Map(external.map(d => [d.name, d.kind]));
         const declarations = [
             ...(quiet ? [{name: 'wieder_reden', description: 'Der Pilot möchte, dass du wieder von dir aus erzählst.'}]
@@ -253,7 +257,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 effects.resolved = true;
                 return execute(name, apply, taken.args, takenKey);
             }
-            const outcome = await toolbox.run({name, args}, ctx);
+            const outcome = recallNames.has(name) ? await recall.run({name, args}) : await toolbox.run({name, args}, ctx);
             const key = kind === 'act' && typeof outcome?.proposal?.key === 'string' ? `${name}:${outcome.proposal.key}` : '';
             // Gleiche Wirkung wie eben ausgeführt oder wie der offene Vorschlag, nur anders benannt
             // („den Turm“ statt „Freiburg Turm“): kein zweiter Vorschlag.
@@ -373,6 +377,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             'Antworte natürlich, persönlich und kurz auf Deutsch, meist ein bis drei gesprochene Sätze, ohne Aufzählungen. Was du sagst, gibst du mit sprechen aus.',
             'Sage nur zu, was du mit einem Werkzeug wirklich auslöst. Frühere gemeinsame Erlebnisse kennst du nur, wenn sie dir vorliegen.',
             ...(toolbox?.promptLines?.() || []),
+            ...(recall?.promptLines?.() || []),
             ...(dialog.quiet() ? ['Der Pilot wollte Ruhe. Du meldest dich nicht von selbst, antwortest aber, wenn er dich anspricht.'] : []),
             ...(open ? [`Offener Vorschlag ${open.id}, du hast nachgefragt und wartest auf seine Antwort: ${open.label}.`] : [])
         ].filter(Boolean).join('\n');
@@ -485,6 +490,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (stale && !effects.resolved) { dialog.drop(stale.id); appliers.delete(stale.id); }
             if (effects.proposal) dialog.arm(effects.proposal);
             dialog.remember(question, reply);
+            // Gedächtnis erst nach vollständig gehörter Antwort, still im Hintergrund.
+            try { recall?.afterTurn(question, reply); } catch { /* Gedächtnis darf die Antwort nie stören. */ }
             trace('completed', ` state=${dialog.state()}${effects.executed.length ? ' executed=' + effects.executed.join('+') : ''}`);
             return withTranscript({ok: true});
         } catch {

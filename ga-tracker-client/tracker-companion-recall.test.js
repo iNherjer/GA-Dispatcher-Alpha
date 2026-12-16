@@ -1,0 +1,234 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const store = require('../pax-companion-store');
+const {createCompanionRecall, applyChanges} = require('./tracker-companion-recall');
+
+function maren(flags = {}) {
+    const data = new Map([['ga_saved_id', 'pilot']]);
+    const library = store.open({getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value)});
+    return {...library.state.profiles[0], ...flags};
+}
+const allOn = {fileMemory: true, personalPreferences: true, flightPreferences: true, sharedFlights: true};
+const add = (...rows) => ({neu: rows.map(([art, text]) => ({art, text})), ersetzt: [], vergessen: []});
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'recall-'));
+const fileOf = directory => path.join(directory, fs.readdirSync(directory).find(name => name.endsWith('.longterm.json')));
+const readFile = directory => JSON.parse(fs.readFileSync(fileOf(directory), 'utf8'));
+
+// answers: queue of model results in call order; a number answers with that HTTP status.
+function setup({answers = [], flags = allOn, directory, profile, state = {now: 1_000_000}} = {}) {
+    state.answers = [...answers];
+    const calls = [], logs = [];
+    const recall = createCompanionRecall({pilotId: 'pilot', directory, apiKey: 'k', now: () => state.now, log: line => logs.push(line),
+        fetchRemote: async (url, request) => {
+            calls.push({url, body: JSON.parse(request.body)});
+            const value = state.answers.shift() ?? add();
+            if (typeof value === 'number') return {ok: false, status: value};
+            return {ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{text: JSON.stringify(value)}]}}]})};
+        }});
+    recall.setProfile(profile || maren(flags));
+    return {recall, state, calls, logs};
+}
+const promptOf = call => call.body.contents[0].parts[0].text;
+
+test('applyChanges replaces, forgets, skips duplicates and unknown ids; when full, old events go first', () => {
+    let n = 0;
+    const list = [{id: 'S1', art: 'pilot', text: 'du Jo heißt', at: 1}, {id: 'S2', art: 'plan', text: 'du nach Freiburg willst', at: 1}];
+    const r = applyChanges(list, {neu: [{art: 'pilot', text: 'du Jo heißt'}, {art: 'thema', text: 'wir über den Feldberg sprechen'}, {art: 'falsch', text: 'x'}],
+        ersetzt: [{id: 'S2', text: 'du nach Donaueschingen willst'}, {id: 'S9', text: 'nichts'}], vergessen: ['S1', 'S7']},
+    {kinds: ['pilot', 'plan', 'thema', 'offen'], max: 30, prefix: 'S', at: 2, next: () => 10 + (++n)});
+    assert.deepEqual(r.list.map(row => [row.id, row.text]), [['S2', 'du nach Donaueschingen willst'], ['S11', 'wir über den Feldberg sprechen']]);
+    assert.deepEqual(r.counts, {added: 1, replaced: 1, forgot: 1});
+    const full = applyChanges([{id: 'S1', art: 'plan', text: 'a', at: 1}, {id: 'S2', art: 'ereignis', text: 'Abgehoben', at: 1}],
+        {neu: [{art: 'plan', text: 'b'}]}, {kinds: ['plan'], max: 2, prefix: 'S', at: 2, next: () => 3});
+    assert.deepEqual(full.list.map(row => row.text), ['a', 'b']);
+});
+
+test('session notes: extract adds and corrects; events come only from telemetry; every change is saved at once', async () => {
+    const directory = tmp();
+    const {recall, calls, logs} = setup({directory, answers: [add(['plan', 'du heute nach Freiburg willst']),
+        {neu: [], ersetzt: [{id: 'S2', text: 'du heute nach Donaueschingen willst'}, {id: 'S1', text: 'nichts'}], vergessen: ['S1']}]});
+    await recall.loaded();
+    recall.observe({onGround: false});
+    await recall.afterTurn('Heute geht es nach Freiburg.', 'Schön!');
+    assert.deepEqual(recall.snapshot().session.map(row => [row.id, row.art, row.text]),
+        [['S1', 'ereignis', 'Abgehoben'], ['S2', 'plan', 'du heute nach Freiburg willst']]);
+    await recall.afterTurn('Ach nee, lieber Donaueschingen.', 'Gut.');
+    assert.deepEqual(recall.snapshot().session.map(row => row.text), ['Abgehoben', 'du heute nach Donaueschingen willst']);
+    assert.deepEqual(readFile(directory).session.map(row => row.text), ['Abgehoben', 'du heute nach Donaueschingen willst'], 'saved without any extra AI call');
+    assert.equal(calls.length, 2, 'two extracts, no recap');
+    assert.match(promptOf(calls[1]), /"id":"S2"/);
+    assert.ok(recall.promptLines().some(line => /jetzigen gemeinsamen Zeit/.test(line) && /Donaueschingen/.test(line)));
+    assert.ok(logs.every(line => !/Freiburg|Donaueschingen/.test(line)), 'no content in the log');
+});
+
+test('a chat on the ground without any flight reaches the long-term memory when the sim ends', async () => {
+    const directory = tmp();
+    const {recall, calls} = setup({directory, answers: [add(['pilot', 'du Tierarzt bist']), add(['pilot', 'du Tierarzt bist'])]});
+    recall.observe({onGround: true});
+    await recall.afterTurn('Ich bin übrigens Tierarzt.', 'Spannend.');
+    await recall.sessionEnd('sim');
+    assert.equal(calls.length, 2);
+    assert.match(promptOf(calls[1]), /Notizen der gemeinsamen Zeit/);
+    const saved = readFile(directory);
+    assert.deepEqual(saved.entries.map(row => row.text), ['du Tierarzt bist']);
+    assert.equal(saved.session, undefined);
+    assert.equal(saved.pending, undefined);
+    assert.equal(saved.relation.sessions, 1);
+    assert.equal(saved.relation.flights, 0);
+});
+
+test('a landing counts the flight but does not end the session; the return leg still knows the outbound plan', async () => {
+    const directory = tmp();
+    const {recall, state, calls} = setup({directory, answers: [add(['plan', 'wir in Freiburg Kaffee trinken und dann zurückfliegen'])]});
+    recall.observe({onGround: false});
+    await recall.afterTurn('Wir trinken in Freiburg Kaffee und fliegen dann zurück.', 'Super.');
+    state.now += 25 * 60000;
+    recall.observe({onGround: true, completedFlight: {runwayCode: 'EDTF'}});
+    await recall.idle();
+    assert.equal(calls.length, 1, 'no recap at the landing');
+    assert.deepEqual(recall.snapshot().session.map(row => row.text), ['Abgehoben', 'wir in Freiburg Kaffee trinken und dann zurückfliegen', 'Gelandet in EDTF']);
+    assert.deepEqual({flights: readFile(directory).relation.flights, minutes: readFile(directory).relation.flightMinutes}, {flights: 1, minutes: 25});
+    recall.observe({onGround: false});
+    await recall.idle();
+    assert.ok(recall.promptLines().some(line => /Kaffee/.test(line)));
+});
+
+test('tracker closed mid-session: the next start recaps the saved notes in the background', async () => {
+    const directory = tmp();
+    const profile = maren(allOn);
+    const first = setup({directory, profile, answers: [add(['pilot', 'du in Wolfach wohnst'])]});
+    first.recall.observe({onGround: false});
+    await first.recall.afterTurn('Ich wohne in Wolfach.', 'Schön.');
+    // Kein sessionEnd: der Tracker wurde einfach beendet.
+    const second = setup({directory, profile, answers: [add(['pilot', 'du in Wolfach wohnst'])]});
+    await second.recall.loaded();
+    assert.equal(second.calls.length, 1);
+    assert.match(promptOf(second.calls[0]), /Wolfach/);
+    const saved = readFile(directory);
+    assert.deepEqual(saved.entries.map(row => row.text), ['du in Wolfach wohnst']);
+    assert.equal(saved.session, undefined);
+    assert.equal(saved.relation.sessions, 1);
+    assert.deepEqual(second.recall.snapshot().session, []);
+});
+
+test('a failed recap keeps the notes in pending; the next start tries again', async () => {
+    const directory = tmp();
+    const profile = maren(allOn);
+    const first = setup({directory, profile, answers: [add(['pilot', 'du Tee trinkst']), 503]});
+    first.recall.observe({onGround: true});
+    await first.recall.afterTurn('Ich trinke Tee.', 'Gut.');
+    await first.recall.sessionEnd('sim');
+    assert.deepEqual(readFile(directory).pending.map(row => row.text), ['du Tee trinkst']);
+    assert.ok(first.recall.promptLines().some(line => /letzten Treffen/.test(line) && /Tee/.test(line)), 'still known before the recap');
+    // Während einer Mission kommt sessionEnd laufend: ohne neue Notizen kein weiterer Versuch.
+    for (let i = 0; i < 5; i++) await first.recall.sessionEnd('mission');
+    assert.equal(first.calls.length, 2);
+    const second = setup({directory, profile, answers: [add(['pilot', 'du Tee trinkst'])]});
+    await second.recall.loaded();
+    assert.deepEqual(readFile(directory).entries.map(row => row.text), ['du Tee trinkst']);
+    assert.equal(readFile(directory).pending, undefined);
+});
+
+test('a very long session is condensed in between, events stay', async () => {
+    const answers = Array.from({length: 24}, (_, i) => add(['thema', `wir über Punkt ${i} sprechen`]));
+    const {recall, calls} = setup({answers: [...answers, add(['gemeinsam', 'wir sehr viel besprochen haben'])]});
+    recall.observe({onGround: false});
+    for (let i = 0; i < 24; i++) await recall.afterTurn(`Punkt ${i}`, 'Aha.');
+    assert.equal(calls.length, 25);
+    assert.deepEqual(recall.snapshot().session.map(row => row.text), ['Abgehoben']);
+    assert.deepEqual(recall.snapshot().long.map(row => row.text), ['wir sehr viel besprochen haben']);
+});
+
+test('without fileMemory nothing is written; without memory switches no recap call at all', async () => {
+    const directory = tmp();
+    const ram = setup({directory, flags: {...allOn, fileMemory: false}, answers: [add(['pilot', 'du Grasbahnen magst']), add(['pilot', 'du Grasbahnen magst'])]});
+    await ram.recall.afterTurn('Ich mag Grasbahnen.', 'Ich auch.');
+    await ram.recall.sessionEnd('sim');
+    assert.deepEqual(fs.readdirSync(directory), []);
+    assert.equal(ram.recall.snapshot().long.length, 1, 'kept in RAM for this tracker run');
+    const off = setup({directory, flags: {}, answers: [add(['pilot', 'du Grasbahnen magst'])]});
+    await off.recall.afterTurn('Ich mag Grasbahnen.', 'Ich auch.');
+    await off.recall.sessionEnd('sim');
+    assert.equal(off.calls.length, 1, 'only the extract, no recap');
+    assert.deepEqual(off.recall.snapshot().long, []);
+    assert.deepEqual(off.recall.snapshot().pending, []);
+});
+
+test('forgetting is a single entry with a question that names it; it only happens on apply', async () => {
+    const directory = tmp();
+    const {recall} = setup({directory, answers: [add(['pilot', 'du in Wolfach wohnst']),
+        add(['pilot', 'du in Wolfach wohnst'], ['offen', 'ich dir vom Bodensee erzählen will'])]});
+    await recall.afterTurn('Ich wohne in Wolfach.', 'Schön.');
+    await recall.sessionEnd('sim');
+    assert.deepEqual(recall.declarations().map(d => [d.name, d.kind]), [['vergessen', 'act']]);
+    const id = recall.snapshot().long[0].id;
+    const outcome = await recall.run({name: 'vergessen', args: {id}});
+    assert.equal(outcome.proposal.question, 'Soll ich vergessen, dass du in Wolfach wohnst?');
+    assert.equal(outcome.proposal.key, id);
+    assert.equal(recall.snapshot().long.length, 2, 'nothing deleted before confirmation');
+    assert.deepEqual(await outcome.proposal.apply(), {status: 'vergessen'});
+    assert.deepEqual(readFile(directory).entries.map(row => row.text), ['ich dir vom Bodensee erzählen will']);
+    assert.deepEqual((await recall.run({name: 'vergessen', args: {id: 'L99'}})).response, {fehler: 'kein Eintrag mit dieser id'});
+    assert.deepEqual((await recall.run({name: 'alles_vergessen', args: {}})).response, {fehler: 'unbekanntes Werkzeug'});
+    assert.equal(recall.reset, undefined, 'no reset by voice');
+});
+
+test('hand edits of the file arrive at the next takeoff; an unreadable file is never overwritten', async () => {
+    const directory = tmp();
+    const {recall} = setup({directory, answers: [add(['pilot', 'du Tee trinkst']), add(['pilot', 'du Tee trinkst'])]});
+    await recall.afterTurn('Ich trinke Tee.', 'Gut.');
+    await recall.sessionEnd('sim');
+    const data = readFile(directory);
+    fs.writeFileSync(fileOf(directory), JSON.stringify({...data, entries: []}));
+    recall.observe({onGround: false});
+    await recall.idle();
+    assert.deepEqual(recall.snapshot().long, [], 'pilot deleted everything by hand');
+    fs.writeFileSync(fileOf(directory), '{kaputt');
+    recall.observe({onGround: true, completedFlight: {}});
+    recall.observe({onGround: false});
+    await recall.afterTurn('Noch was.', 'Ja.');
+    await recall.sessionEnd('sim');
+    assert.equal(fs.readFileSync(fileOf(directory), 'utf8'), '{kaputt');
+});
+
+test('a profile change drops pending results of the old profile', async () => {
+    const {recall} = setup({answers: [add(['pilot', 'du Jo heißt'])]});
+    const pending = recall.afterTurn('Ich heiße Jo.', 'Hallo Jo.');
+    recall.setProfile(maren({...allOn, name: 'Anna'}));
+    await pending;
+    assert.deepEqual(recall.snapshot().session, []);
+});
+
+test('hand edits during a session win over RAM; deleting the file by hand means forget everything', async () => {
+    const directory = tmp();
+    const {recall} = setup({directory, answers: [add(['pilot', 'du Tee trinkst']), add(['pilot', 'du Tee trinkst'], ['offen', 'ich vom Feldberg erzählen will']),
+        add(['thema', 'wir über Wolken sprechen']), add(['thema', 'wir über Regen sprechen'])]});
+    await recall.afterTurn('Ich trinke Tee.', 'Gut.');
+    await recall.sessionEnd('sim');
+    const data = readFile(directory);
+    fs.writeFileSync(fileOf(directory), JSON.stringify({...data, entries: data.entries.filter(row => /Feldberg/.test(row.text))}, null, 2));
+    await recall.afterTurn('Schöne Wolken.', 'Ja.');
+    assert.deepEqual(readFile(directory).entries.map(row => row.text), ['ich vom Feldberg erzählen will'], 'hand edit kept');
+    assert.deepEqual(readFile(directory).session.map(row => row.text), ['wir über Wolken sprechen'], 'session notes added');
+    fs.unlinkSync(fileOf(directory));
+    await recall.afterTurn('Gleich regnet es.', 'Oh.');
+    const after = readFile(directory);
+    assert.deepEqual(after.entries, []);
+    assert.equal(after.relation.sessions, 0);
+    assert.deepEqual(after.session.map(row => row.text), ['wir über Wolken sprechen', 'wir über Regen sprechen']);
+});
+
+test('the recap never deletes long-term entries, it may only add and replace', async () => {
+    const {recall} = setup({answers: [add(['offen', 'wir an den Bodensee wollen']), add(['offen', 'wir an den Bodensee wollen']),
+        add(['thema', 'wir über Wolken sprechen']), {neu: [], ersetzt: [], vergessen: ['L1', 'L2', 'L3', 'L4']}]});
+    await recall.afterTurn('Am Wochenende an den Bodensee.', 'Gern.');
+    await recall.sessionEnd('sim');
+    const id = recall.snapshot().long[0].id;
+    await recall.afterTurn('Schöne Wolken.', 'Ja.');
+    await recall.sessionEnd('sim');
+    assert.ok(recall.snapshot().long.some(row => row.id === id));
+});

@@ -26,6 +26,9 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     pilotId, voice, now, report:previewLog,
     // Werkzeugkasten (Etappe 3): Datenquellen kommen vom Tracker, ohne sie bleibt der Kern beim Gespräch.
     toolbox:tools ? require('./tracker-companion-toolbox').createCompanionToolbox({...tools, now, random, log:previewLog}) : undefined,
+    // Gedächtnis (Etappe 4): eigene Langzeitdatei je Pilot und Profil, nur mit fileMemory des Profils.
+    recall:typeof voice.fetchRemote==='function' ? require('./tracker-companion-recall').createCompanionRecall({pilotId,
+      directory:tools?.recallDirectory || null, fetchRemote:voice.fetchRemote, apiKey:voice.apiKey, now, log:previewLog}) : undefined,
     currentPlan:()=>output?.geminiPlan?.() ?? voice.geminiPlan,
     missionActive:()=>now()>=expires || !!readRun(),
     play:(audio,signal,onQueued)=>output.playCompanion(audio,signal,onQueued)

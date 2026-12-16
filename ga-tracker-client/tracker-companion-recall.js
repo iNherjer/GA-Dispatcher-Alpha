@@ -1,0 +1,379 @@
+'use strict';
+// Gedächtnis des neuen Freiflug-Kerns (docs/Freiflug-Passagier Umbauplan.md, Etappe 4).
+// - Sitzungsgedächtnis (User 16.12.2026): gilt von Tracker-/Sim-Start bis Sim-Ende, Missionsstart oder
+//   Trackerende, auch ganz ohne Flug. Landungen gliedern die Sitzung nur. Nach jeder vollständig gehörten
+//   Antwort pflegt ein stiller Auszug (Flash-Lite, festes Schema) die Notizen: neu, ersetzt, vergessen.
+//   Ereignisse (Abgehoben, Gelandet) schreibt nur der Code aus der Telemetrie, nie das Modell.
+// - Gesichert wird ohne zusätzlichen KI-Abruf: jede Änderung geht sofort in die Datei. Endet die Sitzung
+//   oder fand der Tracker beim Start Notizen einer abgebrochenen Sitzung, wandern sie nach „pending“ und
+//   ein Rückblick (ein Abruf je Sitzung) verdichtet sie. Scheitert er, bleiben sie für den nächsten Versuch.
+// - Langzeit: eigene Datei je Pilot und Profil, neben dem alten companion-facts-Speicher, damit ein
+//   älterer Tracker diesen weiter lesen kann. Ohne fileMemory nur im RAM.
+// - Beziehungswerte (Flüge, Flugminuten, Sitzungen, erste und letzte Begegnung) zählt nur der Code.
+// - Vergessen per Sprache nur einzeln und mit Rückfrage, die den Inhalt nennt (User 16.12.2026).
+//   Mehr oder alles löscht der Pilot in der Datei; sie wird bei jedem Start und vor dem Rückblick neu
+//   gelesen. Eine unlesbare Datei wird nie überschrieben.
+// - Texte stehen als Nebensatz ohne „dass“ aus Sicht des Pax: Pilot = du, Pax = ich, beide = wir.
+// Nie im Gesprächspfad: kein Abruf blockiert eine Antwort, Dateizugriffe sind asynchron.
+// Kein Inhalt ins Log, nur Ereignis, Status, Dauer und Anzahlen.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const {createHash, randomUUID} = require('node:crypto');
+const profiles = require('../pax-companion-profile-core');
+
+const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const SCHEMA = 'ga.companion-longterm.v1';
+const EXTRACT_MODEL = 'gemini-3.5-flash-lite';
+const RECAP_MODEL = 'gemini-3-flash-preview';
+const SESSION_KINDS = ['pilot', 'plan', 'thema', 'offen'];
+const LONG_KINDS = ['pilot', 'gemeinsam', 'offen'];
+const MAX_SESSION = 40, MAX_LONG = 40, MAX_TEXT = 200;
+// Sehr lange Sitzungen werden zwischendurch zusammengefasst.
+const RECAP_AFTER_NOTES = 24;
+const FORM = 'Formuliere jeden Text als kurzen Nebensatz, der auf „dass“ folgen kann, ohne das Wort selbst, aus Sicht des Passagiers: Den Piloten sprichst du mit du an, über dich selbst sagst du ich, über euch beide wir.';
+
+const clean = value => typeof value === 'string'
+    ? value.replace(/[\u0000-\u001f\u007f-\u009f]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : '';
+const S = (properties, required = Object.keys(properties)) => ({type: 'object', properties, required});
+const changeSchema = kinds => S({
+    neu: {type: 'array', items: S({art: {type: 'string', enum: kinds}, text: {type: 'string'}})},
+    ersetzt: {type: 'array', items: S({id: {type: 'string'}, text: {type: 'string'}})},
+    vergessen: {type: 'array', items: {type: 'string'}}
+});
+
+async function callJson({fetchRemote, apiKey, model, prompt, schema, thinking, timeoutMs, signal}) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const timer = setTimeout(abort, timeoutMs);
+    signal?.addEventListener('abort', abort, {once: true});
+    try {
+        const response = await fetchRemote(API + model + ':generateContent', {
+            method: 'POST', signal: controller.signal,
+            headers: {'Content-Type': 'application/json', 'x-goog-api-key': apiKey},
+            body: JSON.stringify({contents: [{role: 'user', parts: [{text: prompt}]}],
+                generationConfig: {responseMimeType: 'application/json', responseSchema: schema,
+                    ...(thinking ? {thinkingConfig: {thinkingLevel: thinking}} : {})}})
+        });
+        if (!response?.ok) return {status: Number(response?.status) || 0};
+        const data = await response.json();
+        const text = (data?.candidates?.[0]?.content?.parts || []).filter(p => typeof p?.text === 'string' && !p.thought).map(p => p.text).join('');
+        return {status: 200, value: JSON.parse(text)};
+    } catch {
+        return {status: controller.signal.aborted ? 'timeout' : 'invalid'};
+    } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+    }
+}
+
+// Änderungen gegen eine Liste anwenden. Unbekannte IDs und leere Texte fallen still weg.
+function applyChanges(list, changes, {kinds, max, prefix, at, next}) {
+    const out = list.map(row => ({...row}));
+    const counts = {added: 0, replaced: 0, forgot: 0};
+    const forget = new Set((Array.isArray(changes?.vergessen) ? changes.vergessen : []).map(String));
+    // Was im selben Zug vergessen wird, kommt nicht gleichlautend wieder herein.
+    const gone = new Set(out.filter(row => forget.has(row.id)).map(row => row.text));
+    for (let i = out.length - 1; i >= 0; i--) if (forget.has(out[i].id)) { out.splice(i, 1); counts.forgot++; }
+    for (const row of Array.isArray(changes?.ersetzt) ? changes.ersetzt : []) {
+        const target = out.find(item => item.id === String(row?.id || ''));
+        const text = clean(row?.text);
+        if (target && text && text !== target.text) { target.text = text; target.at = at; counts.replaced++; }
+    }
+    for (const row of Array.isArray(changes?.neu) ? changes.neu : []) {
+        const text = clean(row?.text);
+        if (!text || !kinds.includes(row?.art) || gone.has(text) || out.some(item => item.text === text)) continue;
+        out.push({id: prefix + next(), art: row.art, text, at});
+        counts.added++;
+    }
+    // Zu voll: zuerst alte Ereignisse, dann die ältesten Notizen.
+    while (out.length > max) {
+        const event = out.findIndex(row => row.art === 'ereignis');
+        out.splice(event >= 0 ? event : 0, 1);
+    }
+    return {list: out, counts};
+}
+
+function ago(at, now) {
+    const days = Math.floor((now - at) / 86400000);
+    return days <= 0 ? 'heute' : days === 1 ? 'gestern' : days < 14 ? `vor ${days} Tagen` : days < 60 ? `vor ${Math.round(days / 7)} Wochen` : `vor ${Math.round(days / 30)} Monaten`;
+}
+const emptyRelation = () => ({flights: 0, flightMinutes: 0, sessions: 0, firstAt: null, lastAt: null});
+const count = value => Math.max(0, Math.floor(Number(value) || 0));
+const strip = rows => rows.map(({id, art, text}) => ({id, art, text}));
+
+function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = Date.now, log = () => {}}) {
+    if (typeof pilotId !== 'string' || !pilotId || typeof fetchRemote !== 'function') throw new TypeError('Invalid recall dependencies');
+    let profile = null, file = null, owner = '', generation = 0, broken = false, loaded = Promise.resolve(), written = null;
+    let long = [], relation = emptyRelation(), pending = [], session = [], sessionFlight = false;
+    let seq = 0, airborneSince = null, chain = Promise.resolve(), queued = 0;
+    const report = line => { try { log(line); } catch { /* Diagnostics cannot interrupt speech. */ } };
+    const allowLong = () => !!profile && (profile.personalPreferences || profile.flightPreferences || profile.sharedFlights);
+    const notesOf = rows => rows.filter(row => row.art !== 'ereignis');
+    const next = () => ++seq;
+    // Alle Änderungen laufen in einer Reihe: Einlesen, Auszug, Ereignis, Rückblick, Vergessen.
+    const queue = (gen, task) => {
+        chain = chain.then(() => (gen === generation ? task() : undefined)).catch(() => report('COMPANION_MEMORY event=task status=error'));
+        return chain;
+    };
+
+    function validRows(rows, kinds) {
+        return (Array.isArray(rows) ? rows : []).filter(row => typeof row?.id === 'string' && /^[LSP]\d{1,6}$/.test(row.id)
+            && kinds.includes(row.art) && clean(row.text) && Number.isFinite(row.at))
+            .map(row => ({id: row.id, art: row.art, text: clean(row.text), at: row.at}));
+    }
+    function decode(raw) {
+        const data = JSON.parse(raw);
+        if (data?.schema !== SCHEMA || data.owner !== owner || !Array.isArray(data.entries)) throw Error('invalid_longterm');
+        const r = data.relation || {};
+        const all = [...SESSION_KINDS, 'ereignis'];
+        return {long: validRows(data.entries, LONG_KINDS).slice(-MAX_LONG),
+            pending: validRows(data.pending, all).slice(-MAX_SESSION), session: validRows(data.session, all).slice(-MAX_SESSION),
+            relation: {flights: count(r.flights), flightMinutes: count(r.flightMinutes), sessions: count(r.sessions),
+                firstAt: Number.isFinite(r.firstAt) ? r.firstAt : null, lastAt: Number.isFinite(r.lastAt) ? r.lastAt : null}};
+    }
+    function syncSeq() {
+        seq = Math.max(seq, ...[...long, ...pending, ...session].map(row => Number(row.id.slice(1)) || 0));
+    }
+    async function save(gen) {
+        if (!file || broken || gen !== generation) return;
+        // Vor jedem Schreiben prüfen, ob der Pilot die Datei von Hand geändert hat: Seine Fassung gilt
+        // (gelöscht = alles vergessen), nur die Notizen der laufenden Sitzung kommen aus dem RAM dazu.
+        // Unlesbar: nichts schreiben.
+        let current = null;
+        try { current = await fs.promises.readFile(file, 'utf8'); }
+        catch (error) { if (error?.code !== 'ENOENT') { broken = true; report('COMPANION_MEMORY event=save status=unreadable'); return; } }
+        if (gen !== generation) return;
+        if (current !== written && written !== null) {
+            if (current === null) { long = []; relation = emptyRelation(); pending = []; }
+            else {
+                try { const data = decode(current); long = data.long; relation = data.relation; pending = data.pending; syncSeq(); }
+                catch { broken = true; report('COMPANION_MEMORY event=save status=unreadable'); return; }
+            }
+            report('COMPANION_MEMORY event=hand_edit status=adopted');
+        }
+        const payload = JSON.stringify({schema: SCHEMA, owner, entries: long, relation,
+            ...(pending.length ? {pending} : {}), ...(session.length ? {session} : {})}, null, 2) + '\n';
+        const tmp = file + '.' + randomUUID() + '.tmp';
+        try {
+            await fs.promises.mkdir(path.dirname(file), {recursive: true, mode: 0o700});
+            await fs.promises.writeFile(tmp, payload, {flag: 'wx', mode: 0o600});
+            if (gen !== generation) return;
+            await fs.promises.rename(tmp, file);
+            written = payload;
+        } catch { report('COMPANION_MEMORY event=save status=error'); }
+        finally { fs.promises.unlink(tmp).catch(() => {}); }
+    }
+    // Liest die Datei neu, damit Änderungen des Piloten von Hand ankommen. Fehlt sie, ist das Gedächtnis
+    // leer. Ist sie unlesbar, bleibt sie unangetastet, bis sie wieder lesbar ist (RAM arbeitet weiter).
+    // restart: die Sitzung in der Datei stammt aus einem früheren Trackerlauf und wird nachgeholt.
+    async function reload(gen, restart = false) {
+        if (!file) return;
+        try {
+            const raw = await fs.promises.readFile(file, 'utf8');
+            const data = decode(raw);
+            if (gen !== generation) return;
+            written = raw;
+            long = data.long; relation = data.relation; broken = false;
+            if (restart) {
+                const leftover = data.session;
+                if (leftover.length && (notesOf(leftover).length || leftover.some(row => row.art === 'ereignis'))) relation.sessions++;
+                pending = [...data.pending, ...notesOf(leftover)].slice(-MAX_SESSION);
+            } else { pending = data.pending; session = data.session; }
+            syncSeq();
+            report(`COMPANION_MEMORY event=load status=ok entries=${long.length} pending=${pending.length} session=${session.length}`);
+        } catch (error) {
+            if (gen !== generation) return;
+            if (error?.code === 'ENOENT') { long = []; relation = emptyRelation(); pending = []; written = null; broken = false; return; }
+            broken = true;
+            report('COMPANION_MEMORY event=load status=error');
+        }
+    }
+
+    function setProfile(next_) {
+        const restored = next_ ? profiles.restore(next_) : null;
+        if (JSON.stringify(restored) === JSON.stringify(profile)) return loaded;
+        generation++;
+        profile = restored;
+        long = []; relation = emptyRelation(); pending = []; session = []; sessionFlight = false; seq = 0; airborneSince = null; broken = false; written = null;
+        owner = profile ? createHash('sha256').update(JSON.stringify([SCHEMA, pilotId, profile.id])).digest('hex') : '';
+        file = profile && directory && profile.fileMemory ? path.join(directory, `${profile.id}-${owner.slice(0, 32)}.longterm.json`) : null;
+        const gen = generation;
+        // Notizen einer abgebrochenen Sitzung (Trackerende, Absturz) werden im Hintergrund nachgeholt.
+        loaded = queue(gen, async () => {
+            await reload(gen, true);
+            if (pending.length) await recap(gen, 'restart');
+            else if (file && !broken) await save(gen);
+        });
+        return loaded;
+    }
+
+    // ---- Telemetrie: Abheben, Landung, Sitzungsende ---------------------------------------
+    function event(gen, text) {
+        queue(gen, async () => {
+            session = applyChanges(session, {neu: [{art: 'ereignis', text}]}, {kinds: ['ereignis'], max: MAX_SESSION, prefix: 'S', at: now(), next}).list;
+            await save(gen);
+        });
+    }
+    function observe(input) {
+        if (!profile || typeof input?.onGround !== 'boolean') return;
+        const gen = generation, at = now();
+        if (!input.onGround && airborneSince === null) {
+            airborneSince = at;
+            // Vor dem Eintrag neu lesen: Änderungen von Hand kommen spätestens beim Abheben an.
+            queue(gen, () => reload(gen));
+            event(gen, 'Abgehoben');
+        }
+        // Touch-and-go zählt nicht als neuer Start: die Flugzeit läuft bis zum abgeschlossenen Flug.
+        if (input.completedFlight) {
+            const minutes = airborneSince !== null ? Math.max(0, Math.round((at - airborneSince) / 60000)) : 0;
+            airborneSince = null;
+            const where = typeof input.completedFlight.runwayCode === 'string' && /^[A-Z0-9]{3,4}$/.test(input.completedFlight.runwayCode)
+                ? ` in ${input.completedFlight.runwayCode}` : '';
+            sessionFlight = true;
+            if (profile.sharedFlights) queue(gen, async () => {
+                relation = {...relation, flights: relation.flights + 1, flightMinutes: relation.flightMinutes + minutes,
+                    firstAt: relation.firstAt ?? at, lastAt: at};
+            });
+            event(gen, 'Gelandet' + where);
+        }
+    }
+    // Sim beendet, Missionsstart, Profilwechsel: die Sitzung ist zu Ende.
+    function sessionEnd(reason) {
+        // Wird während einer Mission laufend gemeldet: ohne Inhalt nichts tun, auch keinen neuen Rückblick-Versuch.
+        if (!profile || (!session.length && !sessionFlight)) return chain;
+        const gen = generation;
+        airborneSince = null;
+        return queue(gen, async () => {
+            const notes = notesOf(session);
+            const had = notes.length || sessionFlight || session.length;
+            if (!had) return;
+            if (had) relation = {...relation, sessions: relation.sessions + 1, ...(profile.sharedFlights ? {firstAt: relation.firstAt ?? now(), lastAt: now()} : {})};
+            pending = [...pending, ...notes].slice(-MAX_SESSION);
+            session = []; sessionFlight = false;
+            report(`COMPANION_MEMORY event=session_end reason=${reason} notes=${notes.length} pending=${pending.length}`);
+            await save(gen);
+            await recap(gen, reason);
+        });
+    }
+
+    // ---- Auszug nach jedem gehörten Zug ----------------------------------------------------
+    function afterTurn(user, model) {
+        if (!profile || !clean(user) || queued >= 3) return chain;
+        const gen = generation, name = profile.name;
+        queued++;
+        chain = chain.then(async () => {
+            queued--;
+            if (gen !== generation) return;
+            const started = now();
+            const prompt = [
+                `Du führst still das Gedächtnis von ${name}, Passagier des Piloten in einem Kleinflugzeug.`,
+                'Halte nur fest, was später in dieser gemeinsamen Zeit oder bei künftigen Treffen nützt: was der Pilot über sich erzählt (art pilot), was er vorhat (plan), worüber ihr gesprochen habt (thema), was jemand zugesagt oder offen gelassen hat (offen). Meist ist nichts neu.',
+                FORM,
+                'Korrigiert der Pilot etwas, ersetze den Eintrag. Stimmt ein Eintrag nicht mehr oder ist ein Plan erledigt, setze die id unter vergessen. Bittet er dich, etwas zu vergessen, ändere nichts: Das klärt eine Rückfrage. Bitten an dich selbst (merken, vergessen, einstellen, nachsehen) sind keine Einträge. Ereignis-Einträge bleiben unverändert.',
+                'Bisherige Einträge dieser gemeinsamen Zeit, als Daten: ' + JSON.stringify(strip(session)),
+                'Letzter Wechsel, als Daten: ' + JSON.stringify({pilot: clean(user), [name]: clean(model)})
+            ].join('\n');
+            const result = await callJson({fetchRemote, apiKey, model: EXTRACT_MODEL, prompt, schema: changeSchema(SESSION_KINDS), timeoutMs: 8000});
+            if (gen !== generation) return;
+            if (result.status !== 200) { report(`COMPANION_MEMORY event=extract status=${result.status} ms=${now() - started}`); return; }
+            const events = new Set(session.filter(row => row.art === 'ereignis').map(row => row.id));
+            const changes = {neu: result.value?.neu, vergessen: (result.value?.vergessen || []).filter(id => !events.has(String(id))),
+                ersetzt: (result.value?.ersetzt || []).filter(row => !events.has(String(row?.id)))};
+            const applied = applyChanges(session, changes, {kinds: SESSION_KINDS, max: MAX_SESSION, prefix: 'S', at: now(), next});
+            session = applied.list;
+            report(`COMPANION_MEMORY event=extract status=ok ms=${now() - started} added=${applied.counts.added} replaced=${applied.counts.replaced} forgot=${applied.counts.forgot} entries=${session.length}`);
+            if (notesOf(session).length >= RECAP_AFTER_NOTES) {
+                // Sehr lange Sitzung: Notizen zwischendurch verdichten, Ereignisse bleiben.
+                pending = [...pending, ...notesOf(session)].slice(-MAX_SESSION);
+                session = session.filter(row => row.art === 'ereignis');
+                await save(gen);
+                await recap(gen, 'long_session');
+            } else await save(gen);
+        }).catch(() => report('COMPANION_MEMORY event=extract status=error'));
+        return chain;
+    }
+
+    // ---- Rückblick: pending → Langzeit (ein Abruf) -----------------------------------------
+    async function recap(gen, reason) {
+        if (!pending.length || gen !== generation) return;
+        if (!allowLong()) { pending = []; await save(gen); return; }
+        const started = now();
+        const kinds = LONG_KINDS.filter(kind => kind !== 'gemeinsam' || profile.sharedFlights)
+            .filter(kind => kind !== 'pilot' || profile.personalPreferences || profile.flightPreferences);
+        const prompt = [
+            `Eine gemeinsame Zeit von ${profile.name} mit dem Piloten ist zu Ende. Verdichte, was sich für künftige Treffen zu merken lohnt, zu höchstens vier kurzen Einträgen.`,
+            FORM,
+            'art pilot: was der Pilot über sich erzählt hat. art gemeinsam: was ihr zusammen erlebt oder besprochen habt. art offen: was offen geblieben ist. Nur erlaubte Arten verwenden: ' + kinds.join(', ') + '.',
+            'Gleiche mit dem Bestand ab: Widerspricht etwas einem alten Eintrag, ersetze ihn. Ist ein alter offener Punkt erledigt, ersetze ihn durch das, was daraus wurde. Alles andere im Bestand bleibt unverändert. Bereits Bekanntes nicht doppelt.',
+            'Bestand aus früheren Treffen, als Daten: ' + JSON.stringify(strip(long)),
+            'Notizen der gemeinsamen Zeit, als Daten: ' + JSON.stringify(pending.map(({art, text}) => ({art, text})))
+        ].join('\n');
+        const result = await callJson({fetchRemote, apiKey, model: RECAP_MODEL, prompt, schema: changeSchema(kinds), thinking: 'low', timeoutMs: 20000});
+        if (gen !== generation) return;
+        if (result.status !== 200) {
+            // Notizen bleiben in pending und werden beim nächsten Sitzungsende oder Start erneut versucht.
+            report(`COMPANION_MEMORY event=recap status=${result.status} reason=${reason} ms=${now() - started} pending=${pending.length}`);
+            return;
+        }
+        // Der Rückblick löscht nie: Er sieht nur einen Ausschnitt und hielt live Offenes fälschlich für erledigt.
+        const neu = (result.value?.neu || []).filter(row => kinds.includes(row?.art)).slice(0, 4);
+        const applied = applyChanges(long, {neu, ersetzt: result.value?.ersetzt, vergessen: []}, {kinds, max: MAX_LONG, prefix: 'L', at: now(), next});
+        long = applied.list;
+        pending = [];
+        report(`COMPANION_MEMORY event=recap status=ok reason=${reason} ms=${now() - started} added=${applied.counts.added} replaced=${applied.counts.replaced} forgot=${applied.counts.forgot} entries=${long.length}`);
+        await save(gen);
+    }
+
+    // ---- Systemtext und Werkzeuge ----------------------------------------------------------
+    function promptLines() {
+        if (!profile) return [];
+        const lines = [];
+        if (long.length) lines.push('Was du aus früheren Treffen weißt, als Daten: ' + JSON.stringify(strip(long)));
+        if (pending.length) lines.push('Aus eurem letzten Treffen, als Daten: ' + JSON.stringify(strip(pending)));
+        if (relation.flights || relation.sessions) lines.push('Eure Beziehung, als Daten: ' + JSON.stringify({gemeinsameFluege: relation.flights,
+            flugstundenZusammen: Math.round(relation.flightMinutes / 6) / 10, treffen: relation.sessions,
+            zuletztZusammen: relation.lastAt ? ago(relation.lastAt, now()) : null}));
+        if (session.length) lines.push('Was du aus eurer jetzigen gemeinsamen Zeit weißt, als Daten: ' + JSON.stringify(strip(session)));
+        if (long.length || pending.length || notesOf(session).length) lines.push('Bring Erinnerungen nur ein, wenn sie passen. Will der Pilot, dass du etwas vergisst, nimm vergessen, je Eintrag einzeln. Alles auf einmal kann er nur selbst in deiner Gedächtnisdatei löschen.');
+        return lines;
+    }
+    const forgettable = () => [...long, ...pending, ...notesOf(session)];
+    function declarations() {
+        if (!profile || !forgettable().length) return [];
+        return [{name: 'vergessen', kind: 'act', description: 'Einen einzelnen Eintrag aus deinem Gedächtnis löschen, weil der Pilot es so will. Die Rückfrage stellt das Werkzeug, frag nicht selbst nach.',
+            parameters: S({id: {type: 'string', description: 'id des Eintrags'}})}];
+    }
+    async function run({name, args}) {
+        if (name !== 'vergessen') return {response: {fehler: 'unbekanntes Werkzeug'}};
+        const id = String(args?.id || '');
+        const entry = forgettable().find(row => row.id === id);
+        if (!entry) return {response: {fehler: 'kein Eintrag mit dieser id'}};
+        const gen = generation;
+        return {proposal: {key: id, label: `vergessen, dass ${entry.text}`, question: `Soll ich vergessen, dass ${entry.text}?`,
+            // In derselben Reihe wie Einlesen, Auszug und Rückblick, damit nichts Gelöschtes zurückkommt.
+            apply: async () => {
+                let done = false;
+                await queue(gen, async () => {
+                    const before = long.length + pending.length + session.length;
+                    long = long.filter(row => row.id !== id);
+                    pending = pending.filter(row => row.id !== id);
+                    session = session.filter(row => row.id !== id || row.art === 'ereignis');
+                    done = long.length + pending.length + session.length < before;
+                    report(`COMPANION_MEMORY event=forget status=${done ? 'ok' : 'gone'}`);
+                    if (done) await save(gen);
+                });
+                if (!done) throw Error('gone');
+                return {status: 'vergessen'};
+            }}};
+    }
+    function idle() { return chain; }
+    function snapshot() {
+        return {session: session.map(row => ({...row})), pending: pending.map(row => ({...row})), long: long.map(row => ({...row})), relation: {...relation}};
+    }
+
+    return Object.freeze({setProfile, observe, afterTurn, sessionEnd, promptLines, declarations, run, idle, snapshot,
+        loaded: () => loaded});
+}
+
+module.exports = {createCompanionRecall, applyChanges, SCHEMA};

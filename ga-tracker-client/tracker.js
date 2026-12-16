@@ -207,8 +207,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v719';
-const TRACKER_VERSION_CODE = 719;
+const TRACKER_VERSION = 'v720';
+const TRACKER_VERSION_CODE = 720;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -6122,7 +6122,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
         tools: TRACKER_COMPANION_SUPPORTED && voiceCredentials ? {
           radioList: () => readPaxRadioList(),
           tuneRadio: payload => tunePaxRadio(payload),
-          createSurroundings: options => require('./tracker-surroundings.js').createSurroundings({ ...options, log: debugLog })
+          createSurroundings: options => require('./tracker-surroundings.js').createSurroundings({ ...options, log: debugLog }),
+          recallDirectory: path.join(TRACKER_DATA_DIR, 'companion-memory')
         } : null
       });
       paxSpeechHandler = trackerCompanion.handle;

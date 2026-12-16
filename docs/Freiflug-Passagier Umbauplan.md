@@ -308,3 +308,81 @@ Nachbesserung für v716 (Einzelheiten in Technische Befunde vom 15.12.2026):
 - Standby findet die aktuelle Stelle, Plätze und Lufträume der Umgebung. Bei gleichem Namen geht der Platz vor.
 - Letzter Schritt nur Sprechen: kein Pendeln mehr, sondern ein ehrlicher Satz.
 - Live-Probe ohne Route (12 Abrufe): Frequenzen der Umgebung richtig genannt. Langen, Winzeln und Freiburg Turm samt Korrektur jeweils genau einmal gedreht. Für „Stuttgart Radar“ (nicht in der Liste) kam ein ehrlicher Satz.
+
+## 14. Stand Etappe 4 Gedächtnis (16.12.2026, ausgeliefert mit Tracker v720 Alpha)
+
+**Entscheidungen des Users (16.12.2026):**
+- Eigene Langzeitdatei je Pilot und Profil, damit ein älterer Tracker den alten Speicher weiter lesen kann.
+- Prüfbudget 80 Abrufe.
+
+**Neuer Baustein `ga-tracker-client/tracker-companion-recall.js`** (vom Kern als `recall`, von der Intercom angelegt):
+
+| Stufe | Speicherort | Was hinein kommt |
+|---|---|---|
+| Kurz | Dialogverlauf | unverändert |
+| Flug | RAM | Einträge `pilot`, `plan`, `thema`, `offen` aus dem stillen Auszug. Einträge `ereignis` (Gestartet, Gelandet in XXXX) setzt nur der Code aus der Telemetrie; das Modell kann sie nicht ändern. |
+| Lang | Datei `companion-memory/<profil>-<hash>.longterm.json` (Schema `ga.companion-longterm.v1`) | Einträge `pilot`, `gemeinsam`, `offen` sowie Beziehungswerte |
+
+**Ablauf:**
+- **Auszug:** läuft nach jeder vollständig gehörten Antwort, im Hintergrund, mit Flash-Lite und festem Schema `neu`/`ersetzt`/`vergessen` mit Eintrags-IDs. Live gemessen 0,5–1,3 s; die Antwort wartet nie darauf. Höchstens drei Aufträge stehen in der Warteschlange.
+- **Rückblick am Flugende** (Landung, Freiflug-Reset, Missionsstart):
+  - Läuft nach mindestens 3 min Flugzeit oder wenn es Notizen gibt.
+  - Mit gemini-3-flash-preview (thinking low) verdichtet er zu höchstens vier Langzeiteinträgen und gleicht dabei mit dem Bestand ab: ersetzen, vergessen, keine Dubletten.
+  - Die Beziehungswerte (Flüge, Minuten, erste und letzte Begegnung) zählt nur der Code.
+- **Profilschalter:**
+  - Ohne `fileMemory` bleibt das Langzeitgedächtnis im RAM.
+  - Ohne einen der Schalter `personalPreferences`, `flightPreferences` oder `sharedFlights` gibt es keinen Rückblick.
+  - `gemeinsam` setzt `sharedFlights` voraus, `pilot` setzt eine der beiden Vorlieben-Schalter voraus.
+  - Standard-Maren hat alle Schalter aus und nutzt damit nur das Fluggedächtnis.
+- **Vergessen (User 16.12.2026):**
+  - Per Sprache nur einzeln und nur mit Rückfrage, die den Inhalt nennt, etwa „Soll ich vergessen, dass du in Wolfach wohnst?“ (`vergessen` als act-Vorschlag, Schlüssel = Eintrags-ID).
+  - Damit die Rückfrage passt, stehen alle Einträge als Nebensatz ohne „dass“ aus Sicht des Pax (Pilot = du, Pax = ich, beide = wir).
+  - Den ganzen Speicher löscht der Pilot nur selbst in der Datei. Kein Sprachbefehl löscht alles; „alles vergessen“ gibt es nicht mehr.
+  - Die Datei wird bei jedem Start und vor dem Rückblick neu gelesen. Eine unlesbare Datei wird nicht überschrieben.
+  - Einlesen, Auszug, Rückblick und Vergessen laufen in einer Reihe, damit ein gerade gelöschter Eintrag nicht durch ein späteres Einlesen zurückkommt.
+- **Systemtext:** Langzeit, Beziehung und Flug kommen als Datenzeilen hinein, dazu die Regel „nur einbringen, wenn es passt“.
+- **Log:** nur `COMPANION_MEMORY event=… status=… ms=…` mit Anzahlen, nie Inhalte.
+
+**Live-Probe** `tools/companion-recall-live-probe.cjs`: 80 von 80 Abrufen. Zwei lange Läufe mit je zwei Flügen, dazu ein Kurzlauf (`PROBE_SHORT=1`) für die Rückfrage beim Vergessen. Der Kurzlauf ergab: „Soll ich vergessen, dass du in Wolfach im Kinzigtal wohnst?“
+
+Was funktioniert hat:
+- Korrektur Zahnarzt→Tierarzt und Donaueschingen→Freiburg.
+- Widerruf „Tochter vergessen“ per Werkzeug; im Rückblick taucht die Tochter nicht auf.
+- Rückblick mit 3–4 Einträgen und Dateiablage.
+- Im zweiten Flug: Beruf und das Feldberg-Versprechen erinnert, die Tochter ehrlich nicht.
+
+Was nicht funktioniert hat, mit Ursache:
+- „Alles vergessen“ plus „Ja“ (diese Funktion gibt es inzwischen nicht mehr) wurde in der Probe nicht ausgeführt. Ursache war die Probe selbst: Sie sprang mehrere Minuten ohne Telemetrie, und nach 5 s ohne Telemetrie beendet der Kern die Sitzung und verwirft den Vorschlag. Die Probe ist korrigiert, der Ablauf offline mit echtem Kern und echtem Gedächtnis getestet.
+- Der Auszug merkte sich die Bitte „alles vergessen“ als Eintrag. Der Auszug-Prompt nimmt Bitten an Maren jetzt aus.
+
+Hingenommen:
+- „Vergiss, wo ich wohne“ löscht den ganzen Eintrag „Tierarzt in Rottweil“.
+- Vereinzelt halten Einträge Selbstverständliches fest.
+
+**Umbau auf Sitzungen (User 16.12.2026):** Das Gedächtnis hängt an der gemeinsamen Zeit, nicht am Flug.
+- **Dauer:** Eine Sitzung läuft von Tracker- bzw. Sim-Start bis zum Sim-Ende (Flug verlassen oder Sim geschlossen: `disconnect`), zum Missionsstart oder zum Trackerende. Ein Gespräch ganz ohne Flug zählt genauso.
+- **Landungen:** Sie gliedern die Sitzung nur. Eine Landung schreibt das Ereignis „Gelandet in XXXX“ und zählt Flug und Flugminuten (nur Code). Der Rückflug kennt den Hinweg.
+- **Sichern:** Jede Änderung (Auszug, Ereignis, Vergessen) geht sofort in die Datei (Feld `session`). Das kostet keinen KI-Abruf, ein Intervall braucht es nicht.
+- **Sitzungsende:** Die Notizen wandern nach `pending`, ein Rückblick-Abruf verdichtet sie. Scheitert er, bleiben sie in `pending` und Maren kennt sie weiter („Aus eurem letzten Treffen“). Neu versucht wird beim nächsten Start oder beim nächsten Sitzungsende mit Inhalt, nie im Takt.
+- **Tracker beendet oder abgestürzt:** Beim nächsten Start übernimmt Maren die Sitzung aus der Datei nach `pending` und holt den Rückblick im Hintergrund nach.
+- **Sehr lange Sitzung:** Ab 24 Notizen verdichtet sie zwischendurch.
+- **Rückblick löscht nie:** Live hatte er einen noch offenen Punkt als erledigt gelöscht. Er ergänzt und ersetzt nur.
+- **Datei von Hand bearbeiten:** Vor jedem Schreiben prüft Maren die Datei.
+  - Eine Änderung von Hand gilt; nur die laufenden Sitzungsnotizen kommen aus dem RAM dazu.
+  - Eine von Hand gelöschte Datei heißt: alles vergessen.
+  - Eine unlesbare Datei wird nie überschrieben.
+- **Beziehungswerte:** Flüge, Flugminuten, Treffen (Sitzungen mit Inhalt), erste und letzte Begegnung.
+
+**Sitzungs-Probe:** 19 von 20 Abrufen.
+- Gespräch nur am Boden, dann Sim-Ende: im Langzeitgedächtnis angekommen.
+- Tracker abgewürgt: Beim Neustart nachgeholt, „Frau Sabine“ und „Feldberg“ übernommen.
+- Rückfrage beim Vergessen kommt vom Werkzeug: „Soll ich vergessen, dass du in Rottweil als Tierarzt … arbeitest?“
+- Gefunden und behoben:
+  - Der Rückblick löschte „Bodensee am Wochenende“.
+  - Maren fragte einmal selbst zurück, statt das Werkzeug zu nutzen; die Werkzeugbeschreibung sagt jetzt, dass das Werkzeug fragt.
+
+**Offen:**
+- Feldtest im Sim.
+- Prüfung über 25 min mit echter Telemetrie.
+- Ob der Sim beim Verlassen des Flugs zuverlässig SimStop meldet (sonst endet die Sitzung erst beim nächsten Start).
+- Langzeitwissen in der Profil-Oberfläche anzeigen.

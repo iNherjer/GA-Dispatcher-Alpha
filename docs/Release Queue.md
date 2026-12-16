@@ -31,6 +31,7 @@ Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- 16.12.2026 · [Tracker v720 Alpha](Tracker-v720-Release.md), Web v2701, EFB-Webassets 72001. Gedächtnis des Freiflug-Passagiers (Sitzungen, Langzeitdatei, Vergessen mit Rückfrage).
 - 16.12.2026 · [Tracker v719 Alpha](Tracker-v719-Release.md), Web v2700, EFB-Webassets 71901. Wetter, Warnungen und Platz im Freiflug.
 
 - 16.12.2026 · [Tracker v718 Alpha](Tracker-v718-Release.md), Web v2699, EFB-Webassets 71801. Freiflug-Funkliste mit bis zu 14 Plätzen, keine leeren Zusagen im letzten Schritt.

@@ -490,3 +490,17 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
   - **Warnungen:** zeigt die Lufträume auf den nächsten 20 NM voraus, ohne FIS und ohne Höhenbewertung. Sie haben eine eigene Abfrage; `activeAirspaces` und die Karte bleiben unberührt.
   - **Platz:** stellt den nächsten Platz aus Nearest vor Start und Ziel.
 - **Beleg:** Im Browser geprüft. Bei EDTW Kurs 200: Wetter an drei Punkten. Bei EDTQ Kurs 180: Stuttgart CTR, C und D mit Höhen und Frequenzen. Bei EDTW: Platzkarte EDTW mit Frequenz, Piste und Wetter.
+
+### 16.12.2026 – Companion-Kern: Telemetrielücke über 5 s verwirft offene Vorschläge
+- **Beobachtung:** In der Gedächtnis-Probe führte „Ja“ auf „Soll ich wirklich alles vergessen?“ nicht zur Ausführung.
+- **Ursache:** `observe()` beendet die Sitzung (`no_flight`), wenn zwischen zwei Telemetriepaketen mehr als 5 s liegen. Dabei verwirft es offene Vorschläge. Die Probe hatte Minuten übersprungen.
+- **Konsequenz:**
+  - Im Sim ist das gewollt, weil Telemetrie laufend kommt.
+  - Proben und Tests müssen fortlaufende Telemetrie simulieren.
+  - Falls die Hauptschleife einmal über 5 s hängt (siehe Feldtest v717, `trackerLoopMaxMs=4083`), verfällt ein offener Vorschlag ebenfalls.
+- **Offene Gegenprobe:** Im nächsten Log prüfen, ob `no_flight`-Abbrüche mitten im Gespräch vorkommen.
+
+### 16.12.2026 – Companion-Gedächtnis: Rückblick löschte offenen Punkt
+- **Beobachtung:** Der Rückblick nach einem Tracker-Neustart setzte den offenen Langzeiteintrag „Bodensee am Wochenende“ unter vergessen, obwohl die Sitzung dazu nichts enthielt. Danach wusste Maren nichts mehr davon.
+- **Ursache:** Der Rückblick bekam erlaubt, „erledigte“ Einträge zu löschen, sieht aber nur die Notizen einer Sitzung.
+- **Konsequenz:** Der Rückblick darf nur noch ergänzen und ersetzen. Löschen geht nur einzeln per Sprache mit Rückfrage oder von Hand in der Datei.
