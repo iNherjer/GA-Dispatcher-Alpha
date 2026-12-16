@@ -25,3 +25,6 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
   - EDTW Kurs 200: Wetter an drei Punkten.
   - EDTQ Kurs 180: Stuttgart CTR, C und D.
   - Platzkarte EDTW mit Frequenz, Piste und Wetter.
+- Quellstand `2bb7d80a5` · [Release v719](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v719)
+- Windows x64 · 200.918.647 Bytes · öffentlicher Download bytegleich mit dem Build
+- SHA-256 `4f6e397a73051730a7a62b0ee6f9c1c04c089bc5cea251a3087733fe0a14f53c`
