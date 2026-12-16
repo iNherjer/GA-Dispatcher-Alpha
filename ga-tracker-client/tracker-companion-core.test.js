@@ -11,13 +11,13 @@ const say = text => ({functionCall: {name: 'sprechen', args: {text}}});
 const fn = (name, args = {}) => ({functionCall: {name, args}});
 
 // turns: list of handlers (body) => parts for each tool-turn request, in order.
-function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren', toolbox, playOk = true, report, play, recall} = {}) {
+function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren', toolbox, playOk = true, report, play, recall, streamSpeech} = {}) {
     const data = new Map([['ga_saved_id', 'pilot']]);
     const library = store.open({getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value)});
     const maren = library.state.profiles[0];
     const state = {now: 10000, mission: false, heard, turnFail: 0};
     const calls = [], plays = [];
-    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox, recall,
+    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox, recall, streamSpeech,
         voice: {provider: 'gemini', apiKey: 'mock', audioControl: {snapshot: () => ({settings: {enabled: true, paxEnabled: true}, target: {deviceId: 'pc'}})},
             fetchRemote: async (url, request) => {
                 const body = JSON.parse(request.body);
@@ -427,4 +427,34 @@ test('a step that asks back does not silently run direct changes beside it (live
     const result = await turn('Erinner mich über Wolfach');
     assert.ok(result.ok);
     assert.deepEqual(ran, ['erinnern_ort'], 'the unrelated ending did not run');
+});
+
+test('streamed speech: part A plays, part B is queued behind it; a failed A drops B (Etappe 2b)', async () => {
+    const played = [];
+    const parts = (...bodies) => () => {
+        const link = i => i < bodies.length ? {body: Buffer.from(bodies[i]), rest: new Promise(r => setTimeout(() => r(link(i + 1)), 3))} : null;
+        return {first: Promise.resolve(link(0))};
+    };
+    let ok = true;
+    const signals = [];
+    const play = async (audio, signal, queued) => { queued?.(); played.push(audio.body.toString()); signals.push(signal); await new Promise(r => setTimeout(r, 10)); return signal.aborted ? false : ok; };
+    const {turn, calls} = setup({play, streamSpeech: parts('A', 'B', 'C'), turns: [() => [say('Erster Satz. Zweiter Satz.')], () => [say('Noch was.')]]});
+    assert.deepEqual(await turn(), {ok: true, transcript: 'Hallo Maren'});
+    assert.deepEqual(played, ['A', 'B', 'C']);
+    assert.equal(calls.filter(c => c.stage === 'tts').length, 0, 'no full-file TTS when streaming worked');
+    ok = false; played.length = 0; signals.length = 0;
+    const second = await turn();
+    assert.equal(second.ok, false);
+    // B und C waren schon eingereiht (kommen nach 3 und 6 ms, A dauert 10 ms): mit dem Scheitern von A werden sie abgebrochen.
+    assert.equal(played[0], 'A');
+    assert.ok(signals.slice(1).every(sig => sig.aborted), 'queued parts are cancelled');
+});
+
+test('streamed speech without sound falls back to the full-file path', async () => {
+    const plays = [];
+    const {turn, calls} = setup({streamSpeech: () => ({first: Promise.resolve(null)}),
+        play: async (audio, signal, queued) => { queued?.(); plays.push(audio); return true; }, turns: [() => [say('Hallo.')]]});
+    assert.ok((await turn()).ok);
+    assert.equal(calls.filter(c => c.stage === 'tts').length, 1);
+    assert.equal(plays.length, 1);
 });

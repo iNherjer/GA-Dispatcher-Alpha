@@ -58,7 +58,7 @@ function situation(sample) {
     return `Jetzt: Ihr seid in der Luft${agl}${gs}.`;
 }
 
-function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox, recall}) {
+function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox, recall, streamSpeech}) {
     if (typeof pilotId !== 'string' || !pilotId.trim() || typeof missionActive !== 'function'
         || typeof play !== 'function' || typeof voice?.fetchRemote !== 'function' || voice.provider !== 'gemini') {
         throw new TypeError('Invalid companion core dependencies');
@@ -100,6 +100,47 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 }
             }
         });
+    }
+
+    // Ton erzeugen: gestreamt in Teilen (Umbauplan §18), sonst wie bisher am Stück.
+    // Liefert {audio, rest}; rest ist ein Versprechen auf das nächste {audio, rest} oder null.
+    async function synthesize(service, text, signal) {
+        const fields = profiles.speechFields(profile, voice.provider);
+        if (typeof streamSpeech === 'function' && voice.apiKey) {
+            const parts = streamSpeech({fetchRemote: voice.fetchRemote, apiKey: voice.apiKey, text, ...fields, signal, log: diagnostics});
+            const wrap = item => item ? {audio: {effectId: 'companion:' + randomUUID(), body: item.body, contentType: 'audio/wav'},
+                rest: item.rest.then(wrap, () => null)} : null;
+            const first = wrap(await parts.first);
+            if (first) return {...first, effectId: ''};
+            if (signal.aborted) return {audio: null, rest: Promise.resolve(null), effectId: ''};
+        }
+        const effectId = 'companion:' + randomUUID();
+        service.request({effectId, text, deferPlayback: true, ...fields});
+        const ready = await service.wait(effectId);
+        return {audio: ready?.status === 'ready' && service.getAudio(effectId), rest: Promise.resolve(null), effectId};
+    }
+
+    // Ersten Teil spielen; jeder weitere wird eingereiht, sobald er da ist, und läuft direkt danach.
+    // Scheitert ein Teil, fallen die folgenden weg.
+    async function playParts({audio, rest}, signal, queued) {
+        const later = new AbortController();
+        const stop = () => later.abort();
+        signal.addEventListener('abort', stop, {once: true});
+        const chain = async promise => {
+            const next = await promise;
+            if (!next || later.signal.aborted) return true;
+            const playing = play(next.audio, later.signal, null);
+            const following = chain(next.rest);
+            const ok = await playing;
+            if (ok !== true) later.abort();
+            return (await following) === true && ok === true;
+        };
+        try {
+            const tail = chain(rest);
+            const head = await play(audio, signal, queued);
+            if (head !== true) { later.abort(); await tail; return head; }
+            return await tail;
+        } finally { signal.removeEventListener('abort', stop); }
     }
 
     function blocked() {
@@ -350,12 +391,10 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (!text) { text = kind.fixed(event.facts); note('fixed'); }
             // Spätere Aktion (Variante 1): feste Rückfrage vom Werkzeug, erst sein Ja führt sie aus.
             if (event.action?.question) text = `${text} ${event.action.question}`;
-            effectId = 'companion:' + randomUUID();
-            service.request({effectId, text, deferPlayback: true, ...profiles.speechFields(profile, voice.provider)});
-            const ready = await service.wait(effectId);
-            const audio = current() && ready?.status === 'ready' && service.getAudio(effectId);
-            if (!audio) return note('aborted', ' reason=audio');
-            const completed = await play(audio, signal, null);
+            const made = await synthesize(service, text, signal);
+            effectId = made.effectId;
+            if (!current() || !made.audio) return note('aborted', ' reason=audio');
+            const completed = await playParts(made, signal, null);
             if (completed !== true || signal.aborted) return note('aborted', ' reason=playback');
             if (interrupted?.event === event) interrupted = null;
             toolbox?.done?.(event);
@@ -481,12 +520,10 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (!reply) return fail('invalid_reply');
             const tools_ = (answer?.calls || []).map(c => c.name).join('+') || '-';
             trace('reply_ready', ` route=${answer?.fixed ? 'fixed' : route} steps=${answer?.steps || 0} tools=${tools_} model=${answer?.model || '-'}`);
-            effectId = 'companion:' + randomUUID();
-            service.request({effectId, text: reply, deferPlayback: true, ...profiles.speechFields(profile, voice.provider)});
-            const ready = await untilStopped(service.wait(effectId));
+            const made = await untilStopped(synthesize(service, reply, signal));
+            effectId = made?.effectId || '';
             if (!current()) return fail('stale_turn');
-            const audio = ready?.status === 'ready' && service.getAudio(effectId);
-            if (!audio) return fail('audio_unavailable');
+            if (!made?.audio) return fail('audio_unavailable');
             clearTimeout(expiry);
             expiry = setTimeout(() => token.abort(), 60000);
             const queued = () => {
@@ -497,7 +534,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             trace('audio_ready');
             // Ruhe gilt, sobald der Pilot sie verlangt hat, auch wenn die Wiedergabe scheitert.
             if (effects.quiet !== undefined) dialog.setQuiet(effects.quiet);
-            const completed = await untilStopped(play(audio, signal, queued));
+            const completed = await untilStopped(playParts(made, signal, queued));
             if (!current() || completed !== true) {
                 if (effects.proposal) { dialog.drop(effects.proposal); appliers.delete(effects.proposal); }
                 return fail(current() ? 'playback_failed' : 'stale_turn');

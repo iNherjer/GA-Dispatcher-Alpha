@@ -555,3 +555,9 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
 - **Beleg:** Probe-Log `tools=erinnerung_beenden+erinnern_ort+erinnern_ort+erinnern`, danach `reminder ended`.
 - **Konsequenz:** `tracker-companion-core.js` führt direkte Werkzeuge nicht aus, wenn derselbe Schritt ein Vorschlagswerkzeug (act) enthält. Antwort an das Modell: „nicht ausgeführt, erst die Rückfrage abwarten“. Die Gegenprobe live war sauber.
 - **Gilt für:** den Freiflug-Kern. Der Missions-Intercom soll das bei der Nacharbeit übernehmen (Umbauplan §17).
+
+## 16.12.2026 – Gemini-TTS-Stream: Format und Tempo
+
+- **Beobachtung:** `streamGenerateContent?alt=sse` liefert bei 3.8 Flash TTS rohes PCM (`audio/l16; rate=24000; channels=1`) in Stücken von 40 bis 120 ms, etwa 3,4-fache Echtzeit; erstes Stück nach 0,5 bis 0,9 s. Am Stück (`generateContent`) kommt `audio/wav`. Die Ereignisse sind mit `\r\n\r\n` getrennt.
+- **Konsequenz:** Ein Teil, der erst mit dem ganzen Stream fertig wird, kommt bei langen Antworten zu spät. Teile müssen wachsen (jeweils mindestens doppelt so lang wie der vorige), dann reicht der Vorsprung des Streams.
+- **Offen:** Übergabelücke zwischen zwei Wiedergabeaufträgen im Desktop, im Feldtest hören.

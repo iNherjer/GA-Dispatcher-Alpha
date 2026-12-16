@@ -497,3 +497,33 @@ Die Umbauten des Freiflug-Kerns sollen später auch in den Intercom der Missione
 - Gedächtnis-Sitzungen (wo zur Mission passend) und Vergessen mit Rückfrage.
 - Verkehrsmeldungen nur für fliegende Kontakte (Schiffe raus, schon für beide Wege in `paxTrafficSample`).
 - Gestreamte Sprachausgabe (Etappe 2b), sobald sie steht.
+
+## 18. Etappe 2b: Messung TTS-Stream (16.12.2026)
+
+**Budget:** etwa 10 Abrufe (User 16.12.2026), 10 verbraucht. 6 davon brachten keine Werte, weil das Messskript die Ereignistrenner `\r\n` nicht kannte. 3.8 Flash TTS, Bibliotheksstimme Kore.
+
+| Text (Tondauer) | ganz am Stück | Stream: erstes Stück | Stream: fertig |
+|---|---|---|---|
+| kurz (etwa 3 s) | – | – | 1,2–1,3 s |
+| mittel (7,4–8,4 s) | 3,2 s | 0,64 s | 2,2–2,6 s |
+| lang (11,7–12 s) | 4,2 s | 0,86 s | 3,1–3,5 s |
+
+**Befunde:**
+- Der Stream liefert rohes PCM (`audio/l16; rate=24000; channels=1`), am Stück dagegen `audio/wav`.
+- Stücke von 40 bis 120 ms, etwa 3,4-fache Echtzeit. Abspielen ab dem ersten Stück hätte in keiner Messung eine Lücke gehabt.
+- Pausen sind im PCM gut erkennbar (Pegel nahe 0 über 40 bis 120 ms), etwa alle 1 bis 2 s.
+
+**Folgerung, schlanker Entwurf statt Teil-Protokoll:**
+- Weil der Stream so viel schneller als Echtzeit kommt, reichen zwei normale Wiedergabeaufträge: Teil A ab der ersten Pause nach etwa 1,5 s Ton, Teil B als Rest.
+- B ist fertig, bevor A ausgesprochen ist. Der Schnitt liegt in einer Sprechpause.
+- Der Desktop bleibt unverändert, also keine Desktop-Version und kein neues Protokoll. Alte Desktop-Versionen und andere Abspielgeräte funktionieren mit.
+- Erwartet bis zum ersten Ton etwa 1,2–1,5 s statt 3,2–4,2 s ab Antworttext.
+- Offen ist die Lücke zwischen A und B beim Abholen (release, next, claim, download). Ist sie hörbar, bleibt das echte Teil-Protokoll als Ausbau.
+
+**Umsetzung (16.12.2026), korrigiert nach Live-Test:**
+- Mit nur zwei Teilen kam der Rest langer Antworten etwa 1 s zu spät, weil Teil B erst mit dem ganzen Stream fertig ist (Teil A 1,5 s Ton, ab 0,9 s verfügbar, Rest erst nach 2,5 bis 3,5 s).
+- Deshalb gibt es eine Teilkette. Jeder weitere Teil ist mindestens doppelt so lang wie der vorige (etwa 1,5 s, 3 s, Rest), und geschnitten wird immer in einer Sprechpause (60 ms unter Pegel 300).
+- `tracker-companion-speech-stream.js` liest den Stream und liefert die Kette. `tracker-companion-core.js` spielt den ersten Teil und reiht jeden weiteren ein, sobald er da ist. Scheitert ein Teil, werden die folgenden abgebrochen. Bringt der Stream keinen Ton, gilt der bisherige Weg am Stück.
+- Live (3 Abrufe, Texte mit 2,7 s, 7,6 s und 12 s Ton): erster Teil nach 0,87 bis 1,05 s, alle Folgeteile rechtzeitig mit 1,0 bis 5,9 s Vorlauf.
+- Log: `COMPANION_API TTS_STREAM part=1 ms=… first=… s=…`, `… done … parts=…`, `… failed … error=…`.
+- Offen im Feldtest: die Übergabelücke im Desktop zwischen den Teilen (release, next, claim, Abruf, Dekodieren), die in die Sprechpause fällt.

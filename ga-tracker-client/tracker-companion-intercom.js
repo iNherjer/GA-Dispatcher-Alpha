@@ -31,6 +31,8 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
       directory:tools?.recallDirectory || null, fetchRemote:voice.fetchRemote, apiKey:voice.apiKey, now, log:previewLog}) : undefined,
     currentPlan:()=>output?.geminiPlan?.() ?? voice.geminiPlan,
     missionActive:()=>now()>=expires || !!readRun(),
+    // Gestreamte Sprachausgabe in zwei Teilen (Etappe 2b, Umbauplan §18).
+    streamSpeech:require('./tracker-companion-speech-stream').streamSpeech,
     play:(audio,signal,onQueued)=>output.playCompanion(audio,signal,onQueued)
   }) : createCompanionRuntime({
     pilotId, voice, memory, ideas, plannerProcess, now, lookout, desktop:activity, random, report:previewLog,
