@@ -1088,7 +1088,7 @@
                     <span class="checklist-tool-icon" aria-hidden="true">🌦️</span>
                     <span>
                         <span class="checklist-tool-name">${tx('cl.tool.weather', 'Wetter')}</span>
-                        <span class="checklist-tool-count">${route.length >= 2 ? tx('cl.home.weatherRoute', 'Übersicht • Route') : tx('cl.home.weatherNoRoute', 'Route planen für Enroute-Wetter')}</span>
+                        <span class="checklist-tool-count">${route.length >= 2 ? tx('cl.home.weatherRoute', 'Übersicht • Route') : (live ? tx('cl.home.weatherFree', 'Hier und voraus') : tx('cl.home.weatherNoRoute', 'Route planen für Enroute-Wetter'))}</span>
                     </span>
                     <span class="checklist-tool-arrow" aria-hidden="true">›</span>
                 </button>
@@ -1104,7 +1104,7 @@
                     <span class="checklist-tool-icon" aria-hidden="true">⚠️</span>
                     <span>
                         <span class="checklist-tool-name">${tx('cl.tool.warnings', 'Warnungen')}</span>
-                        <span class="checklist-tool-count">${route.length >= 2 ? tx('cl.home.warningsRoute', '{count} · Lufträume', { count: getProblemAirspaces().length || 'Route' }) : tx('cl.home.warningsNoRoute', 'Route planen für Lufträume')}</span>
+                        <span class="checklist-tool-count">${route.length >= 2 ? tx('cl.home.warningsRoute', '{count} · Lufträume', { count: getProblemAirspaces().length || 'Route' }) : (live ? tx('cl.home.warningsFree', 'Lufträume voraus') : tx('cl.home.warningsNoRoute', 'Route planen für Lufträume'))}</span>
                     </span>
                     <span class="checklist-tool-arrow" aria-hidden="true">›</span>
                 </button>
@@ -2146,6 +2146,30 @@
         if (tool === 'nearest') ensureNearestTool(force);
     }
 
+    // Freiflug (keine Route, Live-Position): Punkte hier und voraus in Flugrichtung (Tracker v719).
+    function freeFlightOrigin() {
+        if (getRoutePoints().length >= 2) return null;
+        const live = getLiveAircraftPosition();
+        if (!live) return null;
+        const hdg = Number(window.lastLiveGpsPos?.hdg);
+        return { ...live, hdg: Number.isFinite(hdg) ? ((hdg % 360) + 360) % 360 : 0 };
+    }
+    function pointAhead(origin, nm) {
+        const r = nm / 3440.065, brg = origin.hdg * Math.PI / 180;
+        const la1 = origin.lat * Math.PI / 180, lo1 = origin.lon * Math.PI / 180;
+        const la2 = Math.asin(Math.sin(la1) * Math.cos(r) + Math.cos(la1) * Math.sin(r) * Math.cos(brg));
+        const lo2 = lo1 + Math.atan2(Math.sin(brg) * Math.sin(r) * Math.cos(la1), Math.cos(r) - Math.sin(la1) * Math.sin(la2));
+        return { lat: la2 * 180 / Math.PI, lon: ((lo2 * 180 / Math.PI + 540) % 360) - 180 };
+    }
+    function freeFlightKey(origin) {
+        return `free:${origin.lat.toFixed(1)},${origin.lon.toFixed(1)},${Math.round(origin.hdg / 30) % 12}`;
+    }
+    function freeWeatherPoints(origin) {
+        const here = tx('cl.free.here', 'Hier');
+        return [{ lat: origin.lat, lon: origin.lon, name: here, label: here },
+            ...[15, 30].map(nm => ({ ...pointAhead(origin, nm), name: tx('cl.free.ahead', 'Voraus {nm} NM', { nm }), label: tx('cl.free.ahead', 'Voraus {nm} NM', { nm }) }))];
+    }
+
     function pickRouteSamplePoints(maxSamples = 5) {
         const pts = getRoutePoints();
         if (pts.length <= maxSamples) return pts;
@@ -2581,7 +2605,8 @@ ${routeLines}`;
         const route = getRoutePoints();
         const dep = getCurrentAirport('dep'), dest = getCurrentAirport('dest');
         const validAt = awWeatherValidAt();
-        const routeKey = [getRouteKey(), dep.icao, dest.icao, route.map(p => p.icao).join(',')].join('|');
+        const freeOrigin = freeFlightOrigin();
+        const routeKey = freeOrigin ? freeFlightKey(freeOrigin) : [getRouteKey(), dep.icao, dest.icao, route.map(p => p.icao).join(',')].join('|');
         const key = [source, validAt, routeKey].join('|');
         const entry = toolState.weather;
         if (!force && entry.data?.key === key && isCacheFresh(entry,key)) return;
@@ -2600,8 +2625,8 @@ ${routeLines}`;
             else render();
         }
         try {
-            const samples = pickRouteSamplePoints(5);
-            const points = samples.map((p,idx) => {
+            const samples = freeOrigin ? freeWeatherPoints(freeOrigin) : pickRouteSamplePoints(5);
+            const points = freeOrigin ? samples.map(p => ({ ...p, icao: '', airport: null })) : samples.map((p,idx) => {
                 const endpoint = idx === 0 ? dep : idx === samples.length - 1 ? dest : null;
                 const candidate = String(endpoint?.icao || p.icao || '').toUpperCase();
                 const apt = endpoint || airportFromGlobal(candidate) || airportFromGlobal(p.name);
@@ -2889,9 +2914,38 @@ ${routeLines}`;
         return `<button class="route-tool-locate-btn" type="button" data-action="${escapeAttr(action)}" ${attrs} title="${escapeAttr(txPhrase(label))}" aria-label="${escapeAttr(txPhrase(label))}"><svg class="route-tool-locate-icon" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M16 16 L24 24"></path></svg></button>`;
     }
 
+    // Freiflug: Lufträume auf den naechsten 20 NM in Flugrichtung, eigene Abfrage. Die Routen-Lufträume
+    // (activeAirspaces, Karte) bleiben unberuehrt.
+    const FREE_WARNINGS_AHEAD_NM = 20;
+    async function ensureFreeWarnings(entry, origin, force) {
+        const key = `warnings:${freeFlightKey(origin)}`;
+        if (!force && isCacheFresh(entry, key)) return;
+        if (entry.loading && entry.key === key && !force) return;
+        entry.loading = true; entry.key = key; entry.error = '';
+        if (state.view === 'warnings') render();
+        try {
+            const ahead = [{ lat: origin.lat, lon: origin.lon }, pointAhead(origin, FREE_WARNINGS_AHEAD_NM)];
+            const items = await fetchRouteOpenAip('airspaces', routeBounds(ahead, 3), 400);
+            const prepared = Array.isArray(items) && window.GANavigationWarnings?.prepareAirspaces
+                ? window.GANavigationWarnings.prepareAirspaces(items) : (Array.isArray(items) ? items : []);
+            const rows = prepared.map(as => ({ as, order: Number(as?.type) === 33 ? null : radioAirspaceRouteOrder(as, ahead) }))
+                .filter(row => row.order !== null).sort((a, b) => a.order - b.order).slice(0, 12);
+            if (entry.key !== key) return;
+            entry.data = { free: true, rows, generatedAt: Date.now() };
+            entry.updatedAt = Date.now();
+        } catch (_) {
+            entry.error = 'Luftraum-Warnungen konnten nicht geladen werden.';
+        } finally {
+            if (entry.key === key) entry.loading = false;
+            if (state.view === 'warnings') render();
+        }
+    }
+
     async function ensureWarningsTool(force = false) {
         const route = getRoutePoints();
         const entry = toolState.warnings;
+        const freeOrigin = freeFlightOrigin();
+        if (freeOrigin) return ensureFreeWarnings(entry, freeOrigin, force);
         const key = `warnings:${getRouteKey()}:${window._activeAirspacesVersion || 0}`;
         if (!route.length || route.length < 2) {
             entry.data = null;
@@ -2926,7 +2980,8 @@ ${routeLines}`;
     function renderWarningsTool() {
         setTitle('Warnungen');
         const entry = toolState.warnings;
-        const rows = getProblemAirspaces();
+        const free = entry.data?.free === true && !!freeFlightOrigin();
+        const rows = free ? entry.data.rows : getProblemAirspaces();
         const list = rows.length ? rows.map(row => {
             const style = airspaceStyleForDrawer(row.as);
             const limit = airspaceLimitText(row.as);
@@ -2938,14 +2993,17 @@ ${routeLines}`;
                         <div class="route-tool-row-meta">${escapeHtml(txPhrase(style.category || 'Luftraum'))}${limit ? ` · ${escapeHtml(limit)}` : ''}</div>
                         ${freqs ? `<div class="route-tool-row-value">${GARadioTuningCore.text(freqs, 'COM')}</div>` : ''}
                     </div>
-                    <div class="route-tool-row-actions">
+                    ${free ? '' : `<div class="route-tool-row-actions">
                         ${locateButton('locate-airspace', `data-as-idx="${escapeAttr(row.idx)}"`, 'Luftraum auf Karte zeigen')}
-                    </div>
+                    </div>`}
                 </div>
             `;
-        }).join('') : renderToolEmpty(entry.loading ? 'Lufträume werden geladen...' : 'Keine problematischen Lufträume entlang der Route gefunden.');
+        }).join('') : renderToolEmpty(entry.loading ? 'Lufträume werden geladen...' : (free
+            ? tx('cl.free.noAirspaceAhead', 'Keine Lufträume auf den nächsten {nm} NM voraus.', { nm: FREE_WARNINGS_AHEAD_NM })
+            : 'Keine problematischen Lufträume entlang der Route gefunden.'));
         bodyEl.innerHTML = `
             ${toolTopline('warnings')}
+            ${free ? `<div class="route-tool-row-meta">${escapeHtml(tx('cl.free.warningsHint', 'Keine Route geplant: Lufträume auf den nächsten {nm} NM in Flugrichtung, ohne Höhenbewertung.', { nm: FREE_WARNINGS_AHEAD_NM }))}</div>` : ''}
             ${entry.error && !entry.loading ? `<div class="route-tool-warning">${escapeHtml(txPhrase(entry.error))}</div>` : ''}
             <div class="route-tool-list">${list}</div>
         `;
@@ -3668,8 +3726,16 @@ ${routeLines}`;
         setTitle('Platz');
         ensurePlaceTool(false);
         const data = toolState.place.data || { dep: getCurrentAirport('dep'), dest: getCurrentAirport('dest') };
+        // Freiflug: der naechste Platz zum Flugzeug vorn, aus Nearest (gleiche Abfrage, gleicher Speicher).
+        let nearestCard = '';
+        if (freeFlightOrigin()) {
+            const nearest = toolState.nearest.data?.airports?.[0];
+            if (!nearest) ensureNearestTool(false).then(() => { if (state.view === 'place') render(); });
+            else if (nearest.icao !== data.dep?.icao) nearestCard = placeCard('Nächster Platz', nearest);
+        }
         renderPlaceBody(`
             ${toolTopline('place')}
+            ${nearestCard}
             ${placeCard('Start', data.dep)}
             ${placeCard('Ziel', data.dest)}
         `);

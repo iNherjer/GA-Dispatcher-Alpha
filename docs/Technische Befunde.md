@@ -482,3 +482,11 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
   - Der letzte Schritt sagt dem Modell, dass es nichts mehr nachsehen kann.
   - Trägt die Frequenz schon den Stationsnamen, nennt Maren nur diesen („Donaueschingen Information“).
 - **Ohne Fehler:** Nach Zug 2 kam keine weitere Sprachaufnahme im Tracker an; das Log endet 17:27 UTC.
+
+### 16.12.2026 – Wetter, Warnungen und Platz im Freiflug (lokal, für v719)
+- **Beobachtung:** Ohne Route meldeten die Seiten Wetter, Warnungen und Platz nur „Route planen“.
+- **Konsequenz:**
+  - **Wetter:** zeigt mit Live-Position die Punkte „Hier“, „Voraus 15 NM“ und „Voraus 30 NM“ in Flugrichtung, mit derselben Quelle und Bewertung wie die Route.
+  - **Warnungen:** zeigt die Lufträume auf den nächsten 20 NM voraus, ohne FIS und ohne Höhenbewertung. Sie haben eine eigene Abfrage; `activeAirspaces` und die Karte bleiben unberührt.
+  - **Platz:** stellt den nächsten Platz aus Nearest vor Start und Ziel.
+- **Beleg:** Im Browser geprüft. Bei EDTW Kurs 200: Wetter an drei Punkten. Bei EDTQ Kurs 180: Stuttgart CTR, C und D mit Höhen und Frequenzen. Bei EDTW: Platzkarte EDTW mit Frequenz, Piste und Wetter.

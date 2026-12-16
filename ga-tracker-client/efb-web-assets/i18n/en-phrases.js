@@ -726,6 +726,7 @@
     "Wetterdaten konnten nicht geladen werden.": "Weather data could not be loaded.",
     "Start": "Departure",
     "Ziel": "Destination",
+    "Nächster Platz": "Nearest airport",
     "Keine Daten": "No data",
     "Luftraum": "Airspace",
     "Niederschlag": "Precipitation",
