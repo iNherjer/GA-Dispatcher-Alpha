@@ -17,3 +17,6 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 ## Verifikation
 
 - Tracker-Lauf: 2.247 bestanden, 2 übersprungen, 0 Fehler. Mit echten Daten bei EDTW nachgestellt: „Donaueschingen“ ergibt EDTD 126,690.
+- Quellstand `2c731b627` · [Release v718](https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/tag/v718)
+- Windows x64 · 200.911.500 Bytes · öffentlicher Download bytegleich mit dem Build
+- SHA-256 `19470fb5e0f9662d7abd77182c768da0bb55b58c26532ab4185bebd6cf0d04c2`
