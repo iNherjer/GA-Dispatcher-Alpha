@@ -11,19 +11,30 @@ function loginItemQuery() {
   return { name: LOGIN_ITEM_NAME, args: [LOGIN_START_ARG] };
 }
 
+// Windows: getLoginItemSettings kennt keinen eigenen Wertnamen. `openAtLogin` prueft nur den
+// Eintrag unter der AppUserModelId und bleibt fuer unseren Namen immer false (Desktop 1.7.20:
+// Schalter sprang zurueck). Deshalb den eigenen Eintrag in `launchItems` suchen.
+function ownLaunchItem(settings) {
+  const items = Array.isArray(settings?.launchItems) ? settings.launchItems : [];
+  const wanted = LOGIN_ITEM_NAME.toLowerCase();
+  return items.find((item) => String(item?.name || '').toLowerCase() === wanted
+    && String(item?.scope || 'user') === 'user') || null;
+}
+
 function loginItemState(app, platform = process.platform) {
   // Nur die installierte Windows-App: im Entwicklungsstart wuerde electron.exe eingetragen.
   if (platform !== 'win32' || !app?.isPackaged) {
     return { supported: false, enabled: false, blockedByWindows: false };
   }
   try {
-    const settings = app.getLoginItemSettings(loginItemQuery()) || {};
-    const enabled = settings.openAtLogin === true;
+    const settings = app.getLoginItemSettings({ args: [LOGIN_START_ARG] }) || {};
+    const item = ownLaunchItem(settings);
+    const enabled = Boolean(item);
     return {
       supported: true,
       enabled,
       // Eintrag vorhanden, aber im Task-Manager bzw. in den Windows-Einstellungen deaktiviert.
-      blockedByWindows: enabled && settings.executableWillLaunchAtLogin === false
+      blockedByWindows: enabled && item.enabled === false
     };
   } catch (_) {
     return { supported: false, enabled: false, blockedByWindows: false };

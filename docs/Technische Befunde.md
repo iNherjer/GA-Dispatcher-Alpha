@@ -561,3 +561,9 @@ Der Desktop-Updater erhielt 1.7.18, während der Link in den Web-Einstellungen u
 - **Beobachtung:** `streamGenerateContent?alt=sse` liefert bei 3.8 Flash TTS rohes PCM (`audio/l16; rate=24000; channels=1`) in Stücken von 40 bis 120 ms, etwa 3,4-fache Echtzeit; erstes Stück nach 0,5 bis 0,9 s. Am Stück (`generateContent`) kommt `audio/wav`. Die Ereignisse sind mit `\r\n\r\n` getrennt.
 - **Konsequenz:** Ein Teil, der erst mit dem ganzen Stream fertig wird, kommt bei langen Antworten zu spät. Teile müssen wachsen (jeweils mindestens doppelt so lang wie der vorige), dann reicht der Vorsprung des Streams.
 - **Offen:** Übergabelücke zwischen zwei Wiedergabeaufträgen im Desktop, im Feldtest hören.
+
+## 17.12.2026 – Electron: eigener Name für den Windows-Autostart wird beim Lesen ignoriert
+
+- **Beobachtung:** Desktop 1.7.20, Schalter „Mit Windows starten“ sprang sofort zurück (User). `app.setLoginItemSettings({ name, args, openAtLogin })` schreibt unter `HKCU\…\Run` den eigenen Namen, `app.getLoginItemSettings()` hat unter Windows aber keine `name`-Option: `openAtLogin` prüft nur den Eintrag unter der AppUserModelId (Typen in `electron.d.ts`, Electron 43).
+- **Konsequenz:** Bei eigenem Wertnamen den Zustand aus `launchItems` (Name, Scope, `enabled` = Startup-Approved) lesen. Fix in `ga-tracker-client/desktop/lib/login-item.js`, Release Queue.
+- **Offen:** Mit 1.7.20 bleibt ein Run-Eintrag stehen, obwohl die App „aus“ zeigt; nach dem Update zeigt der Schalter ihn wieder richtig an und kann ihn entfernen.
