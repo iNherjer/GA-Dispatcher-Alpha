@@ -27,17 +27,9 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-17 · „Mit Windows starten“ springt nicht mehr zurück
-- **Artefakt:** Desktop-App
-- **Dateien:** `ga-tracker-client/desktop/lib/login-item.js`, `ga-tracker-client/desktop/tests/login-item.test.js`
-- **Was:** Der Zustand des Autostart-Eintrags wird aus `launchItems` gelesen (eigener Wertname „VFR Multitool Tracker“) statt aus `openAtLogin`.
-- **Warum:** In 1.7.20 fiel der Schalter sofort zurück. Electron liest unter Windows `openAtLogin` nur unter der AppUserModelId, ein eigener Name wird beim Lesen ignoriert. Der Eintrag wurde geschrieben, aber als „aus“ gemeldet.
-- **Tests:** `npm test` (Desktop) 202 bestanden, 3 übersprungen; Test bildet das Windows-Verhalten nach und schlägt mit dem alten Code fehl.
-- **Doku beim Release:** `docs/Tracker-Desktop-1.7.21-Release.md` anlegen.
-- **Pruefen im Feld:** Schalter einschalten bleibt an; aus- und wieder einschalten; Neustart der App zeigt den Zustand richtig; Abmelden/Anmelden startet die App (`via=login`).
-
 ## Ausgeliefert
 
+- 17.12.2026 · [Desktop 1.7.21](Tracker-Desktop-1.7.21-Release.md) für alle (Alpha-Download und regulärer Updater). „Mit Windows starten“ springt nicht mehr zurück.
 - 17.12.2026 · [Tracker v725 Alpha](Tracker-v725-Release.md), Web v2707, EFB-Webassets 72501. Ortswissen über Kennungen mit Wikidata-Steckbrief, breitere Sicht beim Rausschauen, Kartenfilter, Funk-Kategorien.
 - 17.12.2026 · [Tracker v724 Alpha](Tracker-v724-Release.md) + [Desktop 1.7.20 Alpha](Tracker-Desktop-1.7.20-Release.md), Web v2705, EFB-Webassets 72401. Fernstart der Autostart-Kette aus der Web-App, „Mit Windows starten“.
 - 16.12.2026 · [Tracker v723 Alpha](Tracker-v723-Release.md), Web v2704, EFB-Webassets 72301. Gestreamte Sprachausgabe des Freiflug-Passagiers (erster Ton nach etwa 1 s).
