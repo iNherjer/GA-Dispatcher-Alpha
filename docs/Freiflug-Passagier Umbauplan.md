@@ -527,3 +527,11 @@ Die Umbauten des Freiflug-Kerns sollen später auch in den Intercom der Missione
 - Live (3 Abrufe, Texte mit 2,7 s, 7,6 s und 12 s Ton): erster Teil nach 0,87 bis 1,05 s, alle Folgeteile rechtzeitig mit 1,0 bis 5,9 s Vorlauf.
 - Log: `COMPANION_API TTS_STREAM part=1 ms=… first=… s=…`, `… done … parts=…`, `… failed … error=…`.
 - Offen im Feldtest: die Übergabelücke im Desktop zwischen den Teilen (release, next, claim, Abruf, Dekodieren), die in die Sprechpause fällt.
+
+## 19. Stand v725: Ortswissen über Kennungen und breitere Sicht (17.12.2026, ausgeliefert mit Tracker v725 Alpha)
+
+- **Kette ohne Namensvergleich:** `rausschauen` nummeriert Objekte (o1 …), `nachschlagen` nimmt Nummer, Wikidata-Kennung oder Namen. Antwort mit Einleitung, Kennung, Steckbrief (`tracker-wikidata-facts.js`, feste Eigenschaftsliste, Alter vom Code) und Abschnittsliste; Abschnitte einzeln geladen und zwischengespeichert. Nummern und Kennungen stehen im Lagezettel, damit Rückfragen über Züge tragen.
+- **Sicht** (`tracker-companion-sights.js`): eigene Infra-/Hinderniskacheln (Türme mit Höhe, Windräder gruppiert, Industrie, Kraftwerke, Solar) und Wikipedia-Umkreis (500 Treffer, 10 km, Bedeutung über Artikellänge). Auswahl nur über Merkmale, keine Namenslisten.
+- **Gemeinsamer Kartenfilter** (User-Freigabe 17.12.2026, wirkt auch in Missionen): Gebetshäuser nach Religion, Brunnen unter 3000 m² kein See, Ausfahrtsnummern keine Straße, Gipfel nach Höhe gewichtet.
+- **Bleibende Grenzen:** Wikipedia-Einträge ohne sichtbares Objekt, Schiffe/Verkehr/Tiere in keiner Quelle, Eisenbahnbrücken nur über Wikipedia. Befunde: `docs/Technische Befunde.md`, 17.12.2026.
+- **Nächster Schritt:** Feldtest v725, danach Etappe 6 „Flug gestalten“ (Zielvorschlag, Ziel setzen, Direct-To) in einem neuen Chat. Der alte Weg fliegt nach Abschluss des Umbaus raus.
