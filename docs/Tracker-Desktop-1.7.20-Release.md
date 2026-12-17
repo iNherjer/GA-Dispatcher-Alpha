@@ -25,3 +25,12 @@
 
 - `npm test` (Desktop), neu `tests/login-item.test.js`, `tests/desktop-bridge-server.test.js`, Fernstart-Fälle in
   `tests/autostart-launcher.test.js`. UI-Vorschau auf macOS geprüft. Kein Windows-Test.
+
+## Artefakt
+
+- `VFR-Multitool-Tracker-Setup-1.7.20.exe` aus Commit `6d085710a` (Tag `tracker-desktop-v1.7.20`), 100611426 Bytes,
+  SHA-512 `5m5P/p1RfXA0DKaHvY6gZWsa/s7k2Bnids3IjxhkmCcVxO6b58IRu0w5e36NP6UoBCWT3SpoPPEb76QIL7kfcw==`,
+  SHA-256 `3df8b223b8b1f344e92abe28f6a2f1bc45d6c5849b3d91263de6e9746bb73ab0`;
+  Build-Prüfung „packed runtime dependencies verified count=16“.
+- Öffentlicher Download bytegenau geprüft; `alpha.yml` und Download-Knopf der Alpha-Web-App seit Web v2706.
+  `latest.yml` (regulärer Updater) bleibt auf 1.7.19 bis zum Windows-Test. Kein Windows-Test.

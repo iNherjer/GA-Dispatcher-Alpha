@@ -30,3 +30,10 @@ und Freigabe am PC. Gesperrt, solange der Sim läuft oder die Kette schon läuft
 - Programm „als Admin“ in der Kette: Windows-Abfrage erscheint am PC (erwartet).
 
 Mindestversion und Stable bleiben unverändert. EFB-Community-Paket unverändert.
+
+## Artefakt
+
+- `VFR-Multitool-Tracker.exe` aus Commit `6d085710a` (Tag `v724`), 201003524 Bytes,
+  SHA-256 `3a5392f464098e2a2a4ee499fd97e6152afc08cd5b0a7c6ef950e4d2f39f8695`; Build ohne Bytecode im sauberen Worktree.
+- Öffentlicher Download bytegenau geprüft; `channel/alpha.json` auf v724 (Web v2706). Im MSFS-EFB und auf Windows noch nicht geprüft.
+- Tests: Tracker 2292 (2290 bestanden, 2 übersprungen), Desktop 205 (202, 3 übersprungen), Web 268.
