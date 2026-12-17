@@ -20,3 +20,4 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 
 - Gesamte Suite: 2328 Tests, 2325 bestanden, 1 fehlgeschlagen (schwankender SAR-Test, einzeln 3 von 3 fehlerfrei), 2 übersprungen.
 - Gemini-Live: Sitzung H (3 Abrufe): Ziel Lahr, Folgefrage, Nein lässt nur den Punkt.
+- EXE: 201.104.590 Bytes, SHA-256 `9102b66c31201910a602661c845573f167a6ebc0d654f7f5ba241725009e5a12`; öffentlicher Download geprüft.
