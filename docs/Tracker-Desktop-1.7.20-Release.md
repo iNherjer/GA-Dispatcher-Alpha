@@ -1,7 +1,7 @@
 # Tracker-Desktop 1.7.20 – Mit Windows starten, Fernstart der Autostart-Kette
 
-17.12.2026 · Alpha (Download in der Alpha-Web-App, `channel/desktop/alpha.yml`). Der reguläre Updater
-(`latest.yml`) bleibt bis zum Windows-Test auf 1.7.19. Zusammen mit [Tracker v724 Alpha](Tracker-v724-Release.md).
+17.12.2026 · Download in der Alpha-Web-App und `channel/desktop/alpha.yml`; seit dem 17.12.2026 auch über den
+regulären Updater (`latest.yml`). Zusammen mit [Tracker v724 Alpha](Tracker-v724-Release.md).
 
 ## Änderungen
 
@@ -33,4 +33,5 @@
   SHA-256 `3df8b223b8b1f344e92abe28f6a2f1bc45d6c5849b3d91263de6e9746bb73ab0`;
   Build-Prüfung „packed runtime dependencies verified count=16“.
 - Öffentlicher Download bytegenau geprüft; `alpha.yml` und Download-Knopf der Alpha-Web-App seit Web v2706.
-  `latest.yml` (regulärer Updater) bleibt auf 1.7.19 bis zum Windows-Test. Kein Windows-Test.
+  `latest.yml` (regulärer Updater) auf Wunsch des Users am 17.12.2026 ebenfalls auf 1.7.20 gestellt, vor dem
+  Windows-Test. Rückfall: `latest.yml` auf 1.7.19. Kein Windows-Test.
