@@ -1,0 +1,2163 @@
+{
+  "date": "2026-12-17",
+  "source": "data/airport-sources/ourairports-2026-10-16.csv.gz (municipality)",
+  "rule": "Legacy-Bestand (data/airports-backup-pre-openaip-20260815.json) in Kennungsreihenfolge: Laeufe aufeinanderfolgender Plaetze mit identischer Stadt, in denen mindestens ein Platz laut OurAirports eine andere Gemeinde hat. Geaendert wird jeder Platz des Laufs, den OurAirports nicht bestaetigt und dessen Name die alte Stadt nicht enthaelt. Nur Frankreich (FR). Neuer Wert = municipality wortgleich, fehlt sie oder der OurAirports-Datensatz, leer.",
+  "groupCount": 50,
+  "changeCount": 199,
+  "emptied": 66,
+  "groups": [
+    {
+      "city": "Valenciennes",
+      "run": [
+        "LFAW",
+        "LFAX"
+      ],
+      "changed": [
+        "LFAW",
+        "LFAX"
+      ]
+    },
+    {
+      "city": "Biarritz",
+      "run": [
+        "LFCA",
+        "LFCB"
+      ],
+      "changed": [
+        "LFCA",
+        "LFCB"
+      ]
+    },
+    {
+      "city": "Cahors",
+      "run": [
+        "LFCD",
+        "LFCE",
+        "LFCF"
+      ],
+      "changed": [
+        "LFCD",
+        "LFCE",
+        "LFCF"
+      ]
+    },
+    {
+      "city": "Rodez",
+      "run": [
+        "LFCS",
+        "LFCT"
+      ],
+      "changed": [
+        "LFCS",
+        "LFCT"
+      ]
+    },
+    {
+      "city": "Royan",
+      "run": [
+        "LFDC",
+        "LFDE",
+        "LFDF",
+        "LFDG"
+      ],
+      "changed": [
+        "LFDC",
+        "LFDE",
+        "LFDF",
+        "LFDG"
+      ]
+    },
+    {
+      "city": "Rochefort",
+      "run": [
+        "LFDO",
+        "LFDP",
+        "LFDQ",
+        "LFDR",
+        "LFDS",
+        "LFDT",
+        "LFDU",
+        "LFDV",
+        "LFDW",
+        "LFDX",
+        "LFDY"
+      ],
+      "changed": [
+        "LFDO",
+        "LFDP",
+        "LFDQ",
+        "LFDR",
+        "LFDS",
+        "LFDT",
+        "LFDU",
+        "LFDV",
+        "LFDW",
+        "LFDY"
+      ]
+    },
+    {
+      "city": "Pontivy",
+      "run": [
+        "LFED",
+        "LFEF",
+        "LFEG"
+      ],
+      "changed": [
+        "LFEF",
+        "LFEG"
+      ]
+    },
+    {
+      "city": "Pontivy",
+      "run": [
+        "LFEI",
+        "LFEJ",
+        "LFEK",
+        "LFEL",
+        "LFEM",
+        "LFEN"
+      ],
+      "changed": [
+        "LFEI",
+        "LFEJ",
+        "LFEK",
+        "LFEL",
+        "LFEM",
+        "LFEN"
+      ]
+    },
+    {
+      "city": "Pontivy",
+      "run": [
+        "LFEP",
+        "LFEQ"
+      ],
+      "changed": [
+        "LFEP",
+        "LFEQ"
+      ]
+    },
+    {
+      "city": "Guiscriff",
+      "run": [
+        "LFES",
+        "LFET",
+        "LFEU",
+        "LFEV",
+        "LFEW",
+        "LFEX"
+      ],
+      "changed": [
+        "LFET",
+        "LFEU",
+        "LFEV",
+        "LFEW",
+        "LFEX"
+      ]
+    },
+    {
+      "city": "Guiscriff",
+      "run": [
+        "LFEZ",
+        "LFFB",
+        "LFFC",
+        "LFFD",
+        "LFFE",
+        "LFFG",
+        "LFFH"
+      ],
+      "changed": [
+        "LFEZ",
+        "LFFB",
+        "LFFC",
+        "LFFD",
+        "LFFE",
+        "LFFG",
+        "LFFH"
+      ]
+    },
+    {
+      "city": "Guiscriff",
+      "run": [
+        "LFFJ",
+        "LFFK",
+        "LFFL",
+        "LFFM"
+      ],
+      "changed": [
+        "LFFJ",
+        "LFFK",
+        "LFFL",
+        "LFFM"
+      ]
+    },
+    {
+      "city": "Guiscriff",
+      "run": [
+        "LFFP",
+        "LFFQ",
+        "LFFR",
+        "LFFT",
+        "LFFU",
+        "LFFV",
+        "LFFW",
+        "LFFX",
+        "LFFY",
+        "LFFZ"
+      ],
+      "changed": [
+        "LFFP",
+        "LFFQ",
+        "LFFR",
+        "LFFT",
+        "LFFU",
+        "LFFV",
+        "LFFW",
+        "LFFX",
+        "LFFY",
+        "LFFZ"
+      ]
+    },
+    {
+      "city": "Colmar",
+      "run": [
+        "LFGC",
+        "LFGD",
+        "LFGE"
+      ],
+      "changed": [
+        "LFGC",
+        "LFGD",
+        "LFGE"
+      ]
+    },
+    {
+      "city": "Colmar",
+      "run": [
+        "LFGG",
+        "LFGH",
+        "LFGI"
+      ],
+      "changed": [
+        "LFGG",
+        "LFGH",
+        "LFGI"
+      ]
+    },
+    {
+      "city": "Dole",
+      "run": [
+        "LFGL",
+        "LFGM",
+        "LFGN",
+        "LFGO",
+        "LFGP",
+        "LFGQ",
+        "LFGR",
+        "LFGS",
+        "LFGT",
+        "LFGU",
+        "LFGV"
+      ],
+      "changed": [
+        "LFGL",
+        "LFGM",
+        "LFGN",
+        "LFGO",
+        "LFGP",
+        "LFGQ",
+        "LFGR",
+        "LFGS",
+        "LFGT",
+        "LFGU",
+        "LFGV"
+      ]
+    },
+    {
+      "city": "Verdun",
+      "run": [
+        "LFGX",
+        "LFGY",
+        "LFGZ",
+        "LFHA",
+        "LFHC",
+        "LFHD",
+        "LFHE",
+        "LFHF",
+        "LFHG",
+        "LFHH",
+        "LFHI",
+        "LFHJ",
+        "LFHL",
+        "LFHM",
+        "LFHN"
+      ],
+      "changed": [
+        "LFGX",
+        "LFGY",
+        "LFGZ",
+        "LFHA",
+        "LFHC",
+        "LFHD",
+        "LFHE",
+        "LFHF",
+        "LFHG",
+        "LFHH",
+        "LFHI",
+        "LFHJ",
+        "LFHL",
+        "LFHM",
+        "LFHN"
+      ]
+    },
+    {
+      "city": "Bourg",
+      "run": [
+        "LFHT",
+        "LFHU"
+      ],
+      "changed": [
+        "LFHT",
+        "LFHU"
+      ]
+    },
+    {
+      "city": "Villefranche",
+      "run": [
+        "LFHW",
+        "LFHX"
+      ],
+      "changed": [
+        "LFHW",
+        "LFHX"
+      ]
+    },
+    {
+      "city": "Moulins",
+      "run": [
+        "LFIH",
+        "LFIK",
+        "LFIL",
+        "LFIM",
+        "LFIP",
+        "LFIR",
+        "LFIT",
+        "LFIV",
+        "LFIX",
+        "LFIY"
+      ],
+      "changed": [
+        "LFIH",
+        "LFIK",
+        "LFIL",
+        "LFIM",
+        "LFIP",
+        "LFIR",
+        "LFIT",
+        "LFIV",
+        "LFIX",
+        "LFIY"
+      ]
+    },
+    {
+      "city": "Moulins",
+      "run": [
+        "LFJC",
+        "LFJD",
+        "LFJE",
+        "LFJF",
+        "LFJH",
+        "LFJI"
+      ],
+      "changed": [
+        "LFJC",
+        "LFJD",
+        "LFJE",
+        "LFJF",
+        "LFJH",
+        "LFJI"
+      ]
+    },
+    {
+      "city": "Angers",
+      "run": [
+        "LFJS",
+        "LFJT"
+      ],
+      "changed": [
+        "LFJS"
+      ]
+    },
+    {
+      "city": "Calvi",
+      "run": [
+        "LFKD",
+        "LFKE"
+      ],
+      "changed": [
+        "LFKD",
+        "LFKE"
+      ]
+    },
+    {
+      "city": "Ajaccio",
+      "run": [
+        "LFKL",
+        "LFKM"
+      ],
+      "changed": [
+        "LFKL",
+        "LFKM"
+      ]
+    },
+    {
+      "city": "Ajaccio",
+      "run": [
+        "LFKX",
+        "LFKY",
+        "LFKZ"
+      ],
+      "changed": [
+        "LFKX",
+        "LFKY",
+        "LFKZ"
+      ]
+    },
+    {
+      "city": "Annecy",
+      "run": [
+        "LFLQ",
+        "LFLR"
+      ],
+      "changed": [
+        "LFLQ",
+        "LFLR"
+      ]
+    },
+    {
+      "city": "Lyon",
+      "run": [
+        "LFLZ",
+        "LFMA"
+      ],
+      "changed": [
+        "LFLZ",
+        "LFMA"
+      ]
+    },
+    {
+      "city": "Cannes",
+      "run": [
+        "LFME",
+        "LFMF",
+        "LFMG"
+      ],
+      "changed": [
+        "LFME",
+        "LFMF",
+        "LFMG"
+      ]
+    },
+    {
+      "city": "Le Castellet",
+      "run": [
+        "LFMQ",
+        "LFMR"
+      ],
+      "changed": [
+        "LFMR"
+      ]
+    },
+    {
+      "city": "Avignon",
+      "run": [
+        "LFMW",
+        "LFMX"
+      ],
+      "changed": [
+        "LFMW",
+        "LFMX"
+      ]
+    },
+    {
+      "city": "Mende",
+      "run": [
+        "LFNC",
+        "LFND",
+        "LFNE",
+        "LFNF",
+        "LFNG"
+      ],
+      "changed": [
+        "LFNC",
+        "LFND",
+        "LFNE",
+        "LFNF",
+        "LFNG"
+      ]
+    },
+    {
+      "city": "Mende",
+      "run": [
+        "LFNJ",
+        "LFNL",
+        "LFNO",
+        "LFNP",
+        "LFNQ",
+        "LFNR",
+        "LFNS",
+        "LFNT",
+        "LFNU",
+        "LFNV",
+        "LFNW",
+        "LFNX",
+        "LFNY",
+        "LFNZ"
+      ],
+      "changed": [
+        "LFNJ",
+        "LFNL",
+        "LFNO",
+        "LFNP",
+        "LFNQ",
+        "LFNR",
+        "LFNS",
+        "LFNT",
+        "LFNU",
+        "LFNV",
+        "LFNW",
+        "LFNX",
+        "LFNY",
+        "LFNZ"
+      ]
+    },
+    {
+      "city": "Evreux",
+      "run": [
+        "LFOF",
+        "LFOG"
+      ],
+      "changed": [
+        "LFOF",
+        "LFOG"
+      ]
+    },
+    {
+      "city": "Chalons",
+      "run": [
+        "LFOL",
+        "LFOM",
+        "LFON"
+      ],
+      "changed": [
+        "LFOL",
+        "LFOM",
+        "LFON"
+      ]
+    },
+    {
+      "city": "Blois",
+      "run": [
+        "LFOR",
+        "LFOS"
+      ],
+      "changed": [
+        "LFOR",
+        "LFOS"
+      ]
+    },
+    {
+      "city": "Laval",
+      "run": [
+        "LFOW",
+        "LFOX",
+        "LFOY"
+      ],
+      "changed": [
+        "LFOW",
+        "LFOX",
+        "LFOY"
+      ]
+    },
+    {
+      "city": "Creil",
+      "run": [
+        "LFPC",
+        "LFPD",
+        "LFPE",
+        "LFPF"
+      ],
+      "changed": [
+        "LFPD",
+        "LFPE",
+        "LFPF"
+      ]
+    },
+    {
+      "city": "Paris",
+      "run": [
+        "LFPG",
+        "LFPH"
+      ],
+      "changed": [
+        "LFPH"
+      ]
+    },
+    {
+      "city": "Paris",
+      "run": [
+        "LFPO",
+        "LFPP",
+        "LFPQ"
+      ],
+      "changed": [
+        "LFPP",
+        "LFPQ"
+      ]
+    },
+    {
+      "city": "Pontoise",
+      "run": [
+        "LFPT",
+        "LFPU"
+      ],
+      "changed": [
+        "LFPU"
+      ]
+    },
+    {
+      "city": "Villacoublay",
+      "run": [
+        "LFPX",
+        "LFPY",
+        "LFPZ"
+      ],
+      "changed": [
+        "LFPX",
+        "LFPY",
+        "LFPZ"
+      ]
+    },
+    {
+      "city": "Cambrai",
+      "run": [
+        "LFQK",
+        "LFQL"
+      ],
+      "changed": [
+        "LFQK",
+        "LFQL"
+      ]
+    },
+    {
+      "city": "Besancon",
+      "run": [
+        "LFQN",
+        "LFQO"
+      ],
+      "changed": [
+        "LFQN",
+        "LFQO"
+      ]
+    },
+    {
+      "city": "Lille",
+      "run": [
+        "LFQR",
+        "LFQS"
+      ],
+      "changed": [
+        "LFQR",
+        "LFQS"
+      ]
+    },
+    {
+      "city": "Charleville-Mezieres",
+      "run": [
+        "LFQX",
+        "LFQY",
+        "LFQZ",
+        "LFRA"
+      ],
+      "changed": [
+        "LFQX",
+        "LFQY",
+        "LFQZ",
+        "LFRA"
+      ]
+    },
+    {
+      "city": "St Dizier",
+      "run": [
+        "LFSJ",
+        "LFSK"
+      ],
+      "changed": [
+        "LFSJ",
+        "LFSK"
+      ]
+    },
+    {
+      "city": "Strasbourg",
+      "run": [
+        "LFST",
+        "LFSU",
+        "LFSV",
+        "LFSW"
+      ],
+      "changed": [
+        "LFSU",
+        "LFSV",
+        "LFSW"
+      ]
+    },
+    {
+      "city": "Hyeres",
+      "run": [
+        "LFTM",
+        "LFTN",
+        "LFTP",
+        "LFTQ",
+        "LFTR",
+        "LFTU"
+      ],
+      "changed": [
+        "LFTM",
+        "LFTN",
+        "LFTP",
+        "LFTQ",
+        "LFTR",
+        "LFTU"
+      ]
+    },
+    {
+      "city": "St Pierre I",
+      "run": [
+        "LFXR",
+        "LFXU"
+      ],
+      "changed": [
+        "LFXR",
+        "LFXU"
+      ]
+    },
+    {
+      "city": "St Pierre I",
+      "run": [
+        "LFYG",
+        "LFYH",
+        "LFYK",
+        "LFYL",
+        "LFYM",
+        "LFYR",
+        "LFYS",
+        "LFYT"
+      ],
+      "changed": [
+        "LFYG",
+        "LFYH",
+        "LFYK",
+        "LFYL",
+        "LFYM",
+        "LFYR",
+        "LFYS",
+        "LFYT"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "code": "LFAW",
+      "name": "Villerupt Airport",
+      "old": "Valenciennes",
+      "new": "Errouville, Meurthe-et-Moselle",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFAX",
+      "name": "Mortagne Au Perche Airport",
+      "old": "Valenciennes",
+      "new": "Saint-Hilaire-le-Châtel, Orne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFCA",
+      "name": "Chatellerault Airport",
+      "old": "Biarritz",
+      "new": "Châtellerault, Vienne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFCB",
+      "name": "Bagneres De Luchon Airport",
+      "old": "Biarritz",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFCD",
+      "name": "Andernos Les Bains Airport",
+      "old": "Cahors",
+      "new": "Andernos-les-Bains",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFCE",
+      "name": "Gueret St Laurent Airport",
+      "old": "Cahors",
+      "new": "Saint-Laurent, Creuse",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFCF",
+      "name": "Figeac Livernon Airport",
+      "old": "Cahors",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFCS",
+      "name": "Bordeaux Leognan Saucats Airport",
+      "old": "Rodez",
+      "new": "Bordeaux-Saucats",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFCT",
+      "name": "Thouars Airport",
+      "old": "Rodez",
+      "new": "Thouars",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDC",
+      "name": "Montendre Marcillac Airport",
+      "old": "Royan",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDE",
+      "name": "Egletons Airport",
+      "old": "Royan",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDF",
+      "name": "Ste Foy La Grande Airport",
+      "old": "Royan",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDG",
+      "name": "Gaillac Lisle Sur Tarn Airport",
+      "old": "Royan",
+      "new": "Gaillac",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDO",
+      "name": "Bordeaux Souge Airport",
+      "old": "Rochefort",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFDP",
+      "name": "St Pierre D'oleron Airport",
+      "old": "Rochefort",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDQ",
+      "name": "Castelnau Magnoac Airport",
+      "old": "Rochefort",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDR",
+      "name": "La Reole Floudes Airport",
+      "old": "Rochefort",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDS",
+      "name": "Sarlat Domme Airport",
+      "old": "Rochefort",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDT",
+      "name": "Tarbes Laloubere Airport",
+      "old": "Rochefort",
+      "new": "Tarbes",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDU",
+      "name": "Lesparre St Laurent Medoc Airport",
+      "old": "Rochefort",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDV",
+      "name": "Couhe Verac Airport",
+      "old": "Rochefort",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDW",
+      "name": "Chauvigny Airport",
+      "old": "Rochefort",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFDY",
+      "name": "Bordeaux Yvrac Airport",
+      "old": "Rochefort",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEF",
+      "name": "Amboise Dierre Airport",
+      "old": "Pontivy",
+      "new": "Dierre, Indre-et-Loire",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEG",
+      "name": "Argenton Sur Creuse Airport",
+      "old": "Pontivy",
+      "new": "Le Pêchereau, Indre",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEI",
+      "name": "Briare Chatillon Airport",
+      "old": "Pontivy",
+      "new": "Briare, Loiret",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEJ",
+      "name": "Chateauroux Villers Airport",
+      "old": "Pontivy",
+      "new": "Saint-Maur, Indre",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEK",
+      "name": "Issoudun Le Fay Airport",
+      "old": "Pontivy",
+      "new": "Saint-Aubin, Indre",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEL",
+      "name": "Le Blanc Airport",
+      "old": "Pontivy",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEM",
+      "name": "Montargis Vimory Airport",
+      "old": "Pontivy",
+      "new": "Vimory, Loiret",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEN",
+      "name": "Tours Sorigny Airport",
+      "old": "Pontivy",
+      "new": "Sorigny, Indre-et-Loire",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEP",
+      "name": "Pouilly Maconge Airport",
+      "old": "Pontivy",
+      "new": "Meilly-sur-Rouvres",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEQ",
+      "name": "Quiberon Airport",
+      "old": "Pontivy",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFET",
+      "name": "Til Chatel Airport",
+      "old": "Guiscriff",
+      "new": "Til-Châtel",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEU",
+      "name": "Bar Le Duc Airport",
+      "old": "Guiscriff",
+      "new": "Les Hauts-de-Chée",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEV",
+      "name": "Gray St Adrien Airport",
+      "old": "Guiscriff",
+      "new": "Gray",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEW",
+      "name": "Saulieu Liernais Airport",
+      "old": "Guiscriff",
+      "new": "Liernais, Côte-d'Or",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEX",
+      "name": "Nancy Azelot Airport",
+      "old": "Guiscriff",
+      "new": "Azelot, Meurthe-et-Moselle",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFEZ",
+      "name": "Nancy Malzeville Airport",
+      "old": "Guiscriff",
+      "new": "Saint-Max, Meurthe-et-Moselle",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFB",
+      "name": "Buno Bonnevaux Airport",
+      "old": "Guiscriff",
+      "new": "Buno-Bonnevaux, Essonne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFC",
+      "name": "Mantes Cherence Airport",
+      "old": "Guiscriff",
+      "new": "Chérence, Val-d'Oise",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFD",
+      "name": "St Andre De L'eure Airport",
+      "old": "Guiscriff",
+      "new": "Saint-André-de-l'Eure, Eure",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFE",
+      "name": "Enghien Moisselles Airport",
+      "old": "Guiscriff",
+      "new": "Attainville, Val-d'Oise",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFG",
+      "name": "La Ferte Gaucher Airport",
+      "old": "Guiscriff",
+      "new": "La Ferté-Gaucher, Seine-et-Marne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFH",
+      "name": "Chateau-Thierry - Belleau Airport",
+      "old": "Guiscriff",
+      "new": "Château-Thierry, Aisne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFJ",
+      "name": "Joinville Mussey Airport",
+      "old": "Guiscriff",
+      "new": "Mussey-sur-Marne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFK",
+      "name": "Fontenay Le Comte Airport",
+      "old": "Guiscriff",
+      "new": "Fontenay Le Comte",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFL",
+      "name": "Bailleau Armenonville Airport",
+      "old": "Guiscriff",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFM",
+      "name": "Lamotte Beuvron Airport",
+      "old": "Guiscriff",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFFP",
+      "name": "Pithiviers Airport",
+      "old": "Guiscriff",
+      "new": "Pithiviers, Loiret",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFQ",
+      "name": "La Ferte Alais Airport",
+      "old": "Guiscriff",
+      "new": "Cerny, Essonne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFR",
+      "name": "Bar Sur Seine Airport",
+      "old": "Guiscriff",
+      "new": "Celles-sur-Ource, Aube",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFT",
+      "name": "Neufchateau Airport",
+      "old": "Guiscriff",
+      "new": "Neufchâteau",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFU",
+      "name": "Chateauneuf Sur Cher Airport",
+      "old": "Guiscriff",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFV",
+      "name": "Vierzon Mereau Airport",
+      "old": "Guiscriff",
+      "new": "Vierzon, Cher",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFW",
+      "name": "Montaigu St Georges Airport",
+      "old": "Guiscriff",
+      "new": "Montaigu-Vendée",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFX",
+      "name": "Tournus Cuisery Airport",
+      "old": "Guiscriff",
+      "new": "Cuisery, Saône-et-Loire",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFY",
+      "name": "Etrepagny Airport",
+      "old": "Guiscriff",
+      "new": "Étrépagny",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFFZ",
+      "name": "Sezanne St Remy Airport",
+      "old": "Guiscriff",
+      "new": "Saint-Remy-sous-Broyes, Marne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGC",
+      "name": "Strasbourg Neuhof Airport",
+      "old": "Colmar",
+      "new": "Strasbourg",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGD",
+      "name": "Arbois Airport",
+      "old": "Colmar",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFGE",
+      "name": "Avallon Airport",
+      "old": "Colmar",
+      "new": "Avallon, Yonne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGG",
+      "name": "Belfort Chaux Airport",
+      "old": "Colmar",
+      "new": "Chaux",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGH",
+      "name": "Cosne Sur Loire Airport",
+      "old": "Colmar",
+      "new": "Cosne-Cours-sur-Loire, Nièvre",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGI",
+      "name": "Dijon Darois Airport",
+      "old": "Colmar",
+      "new": "Darois, Côte-d'Or",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGL",
+      "name": "Lons Le Saulnier Courlaoux Airport",
+      "old": "Dole",
+      "new": "Courlaoux",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGM",
+      "name": "Montceau Les Mines Airport",
+      "old": "Dole",
+      "new": "Pouilloux, Saône-et-Loire",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGN",
+      "name": "Paray Le Monial Airport",
+      "old": "Dole",
+      "new": "Paray-le-Monial, Saône-et-Loire",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGO",
+      "name": "Pont Sur Yonne Airport",
+      "old": "Dole",
+      "new": "Gisy-les-Nobles, Yonne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGP",
+      "name": "St Florentin Cheu Airport",
+      "old": "Dole",
+      "new": "Jaulges, Yonne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGQ",
+      "name": "Semur En Auxois Airport",
+      "old": "Dole",
+      "new": "Semur-en-Auxois, Côte-d'Or",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGR",
+      "name": "Doncourt Les Conflans Airport",
+      "old": "Dole",
+      "new": "Doncourt-lès-Conflans",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGS",
+      "name": "Longuyon Villette Airport",
+      "old": "Dole",
+      "new": "Longuyon, Meurthe-et-Moselle",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGT",
+      "name": "Sarrebourg Buhl Airport",
+      "old": "Dole",
+      "new": "Buhl-Lorraine",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGU",
+      "name": "Sarreguemines Neunkirch Airport",
+      "old": "Dole",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGV",
+      "name": "Thionville Yutz Airport",
+      "old": "Dole",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFGX",
+      "name": "Champagnole Crotenay Airport",
+      "old": "Verdun",
+      "new": "Crotenay, Jura",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGY",
+      "name": "St Die Remomeix Airport",
+      "old": "Verdun",
+      "new": "Remomeix, Vosges",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFGZ",
+      "name": "Nuits St Georges Airport",
+      "old": "Verdun",
+      "new": "Nuits-Saint-Georges, Côte-d'Or",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHA",
+      "name": "Issoire Le Broc Airport",
+      "old": "Verdun",
+      "new": "Le Broc, Alpes-Maritimes",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHC",
+      "name": "Perouges - Meximieux Airport",
+      "old": "Verdun",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHD",
+      "name": "Pierrelatte Airport",
+      "old": "Verdun",
+      "new": "La Garde-Adhémar, Drôme",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHE",
+      "name": "Romans - Saint-Paul Airport",
+      "old": "Verdun",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHF",
+      "name": "Ruoms Airport",
+      "old": "Verdun",
+      "new": "Ruoms",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHG",
+      "name": "St Chamond L'horme Airport",
+      "old": "Verdun",
+      "new": "L'Horme, Loire",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHH",
+      "name": "Vienne Reventin Airport",
+      "old": "Verdun",
+      "new": "Reventin-Vaugris, Isère",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHI",
+      "name": "Morestel Airport",
+      "old": "Verdun",
+      "new": "Arandon-Passins, Isère",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHJ",
+      "name": "Lyon Corbas Airport",
+      "old": "Verdun",
+      "new": "Corbas",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHL",
+      "name": "Langogne - Lesperon Airport",
+      "old": "Verdun",
+      "new": "Lespéron, Ardèche",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHM",
+      "name": "Megeve Airport",
+      "old": "Verdun",
+      "new": "Megève",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHN",
+      "name": "Bellegarde-Vouvray Airport",
+      "old": "Verdun",
+      "new": "Valserhône, Ain",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHT",
+      "name": "Ambert Le Poyet Airport",
+      "old": "Bourg",
+      "new": "Ambert, Puy-de-Dôme",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHU",
+      "name": "L'alpe D'huez Airport",
+      "old": "Bourg",
+      "new": "Huez, Isère",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHW",
+      "name": "Belleville Villie Morgon Airport",
+      "old": "Villefranche",
+      "new": "Belleville-en-Beaujolais, Rhône",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFHX",
+      "name": "Lapalisse - Perigny Airport",
+      "old": "Villefranche",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIH",
+      "name": "Chalais Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIK",
+      "name": "Riberac St Aulaye Airport",
+      "old": "Moulins",
+      "new": "Ribérac",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIL",
+      "name": "Rion Des Landes Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIM",
+      "name": "St Gaudens Montrejeau Airport",
+      "old": "Moulins",
+      "new": "Clarac, Hautes-Pyrénées",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIP",
+      "name": "Peyresourde Balestas Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIR",
+      "name": "Revel Montgey Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIT",
+      "name": "Toulouse Bourg St Bernard Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIV",
+      "name": "Vendays Montalivet Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIX",
+      "name": "Itxassou Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFIY",
+      "name": "St Jean D'angely Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFJC",
+      "name": "Clamecy Airport",
+      "old": "Moulins",
+      "new": "Clamecy, Nièvre",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFJD",
+      "name": "Corlier Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFJE",
+      "name": "La Motte Chalancon Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFJF",
+      "name": "Aubenasson Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFJH",
+      "name": "Cazeres Palaminy Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFJI",
+      "name": "Marennes Le Bournet Airport",
+      "old": "Moulins",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFJS",
+      "name": "Soissons - Courmelles Airport",
+      "old": "Angers",
+      "new": "Soissons, Aisne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFKD",
+      "name": "Sollieres Sardieres Airport",
+      "old": "Calvi",
+      "new": "Val-Cenis",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFKE",
+      "name": "Saint-Jean-en-Royans Airport",
+      "old": "Calvi",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFKL",
+      "name": "Lyon Brindas Airport",
+      "old": "Ajaccio",
+      "new": "Brindas, Rhône",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFKM",
+      "name": "St Galmier Airport",
+      "old": "Ajaccio",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFKX",
+      "name": "Meribel Airport",
+      "old": "Ajaccio",
+      "new": "Les Allues",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFKY",
+      "name": "Belley - Peyrieu Airport",
+      "old": "Ajaccio",
+      "new": "Peyrieu, Ain",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFKZ",
+      "name": "St Claude Pratz Airport",
+      "old": "Ajaccio",
+      "new": "Lavans-lès-Saint-Claude, Jura",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFLQ",
+      "name": "Montelimar - Ancone Airport",
+      "old": "Annecy",
+      "new": "Montélimar, Drôme",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFLR",
+      "name": "Saint-Rambert-d'Albon Airport",
+      "old": "Annecy",
+      "new": "Albon, Drôme",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFLZ",
+      "name": "Feurs Chambeon Airport",
+      "old": "Lyon",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFMA",
+      "name": "Aix-en-Provence (BA 114) Airport",
+      "old": "Lyon",
+      "new": "Aix en Provence",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFME",
+      "name": "Nimes Courbessac Airport",
+      "old": "Cannes",
+      "new": "Nîmes",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFMF",
+      "name": "Fayence Airport",
+      "old": "Cannes",
+      "new": "Fayence, Var",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFMG",
+      "name": "Montagne Noire Airport",
+      "old": "Cannes",
+      "new": "Revel",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFMR",
+      "name": "Barcelonnette - Saint-Pons Airport",
+      "old": "Le Castellet",
+      "new": "Saint-Pons, Alpes-de-Haute-Provence",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFMW",
+      "name": "Castelnaudary Villeneuve Airport",
+      "old": "Avignon",
+      "new": "Castelnaudary Villeneuve",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFMX",
+      "name": "Chateau-Arnoux-Saint-Auban Airport",
+      "old": "Avignon",
+      "new": "Château-Arnoux-Saint-Auban, Alpes-de-Haute-Provence",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNC",
+      "name": "Mont-Dauphin - St-Crepin Airport",
+      "old": "Mende",
+      "new": "Saint-Crépin, Hautes-Alpes",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFND",
+      "name": "Pont St Esprit Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFNE",
+      "name": "Salon Eyguieres Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNF",
+      "name": "Vinon Sur Verdon Airport",
+      "old": "Mende",
+      "new": "Vinon-sur-Verdon, Var",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNG",
+      "name": "Montpellier Candillargues Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNJ",
+      "name": "Aspres-sur-Buech Airport",
+      "old": "Mende",
+      "new": "Aspres-sur-Buëch, Hautes-Alpes",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNL",
+      "name": "St Martin De Londres Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNO",
+      "name": "Florac Ste Enimie Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNP",
+      "name": "Pezenas Nizas Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFNQ",
+      "name": "Mont Louis La Quillane Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNR",
+      "name": "Berre La Fare Airport",
+      "old": "Mende",
+      "new": "Berre-l'Étang, Bouches-du-Rhône",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNS",
+      "name": "Sisteron - Theze Airport",
+      "old": "Mende",
+      "new": "Vaumeilh, Alpes-de-Haute-Provence",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNT",
+      "name": "Avignon Pujaut Airport",
+      "old": "Mende",
+      "new": "Pujaut, Gard",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNU",
+      "name": "Uzes Airport",
+      "old": "Mende",
+      "new": "Mont-Lozère-et-Goulet, Lozère",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNV",
+      "name": "Valreas Visan Airport",
+      "old": "Mende",
+      "new": "Visan",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNW",
+      "name": "Puivert Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNX",
+      "name": "Bedarieux La Tour Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFNY",
+      "name": "St Etienne En Devoluy Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFNZ",
+      "name": "Le Mazet De Romanin Airport",
+      "old": "Mende",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFOF",
+      "name": "Alencon Valframbert Airport",
+      "old": "Evreux",
+      "new": "Alençon, Orne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFOG",
+      "name": "Flers Saint Paul Airport",
+      "old": "Evreux",
+      "new": "Flers",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFOL",
+      "name": "L'aigle St Michel Airport",
+      "old": "Chalons",
+      "new": "Saint-Sulpice-sur-Risle, Orne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFOM",
+      "name": "Lessay Airport",
+      "old": "Chalons",
+      "new": "Lessay, Basse-Normandie",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFON",
+      "name": "Dreux Vernouillet Airport",
+      "old": "Chalons",
+      "new": "Vernouillet, Yvelines",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFOR",
+      "name": "Chartres Champhol Airport",
+      "old": "Blois",
+      "new": "Chartres, Eure-et-Loir",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFOS",
+      "name": "St Valery Vittefleur Airport",
+      "old": "Blois",
+      "new": "Saint-Sylvain",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFOW",
+      "name": "Saint-Quentin - Roupy Airport",
+      "old": "Laval",
+      "new": "Fontaine-lès-Clercs, Aisne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFOX",
+      "name": "Etampes Mondesir Airport",
+      "old": "Laval",
+      "new": "Guillerval, Essonne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFOY",
+      "name": "Le Havre St Romain Airport",
+      "old": "Laval",
+      "new": "Gommerville",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFPD",
+      "name": "Bernay St Martin Airport",
+      "old": "Creil",
+      "new": "Bernay, Eure",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFPE",
+      "name": "Meaux Esbly Airport",
+      "old": "Creil",
+      "new": "Isles-lès-Villenoy, Seine-et-Marne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFPF",
+      "name": "Beynes Thiverval Airport",
+      "old": "Creil",
+      "new": "Beynes, Yvelines",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFPH",
+      "name": "Chelles le Pin Airport",
+      "old": "Paris",
+      "new": "Chelles, Seine-et-Marne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFPP",
+      "name": "Le Plessis Belleville Airport",
+      "old": "Paris",
+      "new": "Le Plessis-Belleville",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFPQ",
+      "name": "Fontenay Tresigny Airport",
+      "old": "Paris",
+      "new": "Fontenay-Trésigny",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFPU",
+      "name": "Moret Episy Airport",
+      "old": "Pontoise",
+      "new": "Moret-Loing-et-Orvanne, Seine-et-Marne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFPX",
+      "name": "Chavenay Villepreux Airport",
+      "old": "Villacoublay",
+      "new": "Chavenay, Yvelines",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFPY",
+      "name": "Bretigny sur Orge Air Base",
+      "old": "Villacoublay",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFPZ",
+      "name": "Saint-Cyr-l'Ecole Airport",
+      "old": "Villacoublay",
+      "new": "Saint-Cyr-l'École, Yvelines",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFQK",
+      "name": "Chalons Ecury Sur Coole Airport",
+      "old": "Cambrai",
+      "new": "Écury-sur-Coole",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFQL",
+      "name": "Lens Benifontaine Airport",
+      "old": "Cambrai",
+      "new": "Bénifontaine, Pas-de-Calais",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFQN",
+      "name": "Saint Omer Wizernes Airport",
+      "old": "Besancon",
+      "new": "Longuenesse, Pas-de-Calais",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFQO",
+      "name": "Lille/Marcq-en-Baroeul Airport",
+      "old": "Besancon",
+      "new": "Bondues",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFQR",
+      "name": "Romilly Sur Seine Airport",
+      "old": "Lille",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFQS",
+      "name": "Vitry en Artois Airport",
+      "old": "Lille",
+      "new": "Vitry-en-Artois, Pas-de-Calais",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFQX",
+      "name": "Juvancourt Airport",
+      "old": "Charleville-Mezieres",
+      "new": "Juvancourt, Aube",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFQY",
+      "name": "Saverne Steinbourg Airport",
+      "old": "Charleville-Mezieres",
+      "new": "Saverne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFQZ",
+      "name": "Dieuze Gueblange Airport",
+      "old": "Charleville-Mezieres",
+      "new": "Gelucourt",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFRA",
+      "name": "Angers Avrille Airport",
+      "old": "Charleville-Mezieres",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFSJ",
+      "name": "Sedan Douzy Airport",
+      "old": "St Dizier",
+      "new": "Douzy",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFSK",
+      "name": "Vitry Le Francois Vauclerc Airport",
+      "old": "St Dizier",
+      "new": "Vauclerc",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFSU",
+      "name": "Langres Rolampont Airport",
+      "old": "Strasbourg",
+      "new": "Rolampont, Haute-Marne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFSV",
+      "name": "Pont St Vincent Airport",
+      "old": "Strasbourg",
+      "new": "Pont-Saint-Vincent, Meurthe-et-Moselle",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFSW",
+      "name": "Epernay Plivot Airport",
+      "old": "Strasbourg",
+      "new": "Plivot, Marne",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFTM",
+      "name": "Serres - La Batie-Montsaleon Airport",
+      "old": "Hyeres",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFTN",
+      "name": "La Grand'combe Airport",
+      "old": "Hyeres",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFTP",
+      "name": "Puimoisson Airport",
+      "old": "Hyeres",
+      "new": "Puimoisson, Alpes de Haute-Provence",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFTQ",
+      "name": "Chateaubriant Pouance Airport",
+      "old": "Hyeres",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFTR",
+      "name": "Toulo(St Mandrier Navy) Airport",
+      "old": "Hyeres",
+      "new": "Saint-Mandrier-sur-Mer, Var",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFTU",
+      "name": "Frejus Airport",
+      "old": "Hyeres",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFXR",
+      "name": "Rochefort Soubise Airport",
+      "old": "St Pierre I",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFXU",
+      "name": "Les Mureaux Airport",
+      "old": "St Pierre I",
+      "new": "Les Mureaux, Yvelines",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFYG",
+      "name": "Cambrai Niergnies Airport",
+      "old": "St Pierre I",
+      "new": "Niergnies, Nord",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFYH",
+      "name": "Broye Les Pesmes Airport",
+      "old": "St Pierre I",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFYK",
+      "name": "Marville Montmedy Airport",
+      "old": "St Pierre I",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFYL",
+      "name": "Lure Malbouhans Airport",
+      "old": "St Pierre I",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFYM",
+      "name": "Marigny Le Grand Airport",
+      "old": "St Pierre I",
+      "new": "",
+      "source": "none"
+    },
+    {
+      "code": "LFYR",
+      "name": "Romorantin Pruniers Airport",
+      "old": "St Pierre I",
+      "new": "Gièvres, Loir-et-Cher",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFYS",
+      "name": "Ste Leocadie Airport",
+      "old": "St Pierre I",
+      "new": "",
+      "source": "ourairports"
+    },
+    {
+      "code": "LFYT",
+      "name": "Saint-Simon - Clastres Air Base",
+      "old": "St Pierre I",
+      "new": "",
+      "source": "none"
+    }
+  ]
+}

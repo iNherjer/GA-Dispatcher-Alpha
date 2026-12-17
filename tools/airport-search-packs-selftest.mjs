@@ -13,7 +13,7 @@ const manifest = JSON.parse(await fs.readFile(path.join(searchRoot, 'manifest.js
 const packDir = path.join(searchRoot, manifest.packVersion);
 
 assert.equal(manifest.schemaVersion, 2);
-assert.equal(manifest.packVersion, 'snapshot-2026-10-16-v4');
+assert.equal(manifest.packVersion, 'snapshot-2026-10-16-v5');
 assert.ok(manifest.recordCount >= 65_000, 'FAA-Ergänzungen fehlen in den Suchpaketen');
 assert.equal(manifest.bundleCount, 192);
 assert.equal(manifest.bundleFileCount, manifest.bundleCount);

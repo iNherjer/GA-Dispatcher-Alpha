@@ -266,6 +266,7 @@ async function buildDatabase({ sourceBase, databasePath, backupPath, metadataPat
   const { source: ourAirportsSource, rows: ourAirportsRows } = await readOurAirportsSnapshot();
   const faaSupplement = JSON.parse(await fs.readFile(new URL('../data/faa-local-airports.json', import.meta.url), 'utf8'));
   const importReport = mergeOurAirports(database, ourAirportsRows, ourAirportsSource, faaSupplement);
+  const cityFixes = await applyCityFixes(database);
   const datasetVersion = `snapshot-${ourAirportsSource.sourceDate}`;
   const sorted = Object.fromEntries(Object.entries(database).sort(([a], [b]) => a.localeCompare(b)));
   const totalCount = Object.keys(sorted).length;
@@ -303,6 +304,7 @@ async function buildDatabase({ sourceBase, databasePath, backupPath, metadataPat
       aliasConflictCount: importReport.aliasConflicts.length,
       fieldDifferenceCount: importReport.fieldDifferences.length
     },
+    cityFixes,
     totalCount,
     databaseBytes: Buffer.byteLength(content),
     databaseSha256
@@ -320,6 +322,22 @@ async function buildDatabase({ sourceBase, databasePath, backupPath, metadataPat
     backup: resolvedBackupPath,
     metadata: resolvedMetadataPath
   }, null, 2));
+}
+
+// Legacy cities copied from a neighbouring ICAO code (France, see
+// docs/Technische Befunde.md, 17.12.2026). The list names every old and new
+// value; a record that no longer carries the old value stops the build.
+async function applyCityFixes(database) {
+  const file = 'data/airport-city-fixes-2026-12-17.json';
+  const fixes = JSON.parse(await fs.readFile(new URL(`../${file}`, import.meta.url), 'utf8'));
+  for (const change of fixes.changes) {
+    const record = database[change.code];
+    if (!record || (record.city || '') !== change.old) {
+      throw new Error(`Stadtkorrektur ${change.code}: erwartet "${change.old}", gefunden "${record?.city}"`);
+    }
+    record.city = change.new;
+  }
+  return { file, count: fixes.changes.length };
 }
 
 const args = parseArgs(process.argv.slice(2));

@@ -78,7 +78,7 @@ assert.match(appSource, /async function searchAirportCatalogCandidates\(/);
 assert.match(appSource, /const packedRecords = await loadAirportSearchPack\(query\);/);
 assert.match(appSource, /return searchAirportCandidates\(query, limit, \{ \.\.\.options, classicId \}\);/);
 assert.match(appSource, /const AIRPORT_DATABASE_MIN_RECORDS = 50_000;/);
-assert.match(appSource, /const AIRPORT_SEARCH_PACK_VERSION = 'snapshot-2026-10-16-v4';/);
+assert.match(appSource, /const AIRPORT_SEARCH_PACK_VERSION = 'snapshot-2026-10-16-v5';/);
 assert.match(appSource, /\.\/airports\.json\?v=\$\{AIRPORT_DATABASE_VERSION\}/);
 assert.match(appSource, /const gliderSample = parsed\['OA-09445F82'\];/);
 assert.doesNotMatch(appSource, /function preloadGlobalAirportsOnIntent\(/);

@@ -39,7 +39,11 @@
     "aliasConflictCount": 5457,
     "fieldDifferenceCount": 432
   },
+  "cityFixes": {
+    "file": "data/airport-city-fixes-2026-12-17.json",
+    "count": 199
+  },
   "totalCount": 74123,
-  "databaseBytes": 18644330,
-  "databaseSha256": "a9aee5e903ccde92def369ea3b3083623dd3376acb6a92ad28bfe50bbc244677"
+  "databaseBytes": 18645440,
+  "databaseSha256": "9d5ebced6d871559817a8a577f7f8e23ccfb641dabb3758c7fb44620ea59f9ed"
 }
