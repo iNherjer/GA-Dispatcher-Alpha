@@ -643,3 +643,27 @@ User 17.12.2026: Jede Flugart ist jederzeit erreichbar, über Marens Vorschlag, 
 - **Tests:** `tracker-companion-trips.test.js` 24 (neu: Vorschlag zu Flugbeginn mit Platzwahl, Nein-Hinweis, Starten/Ersetzen, Zurückstellen mit Abräumen, Direct-To mit Zurückstellen, ohne Ziel weiter, App-Annahme/Routenänderung), `tracker-cockpit-tools.test.js` 10 (Ausflugsroute, Abräumen, Mission), Banner-Selbsttest (Briefing-Fenster, Abräumen nur bei passendem Ziel).
 - **Live** (23 Abrufe, Probe P bis S, am Boden in Lahr): P Vorschlag „…Wollen wir den Ausflug nach Freiburg heute fliegen?“ → Ja → Route mit Briefing, Maren erzählt auf Nachfrage Kaffee und Münster. Q Nein → „Wo soll es stattdessen hingehen?“ → Offenburg markiert, Ausflug unberührt. R in der App angenommen → Tracker legt die Route, „Wo fliegen wir hin?“ → „Nach Freiburg! … Kaffee … Münster“, verschieben → Ja → Karte leer, frei weiter. S Liste ansehen → Konstanz starten → „doch lieber direkt nach Offenburg“ → eine Frage, Direct-To, Konstanz zurückgestellt. Hingenommen: Nach einem Ja ruft das Modell manchmal das Werkzeug erneut auf („fliegt ihr heute schon“, folgenlos).
 - **Offen:** Sim-Feldtest (Route/Briefing im EFB, App-Abräumen am echten Gerät), Abbruch des Freiflugs in der App meldet weiterhin nichts an den Tracker (dafür fragt Maren bei geänderter Route nach).
+
+## 23. Codex-Audit v728: Absicherung und Profilregler (17.12.2026, Plan, User-Entscheidung)
+
+Statisches Audit von Codex auf v728 (`528388ad2`), alle sieben Funde im Code bestätigt. Architektur bleibt; nachgeschärft werden die Grenzen (bestätigte Aktionen, Navigation, Trennung der Paxe, Gedächtnis).
+
+### 23.1 Paket A: Absicherung (eigener Chat, Tracker v729)
+- **Bestätigung nur über `bestaetigen`:** Wiederholter Aufruf mit gleichen Argumenten (`dialog.matches`) oder gleicher Wirkung (`effectKeys`) führt nicht mehr aus. Antwort ans Modell: Vorschlag offen, bei Zustimmung `bestaetigen` mit der ID. Kein zweites Vorlesen. Live-Gegenproben: Rückfrage zum Vorschlag („War das wirklich die Frequenz von Freiburg?“), schlichtes Ja, Ja ohne Bezug.
+- **Profil/Sitzung nach jedem `await`** in der Ausflugsplanung prüfen (`landing`, Anlegen mit `planningId`, Briefing), wie im Gedächtnismodul (Generation).
+- **Abräumen nur eigener Route:** `clearCompanionRoute` löscht nur, wenn die liegende Route noch zum Ausflug gehört (`briefing.companionTrip` bzw. Ziel); sonst bleibt sie. Ausflug starten: erst Cloud-Eintrag, dann Route.
+- **Vergessen vollständig:** `vergessen` entfernt auch die passende Flugnotiz aus `merken`.
+- **Dauerhaft merken** meldet erst nach erfolgreichem Schreiben „dauerhaft gemerkt“.
+- **Messen:** Logzeile für ausgelassene Auswertungen (`queued >= 3`), Abrufzähler je Flug und Modell (ohne Inhalte) im Log zum Flugende.
+- Live-Budget: etwa 20 Abrufe.
+
+### 23.2 Paket B: Profilregler im neuen Kern (eigener Chat nach A)
+- **Eigeninitiative:** 0 = nur selbst bestellte Erinnerungen und Verkehrswarnungen (keine Zielfrage, kein Ausflugsvorschlag, kein Plaudern); Mitte = heutiges Verhalten; hoch = zusätzlich gelegentliche eigene Bemerkungen (darf später kommen).
+- **Regler ohne Gegenstück** (Ortsgedächtnis, passende Erinnerungen, Wissen über das VFR Multitool): im Editor ausblenden, solange der neue Kern läuft; anbinden nur, wo es fehlt.
+- **Gedächtnistext** in `i18n/de.js` (und en) auf den neuen Kern bringen (acht Gesprächspaare, Langzeitdatei, Hintergrundauswertung).
+
+### 23.3 Modellwahl
+Gesprächskern bleibt bewusst fest auf Flash-Lite mit 3 Flash als Rückfall (`tracker-companion-turn.js`); die Tarifwahl gilt für Erkennung und Sprachausgabe. Neu entscheiden nach der Messung aus Paket A.
+
+### 23.4 Backlog (kein Fehler)
+Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kacheln plus Wikidata im Zielvorrat, gebündelte Hintergrundauswertung mehrerer Züge, Werkzeugkasten (rund 900 Zeilen) beim nächsten größeren Anbau nach Fachbausteinen aufteilen.
