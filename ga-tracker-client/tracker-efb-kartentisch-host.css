@@ -1158,6 +1158,16 @@ body.ga-efb-tracker-host .ga-mission-target {
   font: 900 10px/1 Arial, sans-serif;
 }
 
+/* Ziel des Freiflug-Passagiers: grüner Ring mit weißem Kern (ohne Schrift, Coherent-tauglich). */
+body.ga-efb-tracker-host .ga-companion-goal {
+  width: 20px !important;
+  height: 20px !important;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #1fa45a;
+  box-shadow: inset 0 0 0 4px #1fa45a, inset 0 0 0 7px #fff, 0 1px 5px #000c;
+}
+
 body.ga-efb-tracker-host .leaflet-tooltip.ga-route-label {
   padding: 2px 4px;
   border: 1px solid #333;

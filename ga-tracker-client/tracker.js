@@ -215,8 +215,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v725';
-const TRACKER_VERSION_CODE = 725;
+const TRACKER_VERSION = 'v726';
+const TRACKER_VERSION_CODE = 726;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -6134,7 +6134,20 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
           recallDirectory: path.join(TRACKER_DATA_DIR, 'companion-memory'),
           placeKnowledge: require('./tracker-place-knowledge').createPlaceKnowledge({ fetchRemote: globalThis.fetch, log: debugLog }),
           // Weitere Sicht für rausschauen: eigene Infra-Kacheln und Wikipedia-Umkreis (tracker-companion-sights).
-          fetchRemote: globalThis.fetch
+          fetchRemote: globalThis.fetch,
+          // Flug gestalten (Etappe 6): Ziel und Direct-To nur über die Navigation des Trackers, Plätze aus dem Katalog.
+          airports: () => require('./tracker-companion-destinations').catalog(),
+          flightGoal: {
+            get: () => cockpitTools.companionGoal(),
+            set: goal => { const result = cockpitTools.setCompanionGoal(goal); if (result.ok) broadcastNavigation(); return result; },
+            clear: () => { const result = cockpitTools.clearCompanionGoal(); broadcastNavigation(); return result; },
+            directTo: goal => {
+              const result = cockpitTools.directToPoint(goal);
+              if (result.ok) { cockpitTools.setCompanionGoal(goal); broadcastNavigation(); }
+              return result;
+            },
+            routeActive: () => (cockpitTools.navigation().points || []).length >= 2
+          }
         } : null
       });
       paxSpeechHandler = trackerCompanion.handle;
@@ -6195,6 +6208,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       }),
       getSnapshot: () => _lastEfbSnapshot,
       getMapSnapshot: () => withTrackerRadioContext(getCockpitMap()),
+      getCompanionGoal: () => cockpitTools.companionGoal(),
       getRadioList: () => (trackerRadioService ? trackerRadioService.routeList() : null),
       getMissionSnapshot: () => {
         const authoritySnapshot = cloudAuthoritySnapshot();

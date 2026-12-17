@@ -15,6 +15,8 @@ const { projectTrackerNavigationSnapshot, projectTrackerMapSnapshot } = require(
 const DETOUR_SCHEMA = 'ga.navigation-detour.v1';
 function createCockpitTools(options) {
   let route = null, pendingPayload = null, cloudSource = '', detour = null;
+  // Ziel des Freiflug-Passagiers (Etappe 6): nur Anzeige, keine Route und keine Missionsdaten. Lebt im Speicher.
+  let companionGoal = null;
   let navigationState = {}, navigationIdentity = null;
   const now = options.now || Date.now;
   const validPoint = p => p && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90
@@ -58,7 +60,46 @@ function createCockpitTools(options) {
       departureIcao: String(departureIcao || points[0].icao || '').slice(0, 12),
       destinationIcao: String(destinationIcao || points[points.length - 1].icao || '').slice(0, 12) });
   }
+  function goalView() {
+    return companionGoal ? { ...companionGoal } : null;
+  }
+  // Ein Missionslauf beendet den Freiflug: das Ziel des Passagiers verschwindet mit.
+  function currentGoal() {
+    if (companionGoal && options.getRun()) companionGoal = null;
+    return goalView();
+  }
+  function setCompanionGoal(goal) {
+    if (options.getRun()) return { ok: false, error: 'mission_active' };
+    if (!goal || !validPoint(goal)) return { ok: false, error: 'invalid_goal' };
+    const icao = /^[A-Z0-9]{3,4}$/.test(String(goal.icao || '')) ? String(goal.icao) : '';
+    companionGoal = { id: randomUUID(), name: String(goal.name || 'Ziel').slice(0, 100), lat: Number(goal.lat), lon: Number(goal.lon),
+      art: String(goal.art || '').slice(0, 40), ...(icao ? { icao } : {}), setAt: now() };
+    return { ok: true, goal: goalView() };
+  }
+  function clearCompanionGoal() {
+    companionGoal = null;
+    return { ok: true };
+  }
+  // Direct-To des Passagiers zu einem beliebigen Punkt: nur im Freiflug, von der Live-Position aus.
+  function directToPoint(goal) {
+    if (options.getRun()) return { ok: false, error: 'mission_active' };
+    if (!goal || !validPoint(goal)) return { ok: false, error: 'invalid_goal' };
+    const flight = options.getFlight();
+    const live = options.isSimulatorConnected() && validPoint(flight) && now() - Number(flight.capturedAt || 0) < 30000;
+    if (!live) return { ok: false, error: 'live_position_required' };
+    const icao = /^[A-Z0-9]{3,4}$/.test(String(goal.icao || '')) ? String(goal.icao) : undefined;
+    const destination = { lat: Number(goal.lat), lon: Number(goal.lon), icao, name: String(goal.name || icao || 'Ziel').slice(0, 100) };
+    commit({ schema: 'ga.navigation-route.v1', id: randomUUID(), revision: Number(route?.revision || 0) + 1,
+      updatedAt: now(), departureIcao: 'GPS', destinationIcao: icao || '',
+      points: buildRoute({ lat: flight.lat, lng: flight.lon, existing: false }, destination, 'Live GPS Position', 'GPS') });
+    return { ok: true, navigation: navigation() };
+  }
   function navigation(run = options.getRun(), projectedMap = null) {
+    const nav = navigationCore(run, projectedMap);
+    nav.companionGoal = currentGoal();
+    return nav;
+  }
+  function navigationCore(run, projectedMap) {
     const runDetour = activeDetour(run);
     if (runDetour) {
       const missionMap = projectTrackerMapSnapshot(run, options.getFlight());
@@ -268,7 +309,8 @@ function createCockpitTools(options) {
     if (cloudSource) commit({ schema: 'ga.navigation-route.v1', points: [], cloudSource });
     else { if (options.filename) fs.rmSync(options.filename, { force: true }); route = null; }
   }
-  return { execute, snapshot, navigation, version, clear, adoptCloud };
+  return { execute, snapshot, navigation, version, clear, adoptCloud,
+    companionGoal: currentGoal, setCompanionGoal, clearCompanionGoal, directToPoint };
 }
 function createNavigationRelay(cockpitTools, broadcastNavigation = () => {}) {
   const navigationRequests = new Map();

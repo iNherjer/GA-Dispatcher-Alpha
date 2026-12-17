@@ -310,6 +310,8 @@ function createTrackerEfbHttpServer(options = {}) {
   const viewSessionId = crypto.randomBytes(16).toString('hex');
   const getSnapshot = typeof options.getSnapshot === 'function' ? options.getSnapshot : () => null;
   const getMapSnapshot = typeof options.getMapSnapshot === 'function' ? options.getMapSnapshot : () => null;
+  // Ziel des Freiflug-Passagiers: eigene Markierung, auch ohne Route (Etappe 6).
+  const getCompanionGoal = typeof options.getCompanionGoal === 'function' ? options.getCompanionGoal : () => null;
   // Funk-Liste der Route aus dem Tracker (v702) fuer das Radio-Menue im EFB.
   const getRadioList = typeof options.getRadioList === 'function' ? options.getRadioList : () => null;
   const getMissionSnapshot = typeof options.getMissionSnapshot === 'function' ? options.getMissionSnapshot : () => null;
@@ -916,11 +918,13 @@ function createTrackerEfbHttpServer(options = {}) {
     }
     if (pathname === '/api/v1/map') {
       const snapshot = await getMapSnapshot();
+      let companionGoal = null;
+      try { companionGoal = getCompanionGoal() || null; } catch { companionGoal = null; }
       jsonResponse(response, 200, {
         hello,
         message: createMessage('map.snapshot', snapshot && typeof snapshot === 'object'
-          ? { ...snapshot, available: true }
-          : { available: false })
+          ? { ...snapshot, available: true, ...(companionGoal ? { companionGoal } : {}) }
+          : { available: false, ...(companionGoal ? { companionGoal } : {}) })
       });
       return;
     }

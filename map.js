@@ -4831,6 +4831,26 @@ window.removeRouteWaypoint = function(index) {
     routeWaypoints.splice(index, 1); renderMainRoute();
 };
 window.gaGetNavigationRoute = () => routeWaypoints;
+// Ziel des Freiflug-Passagiers vom Tracker (Etappe 6): nur Anzeige, keine Route, kein Cloud-Feld.
+let companionGoalLayer = null;
+let companionGoalKey = '';
+window.gaRenderCompanionGoal = function(goal) {
+    const ok = goal && Number.isFinite(Number(goal.lat)) && Number.isFinite(Number(goal.lon));
+    const key = ok ? [goal.id || '', goal.name || '', goal.lat, goal.lon].join('|') : '';
+    if (typeof map === 'undefined' || !map || key === companionGoalKey) return;
+    companionGoalKey = key;
+    if (companionGoalLayer) { try { map.removeLayer(companionGoalLayer); } catch (_) {} }
+    companionGoalLayer = null;
+    if (!key) return;
+    const at = [Number(goal.lat), Number(goal.lon)];
+    const label = document.createElement('span');
+    label.textContent = `${_mapUiPhrase('Ziel')}: ${String(goal.name || '').slice(0, 100)}`;
+    const ring = L.circleMarker(at, { radius: 9, color: '#ffffff', weight: 3, fillColor: '#1fa45a', fillOpacity: 1, bubblingMouseEvents: false });
+    const core = L.circleMarker(at, { radius: 3, color: '#ffffff', weight: 0, fillColor: '#ffffff', fillOpacity: 1, interactive: false });
+    ring.bindTooltip(label, { direction: 'top', opacity: 0.95, offset: [0, -8] });
+    ring.on('click', () => ring.openTooltip());
+    companionGoalLayer = L.layerGroup([ring, core]).addTo(map);
+};
 let navigationApplying = false;
 window.gaApplyNavigationRoute = function(nav) {
     if (navigationApplying) return;

@@ -3814,7 +3814,24 @@
       control.removeAttribute('data-ga-detour-title');
     }
   }
+  // Ziel des Freiflug-Passagiers (Etappe 6): eigene Markierung, unabhängig von Route und Mission.
+  var companionGoalLayer = null, companionGoalKey = '';
+  function renderCompanionGoal(goal) {
+    var ok = goal && isFinite(goal.lat) && isFinite(goal.lon) && Math.abs(goal.lat) <= 90 && Math.abs(goal.lon) <= 180;
+    var key = ok ? [goal.id || '', goal.name || '', goal.lat, goal.lon].join('|') : '';
+    if (!map || key === companionGoalKey) return;
+    companionGoalKey = key;
+    if (companionGoalLayer) { try { map.removeLayer(companionGoalLayer); } catch (_) {} }
+    companionGoalLayer = null;
+    if (!key) return;
+    var label = document.createElement('span');
+    label.textContent = _hT('Ziel') + ': ' + String(goal.name || '').slice(0, 100);
+    companionGoalLayer = L.marker([Number(goal.lat), Number(goal.lon)], { pane: 'gaGeometryPane', keyboard: false,
+      icon: L.divIcon({ className: 'ga-companion-goal', html: '', iconSize: [20, 20], iconAnchor: [10, 10] }) })
+      .bindTooltip(label, { direction: 'top', offset: [0, -10], className: 'ga-route-label' }).addTo(map);
+  }
   function renderMapPayload(payload) {
+    renderCompanionGoal(payload && payload.companionGoal);
     if (payload && payload.available === false) { clearMapRoute(); return; }
     if (!payload || payload.available !== true) return;
     var normalized = API.normalizeTrackerMapSnapshot(payload);

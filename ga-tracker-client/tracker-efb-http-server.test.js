@@ -267,6 +267,16 @@ test('map endpoint reports an unavailable snapshot without inventing route data'
   assert.deepEqual(map.message.payload, { available: false });
 });
 
+test('map endpoint carries the companion goal even without a route', async (t) => {
+  const hello = createTrackerEfbHttpHello({ trackerVersion: 'v726', trackerVersionCode: 726 });
+  const goal = { id: 'g1', name: 'Rheinfall', lat: 47.677, lon: 8.615, art: 'wasserfall', setAt: 1 };
+  const server = createTrackerEfbHttpServer({ host: '127.0.0.1', port: 0, hello, getCompanionGoal: () => goal });
+  t.after(() => server.stop());
+  const address = await server.start();
+  const map = JSON.parse((await request(address, '/api/v1/map')).body);
+  assert.deepEqual(map.message.payload, { available: false, companionGoal: goal });
+});
+
 test('mission endpoint reports an unavailable snapshot without inventing mission state', async (t) => {
   const hello = createTrackerEfbHttpHello({ trackerVersion: 'v324', trackerVersionCode: 324 });
   const server = createTrackerEfbHttpServer({ host: '127.0.0.1', port: 0, hello });

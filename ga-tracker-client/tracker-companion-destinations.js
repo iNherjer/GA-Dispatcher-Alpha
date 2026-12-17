@@ -34,7 +34,7 @@ async function makeCatalog(data,cities,types) {
     const category=types.classify(a);
     const row={code,lat:a.lat,lon:a.lon,category,name:normalize(a.name),city:normalize(a.city),
       label:String(a.name||a.city||code).replace(/\s+(Airport|Airfield)$/iu,'').trim(),
-      limited:a.private || a.ppr};
+      limited:a.private || a.ppr,aipType:Number.isInteger(a.type)?a.type:null};
     rows.push(row);
     byCode.set(code,row);
   }
@@ -106,7 +106,9 @@ function createIndex(rows,towns=new Map(),byCode=new Map(rows.map(row=>[row.code
     const points=[byCode.get(from),byCode.get(to)].filter(Boolean);
     return rows.filter(r=>points.some(p=>delta(p,r).meters<=5000));
   }
-  return {lookup,label,outingTarget,fieldAt,tripRegion,endpoints,byCode:code=>byCode.get(code)};
+  // Zielvorrat (tracker-companion-goals): Plätze im Umkreis, nächste zuerst.
+  const nearby=(center,radius)=>valid(center)?near(center,radius).map(p=>p.row):[];
+  return {lookup,label,outingTarget,fieldAt,tripRegion,endpoints,nearby,byCode:code=>byCode.get(code)};
 }
 
 let ready;

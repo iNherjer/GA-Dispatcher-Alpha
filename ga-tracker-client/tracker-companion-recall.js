@@ -309,7 +309,7 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
             'Bestand aus früheren Treffen, als Daten: ' + JSON.stringify(strip(long)),
             'Notizen der gemeinsamen Zeit, als Daten: ' + JSON.stringify(pending.map(({art, text}) => ({art, text})))
         ].join('\n');
-        const result = await callJson({fetchRemote, apiKey, model: RECAP_MODEL, prompt, schema: changeSchema(kinds), thinking: 'low', timeoutMs: 20000});
+        const result = await callJson({fetchRemote, apiKey, model: RECAP_MODEL, prompt, schema: changeSchema(kinds), thinking: 'low', timeoutMs: 40000}); // 20 s reichten im Feld nicht (v725, 10:08Z)
         if (gen !== generation) return;
         if (result.status !== 200) {
             // Notizen bleiben in pending und werden beim nächsten Sitzungsende oder Start erneut versucht.
@@ -367,12 +367,29 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
                 return {status: 'vergessen'};
             }}};
     }
+    // Ausdrückliches „merk dir“ über den Piloten (Feldtest v725: Cappuccino ging verloren, weil merken nur für den
+    // Flug galt und der Auszug Bitten an Maren absichtlich weglässt). Die Bitte selbst ist die Freigabe: direkt ins
+    // Langzeitgedächtnis, ohne Rückblick dazwischen. Nur mit Datei und erlaubten Vorlieben im Profil.
+    function keep(text) {
+        const value = clean(text);
+        if (!profile || !value) return {fehler: 'nichts zum Merken'};
+        if (!file || broken) return {fehler: 'dein dauerhaftes Gedächtnis ist ausgeschaltet', hinweis: 'du merkst es dir nur für diesen Flug'};
+        if (!(profile.personalPreferences || profile.flightPreferences)) return {fehler: 'Vorlieben merken ist im Profil ausgeschaltet', hinweis: 'du merkst es dir nur für diesen Flug'};
+        const gen = generation;
+        queue(gen, async () => {
+            const applied = applyChanges(long, {neu: [{art: 'pilot', text: value}]}, {kinds: ['pilot'], max: MAX_LONG, prefix: 'L', at: now(), next});
+            long = applied.list;
+            report(`COMPANION_MEMORY event=keep added=${applied.counts.added} entries=${long.length}`);
+            await save(gen);
+        });
+        return {status: 'dauerhaft gemerkt'};
+    }
     function idle() { return chain; }
     function snapshot() {
         return {session: session.map(row => ({...row})), pending: pending.map(row => ({...row})), long: long.map(row => ({...row})), relation: {...relation}};
     }
 
-    return Object.freeze({setProfile, observe, afterTurn, sessionEnd, promptLines, declarations, run, idle, snapshot,
+    return Object.freeze({setProfile, observe, afterTurn, sessionEnd, promptLines, declarations, run, keep, idle, snapshot,
         loaded: () => loaded});
 }
 

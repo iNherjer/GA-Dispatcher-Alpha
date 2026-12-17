@@ -15,6 +15,7 @@ const {createPaxTrafficSpotter} = require('./tracker-pax-traffic-spotter-core');
 const {createFuelRate} = require('../mission-pax-task-engine.js');
 const {languageForIcao, norm: placeNorm} = require('./tracker-place-knowledge');
 const {createSights} = require('./tracker-companion-sights');
+const goalStore = require('./tracker-companion-goals');
 
 const S = (properties = {}, required = []) => ({type: 'object', properties, required});
 const GROUND_VIEW_NM = 2;
@@ -74,12 +75,22 @@ function createCompanionToolbox(options = {}) {
     const tuneRadio = typeof options.tuneRadio === 'function' ? options.tuneRadio : null;
     const createSurroundings = typeof options.createSurroundings === 'function' ? options.createSurroundings : null;
     const log = typeof options.log === 'function' ? options.log : () => {};
+    // Langzeitgedächtnis für ausdrückliches „merk dir“ über den Piloten (tracker-companion-recall keep).
+    const keep = typeof options.keep === 'function' ? options.keep : null;
     // Ortswissen (Etappe 5): Wikipedia über tracker-place-knowledge, nur Netzwartezeit.
     const placeKnowledge = options.placeKnowledge && typeof options.placeKnowledge.lookup === 'function' ? options.placeKnowledge : null;
     const spotter = createPaxTrafficSpotter({random: options.random});
     const sights = placeKnowledge && typeof options.fetchRemote === 'function' ? createSights({fetchRemote: options.fetchRemote, placeKnowledge, now, log}) : null;
     let last = null, fuelRate = createFuelRate(), notes = [], reminders = [], reminderId = 0;
     let lastTrafficAt = -Infinity, lastFuelAt = -Infinity, surroundings = null, surroundingsUsedAt = 0, seen = [], seenId = 0, looked = [];
+    // Flug gestalten (Etappe 6): Zielvorrat im Hintergrund, Ziel und Direct-To über die Navigation des Trackers.
+    // flightGoal: {get(), set(goal), clear(), directTo(goal), routeActive()}; set/directTo liefern {ok, error}.
+    const flightGoal = options.flightGoal && typeof options.flightGoal.set === 'function' ? options.flightGoal : null;
+    const goals = options.goals || (flightGoal && typeof options.fetchRemote === 'function'
+        ? goalStore.createGoalStore({fetchRemote: options.fetchRemote, airports: options.airports, now, log}) : null);
+    // Einkehr um einen genannten Ort (Feldtest v725, Winzeln): OpenFreeMap-Kacheln, nur lesen.
+    const dining = options.dining || (typeof options.fetchRemote === 'function'
+        ? require('./tracker-companion-dining').createDining({fetchRemote: options.fetchRemote, now, log}) : null);
 
     function position() {
         return last && finite(last.lat) != null && finite(last.lon) != null
@@ -317,6 +328,84 @@ function createCompanionToolbox(options = {}) {
         return promise;
     }
 
+    // ---- Ziel für heute ------------------------------------------------------------------------
+    function currentGoal() {
+        try { return flightGoal?.get?.() || null; } catch { return null; }
+    }
+    // Ziel aus Vorschlagsnummer (z2), Flugplatzkennung oder Namen. Nie geraten: nichts gefunden heißt nichts.
+    async function resolveGoal(a) {
+        const number = clean(a.nummer, 8).toLowerCase();
+        const named = !number && clean(a.ort, 80) ? goals?.offeredNamed?.(a.ort) : null;
+        if (number || named) {
+            const offered = named || goals?.get(number);
+            return offered ? {name: offered.name, lat: offered.lat, lon: offered.lon, art: offered.art,
+                ...(offered.icao ? {icao: offered.icao} : {}), ...(offered.qid ? {qid: offered.qid} : {})} : null;
+        }
+        const name = clean(a.ort, 80);
+        if (!name) return null;
+        const code = name.toUpperCase();
+        if (/^[A-Z0-9]{4}$/.test(code) && typeof options.airports === 'function') {
+            let index = null;
+            try { index = await options.airports(); } catch { index = null; }
+            const row = index?.byCode?.(code);
+            if (row) return {name: row.label || code, lat: row.lat, lon: row.lon, art: 'flugplatz', icao: code};
+        }
+        const kind = KIND_WORDS[a.art] || '';
+        const place = await locate(name, kind);
+        if (!place) return null;
+        const icao = /\b([A-Z]{4})$/.exec(place.title)?.[1];
+        // Kennung nicht mitsprechen („Freiburg EDTF“): sie steht getrennt im Ziel.
+        const title = icao ? place.title.slice(0, -icao.length).trim() || place.title : place.title;
+        // Klammerzusatz aus Wikipedia („Feldberg (Berg im Schwarzwald)“) wird nicht mitgesprochen.
+        return {name: title.replace(/\s*\([^)]*\)\s*$/, '') || title, lat: place.at.lat, lon: place.at.lon, art: place.description || a.art || '', ...(icao ? {icao} : {})};
+    }
+    function goalWhere(goal) {
+        const from = position();
+        if (!from) return '';
+        const nm = Math.round(goalStore.distanceNm(from, goal));
+        if (nm < 1) return 'direkt hier';
+        const miles = nm === 1 ? 'eine Meile' : `${nm} Meilen`;
+        if (!Number.isFinite(from.hdg)) return `${miles} entfernt`;
+        const clock = Math.round(((goalStore.bearing(from, goal) - from.hdg + 360) % 360) / 30) % 12 || 12;
+        return `${miles} auf ${clock} Uhr`;
+    }
+    const goalKey = goal => `${goal.lat.toFixed(3)},${goal.lon.toFixed(3)}`;
+    async function goalProposal(a, direct) {
+        if (!flightGoal || (direct && typeof flightGoal.directTo !== 'function')) return {response: {fehler: 'Karte gerade nicht erreichbar'}};
+        const asked = clean(a.nummer, 8) || clean(a.ort, 80);
+        const goal = asked ? await resolveGoal(a) : currentGoal();
+        if (!goal) return {response: asked
+            ? {fehler: 'Ziel nicht sicher gefunden', hinweis: 'sag ehrlich, dass du es nicht findest; er kann es genauer nennen'}
+            : {fehler: 'noch kein Ziel gewählt'}};
+        const where = goalWhere(goal);
+        const named = [goal.name, where].filter(Boolean).join(', ');
+        if (!direct) return {proposal: {
+            key: `goal|${goalKey(goal)}`,
+            label: `Ziel auf der Karte: ${goal.name}`,
+            question: `${named}: Soll ich dir das als Ziel auf der Karte markieren?`,
+            apply: async () => {
+                const done = await flightGoal.set(goal);
+                log(`COMPANION_TOOL goal_set ok=${done?.ok === true}${done?.ok ? '' : ` error=${clean(done?.error, 40) || 'failed'}`}`);
+                if (done?.ok !== true) throw new Error('goal_failed');
+                return {ziel: goal.name};
+            }
+        }};
+        let replaces = false;
+        try { replaces = flightGoal.routeActive?.() === true; } catch { replaces = false; }
+        return {proposal: {
+            key: `direct|${goalKey(goal)}`,
+            label: `Direktroute zu ${goal.name}`,
+            // Name vorn statt „zu …“: kein Artikel zu raten (zum Rheinfall, zur Burg).
+            question: `${goal.name}: Soll ich dir von hier aus ein Direct-To auf die Karte legen?${replaces ? ' Deine bisherige Route wird dabei ersetzt.' : ''}`,
+            apply: async () => {
+                const done = await flightGoal.directTo(goal);
+                log(`COMPANION_TOOL direct_to ok=${done?.ok === true}${done?.ok ? '' : ` error=${clean(done?.error, 40) || 'failed'}`}`);
+                if (done?.ok !== true) throw new Error(done?.error || 'direct_failed');
+                return {direktroute: goal.name};
+            }
+        }};
+    }
+
     async function lookUp(args = {}) {
         if (!position()) return {fehler: 'Position unbekannt'};
         const target = clean(args.ziel ?? args.name, 80);
@@ -377,8 +466,9 @@ function createCompanionToolbox(options = {}) {
                 abschnitt: {type: 'string', description: 'Ein Abschnitt aus der Liste abschnitte, genau so geschrieben'}}, ['ziel'])},
         {name: 'verkehr_ansehen', kind: 'read', description: 'Schaut gezielt nach anderen Flugzeugen in der Nähe. Kann etwas übersehen.'},
         {name: 'verkehr_beobachten', kind: 'direct', description: 'Der Pilot bittet dich, die nächsten zehn Minuten besonders auf Verkehr zu achten und ihn zu melden.'},
-        {name: 'merken', kind: 'direct', description: 'Merkt sich etwas für diesen Flug, um das der Pilot ausdrücklich bittet.',
-            parameters: S({inhalt: {type: 'string', description: 'Was du dir merken sollst, knapp mit Zusammenhang'}}, ['inhalt'])},
+        {name: 'merken', kind: 'direct', description: 'Merkt sich etwas, um das der Pilot ausdrücklich bittet.',
+            parameters: S({inhalt: {type: 'string', description: 'Was du dir merken sollst, knapp mit Zusammenhang, über ihn in der dritten Person'},
+                dauerhaft: {type: 'boolean', description: 'true, wenn es um ihn selbst geht und über diesen Flug hinaus gilt (Vorliebe, Gewohnheit)'}}, ['inhalt'])},
         {name: 'erinnern', kind: 'direct', description: 'Stellt eine Erinnerung nach Zeit, einmal oder wiederkehrend. Mit funk bietest du beim Erinnern an, diese Frequenz einzustellen.',
             parameters: S({minuten: {type: 'integer', description: 'In wie vielen Minuten, 1 bis 180'},
                 alle_minuten: {type: 'integer', description: 'Wiederkehrend alle so viele Minuten, 1 bis 120, bis er es beendet oder ihr landet'},
@@ -394,18 +484,38 @@ function createCompanionToolbox(options = {}) {
             parameters: S({id: {type: 'integer', description: 'Nummer der Erinnerung aus den offenen Erinnerungen'}}, ['id'])},
         {name: 'standby_frequenz', kind: 'act', description: 'Dreht eine Frequenz aus der Funkliste ins Standby von COM 1. Nur auf Bitte des Piloten.',
             parameters: S({station: {type: 'string', description: 'Welche Stelle, z. B. Ziel, Start, zuständig, Langen Information, Freiburg Turm'},
-                frequenz: {type: 'string', description: 'Die Frequenz aus der Funkliste, wenn du sie kennst, z. B. 129,780. Nötig, wenn ein Platz mehrere hat.'}}, ['station'])}
+                frequenz: {type: 'string', description: 'Die Frequenz aus der Funkliste, wenn du sie kennst, z. B. 129,780. Nötig, wenn ein Platz mehrere hat.'}}, ['station'])},
+        {name: 'ziel_vorschlagen', kind: 'read', description: 'Sucht Ausflugsziele in der Umgebung bis 60 Meilen, wenn der Pilot eine Idee will, wohin es gehen könnte. Gibt höchstens drei mit Nummer; erneut gefragt kommen andere.',
+            parameters: S({art: {type: 'string', enum: goalStore.ARTS, description: 'Nur diese Art, leer für gemischt'},
+                richtung: {type: 'string', enum: ['voraus', 'links', 'rechts', 'hinten', 'egal'], description: 'Wo das Ziel liegen soll'}})},
+        {name: 'ziel_setzen', kind: 'act', description: 'Markiert ein Ziel für diesen Flug auf der Karte. Nur, wenn der Pilot es so will. Das Werkzeug sucht den Ort und fragt selbst nach.',
+            parameters: S({nummer: {type: 'string', description: 'Nummer aus ziel_vorschlagen (z2)'},
+                ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
+                art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'}})},
+        {name: 'direct_to', kind: 'act', description: 'Legt eine Direktroute von hier zu einem Ziel auf die Karte. Nur auf Wunsch des Piloten. Ohne Angaben zum markierten Ziel.',
+            parameters: S({nummer: {type: 'string', description: 'Nummer aus ziel_vorschlagen (z2)'},
+                ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
+                art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'}})},
+        {name: 'ziel_entfernen', kind: 'direct', description: 'Nimmt die Zielmarkierung von der Karte, wenn der Pilot das Ziel nicht mehr will.'},
+        {name: 'einkehr_suchen', kind: 'read', description: 'Sucht in den Kartendaten, wo man an einem Ort oder Flugplatz essen oder einkehren kann (Restaurant, Café, Biergarten, Imbiss). Ohne Angaben: am markierten Ziel, sonst hier.',
+            parameters: S({nummer: {type: 'string', description: 'Nummer eines gesehenen Objekts (o3) oder Ziels (z2)'},
+                ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
+                art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'}})}
     ];
 
     function declarations() {
         return TOOLS.filter(tool => tool.name !== 'standby_frequenz' || tuneRadio)
             .filter(tool => tool.name !== 'rausschauen' || createSurroundings)
-            .filter(tool => tool.name !== 'nachschlagen' || placeKnowledge);
+            .filter(tool => tool.name !== 'nachschlagen' || placeKnowledge)
+            .filter(tool => tool.name !== 'ziel_vorschlagen' || goals)
+            .filter(tool => !['ziel_setzen', 'direct_to'].includes(tool.name) || flightGoal)
+            .filter(tool => tool.name !== 'ziel_entfernen' || currentGoal())
+            .filter(tool => tool.name !== 'einkehr_suchen' || dining);
     }
 
     // Argumente der Orts-, Funk- und Blickwerkzeuge ins Log (Feldtest-Auswertung); keine Gesprächsinhalte wie merken.
     const LOGGED_ARGS = {rausschauen: ['richtung', 'uhr', 'arten'], nachschlagen: ['ziel', 'name', 'art', 'abschnitt'], erinnern_ort: ['ort', 'art', 'minuten_vorher', 'funk'],
-        standby_frequenz: ['station', 'frequenz']};
+        standby_frequenz: ['station', 'frequenz'], ziel_vorschlagen: ['art', 'richtung'], ziel_setzen: ['nummer', 'ort', 'art'], direct_to: ['nummer', 'ort', 'art'], einkehr_suchen: ['nummer', 'ort', 'art']};
     function logCall(name, a, outcome) {
         const keys = LOGGED_ARGS[name];
         if (!keys) return;
@@ -413,7 +523,9 @@ function createCompanionToolbox(options = {}) {
             .map(key => `${key}=${JSON.stringify(Array.isArray(a[key]) ? a[key].join('/') : String(a[key]).slice(0, 60))}`);
         const result = outcome?.proposal ? `proposal=${JSON.stringify(String(outcome.proposal.label || '').slice(0, 80))}`
             : outcome?.response?.fehler ? `fehler=${JSON.stringify(String(outcome.response.fehler).slice(0, 60))}`
-            : outcome?.response?.nachgeschlagen ? `found=${JSON.stringify(String(outcome.response.nachgeschlagen.name || '').slice(0, 60))}` : 'ok';
+            : outcome?.response?.nachgeschlagen ? `found=${JSON.stringify(String(outcome.response.nachgeschlagen.name || '').slice(0, 60))}`
+            : outcome?.response?.ziele ? `goals=${JSON.stringify(outcome.response.ziele.map(z => z.name).join('/').slice(0, 100))}`
+            : outcome?.response?.status ? `status=${JSON.stringify(String(outcome.response.status).slice(0, 30))}` : 'ok';
         log(`COMPANION_TOOL call name=${name} ${shown.join(' ')} ${result}`.replace(/\s+/g, ' ').trim());
     }
 
@@ -447,7 +559,14 @@ function createCompanionToolbox(options = {}) {
                 const text = clean(a.inhalt, 240);
                 if (!text) return {response: {fehler: 'nichts zum Merken'}};
                 notes = notes.filter(note => note.text !== text).concat({text, at: now()}).slice(-MAX_NOTES);
-                return {response: {status: 'gemerkt', inhalt: text}, final: true};
+                if (a.dauerhaft === true && keep) {
+                    let kept;
+                    try { kept = keep(text); } catch { kept = {fehler: 'Gedächtnis gerade nicht erreichbar'}; }
+                    log(`COMPANION_TOOL keep ok=${!kept?.fehler}`);
+                    if (kept?.fehler) return {response: {status: 'für diesen Flug gemerkt', inhalt: text, dauerhaft_nicht: kept.fehler}, final: false};
+                    return {response: {status: 'dauerhaft gemerkt', inhalt: text}, final: true};
+                }
+                return {response: {status: 'für diesen Flug gemerkt', inhalt: text}, final: true};
             }
             case 'erinnern': {
                 const whole = value => (value == null || value === '' ? null : Math.round(Number(value)));
@@ -516,6 +635,42 @@ function createCompanionToolbox(options = {}) {
                 if (made.fehler) return {response: {fehler: made.fehler, ...(made.fehler.startsWith('keine') ? {tipp: 'schau in die Funkliste'} : {})}};
                 return made;
             }
+            case 'ziel_vorschlagen': {
+                const found = await goals.suggest(position() || {}, {art: a.art, richtung: a.richtung});
+                if (found.ziele) return {response: {ziele: found.ziele}};
+                const why = {'lädt': 'Ausflugsziele werden noch geladen', leer: 'nichts Passendes in der Umgebung',
+                    keine_position: 'Position unbekannt'}[found.status] || 'Ausflugsziele gerade nicht verfügbar';
+                // Kein Ziel aus dem Stegreif (Live-Probe 17.12.2026: „Freiburg direkt vor uns“, 1 NM): ehrlich bleiben.
+                return {response: {fehler: why, hinweis: 'schlag kein Ziel aus dem Kopf vor; sag ehrlich, dass dir gerade nichts einfällt, oder frag, worauf er Lust hat'}};
+            }
+            case 'ziel_setzen': return goalProposal(a, false);
+            case 'direct_to': return goalProposal(a, true);
+            case 'ziel_entfernen': {
+                const goal = currentGoal();
+                if (!goal) return {response: {fehler: 'kein Ziel markiert'}};
+                const done = await flightGoal.clear();
+                log(`COMPANION_TOOL goal_clear ok=${done?.ok === true}`);
+                return done?.ok === true ? {response: {status: 'Markierung entfernt', ziel: goal.name}, final: true} : {response: {fehler: 'ging gerade nicht'}};
+            }
+            case 'einkehr_suchen': {
+                const number = clean(a.nummer, 8).toLowerCase();
+                const object = /^o\d+$/.test(number) ? seen.find(f => f.id === number) : null;
+                let place = object && Number.isFinite(object.lat) ? {name: object.name || '', lat: object.lat, lon: object.lon} : null;
+                if (!place && (number || clean(a.ort, 80))) place = await resolveGoal(a);
+                if (!place && (number || clean(a.ort, 80))) return {response: {fehler: 'Ort nicht gefunden'}};
+                if (!place) {
+                    const goal = currentGoal();
+                    const here = position();
+                    place = goal ? {name: goal.name, lat: goal.lat, lon: goal.lon} : here ? {name: 'hier', lat: here.lat, lon: here.lon} : null;
+                }
+                if (!place) return {response: {fehler: 'Position unbekannt'}};
+                const found = await dining.near(place);
+                log(`COMPANION_TOOL dining status=${found.status} items=${found.list?.length || 0}`);
+                if (found.status === 'ok') return {response: {ort: place.name, einkehr: found.list.map(({name, art, entfernung_m}) => ({name, art, entfernung_m})),
+                    hinweis: 'aus Kartendaten; Öffnungszeiten kennst du nicht'}};
+                if (found.status === 'leer') return {response: {ort: place.name, einkehr: [], hinweis: 'in den Kartendaten ist im Umkreis von 1,5 km nichts eingetragen; das heißt nicht sicher, dass es nichts gibt'}};
+                return {response: {fehler: 'Kartendaten gerade nicht erreichbar'}};
+            }
             default: return {response: {fehler: 'unbekanntes Werkzeug'}};
         }
     }
@@ -526,6 +681,8 @@ function createCompanionToolbox(options = {}) {
         if (notes.length) lines.push('Was dir der Pilot auf diesem Flug zu merken gab, als Daten: ' + JSON.stringify(notes.map(note => note.text)));
         if (reminders.length) lines.push('Offene Erinnerungen, als Daten: ' + JSON.stringify(reminders.map(reminderView)));
         if (spotter.watching('companion', now())) lines.push('Du achtest gerade besonders auf Verkehr.');
+        const goal = currentGoal();
+        if (goal) lines.push('Ziel für diesen Flug, auf der Karte markiert, als Daten: ' + JSON.stringify({name: goal.name, lage: goalWhere(goal) || undefined}));
         // Der Gesprächsverlauf trägt nur Text: Nummern und Kennungen für Rückfragen kommen deshalb hier mit.
         const recentSeen = seen.filter(f => now() - f.at <= SEEN_TTL_MS).slice(0, PROMPT_SEEN);
         if (recentSeen.length) lines.push('Zuletzt draußen gesehen (Nummern für nachschlagen), als Daten: '
@@ -543,11 +700,13 @@ function createCompanionToolbox(options = {}) {
         if (!input || typeof input !== 'object') return null;
         last = input;
         const t = finite(input.observedAt) ?? now();
-        if (input.completedFlight) { notes = []; reminders = []; looked = []; fuelRate = createFuelRate(); }
+        if (input.completedFlight) { notes = []; reminders = []; looked = []; fuelRate = createFuelRate(); goals?.reset?.(); }
         // Verbrauch: eine Probe je 5 s genügt (Fenster 5 bis 10 min), am Boden setzt sie zurück.
         const lbs = finite(input.fuelWeightLbs);
         if (lbs != null && (input.onGround || t - lastFuelAt >= 5000)) { lastFuelAt = t; fuelRate.add(t / 1000, lbs, !input.onGround); }
         if (surroundings && now() - surroundingsUsedAt > SURROUNDINGS_IDLE_MS) { surroundings.abort.abort(); surroundings = null; }
+        // Zielvorrat lädt im Hintergrund nach (Flugbeginn, 20 NM weiter); kostet je Takt nur eine Abstandsrechnung.
+        try { goals?.observe?.(input); } catch { /* Vorrat darf die Telemetrie nie stören. */ }
         placeReminders(input);
         lineReminders(input);
         // Fällige Erinnerung: zu lange blockiert verfällt sie, statt viel später zu stören. Wiederkehrende
@@ -633,11 +792,32 @@ function createCompanionToolbox(options = {}) {
     }
 
     function reset() {
-        notes = []; reminders = []; fuelRate = createFuelRate(); seen = []; looked = [];
+        notes = []; reminders = []; fuelRate = createFuelRate(); seen = []; looked = []; goals?.reset?.();
         if (surroundings) { surroundings.abort.abort(); surroundings = null; }
     }
 
-    return Object.freeze({declarations, run, promptLines, observe, done, reset});
+    // Schreibhilfe für die Spracherkennung (Feldtest v725: „Jungfern“ für Junghans, „Windeln“ für Winzeln):
+    // Namen, die im Flug gerade vorkommen, aus belegten Quellen, neueste zuerst. Keine Wortliste.
+    function transcriptionNames(max = 24) {
+        const names = [];
+        const add = value => {
+            const text = String(value == null ? '' : value).replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+/g, ' ').trim();
+            if (text.length >= 3 && text.length <= 40 && text.split(' ').length <= 4 && !names.includes(text)) names.push(text);
+        };
+        const goal = currentGoal();
+        if (goal) add(goal.name);
+        for (const row of looked) add(row.view?.name);
+        for (const f of seen) add(f.name);
+        for (const name of goals?.offeredNames?.() || []) add(name);
+        try {
+            const list = radioList();
+            for (const apt of [list?.dep, list?.dest, ...(list?.nearby?.airports || [])]) if (apt) add(apt.name);
+            for (const row of list?.nearby?.stations || []) add(String(row.name || '').replace(/\s*\[[^\]]*\]/g, ''));
+        } catch { /* Funkliste ist nur Zugabe. */ }
+        return names.slice(0, max);
+    }
+
+    return Object.freeze({declarations, run, promptLines, observe, done, reset, transcriptionNames});
 }
 
 module.exports = {createCompanionToolbox, spokenFrequency, spokenStation, GROUND_VIEW_NM};

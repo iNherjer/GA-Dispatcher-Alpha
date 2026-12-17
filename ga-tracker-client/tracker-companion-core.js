@@ -63,6 +63,13 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         || typeof play !== 'function' || typeof voice?.fetchRemote !== 'function' || voice.provider !== 'gemini') {
         throw new TypeError('Invalid companion core dependencies');
     }
+    // Schreibhilfe für die Spracherkennung: Name des Passagiers und Namen, die der Werkzeugkasten gerade kennt.
+    function hintsFor() {
+        let names = [];
+        try { names = toolbox?.transcriptionNames?.() || []; } catch { names = []; }
+        const list = [...new Set([profile?.name, ...names].filter(name => typeof name === 'string' && name.trim()))];
+        return list.length ? 'Namen, die vorkommen koennen: ' + list.join(', ') : '';
+    }
     let profile = null, sample = null, session = null, pending = null, muted = false, latest = -Infinity, trip = null;
     let turnNumber = 0, announcing = null, interrupted = null;
     // Vom Piloten unterbrochene Verkehrsmeldung: wird nachgeholt, solange die Uhrzeit-Angabe noch stimmt.
@@ -433,6 +440,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             ...(trip ? ['Gemeinsam geplanter Ausflug, als Daten: ' + JSON.stringify({von: trip.from, nach: trip.to, ...(trip.reason ? {anlass: trip.reason} : {})})] : []),
             'Antworte natürlich, persönlich und kurz auf Deutsch, meist ein bis drei gesprochene Sätze, ohne Aufzählungen. Was du sagst, gibst du mit sprechen aus.',
             'Sage nur zu, was du mit einem Werkzeug wirklich auslöst. Frühere gemeinsame Erlebnisse kennst du nur, wenn sie dir vorliegen.',
+            // Feldtest v725: Die Erkennung verhörte Namen, Maren korrigierte daraufhin den Piloten.
+            'Was der Pilot sagt, kommt über eine Spracherkennung bei dir an und kann verhörte Namen enthalten; er hat sie richtig gesagt. Klingt ein Name wie einer, der gerade vorkommt, ist der gemeint: Nenn ihn richtig und sprich das Verhören nicht an.',
             ...(toolbox?.promptLines?.() || []),
             ...(recall?.promptLines?.() || []),
             ...(dialog.quiet() ? ['Der Pilot wollte Ruhe. Du meldest dich nicht von selbst, antwortest aber, wenn er dich anspricht.'] : []),
@@ -480,7 +489,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             let text = input;
             if (spoken) {
                 trace('transcribing');
-                const heard = await untilStopped(service.transcribe({audio: input, language: 'de'}));
+                const heard = await untilStopped(service.transcribe({audio: input, language: 'de', hints: hintsFor()}));
                 if (!current()) return fail('stale_turn');
                 if (typeof heard?.text === 'string') heardText = heard.text;
                 if (!heard?.ok) return fail(heard?.error || 'transcription_failed');

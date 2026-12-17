@@ -458,3 +458,13 @@ test('streamed speech without sound falls back to the full-file path', async () 
     assert.equal(calls.filter(c => c.stage === 'tts').length, 1);
     assert.equal(plays.length, 1);
 });
+
+test('recognition gets a spelling aid with the passenger name and the names the toolbox knows', async () => {
+    const toolbox = {declarations: () => [], promptLines: () => [], observe: () => null, transcriptionNames: () => ['Junghans', 'Winzeln-Schramberg']};
+    const {turn, calls} = setup({toolbox, turns: [() => [say('Ja.')]]});
+    await turn();
+    const stt = calls.find(c => c.stage === 'stt').body.contents[0].parts[0].text;
+    assert.match(stt, /SCHREIBHILFE[\s\S]*Maren, Junghans, Winzeln-Schramberg/);
+    const system = calls.find(c => c.stage === 'turn').body.systemInstruction.parts[0].text;
+    assert.match(system, /Spracherkennung .* verhört/);
+});

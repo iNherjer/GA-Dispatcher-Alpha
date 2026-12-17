@@ -351,3 +351,122 @@ test('erinnern_ort for a motorway by its number: the map name "Autobahn A 81" ma
     box.done(event);
     assert.equal(box.observe(sample({onGround: false}), {available: true}), null, 'A8 is not below');
 });
+
+// ---- Etappe 6: Flug gestalten -----------------------------------------------------------------
+function goalSetup({routeActive = false, directFails = false} = {}) {
+    let marked = null;
+    const calls = [];
+    const flightGoal = {
+        get: () => marked,
+        set: async goal => { calls.push(['set', goal.name]); marked = goal; return {ok: true}; },
+        clear: async () => { calls.push(['clear']); marked = null; return {ok: true}; },
+        directTo: async goal => { calls.push(['direct', goal.name]); return directFails ? {ok: false, error: 'live_position_required'} : {ok: true}; },
+        routeActive: () => routeActive
+    };
+    const offered = {z1: {id: 'z1', name: 'Rheinfall', lat: 47.677, lon: 8.615, art: 'wasserfall', qid: 'Q1'}};
+    const goals = {asked: [], observe() {}, reset() {},
+        suggest: async (pos, wish) => { goals.asked.push(wish); return wish.art === 'see' ? {status: 'leer'}
+            : {ziele: [{nummer: 'z1', name: 'Rheinfall', art: 'wasserfall', entfernung_nm: 36, uhr: 4}]}; },
+        get: id => offered[id] || null,
+        offeredNamed: name => (name === 'Rheinfall' ? offered.z1 : null)};
+    const airports = async () => ({byCode: code => (code === 'EDTL' ? {code, label: 'Lahr', lat: 48.369, lon: 7.828} : null)});
+    const ctx = setup({flightGoal, goals, airports});
+    return {...ctx, calls, goals, marked: () => marked};
+}
+
+test('ziel_vorschlagen reads the store with the wished kind; empty is said honestly; offered only with a goal store', async () => {
+    const {box, goals, sample} = goalSetup();
+    box.observe(sample({onGround: false, hdg: 0}));
+    const names = box.declarations().map(d => d.name);
+    assert.ok(names.includes('ziel_vorschlagen') && names.includes('ziel_setzen') && names.includes('direct_to'));
+    assert.ok(!names.includes('ziel_entfernen'), 'nothing to remove yet');
+    const found = await box.run({name: 'ziel_vorschlagen', args: {art: 'wasserfall', richtung: 'voraus'}});
+    assert.equal(found.response.ziele[0].name, 'Rheinfall');
+    assert.deepEqual(goals.asked[0], {art: 'wasserfall', richtung: 'voraus'});
+    assert.equal((await box.run({name: 'ziel_vorschlagen', args: {art: 'see'}})).response.fehler, 'nichts Passendes in der Umgebung');
+    const plain = setup();
+    assert.ok(!plain.box.declarations().some(d => d.name.startsWith('ziel_') || d.name === 'direct_to'));
+});
+
+test('ziel_setzen: a proposal with place and direction; only apply marks it; then it is in the prompt and can be removed', async () => {
+    const {box, calls, sample, marked} = goalSetup();
+    box.observe(sample({onGround: false, hdg: 0}));
+    const out = await box.run({name: 'ziel_setzen', args: {nummer: 'z1'}});
+    assert.match(out.proposal.question, /^Rheinfall, \d+ Meilen auf 4 Uhr: Soll ich dir das als Ziel auf der Karte markieren\?$/);
+    assert.equal(calls.length, 0, 'nothing marked before the yes');
+    assert.deepEqual(await out.proposal.apply(), {ziel: 'Rheinfall'});
+    assert.equal(marked().qid, 'Q1');
+    assert.ok(box.promptLines().some(line => line.startsWith('Ziel für diesen Flug') && line.includes('Rheinfall')));
+    assert.ok(box.declarations().some(d => d.name === 'ziel_entfernen'));
+    const removed = await box.run({name: 'ziel_entfernen', args: {}});
+    assert.equal(removed.response.status, 'Markierung entfernt');
+    assert.equal(marked(), null);
+});
+
+test('ziel_setzen by airfield code from the catalog; unknown places are not guessed', async () => {
+    const {box, sample} = goalSetup();
+    box.observe(sample({onGround: false}));
+    const lahr = await box.run({name: 'ziel_setzen', args: {ort: 'edtl'}});
+    assert.match(lahr.proposal.label, /Lahr/);
+    const byName = await box.run({name: 'ziel_setzen', args: {ort: 'Rheinfall'}});
+    assert.equal(byName.proposal.key, 'goal|47.677,8.615', 'an offered goal named exactly is taken as offered');
+    const unknown = await box.run({name: 'ziel_setzen', args: {nummer: 'z9'}});
+    assert.equal(unknown.response.fehler, 'Ziel nicht sicher gefunden');
+});
+
+test('direct_to: to the marked goal by default, warns when it replaces a route, reports a failure', async () => {
+    const {box, sample, calls} = goalSetup({routeActive: true, directFails: true});
+    box.observe(sample({onGround: false}));
+    assert.equal((await box.run({name: 'direct_to', args: {}})).response.fehler, 'noch kein Ziel gewählt');
+    await (await box.run({name: 'ziel_setzen', args: {nummer: 'z1'}})).proposal.apply();
+    const out = await box.run({name: 'direct_to', args: {}});
+    assert.equal(out.proposal.question, 'Rheinfall: Soll ich dir von hier aus ein Direct-To auf die Karte legen? Deine bisherige Route wird dabei ersetzt.');
+    await assert.rejects(out.proposal.apply(), /live_position_required/);
+    assert.deepEqual(calls.at(-1), ['direct', 'Rheinfall']);
+});
+
+test('merken dauerhaft goes to long-term memory; without it or on failure only this flight', async () => {
+    const kept = [];
+    const {box, sample, logs} = setup({keep: text => { kept.push(text); return text === 'kaputt' ? {fehler: 'aus'} : {status: 'dauerhaft gemerkt'}; }});
+    box.observe(sample());
+    assert.equal((await box.run({name: 'merken', args: {inhalt: 'er trinkt gern Cappuccino', dauerhaft: true}})).response.status, 'dauerhaft gemerkt');
+    assert.equal((await box.run({name: 'merken', args: {inhalt: 'Tankstopp in Lahr'}})).response.status, 'für diesen Flug gemerkt');
+    const failed = await box.run({name: 'merken', args: {inhalt: 'kaputt', dauerhaft: true}});
+    assert.equal(failed.response.status, 'für diesen Flug gemerkt');
+    assert.equal(failed.response.dauerhaft_nicht, 'aus');
+    assert.deepEqual(kept, ['er trinkt gern Cappuccino', 'kaputt']);
+    assert.match(box.promptLines().join('\n'), /Tankstopp in Lahr/);
+    assert.ok(logs.some(line => /COMPANION_TOOL keep ok=true/.test(line)));
+});
+
+test('transcription names come from the marked goal, offered goals and the radio list, without duplicates', async () => {
+    const {box, sample} = goalSetup();
+    box.observe(sample({onGround: false}));
+    await box.run({name: 'ziel_vorschlagen', args: {}});
+    const goal = await box.run({name: 'ziel_setzen', args: {nummer: 'z1'}});
+    await goal.proposal.apply();
+    const names = box.transcriptionNames();
+    assert.equal(names[0], 'Rheinfall');
+    assert.equal(new Set(names).size, names.length);
+    assert.ok(names.length <= 24);
+});
+
+test('einkehr_suchen asks the dining source at a named place, the marked goal or here; empty is said carefully', async () => {
+    const asked = [];
+    const dining = {near: async place => { asked.push(place); return place.name === 'Rheinfall'
+        ? {status: 'ok', list: [{name: 'Fliegerklause', art: 'Restaurant', entfernung_m: 150, lat: 1, lon: 2}]} : {status: 'leer'}; }};
+    const {box, sample} = goalSetup();
+    const plain = setup({dining});
+    plain.box.observe(plain.sample({onGround: false}));
+    const here = await plain.box.run({name: 'einkehr_suchen', args: {}});
+    assert.equal(asked[0].name, 'hier');
+    assert.deepEqual(here.response.einkehr, []);
+    assert.match(here.response.hinweis, /nicht sicher/);
+    const withGoal = setup({dining, flightGoal: {get: () => ({name: 'Rheinfall', lat: 47.677, lon: 8.615}), set: async () => ({ok: true}), clear: async () => ({ok: true}), directTo: async () => ({ok: true}), routeActive: () => false}, goals: {observe() {}, reset() {}, suggest: async () => ({status: 'leer'}), get: () => null, offeredNamed: () => null}});
+    withGoal.box.observe(withGoal.sample({onGround: false}));
+    const found = await withGoal.box.run({name: 'einkehr_suchen', args: {}});
+    assert.deepEqual(found.response.einkehr, [{name: 'Fliegerklause', art: 'Restaurant', entfernung_m: 150}]);
+    assert.ok(withGoal.box.declarations().some(d => d.name === 'einkehr_suchen'));
+    const missing = await plain.box.run({name: 'einkehr_suchen', args: {ort: 'Nirgendwo'}});
+    assert.ok(missing.response.fehler);
+});

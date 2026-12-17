@@ -2026,6 +2026,7 @@ async function navigationRequest(intent, payload = {}, expectedRevision = 0) {
 function navigationRead() {
     if (!window.gaNavigationAvailable()) return Promise.resolve(null);
     if (!navigationReadPromise) navigationReadPromise = navigationRequest('navigation_get').then(result => {
+        if (result.ok && result.navigation) window.gaRenderCompanionGoal?.(result.navigation.companionGoal || null);
         if (result.ok && result.navigation && !window.gaNavigationDragging) navigationClient.receive(result.navigation);
         return result;
     }).catch(() => null).finally(() => { navigationReadPromise = null; });
@@ -11949,6 +11950,7 @@ function _handleTrackerAck(ack) {
         return;
     }
     if (ackType === 'navigation_route_changed') {
+        if (window.gaNavigationAvailable()) window.gaRenderCompanionGoal?.(ack.navigation?.companionGoal || null);
         if (window.gaNavigationAvailable() && !window.gaNavigationDragging) navigationClient.receive(ack.navigation);
         return;
     }

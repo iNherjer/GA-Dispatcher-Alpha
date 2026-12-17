@@ -232,3 +232,24 @@ test('the recap never deletes long-term entries, it may only add and replace', a
     await recall.sessionEnd('sim');
     assert.ok(recall.snapshot().long.some(row => row.id === id));
 });
+
+test('an explicit "remember" about the pilot goes straight to long-term memory; off when the profile forbids preferences', async () => {
+    const directory = tmp();
+    const {recall, calls, logs} = setup({directory});
+    await recall.loaded();
+    assert.deepEqual(recall.keep('du trinkst gern Cappuccino'), {status: 'dauerhaft gemerkt'});
+    await recall.idle();
+    assert.equal(calls.length, 0, 'no model call needed');
+    assert.deepEqual(readFile(directory).entries.map(row => [row.art, row.text]), [['pilot', 'du trinkst gern Cappuccino']]);
+    assert.match(recall.promptLines().join('\n'), /Cappuccino/);
+    assert.ok(logs.some(line => /event=keep added=1/.test(line)));
+    recall.keep('du trinkst gern Cappuccino');
+    await recall.idle();
+    assert.equal(readFile(directory).entries.length, 1, 'no duplicate');
+    const off = setup({directory: tmp(), flags: {...allOn, personalPreferences: false, flightPreferences: false}});
+    await off.recall.loaded();
+    assert.match(off.recall.keep('du trinkst gern Tee').fehler, /ausgeschaltet/);
+    const noFile = setup({directory: null});
+    await noFile.recall.loaded();
+    assert.match(noFile.recall.keep('x y').fehler, /ausgeschaltet/);
+});

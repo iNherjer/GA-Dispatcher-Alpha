@@ -100,3 +100,25 @@ test('free navigation route is exported for EFB send and an imported simulator r
   f.setRun({ missionId: 'active', runId: 'r' });
   assert.equal((await f.tools.execute({ intent: 'flightplan_export', payload: { free: true } })).error, 'mission_authority_conflict');
 });
+test('companion goal: shown in navigation, gone with a mission; Direct-To to any point only in free flight from the live position', async () => {
+  const f = fixture();
+  const goal = { name: 'Rheinfall', lat: 47.677, lon: 8.615, art: 'wasserfall' };
+  assert.equal(f.tools.navigation().companionGoal, null);
+  assert.equal(f.tools.setCompanionGoal({ ...goal, lat: null }).error, 'invalid_goal');
+  assert.equal(f.tools.setCompanionGoal(goal).ok, true);
+  assert.equal(f.tools.navigation().companionGoal.name, 'Rheinfall');
+  assert.equal(f.tools.navigation().points.length, 0, 'a goal is no route');
+  const done = f.tools.directToPoint(goal);
+  assert.equal(done.ok, true);
+  assert.deepEqual(f.tools.navigation().points.map(p => p.name), ['Live GPS Position', 'Rheinfall']);
+  assert.equal(f.tools.snapshot().route.waypoints.length, 2);
+  f.setRun({ missionId: 'm', runId: 'r' });
+  assert.equal(f.tools.directToPoint(goal).error, 'mission_active');
+  assert.equal(f.tools.companionGoal(), null, 'a mission ends the free-flight goal');
+  f.setRun(null);
+  f.age(30001);
+  assert.equal(f.tools.directToPoint(goal).error, 'live_position_required');
+  f.tools.setCompanionGoal(goal);
+  assert.equal(f.tools.clearCompanionGoal().ok, true);
+  assert.equal(f.tools.companionGoal(), null);
+});

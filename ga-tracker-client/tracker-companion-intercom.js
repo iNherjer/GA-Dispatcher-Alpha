@@ -22,13 +22,16 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
   // Testschalter Umbau (Etappe 2a): neuer Gesprächskern nur für Gemini, sonst der bisherige Weg.
   const useCore=core==='v2' && voice?.provider==='gemini';
   if (core) previewLog?.(`COMPANION_CORE selected=${useCore?'v2':'legacy'}${useCore?'':core==='v2'?' reason=provider':' reason=switch'}`);
+  // Gedächtnis (Etappe 4): eigene Langzeitdatei je Pilot und Profil, nur mit fileMemory des Profils.
+  const coreRecall = voice && useCore && typeof voice.fetchRemote==='function' ? require('./tracker-companion-recall').createCompanionRecall({pilotId,
+    directory:tools?.recallDirectory || null, fetchRemote:voice.fetchRemote, apiKey:voice.apiKey, now, log:previewLog}) : undefined;
   const runtime = voice && (useCore ? require('./tracker-companion-core').createCompanionCore({
     pilotId, voice, now, report:previewLog,
     // Werkzeugkasten (Etappe 3): Datenquellen kommen vom Tracker, ohne sie bleibt der Kern beim Gespräch.
-    toolbox:tools ? require('./tracker-companion-toolbox').createCompanionToolbox({...tools, now, random, log:previewLog}) : undefined,
-    // Gedächtnis (Etappe 4): eigene Langzeitdatei je Pilot und Profil, nur mit fileMemory des Profils.
-    recall:typeof voice.fetchRemote==='function' ? require('./tracker-companion-recall').createCompanionRecall({pilotId,
-      directory:tools?.recallDirectory || null, fetchRemote:voice.fetchRemote, apiKey:voice.apiKey, now, log:previewLog}) : undefined,
+    // keep: ausdrückliches Merken über den Piloten geht direkt ins Langzeitgedächtnis (Feldtest v725).
+    toolbox:tools ? require('./tracker-companion-toolbox').createCompanionToolbox({...tools, keep:coreRecall ? text=>coreRecall.keep(text) : null,
+      now, random, log:previewLog}) : undefined,
+    recall:coreRecall,
     currentPlan:()=>output?.geminiPlan?.() ?? voice.geminiPlan,
     missionActive:()=>now()>=expires || !!readRun(),
     // Gestreamte Sprachausgabe in zwei Teilen (Etappe 2b, Umbauplan §18).
