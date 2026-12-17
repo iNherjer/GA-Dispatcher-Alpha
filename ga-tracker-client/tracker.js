@@ -16,6 +16,8 @@ const { createAudioAssetCache } = require('./tracker-audio-asset-cache.js');
 const { handleVoiceRelay } = require('./tracker-voice-relay-core.js');
 const mediaBridge = require('./tracker-media-bridge').createMediaBridge();
 const executeMediaRelay = require('./tracker-media-core').createMediaRelay(payload => mediaBridge.request(payload));
+// Fernstart der Autostart-Kette ueber die Desktop-App (Web-App: Einstellungen -> Cloud & Mission).
+const desktopAutostart = require('./tracker-desktop-autostart').createDesktopAutostart({ log: line => debugLog(line) });
 const { open, SimConnectDataType, SimConnectPeriod, InitPosition, RawBuffer, Waypoint, SimConnectConstants, EventFlag } = require('node-simconnect');
 const { createCameraTelemetry } = require('./tracker-camera-telemetry');
 const { createClockTelemetry } = require('./tracker-clock-telemetry.js');
@@ -213,8 +215,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v723';
-const TRACKER_VERSION_CODE = 723;
+const TRACKER_VERSION = 'v724';
+const TRACKER_VERSION_CODE = 724;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -6868,6 +6870,12 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       executeMediaRelay(command).then(result => sendHomebaseAck({...result,type:'media_control_ack',commandId:command.commandId,clientId:command.clientId,status:result.ok?'ok':'error'}));
       return;
     }
+    if (type === 'desktop_autostart_request') {
+      desktopAutostart.launch(command, { simConnected: Boolean(simConnectHandle) }).then(result => sendHomebaseAck({ ...result,
+        type: 'desktop_autostart_ack', commandId: command.commandId, clientId: command.clientId,
+        autostart: desktopAutostart.wire(Boolean(simConnectHandle)), status: result.ok ? 'ok' : 'error' }));
+      return;
+    }
     if (type === 'navigation_route_request') {
       executeNavigationRelay(command).then(result => sendHomebaseAck({ ...result,
         type: 'navigation_route_ack', commandId: command.commandId, clientId: command.clientId,
@@ -6984,7 +6992,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       debugLog(`RELAY_COMMAND_REJECT type=${commandType || 'unknown'} commandId=${commandId || 'none'} reason=pin-required`);
       return;
     }
-    if (['radio_tuning_request','media_control_request'].includes(commandType) && !require('./tracker-radio-relay').hasRadioPin(data, command, pin)) {
+    if (['radio_tuning_request','media_control_request','desktop_autostart_request'].includes(commandType) && !require('./tracker-radio-relay').hasRadioPin(data, command, pin)) {
       debugLog(`RELAY_COMMAND_REJECT type=${commandType} commandId=${commandId || 'none'} reason=radio-pin-required`);
       return;
     }
@@ -7132,6 +7140,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
         trackerAudio: audioSnapshot(),
         trackerRadio: trackerRadioWire(),
         trackerNavigation: cockpitTools.version(),
+        trackerDesktopAutostart: desktopAutostart.wire(Boolean(simConnectHandle)),
         sentAt: Date.now()
       }));
     };

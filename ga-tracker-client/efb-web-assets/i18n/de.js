@@ -4,6 +4,17 @@
 (function (root) {
   if (!root.GAI18n) return;
   root.GAI18n.register('de', {
+    'settings.remoteStart.sending': "Wird an den PC gesendet …",
+    'settings.remoteStart.simRunning': "Der Sim läuft bereits.",
+    'settings.remoteStart.disabled': "Autostart ist am PC ausgeschaltet.",
+    'settings.remoteStart.running': "Die Autostart-Kette läuft am PC …",
+    'settings.remoteStart.waiting': "Die Kette wartet am PC auf SimConnect …",
+    'settings.remoteStart.noSim': "Startet die Autostart-Liste am PC. Ein Sim ist dort nicht eingetragen.",
+    'settings.remoteStart.ready': "Startet am PC den Sim samt Autostart-Kette.",
+    'settings.remoteStart.started': "Autostart-Kette gestartet.",
+    'settings.remoteStart.notAllowed': "Fernstart ist am PC nicht freigegeben.",
+    'settings.remoteStart.empty': "In der Autostart-Liste am PC ist kein Programm eingeschaltet.",
+    'settings.remoteStart.failed': "Der PC hat nicht geantwortet.",
     // Flight companions
     'companions.flight': "Freiflug",
     'companions.open': "Profile verwalten",

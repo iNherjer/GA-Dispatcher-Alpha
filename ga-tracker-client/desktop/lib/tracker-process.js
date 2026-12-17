@@ -22,12 +22,13 @@ function cleanLogLine(line) {
 }
 
 class TrackerProcess extends EventEmitter {
-  constructor({ electronApp, dataDirectory, runtimeManager, getCredentials, getRuntimeChannel, getMediaEndpoint, getVectorTileEndpoint, getUiLanguage, getPaxSttModel, getPaxActivity }) {
+  constructor({ electronApp, dataDirectory, runtimeManager, getCredentials, getRuntimeChannel, getMediaEndpoint, getDesktopBridgeEndpoint, getVectorTileEndpoint, getUiLanguage, getPaxSttModel, getPaxActivity }) {
     super();
     this.app = electronApp;
     this.dataDirectory = dataDirectory;
     this.runtimeManager = runtimeManager;
     this.getMediaEndpoint = typeof getMediaEndpoint === 'function' ? getMediaEndpoint : () => null;
+    this.getDesktopBridgeEndpoint = typeof getDesktopBridgeEndpoint === 'function' ? getDesktopBridgeEndpoint : () => null;
     this.getVectorTileEndpoint = typeof getVectorTileEndpoint === 'function' ? getVectorTileEndpoint : () => null;
     this.getCredentials = typeof getCredentials === 'function' ? getCredentials : () => null;
     this.getRuntimeChannel = typeof getRuntimeChannel === 'function' ? getRuntimeChannel : () => 'stable';
@@ -82,6 +83,11 @@ class TrackerProcess extends EventEmitter {
     delete sharedEnvironment.VFR_MULTITOOL_MEDIA_TOKEN;
     const media = this.getMediaEndpoint();
     if (media) { sharedEnvironment.VFR_MULTITOOL_MEDIA_PORT = String(media.port); sharedEnvironment.VFR_MULTITOOL_MEDIA_TOKEN = media.token; }
+    // Fernstart der Autostart-Kette (lib/desktop-bridge-server.js).
+    delete sharedEnvironment.VFR_MULTITOOL_DESKTOP_BRIDGE_PORT;
+    delete sharedEnvironment.VFR_MULTITOOL_DESKTOP_BRIDGE_TOKEN;
+    const desktopBridge = this.getDesktopBridgeEndpoint();
+    if (desktopBridge) { sharedEnvironment.VFR_MULTITOOL_DESKTOP_BRIDGE_PORT = String(desktopBridge.port); sharedEnvironment.VFR_MULTITOOL_DESKTOP_BRIDGE_TOKEN = desktopBridge.token; }
     // Vector map tiles for the EFB, drawn by this app (lib/vector-tile-renderer.js).
     delete sharedEnvironment.VFR_MULTITOOL_MAP_RENDER_PORT;
     delete sharedEnvironment.VFR_MULTITOOL_MAP_RENDER_TOKEN;

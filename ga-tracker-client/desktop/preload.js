@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('trackerDesktop', {
   setUpdatePolicy: (policy) => ipcRenderer.invoke('settings:set-update-policy', { policy }),
   setModuleUpdatePolicy: (module, policy) => ipcRenderer.invoke('settings:set-module-update-policy', { module, policy }),
   setStartupPreferences: (preferences) => ipcRenderer.invoke('settings:set-startup-preferences', preferences),
+  setOpenAtLogin: (enabled) => ipcRenderer.invoke('settings:set-open-at-login', { enabled: enabled === true }),
   setUiLanguage: (language) => ipcRenderer.invoke('settings:set-ui-language', { language }),
   chooseDesktopUpdate: (choice) => ipcRenderer.invoke('desktop-update:choice', { choice }),
   checkDesktopUpdate: () => ipcRenderer.invoke('desktop-update:check'),

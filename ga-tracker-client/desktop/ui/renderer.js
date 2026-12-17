@@ -85,6 +85,8 @@ const elements = {
   bridgeRefreshButton: document.getElementById('bridgeRefreshButton'),
   autoStartTrackerCheckbox: document.getElementById('autoStartTrackerCheckbox'),
   startMinimizedCheckbox: document.getElementById('startMinimizedCheckbox'),
+  openAtLoginCheckbox: document.getElementById('openAtLoginCheckbox'),
+  openAtLoginHint: document.getElementById('openAtLoginHint'),
   autoStartBridgeCheckbox: document.getElementById('autoStartBridgeCheckbox'),
   stopBridgeWithTrackerCheckbox: document.getElementById('stopBridgeWithTrackerCheckbox'),
   autostartLaunchButton: document.getElementById('autostartLaunchButton'),
@@ -93,6 +95,7 @@ const elements = {
   autostartBadge: document.getElementById('autostartBadge'),
   autostartEnabledCheckbox: document.getElementById('autostartEnabledCheckbox'),
   autostartCloseOnExitCheckbox: document.getElementById('autostartCloseOnExitCheckbox'),
+  autostartRemoteCheckbox: document.getElementById('autostartRemoteCheckbox'),
   autostartSimMessage: document.getElementById('autostartSimMessage'),
   autostartSimChoices: document.getElementById('autostartSimChoices'),
   autostartDetectSimButton: document.getElementById('autostartDetectSimButton'),
@@ -778,6 +781,8 @@ function renderAutostart(autostart) {
 
   setChecked(elements.autostartEnabledCheckbox, enabled);
   setChecked(elements.autostartCloseOnExitCheckbox, data.closeOnExit === true);
+  setChecked(elements.autostartRemoteCheckbox, data.remoteAllowed === true);
+  elements.autostartRemoteCheckbox.disabled = data.supported === false;
   elements.autostartEnabledCheckbox.disabled = data.supported === false;
   const busy = run.phase === 'running' || run.phase === 'waiting';
   elements.autostartBadge.textContent = _dT(!enabled ? 'Aus' : (run.phase === 'running' ? 'Startet' : (run.phase === 'waiting' ? 'Wartet' : _dK('desk.r.activeCount', '{count} aktiv', { count: active }))));
@@ -999,6 +1004,7 @@ function render(state) {
   setChecked(elements.bridgeAutoUpdateCheckbox, modulePolicy(settings, 'bridge') === 'automatic');
   setChecked(elements.autoStartTrackerCheckbox, settings.autoStartTracker !== false);
   setChecked(elements.startMinimizedCheckbox, settings.startMinimized === true);
+  renderLoginItem(state?.loginItem);
   setChecked(elements.autoStartBridgeCheckbox, settings.autoStartBridge === true);
   setChecked(elements.stopBridgeWithTrackerCheckbox, settings.stopBridgeWithTracker !== false);
 
@@ -1121,6 +1127,38 @@ elements.hardMissionResetButton.addEventListener('click', async () => {
     : 'Der Tracker konnte den Missionsreset nicht sicher ausführen.'));
 });
 
+let openAtLoginPending = false;
+function renderLoginItem(loginItem) {
+  const supported = loginItem?.supported === true;
+  elements.openAtLoginCheckbox.disabled = !supported || openAtLoginPending;
+  if (!openAtLoginPending) setChecked(elements.openAtLoginCheckbox, supported && loginItem?.enabled === true);
+  const hint = !supported
+    ? 'Nur in der installierten Windows-App verfügbar.'
+    : loginItem?.blockedByWindows === true
+      ? 'Windows hat den Eintrag abgeschaltet. Im Task-Manager unter „Autostart-Apps“ wieder aktivieren.'
+      : 'Öffnet das Programm, wenn du dich bei Windows anmeldest. Zusammen mit „Minimiert im Tray starten“ erscheint nur das Symbol neben der Uhr.';
+  elements.openAtLoginHint.textContent = _dT(hint);
+  elements.openAtLoginHint.classList.toggle('warning-text', supported && loginItem?.blockedByWindows === true);
+}
+
+elements.openAtLoginCheckbox.addEventListener('change', async () => {
+  const wanted = elements.openAtLoginCheckbox.checked;
+  openAtLoginPending = true;
+  elements.openAtLoginCheckbox.disabled = true;
+  let result = null;
+  try {
+    result = await window.trackerDesktop.setOpenAtLogin(wanted);
+  } catch (_) {}
+  openAtLoginPending = false;
+  if (result?.loginItem) {
+    elements.openAtLoginCheckbox.checked = result.loginItem.enabled === true;
+    renderLoginItem(result.loginItem);
+  } else {
+    elements.openAtLoginCheckbox.checked = !wanted;
+    elements.openAtLoginCheckbox.disabled = false;
+  }
+});
+
 async function saveStartupPreferences() {
   await window.trackerDesktop.setStartupPreferences({
     autoStartTracker: elements.autoStartTrackerCheckbox.checked,
@@ -1168,6 +1206,7 @@ elements.wiliSyncButton.addEventListener('click', () => runWiliAction('sync', ()
 elements.wiliUploadButton.addEventListener('click', () => runWiliAction('upload', () => window.trackerDesktop.uploadWiliFleet()));
 elements.wiliDownloadButton.addEventListener('click', () => runWiliAction('download', () => window.trackerDesktop.downloadWiliFleet()));
 elements.autostartCloseOnExitCheckbox.addEventListener('change', () => window.trackerDesktop.setAutostartOptions({ closeOnExit: elements.autostartCloseOnExitCheckbox.checked }));
+elements.autostartRemoteCheckbox.addEventListener('change', () => window.trackerDesktop.setAutostartOptions({ remoteAllowed: elements.autostartRemoteCheckbox.checked }));
 elements.autostartDetectSimButton.addEventListener('click', async () => {
   autostartDetectPending = true;
   renderAutostart(latestState?.autostart);

@@ -91,6 +91,16 @@
           <section data-part="start" class="settings-group">
             <p class="eyebrow">START</p>
             <h2 data-part="none" data-i18n="desk.startverhalten">Startverhalten</h2>
+            <label id="openAtLoginRow" class="toggle-row">
+              <span>
+                <strong data-i18n="desk.mit-windows-starten">Mit Windows starten</strong>
+                <small id="openAtLoginHint" data-i18n-initial>Öffnet das Programm, wenn du dich bei Windows anmeldest. Zusammen mit „Minimiert im Tray starten“ erscheint nur das Symbol neben der Uhr.</small>
+              </span>
+              <span class="toggle-control">
+                <input id="openAtLoginCheckbox" type="checkbox">
+                <span class="toggle-track" aria-hidden="true"></span>
+              </span>
+            </label>
             <label class="toggle-row">
               <span>
                 <strong data-i18n="desk.tracker-automatisch-starten">Tracker automatisch starten</strong>
@@ -213,6 +223,16 @@
               </span>
               <span class="toggle-control">
                 <input id="autostartCloseOnExitCheckbox" type="checkbox">
+                <span class="toggle-track" aria-hidden="true"></span>
+              </span>
+            </label>
+            <label class="toggle-row">
+              <span>
+                <strong data-i18n="desk.fernstart-aus-der-web-app-erlauben">Fernstart aus der Web-App erlauben</strong>
+                <small data-i18n="desk.erlaubt-der-web-app-diese-autostart-kette">Erlaubt der Web-App, diese Autostart-Kette zu starten, solange der Tracker läuft und der Sim noch nicht. Geschützt durch Pilot-ID und PIN.</small>
+              </span>
+              <span class="toggle-control">
+                <input id="autostartRemoteCheckbox" type="checkbox">
                 <span class="toggle-track" aria-hidden="true"></span>
               </span>
             </label>

@@ -1946,6 +1946,59 @@ window.gaMediaRequest = payload => {
     return _sendMissionAuthorityRequest({type:'media_control_request',payload,clientId:window.gaMediaClientId}, 35000);
 };
 
+// Fernstart der Autostart-Kette am PC (Einstellungen -> Cloud & Mission). Der Tracker meldet im Status,
+// ob die Desktop-App das erlaubt; starten und pruefen tut die Desktop-App selbst.
+let remoteAutostartPending = false;
+let remoteAutostartResult = null;
+function _remoteAutostartText(key, fallback, vars) {
+    return window.GAI18n?.t ? window.GAI18n.t(key, vars, fallback) : fallback;
+}
+window.gaRenderRemoteAutostart = () => {
+    const box = document.getElementById('remoteAutostartBox');
+    const button = document.getElementById('remoteAutostartBtn');
+    const status = document.getElementById('remoteAutostartStatus');
+    if (!box || !button || !status) return;
+    const state = window.liveTrackerConnected === true && !window.simModeActive ? window.gaTrackerDesktopAutostart : null;
+    const offer = !!(state && state.available && state.remoteAllowed);
+    box.hidden = !offer;
+    if (!offer) return;
+    const busy = state.phase === 'running' || state.phase === 'waiting';
+    button.disabled = remoteAutostartPending || busy || state.simConnected === true || state.enabled !== true;
+    let text = '';
+    if (remoteAutostartPending) text = _remoteAutostartText('settings.remoteStart.sending', 'Wird an den PC gesendet …');
+    else if (state.simConnected === true) text = _remoteAutostartText('settings.remoteStart.simRunning', 'Der Sim läuft bereits.');
+    else if (state.enabled !== true) text = _remoteAutostartText('settings.remoteStart.disabled', 'Autostart ist am PC ausgeschaltet.');
+    else if (state.phase === 'running') text = _remoteAutostartText('settings.remoteStart.running', 'Die Autostart-Kette läuft am PC …');
+    else if (state.phase === 'waiting') text = _remoteAutostartText('settings.remoteStart.waiting', 'Die Kette wartet am PC auf SimConnect …');
+    else if (remoteAutostartResult && remoteAutostartResult.ok !== true) text = remoteAutostartResult.text;
+    else if (!state.hasSim) text = _remoteAutostartText('settings.remoteStart.noSim', 'Startet die Autostart-Liste am PC. Ein Sim ist dort nicht eingetragen.');
+    else text = _remoteAutostartText('settings.remoteStart.ready', 'Startet am PC den Sim samt Autostart-Kette.');
+    status.textContent = text;
+    status.dataset.state = remoteAutostartResult && remoteAutostartResult.ok !== true && !busy ? 'error' : '';
+};
+window.gaStartRemoteAutostart = async () => {
+    const state = window.gaTrackerDesktopAutostart;
+    if (remoteAutostartPending || !window.liveTrackerConnected || !state?.remoteAllowed) return;
+    remoteAutostartPending = true;
+    remoteAutostartResult = null;
+    window.gaRenderRemoteAutostart();
+    const ack = await _sendMissionAuthorityRequest({ type: 'desktop_autostart_request', clientId: _missionAuthorityClientId() }, 15000);
+    remoteAutostartPending = false;
+    if (ack?.autostart && typeof ack.autostart === 'object') window.gaTrackerDesktopAutostart = ack.autostart;
+    const code = String(ack?.code || ack?.error || '');
+    const known = {
+        started: ['settings.remoteStart.started', 'Autostart-Kette gestartet.'],
+        sim_connected: ['settings.remoteStart.simRunning', 'Der Sim läuft bereits.'],
+        remote_not_allowed: ['settings.remoteStart.notAllowed', 'Fernstart ist am PC nicht freigegeben.'],
+        autostart_disabled: ['settings.remoteStart.disabled', 'Autostart ist am PC ausgeschaltet.'],
+        already_running: ['settings.remoteStart.running', 'Die Autostart-Kette läuft am PC …'],
+        empty: ['settings.remoteStart.empty', 'In der Autostart-Liste am PC ist kein Programm eingeschaltet.']
+    };
+    const entry = known[code] || ['settings.remoteStart.failed', 'Der PC hat nicht geantwortet.'];
+    remoteAutostartResult = { ok: ack?.status === 'ok' && ack?.ok !== false, text: _remoteAutostartText(entry[0], entry[1]) };
+    window.gaRenderRemoteAutostart();
+};
+
 window.gaNavigationAvailable = () => window.liveTrackerConnected === true && !window.simModeActive
     && (window.liveTrackerCapabilities || []).includes('navigation.route.v1');
 let navigationReadPromise = null;
@@ -11885,7 +11938,7 @@ function _handleTrackerAck(ack) {
     // must not reset the projected passenger/boarding flags during reconnect.
     if (ack.error === 'mission_authority_owned_by_versioned_client'
         && /^mission_(scene|smoke)_/.test(ackType)) return;
-    if (ackType === 'radio_tuning_ack' || ackType === 'media_control_ack') {
+    if (ackType === 'radio_tuning_ack' || ackType === 'media_control_ack' || ackType === 'desktop_autostart_ack') {
         _trackerPendingHandleAck(ack);
         _resolveMissionAuthorityAck(ack);
         return;
@@ -18814,6 +18867,8 @@ window.addEventListener('ga-sleepchange', (event) => {
         } catch (_) {}
         liveGpsSocket = null;
         window.liveTrackerConnected = false;
+        window.gaTrackerDesktopAutostart = null;
+        window.gaRenderRemoteAutostart?.();
         window.liveTrackerVersionCode = null;
         _clearTrackerHeartbeat();
         if (previousTrackerState === 'hibernate') {
@@ -19031,6 +19086,11 @@ function _markTrackerHeartbeat(pkt) {
         if (keyOf(current) !== before) window.gaChecklistRadioCurrentChanged?.();
     }
     _rememberTrackerTelemetryMode(pkt);
+    if (Object.prototype.hasOwnProperty.call(pkt || {}, 'trackerDesktopAutostart')) {
+        const remote = pkt.trackerDesktopAutostart;
+        window.gaTrackerDesktopAutostart = remote && typeof remote === 'object' ? remote : null;
+        window.gaRenderRemoteAutostart?.();
+    }
     _syncTrackerMissionInterruption('tracker-heartbeat');
     const reportedCapabilities = _trackerCapabilitiesFromPacket(pkt);
     if (reportedCapabilities.length) {
@@ -20444,6 +20504,8 @@ window.connectToLiveGPS = async function(syncId, options = {}) {
         liveGpsSocket = null;
         lastTrackerDisconnectAt = Date.now();
         window.liveTrackerConnected = false;
+        window.gaTrackerDesktopAutostart = null;
+        window.gaRenderRemoteAutostart?.();
         setTimeout(() => _syncTrackerMissionInterruption('tracker-disconnect'), 0);
         _missionPhaseDebugPush('tracker_connection', {
             state: 'closed',

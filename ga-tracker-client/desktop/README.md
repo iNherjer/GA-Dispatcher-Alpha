@@ -58,6 +58,18 @@ zwischen `Stable` und `Alpha` gewechselt werden.
   einen vom Autostart gestarteten Tracker, sobald der Sim geschlossen wurde.
   Optional schließt die App beim Beenden nur Programme, die der Autostart in
   dieser Sitzung selbst gestartet hat; der Sim wird nie geschlossen. Einstellungen liegen in `desktop-settings.json` unter `autostart`.
+- Fernstart der Autostart-Kette aus der Web-App (seit Desktop 1.7.20, Tracker v724):
+  Schalter `Fernstart aus der Web-App erlauben` (`autostart.remoteAllowed`, Standard aus).
+  Weg: Web-App (Einstellungen → Cloud & Mission, Knopf `Sim am PC starten`) →
+  Relay-Befehl `desktop_autostart_request` mit PIN → Tracker
+  (`tracker-desktop-autostart.js`, nur ohne SimConnect-Verbindung) → lokale
+  Schnittstelle der App (`lib/desktop-bridge-server.js`, Loopback, Zufallstoken
+  nur fuer den Tracker-Kindprozess) → `AutostartLauncher.remoteLaunch`. Die App
+  prueft Freigabe, eingeschaltete Liste und laufende Kette selbst und protokolliert
+  `AUTOSTART_REMOTE_START`/`AUTOSTART_REMOTE_REJECT` im `autostart-log.txt`. Der
+  Tracker meldet den Stand alle 5 s als `trackerDesktopAutostart` im Tracker-Status;
+  nur mit `available` und `remoteAllowed` zeigt die Web-App den Knopf. Programme
+  mit `Als Admin starten` brauchen weiterhin die Windows-Bestaetigung am PC.
 
 - optionales Modul `Vereinsflotte` (standardmäßig aus): teilt den Hangar des
   MSFS-2024-Mods „Where I Left It“ mit der Crew über `backup.txt` im
@@ -118,6 +130,16 @@ Pilot-ID oder PIN oder ist eine Updateentscheidung beziehungsweise erneute
 Anmeldung erforderlich, wird das Fenster trotz Tray-Start eingeblendet. Dadurch
 kann die installierte App gefahrlos ueber die normalen Windows-Autostartoptionen
 gestartet werden.
+
+`Mit Windows starten` (seit Desktop 1.7.20 Alpha, Standard aus) traegt die installierte App
+ueber `app.setLoginItemSettings` unter `HKCU\...\CurrentVersion\Run` mit dem
+Wertnamen `VFR Multitool Tracker` und dem Argument `--login-start` ein
+(`lib/login-item.js`). Der Schalter liest den Zustand immer aus Windows; ist der
+Eintrag im Task-Manager abgeschaltet, zeigt die App das an. Ein Anmeldestart steht
+im `desktop-log.txt` als `START ... via=login`. Das Fenster folgt dabei
+`Minimiert im Tray starten`. Der Deinstaller entfernt den Eintrag
+(`installer/uninstall-login-item.nsh`), Updates lassen ihn stehen. Im
+Entwicklungsstart und ausserhalb von Windows ist der Schalter gesperrt.
 
 ## Funk-Pause (PTT)
 

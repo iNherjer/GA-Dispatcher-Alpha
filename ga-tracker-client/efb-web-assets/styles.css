@@ -22928,3 +22928,15 @@ body.theme-navcom:not(.navcom-skin-bendix):not(.navcom-skin-kx) #gphRadioDisplay
         flex-shrink: 0;
     }
 }
+
+/* Fernstart der Autostart-Kette am PC (Einstellungen -> Cloud & Mission) */
+.remote-autostart {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 0 12px 0;
+}
+.remote-autostart[hidden] { display: none; }
+.remote-autostart .btn-preset { width: 100%; justify-content: center; }
+.remote-autostart small { font-size: 11px; color: #9aa4b2; }
+.remote-autostart small[data-state="error"] { color: var(--red); }

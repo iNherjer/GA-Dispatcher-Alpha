@@ -26,6 +26,7 @@ const { applyWindowView, normalizeWindowView, windowViewSize } = require('./lib/
 const { startupDecision } = require('./lib/startup-policy');
 const { verifyCredentials } = require('./lib/auth-client');
 const { AutostartLauncher } = require('./lib/autostart-launcher');
+const { loginItemState, setLoginItem, startedAtLogin } = require('./lib/login-item');
 const { MOD_PAGE_URL: WILI_MOD_PAGE_URL, WiliFleetSync } = require('./lib/wili-fleet-sync');
 const { BridgeManager } = require('./lib/bridge-manager');
 const { EfbPackageManager } = require('./lib/efb-package-manager');
@@ -38,7 +39,14 @@ const { WindowsMedia } = require('./lib/windows-media');
 const windowsMedia = new WindowsMedia();
 const { createMediaServer } = require('./lib/media-server');
 const mediaServer = createMediaServer(windowsMedia);
+const { createDesktopBridgeServer } = require('./lib/desktop-bridge-server');
+// Fernstart der Autostart-Kette: der Tracker fragt hier im Auftrag der Web-App an.
+const desktopBridgeServer = createDesktopBridgeServer({
+  autostartSummary: () => autostartLauncher?.remoteSummary() || { available: false, remoteAllowed: false, enabled: false, hasSim: false, phase: 'idle', message: '' },
+  autostartLaunch: (request) => autostartLauncher ? autostartLauncher.remoteLaunch(request) : { ok: false, code: 'unavailable', message: 'Autostart ist noch nicht bereit.' }
+});
 let mediaEndpoint = null;
+let desktopBridgeEndpoint = null;
 // Vector map tiles for the EFB, drawn in a hidden window (lib/vector-tile-renderer.js).
 const { createVectorTileRenderer } = require('./lib/vector-tile-renderer');
 let vectorTileRenderer = null;
@@ -174,6 +182,7 @@ function currentState() {
     efbPackage: efbPackageManager?.publicState() || null,
     bridge: bridgeManager?.publicState() || null,
     autostart: autostartLauncher?.publicState() || null,
+    loginItem: loginItemState(app),
     wiliFleet: wiliFleetSync?.publicState() || null
   };
 }
@@ -684,7 +693,8 @@ function registerIpc() {
   ipcMain.handle('autostart:set-options', (_event, payload) => {
     autostartLauncher.setOptions({
       enabled: typeof payload?.enabled === 'boolean' ? payload.enabled : undefined,
-      closeOnExit: typeof payload?.closeOnExit === 'boolean' ? payload.closeOnExit : undefined
+      closeOnExit: typeof payload?.closeOnExit === 'boolean' ? payload.closeOnExit : undefined,
+      remoteAllowed: typeof payload?.remoteAllowed === 'boolean' ? payload.remoteAllowed : undefined
     });
     return { ok: true };
   });
@@ -816,6 +826,12 @@ function registerIpc() {
     broadcastState();
     return { ok: true, settings: configStore.publicSettings() };
   });
+  ipcMain.handle('settings:set-open-at-login', (_event, payload) => {
+    const result = setLoginItem(app, payload?.enabled === true);
+    desktopLog.write(`LOGIN_ITEM set=${payload?.enabled === true} ok=${result.ok} enabled=${result.loginItem.enabled} blocked=${result.loginItem.blockedByWindows}`);
+    broadcastState();
+    return result;
+  });
   ipcMain.handle('desktop-update:choice', (_event, payload) => desktopUpdateController.handleChoice(payload?.choice));
   ipcMain.handle('desktop-update:check', () => desktopUpdateController.check({ manual: true }));
   ipcMain.handle('desktop-update:install', () => desktopUpdateController.install());
@@ -940,6 +956,7 @@ async function startApplication() {
       await paxTalkInput.close();
       await windowsMedia.close();
       await mediaServer.close();
+      await desktopBridgeServer.close();
       await vectorTileRenderer?.close();
       trackerProcess?.stop();
       bridgeManager?.stopPolling();
@@ -1006,6 +1023,7 @@ async function startApplication() {
   if (process.platform === 'win32') {
     try { mediaEndpoint = await mediaServer.start(); } catch (_) { mediaEndpoint = null; }
   }
+  try { desktopBridgeEndpoint = await desktopBridgeServer.start(); } catch (_) { desktopBridgeEndpoint = null; }
   try {
     vectorTileRenderer = createVectorTileRenderer({ BrowserWindow, log: (line) => console.log(line) });
     vectorTileEndpoint = await vectorTileRenderer.start();
@@ -1015,6 +1033,7 @@ async function startApplication() {
     dataDirectory: configStore.dataDirectory,
     runtimeManager,
     getMediaEndpoint: () => mediaEndpoint,
+    getDesktopBridgeEndpoint: () => desktopBridgeEndpoint,
     getVectorTileEndpoint: () => vectorTileEndpoint,
     // Testschalter Erkennung aus dem Intercom-Menue; ueberschreibt eine alte Windows-Umgebungsvariable.
     getPaxActivity: () => ({
@@ -1164,7 +1183,7 @@ if (!singleInstanceLock) {
 } else {
   app.on('second-instance', () => showWindow('second-instance'));
   app.whenReady().then(() => {
-    desktopLog.write(`START desktop=${app.getVersion()} electron=${process.versions.electron} platform=${process.platform} ${require('node:os').release()}`);
+    desktopLog.write(`START desktop=${app.getVersion()} electron=${process.versions.electron} platform=${process.platform} ${require('node:os').release()}${startedAtLogin() ? ' via=login' : ''}`);
     app.on('child-process-gone', (_event, details) => {
       desktopLog.write(`CHILD_PROCESS_GONE type=${details?.type} reason=${details?.reason} code=${details?.exitCode} name=${details?.name || details?.serviceName || ''}`);
     });
@@ -1189,6 +1208,7 @@ if (!singleInstanceLock) {
       { name: 'intercom-input', run: () => paxTalkInput.close() },
       { name: 'media', run: () => windowsMedia.close() },
       { name: 'media-server', run: () => mediaServer.close() },
+      { name: 'desktop-bridge', run: () => desktopBridgeServer.close() },
       { name: 'vector-renderer', run: () => vectorTileRenderer?.close() },
       { name: 'bridge', run: () => (shouldStopBridge && bridgeManager ? bridgeManager.shutdownOwned() : null) },
       { name: 'autostart', run: () => autostartLauncher?.shutdownOwned() }

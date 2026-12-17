@@ -81,6 +81,8 @@
     pinInput: ['Die 4 bis 8 Ziffern, die du in der Web-App festgelegt hast. Das ist nicht der KI-Schlüssel.', 'The 4 to 8 digits you chose in the web app. This is not the AI key.'],
     voiceProviderSelect: ['Der Anbieter, bei dem du den Schlüssel erstellt hast. Gemini = Google.', 'The provider where you created the key. Gemini = Google.'],
     voiceApiKeyInput: ['Eine lange Zeichenfolge. Am besten kopieren und hier einfügen (Strg + V).', 'A long string of characters. Best copied and pasted here (Ctrl + V).'],
+    autostartRemoteCheckbox: ['Dann kannst du den Sim samt Kette in der Web-App unter Einstellungen → Cloud & Mission starten. Programme „als Admin“ brauchen trotzdem eine Bestätigung am PC.', 'Then you can start the sim and the chain in the web app under Settings → Cloud & Mission. Programs “as admin” still need a confirmation at the PC.'],
+    openAtLoginCheckbox: ['Praktisch, wenn du oft fliegst: Das Programm ist nach dem Hochfahren schon da. Abschalten geht hier oder im Task-Manager unter „Autostart-Apps“.', 'Handy if you fly often: the program is already there after start-up. Switch it off here or in Task Manager under “Startup apps”.'],
     autoStartTrackerCheckbox: ['Empfohlen: Dann musst du nicht jedes Mal auf „Tracker starten“ klicken.', 'Recommended: you do not have to click “Start tracker” every time.'],
     startMinimizedCheckbox: ['Das Fenster bleibt verborgen. Du findest das Programm rechts unten neben der Windows-Uhr.', 'The window stays hidden. You find the program at the bottom right next to the Windows clock.'],
     runtimeChannelSelect: ['Im Zweifel „Stable“. Du kannst jederzeit zurückwechseln.', 'If in doubt, “Stable”. You can switch back at any time.'],

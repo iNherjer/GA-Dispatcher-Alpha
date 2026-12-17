@@ -31,6 +31,7 @@ Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- 17.12.2026 · [Tracker v724 Alpha](Tracker-v724-Release.md) + [Desktop 1.7.20 Alpha](Tracker-Desktop-1.7.20-Release.md), Web v2705, EFB-Webassets 72401. Fernstart der Autostart-Kette aus der Web-App, „Mit Windows starten“.
 - 16.12.2026 · [Tracker v723 Alpha](Tracker-v723-Release.md), Web v2704, EFB-Webassets 72301. Gestreamte Sprachausgabe des Freiflug-Passagiers (erster Ton nach etwa 1 s).
 - 16.12.2026 · [Tracker v722 Alpha](Tracker-v722-Release.md), Web v2703, EFB-Webassets 72201. Erinnerungen (wiederkehrend, Ort, spätere Funkaktion), Ortswissen im Ausland, EFB Terrain Avoid vom Tracker gefärbt.
 - 16.12.2026 · [Tracker v721 Alpha](Tracker-v721-Release.md), Web v2702, EFB-Webassets 72101. Ortswissen des Freiflug-Passagiers (Nachschlagen bei Wikipedia, Vorladen beim Rausschauen).

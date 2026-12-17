@@ -1,6 +1,6 @@
 {
   "name": "vfr-multitool-tracker-desktop",
-  "version": "1.7.19",
+  "version": "1.7.20",
   "private": true,
   "description": "Desktop UI and updater for the VFR Multitool MSFS tracker",
   "author": "VFR Multitool",
@@ -85,6 +85,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
+      "include": "installer/uninstall-login-item.nsh",
       "artifactName": "VFR-Multitool-Tracker-Setup-${version}.${ext}"
     },
     "publish": [

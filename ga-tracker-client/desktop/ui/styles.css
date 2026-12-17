@@ -548,7 +548,8 @@ select:focus {
 }
 
 .form-message.error,
-.channel-message.error {
+.channel-message.error,
+.toggle-row small.warning-text {
   color: var(--red);
 }
 

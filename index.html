@@ -980,6 +980,10 @@
                 <span>📥</span> Tracker Desktop 1.7.19 installieren
             </a>
         </div>
+        <div id="remoteAutostartBox" class="remote-autostart" hidden>
+            <button type="button" class="btn-preset" id="remoteAutostartBtn" onclick="gaStartRemoteAutostart()" data-i18n="settings.remoteStart.button">🚀 Sim am PC starten</button>
+            <small id="remoteAutostartStatus" role="status"></small>
+        </div>
         <div class="settings-sync-row">
             <label class="switch" style="transform: scale(0.6); margin: 0; transform-origin: left;">
                 <input type="checkbox" id="syncToggle" onchange="saveSyncToggle()" disabled>

@@ -123,6 +123,8 @@ function normalizeAutostartSettings(raw) {
   return {
     enabled: settings.enabled === true,
     closeOnExit: settings.closeOnExit === true,
+    // Fernstart aus der Web-App: nur mit ausdruecklicher Freigabe am PC.
+    remoteAllowed: settings.remoteAllowed === true,
     entries
   };
 }
@@ -334,6 +336,7 @@ class AutostartLauncher extends EventEmitter {
       supported: this.platform === 'win32',
       enabled: settings.enabled,
       closeOnExit: settings.closeOnExit,
+      remoteAllowed: settings.remoteAllowed,
       entries: settings.entries.map((entry) => ({
         id: entry.id,
         kind: entry.kind,
@@ -366,13 +369,46 @@ class AutostartLauncher extends EventEmitter {
     this.emitState();
   }
 
-  setOptions({ enabled, closeOnExit } = {}) {
+  setOptions({ enabled, closeOnExit, remoteAllowed } = {}) {
     const settings = this.settings();
     return this.save({
       ...settings,
       enabled: typeof enabled === 'boolean' ? enabled : settings.enabled,
-      closeOnExit: typeof closeOnExit === 'boolean' ? closeOnExit : settings.closeOnExit
+      closeOnExit: typeof closeOnExit === 'boolean' ? closeOnExit : settings.closeOnExit,
+      remoteAllowed: typeof remoteAllowed === 'boolean' ? remoteAllowed : settings.remoteAllowed
     });
+  }
+
+  // Kurzstand fuer den Tracker (Fernstart aus der Web-App).
+  remoteSummary() {
+    const settings = this.settings();
+    return {
+      available: this.platform === 'win32',
+      remoteAllowed: settings.remoteAllowed,
+      enabled: settings.enabled,
+      hasSim: settings.entries.some((entry) => entry.kind === 'sim' && entry.enabled),
+      phase: this.run.phase,
+      message: this.run.message || ''
+    };
+  }
+
+  // Fernstart: dieselben Pruefungen wie der Knopf am PC plus die Freigabe.
+  // Die Kette laeuft im Hintergrund weiter; die Antwort kommt sofort.
+  remoteLaunch({ commandId = '' } = {}) {
+    const settings = this.settings();
+    const id = cleanText(commandId, 120) || 'none';
+    const refuse = (code, message) => {
+      this.log(`AUTOSTART_REMOTE_REJECT command=${id} reason=${code}`);
+      return { ok: false, code, message };
+    };
+    if (this.platform !== 'win32') return refuse('unsupported', 'Autostart ist nur unter Windows verfügbar.');
+    if (!settings.remoteAllowed) return refuse('remote_not_allowed', 'Fernstart ist am PC nicht freigegeben.');
+    if (!settings.enabled) return refuse('autostart_disabled', 'Autostart ist am PC ausgeschaltet.');
+    if (this.run.phase === 'running' || this.run.phase === 'waiting') return refuse('already_running', 'Der Autostart läuft bereits.');
+    if (!settings.entries.some((entry) => entry.enabled && entry.kind !== 'tracker')) return refuse('empty', 'In der Autostart-Liste ist kein Programm eingeschaltet.');
+    this.log(`AUTOSTART_REMOTE_START command=${id}`);
+    void this.launchAll().catch((error) => this.log(`AUTOSTART_REMOTE_ERROR command=${id} error=${error?.message || error}`));
+    return { ok: true, code: 'started', message: 'Autostart-Kette gestartet.' };
   }
 
   addPaths(rawPaths = []) {

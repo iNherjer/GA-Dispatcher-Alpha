@@ -538,3 +538,27 @@ test('a failed tracker start is reported and the remaining programs still start'
   assert.equal(result.tracker.needsCredentials, true);
   assert.deepEqual(instance.run.results, { tracker: 'failed', p: 'started' });
 });
+
+test('remote start needs the PC permission, an enabled list and no running chain', async () => {
+  const logs = [];
+  const files = ['C:\\Tools\\a.exe'];
+  const store = memoryStore({ enabled: true, entries: [{ id: 'a', kind: 'program', path: 'C:\\Tools\\a.exe' }] });
+  const runner = launcher({ store, files, log: (line) => logs.push(line) });
+  assert.equal(normalizeAutostartSettings({}).remoteAllowed, false);
+  assert.equal(runner.remoteSummary().remoteAllowed, false);
+  assert.equal(runner.remoteLaunch({ commandId: 'c1' }).code, 'remote_not_allowed');
+  runner.setOptions({ remoteAllowed: true, enabled: false });
+  assert.equal(runner.remoteLaunch({ commandId: 'c2' }).code, 'autostart_disabled');
+  runner.setOptions({ enabled: true });
+  const started = runner.remoteLaunch({ commandId: 'c3' });
+  assert.equal(started.ok, true);
+  assert.equal(runner.remoteLaunch({ commandId: 'c4' }).code, 'already_running');
+  assert.ok(logs.some((line) => line === 'AUTOSTART_REMOTE_START command=c3'));
+  assert.ok(logs.some((line) => line === 'AUTOSTART_REMOTE_REJECT command=c1 reason=remote_not_allowed'));
+});
+
+test('remote start refuses a list with only the tracker', () => {
+  const runner = launcher({ store: memoryStore({ enabled: true, remoteAllowed: true, entries: [] }) });
+  assert.equal(runner.remoteLaunch().code, 'empty');
+  assert.equal(launcher({ platform: 'darwin', store: memoryStore({ enabled: true, remoteAllowed: true }) }).remoteLaunch().code, 'unsupported');
+});

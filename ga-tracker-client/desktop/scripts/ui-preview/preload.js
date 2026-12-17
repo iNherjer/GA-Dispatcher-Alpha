@@ -23,8 +23,9 @@ const state = {
   desktopUpdate: { phase: 'current', supported: true, message: 'Die Tracker-App ist aktuell.' },
   homebaseAssets: pack('Homebase Assets', '0.6.27'), efbPackage: pack('EFB', '0.4.28'),
   bridge: { phase: 'ready', installed: false, integrationSupported: false, controlAvailable: false, updateAvailable: false, latestVersion: '1.4.0', runtime: {}, message: 'Bridge ist nicht installiert.' },
-  autostart: { supported: true, enabled: false, closeOnExit: false, run: { phase: 'idle', results: {} }, simCandidates: null, entries: [{ id: 'tracker', kind: 'tracker', name: 'VFR Multitool Tracker', detail: 'Startet immer vor dem Sim', enabled: true, stage: 'start', delaySeconds: 3, closeWithSim: false }] },
-  wiliFleet: { enabled: false, autoSync: false, phase: 'off', pending: [], aircraft: [] }
+  autostart: { supported: true, enabled: false, closeOnExit: false, remoteAllowed: false, run: { phase: 'idle', results: {} }, simCandidates: null, entries: [{ id: 'tracker', kind: 'tracker', name: 'VFR Multitool Tracker', detail: 'Startet immer vor dem Sim', enabled: true, stage: 'start', delaySeconds: 3, closeWithSim: false }] },
+  wiliFleet: { enabled: false, autoSync: false, phase: 'off', pending: [], aircraft: [] },
+  loginItem: { supported: true, enabled: false, blockedByWindows: false }
 };
 if (scenario === 'updates') {
   Object.assign(state.efbPackage, { updateAvailable: true, remoteVersion: '0.4.29', message: 'EFB 0.4.29 ist verfügbar.' });
@@ -86,7 +87,7 @@ contextBridge.exposeInMainWorld('trackerDesktop', {
   clearVoiceCredentials: () => set({ hasVoiceApiKey: false }),
   setGeminiPlan: async (plan) => { await set({ geminiPlan: plan }); return { ok: true, plan, live: true }; },
   setRuntimeChannel: (runtimeChannel) => set({ runtimeChannel }), setUpdatePolicy: (updatePolicy) => set({ updatePolicy }),
-  setModuleUpdatePolicy: (module, policy) => set({ [`${module}UpdatePolicy`]: policy }), setStartupPreferences: (value) => set(value), setUiLanguage: (uiLanguage) => set({ uiLanguage }),
+  setModuleUpdatePolicy: (module, policy) => set({ [`${module}UpdatePolicy`]: policy }), setStartupPreferences: (value) => set(value), setOpenAtLogin: (enabled) => { state.loginItem = { ...state.loginItem, enabled: enabled === true }; push(); return { ok: true, message: '', loginItem: structuredClone(state.loginItem) }; }, setUiLanguage: (uiLanguage) => set({ uiLanguage }),
   setWindowView: async (windowView, remember = true) => { if (remember) state.settings.windowView = windowView; await ipcRenderer.invoke('preview:view', windowView); push(); return { ok: true }; },
   setOnboarding: (result) => set({ onboarding: result }),
   openHelpLink: (name) => ipcRenderer.invoke('preview:link', name, { channel: state.settings.runtimeChannel, language: state.settings.uiLanguage }),
