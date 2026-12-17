@@ -23,3 +23,4 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 
 - Gesamte Suite: 2353 Tests, 2351 bestanden, 0 fehlgeschlagen, 2 übersprungen.
 - Gemini-Live: Probe M–T (Planung, Vorschlag zu Flugbeginn, Ablehnen, Starten, Zurückstellen, Direct-To, Brandenkopf).
+- EXE: 201.173.938 Bytes, SHA-256 `801ebfc96baeff3e634bfb944ab28f63a10f6b8a7a265e1486e9508741b63386`; öffentlicher Download geprüft.
