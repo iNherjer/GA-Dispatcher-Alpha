@@ -32,6 +32,30 @@ const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const COOLDOWN_MS = 30 * 1000;
 const MAX_COOLDOWN_MS = 5 * 60 * 1000;
 const MAX_TEXT = 480;
+const MAX_SECTION = 6000;
+const EXACT_NEAR_KM = 15;
+const DETAILS_MAX = 40;
+const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
+const facts = require('./tracker-wikidata-facts');
+
+// Abschnitts-HTML (action=parse) als Text: Tabellenzellen mit „|“, ohne Fußnoten, Bearbeiten-Links und Stile.
+function htmlText(html) {
+    let text = String(html || '')
+        .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+        .replace(/<sup[^>]*class="[^"]*reference[^"]*"[^>]*>[\s\S]*?<\/sup>/gi, '')
+        .replace(/<span[^>]*class="[^"]*mw-editsection[^"]*"[^>]*>[\s\S]*?<\/span>\s*<\/span>/gi, '')
+        .replace(/<\/(td|th)>/gi, ' | ').replace(/<(br|\/p|\/li|\/tr|\/h\d|\/div)[^>]*>/gi, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+        .replace(/\[\d+\]/g, '').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n')
+        // Zeilen nur aus Zahlen sind Diagrammachsen und -werte ohne Zusammenhang; Tabellenzeilen behalten ihre Zellen.
+        .split('\n').filter(row => !/^[\d.,%\s–-]+$/.test(row) || !row.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (text.length > MAX_SECTION) text = text.slice(0, MAX_SECTION).replace(/\s+\S*$/, '') + ' …';
+    return text;
+}
+const headingText = line => String(line || '').replace(/<[^>]+>/g, '').trim();
+
 // Kartenart -> Unterscheidungswörter in Wikipedia-Titeln.
 // Deutsch und Englisch, dazu die Titelwörter, mit denen Kirchen und Burgen im Ausland oft im Namen stehen.
 const QUALIFIERS = Object.freeze({
@@ -81,9 +105,26 @@ function pick(pages, name, kind, position = null, farKm = FAR_KM) {
     if (prefixed) return prefixed;
     // Gleicher Name mit fremder Klammer („(Adelsgeschlecht)“) ist kein Treffer: lieber ehrlich nichts.
     const plain = best(exact.filter(page => !qualifier(page.title)));
-    if (plain || (kind && kind !== 'river')) return plain || null;
+    if (plain) return plain;
     // Ohne Art und bei Flüssen: gleichnamige mit Klammer („Kinzig (Rhein)“), der nächstgelegene.
-    return best(exact);
+    // Nur mit Koordinaten: „Strasbourg (Schiff, 1939)“ ist kein Ort.
+    const bracketed = !kind || kind === 'river' ? best(exact.filter(page => !position || km(page) !== null)) : null;
+    if (bracketed) return bracketed;
+    // Zuletzt großzügig: Titel und Name, von denen einer mit dem anderen beginnt (höchstens zwei Wörter mehr,
+    // an Leerzeichen getrennt, Klammer egal: „Freiburg im Breisgau“, „Kehl“ für „Kehl am Rhein“,
+    // „St. Michael (Aichhalden)“). Nur mit Koordinaten in Reichweite (bei einem gesehenen Objekt nahe an ihm);
+    // es gewinnt der dem Zielpunkt nächste. Die Rückfrage bei Erinnerungen nennt den gefundenen Titel.
+    const split = value => String(value || '').trim().split(/\s+/).map(word => norm(word).replace(/ /g, '')).filter(Boolean);
+    const spoken = split(name);
+    const within = (inner, outer) => inner.length && outer.length <= inner.length + 2 && inner.every((word, index) => outer[index] === word);
+    // Bei anderer Art als Ort nur am gesehenen Objekt (dort sichert die Nähe die Art).
+    if (kind && kind !== 'place' && !position?.nearKm) return null;
+    const generous = sorted.filter(page => {
+        if (!position || km(page) === null || (position.nearKm && km(page) > position.nearKm)) return false;
+        const titleWords = split(base(page.title));
+        return within(spoken, titleWords) || within(titleWords, spoken);
+    });
+    return best(generous);
 }
 
 // Einleitung auf wenige Sätze kürzen, Aussprache- und Klammerangaben am Anfang raus.
@@ -131,40 +172,52 @@ function createPlaceKnowledge({fetchRemote, now = Date.now, log = () => {}} = {}
         if (rows.length) cache.set(norm(name), rows); else cache.delete(norm(name));
     }
 
-    // Immer nur ein Abruf zur Zeit (Wikimedia: Abrufe in Reihe, nicht parallel).
-    function fetchPages(...args) {
-        const run = line.then(() => (now() < coolUntil ? {status: 'busy'} : fetchOnce(...args)));
+    // Immer nur ein Abruf zur Zeit (Wikimedia: Abrufe in Reihe, nicht parallel), Wikipedia wie Wikidata.
+    function queued(url, timeoutMs) {
+        const run = line.then(async () => {
+            if (now() < coolUntil) return {status: 'busy'};
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), Math.max(300, timeoutMs));
+            try {
+                const response = await fetchRemote(url, {signal: controller.signal, headers: {'User-Agent': USER_AGENT, 'Api-User-Agent': USER_AGENT}});
+                if (response?.status === 429) {
+                    const after = Number(response.headers?.get?.('retry-after')) * 1000;
+                    coolUntil = now() + Math.min(MAX_COOLDOWN_MS, Number.isFinite(after) && after > 0 ? after : COOLDOWN_MS);
+                    report('COMPANION_PLACE lookup status=busy http=429');
+                    return {status: 'busy'};
+                }
+                if (!response?.ok) return {status: 'error'};
+                return {status: 'ok', data: await response.json()};
+            } catch {
+                return {status: controller.signal.aborted ? 'timeout' : 'error'};
+            } finally { clearTimeout(timer); }
+        });
         line = run.catch(() => {});
         return run;
     }
-    async function fetchOnce(language, name, lat, lon, radiusKm, timeoutMs) {
+    async function fetchPages(language, name, lat, lon, radiusKm, timeoutMs) {
         const params = new URLSearchParams({action: 'query', format: 'json', generator: 'search',
             gsrsearch: radiusKm ? `nearcoord:${radiusKm}km,${lat.toFixed(4)},${lon.toFixed(4)} ${name}` : name, gsrlimit: '20',
-            prop: 'extracts|pageprops|coordinates|description', ppprop: 'disambiguation', colimit: '20', exintro: '1', explaintext: '1', exchars: '800', exlimit: '20'});
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
-        try {
-            const response = await fetchRemote(`${api(language)}?${params}`, {signal: controller.signal,
-                headers: {'User-Agent': USER_AGENT, 'Api-User-Agent': USER_AGENT}});
-            if (response?.status === 429) {
-                const after = Number(response.headers?.get?.('retry-after')) * 1000;
-                coolUntil = now() + Math.min(MAX_COOLDOWN_MS, Number.isFinite(after) && after > 0 ? after : COOLDOWN_MS);
-                report('COMPANION_PLACE lookup status=busy http=429');
-                return {status: 'busy'};
-            }
-            if (!response?.ok) return {status: 'error'};
-            const data = await response.json();
-            return {status: 'ok', pages: Object.values(data?.query?.pages || {})};
-        } catch {
-            return {status: controller.signal.aborted ? 'timeout' : 'error'};
-        } finally { clearTimeout(timer); }
+            prop: 'extracts|pageprops|coordinates|description', ppprop: 'disambiguation|wikibase_item', colimit: '20', exintro: '1', explaintext: '1', exchars: '800', exlimit: '20'});
+        const found = await queued(`${api(language)}?${params}`, timeoutMs);
+        return found.status === 'ok' ? {status: 'ok', pages: Object.values(found.data?.query?.pages || {})} : found;
+    }
+
+    function pageResult(page, text, language) {
+        const spot = page.coordinates?.[0];
+        const qid = page.pageprops?.wikibase_item;
+        return {status: 'ok', title: page.title, text, language,
+            ...(/^Q\d+$/.test(qid || '') ? {qid} : {}),
+            ...(Number.isFinite(spot?.lat) && Number.isFinite(spot?.lon) ? {at: {lat: spot.lat, lon: spot.lon}} : {}),
+            ...(typeof page.description === 'string' && page.description.trim() ? {description: page.description.trim().slice(0, 120)} : {})};
     }
 
     // {status:'ok', title, text} | {status:'none'} | {status:'timeout'|'error'|'busy'|'no_position'}
     // farKm: weiteste Entfernung eines Treffers (Erinnerungen an ein Ziel dürfen weiter weg liegen).
     // lat/lon: wo gesucht wird. Für ein gesehenes Objekt dessen Punkt am Boden: Bei mehreren gleich
     // guten Artikeln gewinnt der nächstgelegene, also der zum besprochenen Objekt.
-    function lookup({name, kind = '', lat, lon, radiusKm = 30, timeoutMs = 2500, localLanguage = '', farKm = FAR_KM} = {}) {
+    // nearKm: am Punkt eines gesehenen Objekts muss ein nur ähnlich benannter Artikel so nah liegen.
+    function lookup({name, kind = '', lat, lon, radiusKm = 30, timeoutMs = 2500, localLanguage = '', farKm = FAR_KM, nearKm = 0} = {}) {
         const clean = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
         if (!clean) return Promise.resolve({status: 'none'});
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return Promise.resolve({status: 'no_position'});
@@ -178,24 +231,45 @@ function createPlaceKnowledge({fetchRemote, now = Date.now, log = () => {}} = {}
         const attempt = async (language, radius) => {
             const found = await fetchPages(language, clean, lat, lon, radius, Math.max(300, deadline - now()));
             if (found.status !== 'ok') return {status: found.status};
-            const page = pick(found.pages, clean, kind, {lat, lon}, farKm);
+            const page = pick(found.pages, clean, kind, {lat, lon, nearKm}, farKm);
             const text = page ? shorten(page.extract) : '';
             if (!page || text.length < 40) return {status: 'none'};
-            const spot = page.coordinates?.[0];
-            return {status: 'ok', title: page.title, text, language,
-                ...(Number.isFinite(spot?.lat) && Number.isFinite(spot?.lon) ? {at: {lat: spot.lat, lon: spot.lon}} : {}),
-                ...(typeof page.description === 'string' && page.description.trim() ? {description: page.description.trim().slice(0, 120)} : {})};
+            return pageResult(page, text, language);
+        };
+        // Genauer Titel: keine Begriffsklärung, mit Koordinaten in Reichweite (am gesehenen Objekt 15 km;
+        // Flüsse ohne Grenze, ihre Koordinate liegt an Quelle oder Mündung).
+        const exactTitle = async language => {
+            const found = await queued(`${api(language)}?${new URLSearchParams({action: 'query', format: 'json', titles: clean, redirects: '1',
+                prop: 'extracts|pageprops|coordinates|description', ppprop: 'disambiguation|wikibase_item', exintro: '1', explaintext: '1', exchars: '800'})}`,
+            deadline - now());
+            if (found.status !== 'ok') return {status: found.status === 'busy' ? 'busy' : 'none'};
+            const page = Object.values(found.data?.query?.pages || {})[0];
+            const spot = page?.coordinates?.[0];
+            if (!page || page.missing !== undefined || page.pageprops?.disambiguation !== undefined || !spot) return {status: 'none'};
+            const km = Math.hypot((spot.lat - lat) * 111, (spot.lon - lon) * 111 * Math.cos(lat * Math.PI / 180));
+            if (kind !== 'river' && km > (nearKm ? EXACT_NEAR_KM : farKm)) return {status: 'none'};
+            const text = shorten(page.extract);
+            return text.length >= 40 ? pageResult(page, text, language) : {status: 'none'};
         };
         // Reihenfolge: deutsch im Umkreis, englisch im Umkreis, dann ohne Umkreis (Flüsse haben die
         // Artikel-Koordinate an Quelle oder Mündung, der Pilot fragt auch nach Fernerem wie „die Burg
         // Hohenzollern“). Jeder Schritt nur, solange Zeit bleibt und der vorige ehrlich nichts fand.
         const local = /^[a-z]{2}$/.test(localLanguage) && localLanguage !== 'de' ? localLanguage : '';
         // Im deutschsprachigen Raum ist die deutsche Wikipedia dicht genug; Englisch kostet dort nur Zeit.
-        const near = ['de', local, localLanguage === 'de' ? '' : 'en'].filter((language, index, all) => language && all.indexOf(language) === index);
+        // Fernere Ziele (Erinnerungen) liegen oft jenseits der Grenze: dann Englisch immer mit.
+        const near = ['de', local, localLanguage === 'de' && farKm <= FAR_KM ? '' : 'en'].filter((language, index, all) => language && all.indexOf(language) === index);
         const wide = radiusKm ? ['de', local].filter(Boolean) : [];
         const steps = [...near.map(language => [language, radiusKm]), ...wide.map(language => [language, 0])];
         const promise = (async () => {
+            // Zuerst der Name genau als Titel (deutsch, dann Landessprache): Bei Großstädten verdrängen sonst
+            // Listen und Unterartikel („… in Freiburg im Breisgau“) den Artikel aus den Suchtreffern.
             let result = {status: 'none'};
+            for (const language of ['de', local].filter(Boolean)) {
+                if (deadline - now() <= 300) break;
+                result = await exactTitle(language);
+                if (result.status !== 'none') break;
+            }
+            if (result.status !== 'none') return result;
             for (const [index, [language, radius]] of steps.entries()) {
                 if (index && (result.status !== 'none' || deadline - now() <= 300)) break;
                 result = await attempt(language, radius);
@@ -212,6 +286,120 @@ function createPlaceKnowledge({fetchRemote, now = Date.now, log = () => {}} = {}
         return promise;
     }
 
+    // Steckbrief (Wikidata) und Abschnittsliste zu einem gefundenen Artikel. Was ausfällt, fehlt einfach.
+    const details = new Map();
+    function detailsFor({language, title, qid = '', timeoutMs = 3000} = {}) {
+        const key = `${language}|${title}`;
+        if (details.has(key)) return details.get(key);
+        const deadline = now() + timeoutMs;
+        const promise = (async () => {
+            const started = now();
+            const parsed = title ? await queued(`${api(language)}?${new URLSearchParams({action: 'parse', format: 'json', page: title, prop: 'sections', redirects: '1'})}`,
+                deadline - now()) : {};
+            const sections = (parsed.data?.parse?.sections || []).filter(row => Number(row.toclevel) === 1)
+                .map(row => ({name: headingText(row.line), index: String(row.index)})).filter(row => row.name).slice(0, 30);
+            let steckbrief = {};
+            if (qid && deadline - now() > 300) {
+                const entity = await queued(`${WIKIDATA_API}?${new URLSearchParams({action: 'wbgetentities', format: 'json', ids: qid, props: 'claims'})}`, deadline - now());
+                const item = entity.data?.entities?.[qid];
+                const ids = item ? facts.referencedIds(item) : [];
+                let labels = {};
+                if (ids.length && deadline - now() > 300) {
+                    const named = await queued(`${WIKIDATA_API}?${new URLSearchParams({action: 'wbgetentities', format: 'json', ids: ids.join('|'),
+                        props: 'labels', languages: [...new Set(['de', language, 'en'])].join('|')})}`, deadline - now());
+                    labels = Object.fromEntries(Object.entries(named.data?.entities || {})
+                        .map(([id, row]) => [id, facts.labelOf(row, ['de', language, 'en'])]).filter(([, value]) => value));
+                }
+                if (item) steckbrief = facts.buildFacts(item, labels, now());
+            }
+            report(`COMPANION_PLACE details facts=${Object.keys(steckbrief).length} sections=${sections.length} ms=${Math.max(0, now() - started)}`);
+            return {status: 'ok', steckbrief, sections};
+        })();
+        details.set(key, promise);
+        promise.then(result => { if (!Object.keys(result.steckbrief).length && !result.sections.length) details.delete(key); });
+        while (details.size > DETAILS_MAX) details.delete(details.keys().next().value);
+        return promise;
+    }
+
+    const sections = new Map(); // geladene Abschnitte, für Rückfragen ohne neuen Abruf
+    // Einen Abschnitt des Artikels als Text (die Namen kommen aus detailsFor, also aus dem Artikel selbst).
+    async function section({language, title, name, timeoutMs = 3000} = {}) {
+        const info = await detailsFor({language, title, timeoutMs});
+        const row = info.sections.find(item => norm(item.name) === norm(name));
+        if (!row) return {status: 'unknown_section'};
+        const key = `${language}|${title}|${row.index}`;
+        if (sections.has(key)) return sections.get(key);
+        const found = await queued(`${api(language)}?${new URLSearchParams({action: 'parse', format: 'json', page: title, prop: 'text', section: row.index, redirects: '1', disabletoc: '1', disableeditsection: '1'})}`, timeoutMs);
+        const text = found.status === 'ok' ? htmlText(found.data?.parse?.text?.['*']) : '';
+        report(`COMPANION_PLACE section status=${text ? 'ok' : found.status === 'ok' ? 'none' : found.status} chars=${text.length}`);
+        const result = text ? {status: 'ok', name: row.name, text} : {status: found.status === 'ok' ? 'none' : found.status};
+        if (result.status === 'ok' || result.status === 'none') {
+            sections.set(key, result);
+            while (sections.size > DETAILS_MAX) sections.delete(sections.keys().next().value);
+        }
+        return result;
+    }
+
+    // Einem Verweis aus einem Steckbrief folgen: Wikidata-Kennung -> Artikel (deutsch, Landessprache, englisch).
+    // Ohne Artikel bleibt der Wikidata-Eintrag selbst (Name, Beschreibung, Steckbrief).
+    const entities = new Map();
+    function entity({qid, localLanguage = '', timeoutMs = 3000} = {}) {
+        if (!/^Q\d+$/.test(qid || '')) return Promise.resolve({status: 'none'});
+        if (entities.has(qid)) return entities.get(qid);
+        const deadline = now() + timeoutMs;
+        const languages = [...new Set(['de', /^[a-z]{2}$/.test(localLanguage) ? localLanguage : '', 'en'].filter(Boolean))];
+        const promise = (async () => {
+            const found = await queued(`${WIKIDATA_API}?${new URLSearchParams({action: 'wbgetentities', format: 'json', ids: qid,
+                props: 'labels|descriptions|sitelinks', languages: languages.join('|'), sitefilter: languages.map(language => language + 'wiki').join('|')})}`, deadline - now());
+            if (found.status !== 'ok') return {status: found.status};
+            const item = found.data?.entities?.[qid];
+            if (!item || item.missing !== undefined) return {status: 'none'};
+            const language = languages.find(code => item.sitelinks?.[code + 'wiki']?.title);
+            const label = facts.labelOf(item, languages);
+            const description = facts.labelOf({labels: item.descriptions}, languages);
+            if (language && deadline - now() > 300) {
+                const page = await queued(`${api(language)}?${new URLSearchParams({action: 'query', format: 'json', titles: item.sitelinks[language + 'wiki'].title,
+                    prop: 'extracts|pageprops|coordinates|description', ppprop: 'wikibase_item', exintro: '1', explaintext: '1', exchars: '800', redirects: '1'})}`, deadline - now());
+                const row = Object.values(page.data?.query?.pages || {})[0];
+                const text = row ? shorten(row.extract) : '';
+                if (row && text.length >= 40) return {...pageResult(row, text, language), qid};
+            }
+            return label ? {status: 'ok', title: label, text: description, language: 'wikidata', qid, ...(description ? {description} : {})} : {status: 'none'};
+        })();
+        entities.set(qid, promise);
+        promise.then(result => { if (result.status !== 'ok' && result.status !== 'none') entities.delete(qid); });
+        while (entities.size > DETAILS_MAX) entities.delete(entities.keys().next().value);
+        return promise;
+    }
+
+    // Wikipedia-Artikel mit Koordinaten im Umkreis (für „rausschauen“): Titel, Punkt, Koordinatentyp
+    // (Gemeinde, Berg, Gebäude, Landkreis …), Kurzbeschreibung, Wikidata-Kennung, Artikellänge (als grobes
+    // Maß für Bedeutung). Ein Abruf, kurz gemerkt; 500 Treffer, weil in Städten 100 keinen Kilometer reichen (Köln: Dom erst ab 500).
+    const nearbyCache = new Map();
+    function nearby({lat, lon, radiusM = 5000, language = 'de', timeoutMs = 3000} = {}) {
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return Promise.resolve({status: 'no_position', pages: []});
+        const key = `${language}|${lat.toFixed(2)}|${lon.toFixed(2)}|${radiusM}`;
+        const hit = nearbyCache.get(key);
+        if (hit && now() - hit.at < CACHE_TTL_MS) return hit.promise;
+        const started = now();
+        const promise = queued(`${api(language)}?${new URLSearchParams({action: 'query', format: 'json', generator: 'geosearch',
+            ggscoord: `${lat.toFixed(4)}|${lon.toFixed(4)}`, ggsradius: String(Math.min(10000, Math.round(radiusM))), ggslimit: '500',
+            prop: 'coordinates|pageprops|description|info', coprop: 'type', ppprop: 'wikibase_item|disambiguation', colimit: '500'})}`, timeoutMs).then(found => {
+            const pages = found.status !== 'ok' ? [] : Object.values(found.data?.query?.pages || {}).map(page => {
+                const spot = page.coordinates?.[0];
+                return spot && page.pageprops?.disambiguation === undefined ? {title: page.title, lat: spot.lat, lon: spot.lon, type: spot.type || '',
+                    description: typeof page.description === 'string' ? page.description.slice(0, 120) : '', qid: page.pageprops?.wikibase_item || '',
+                    length: Number(page.length) || 0} : null;
+            }).filter(Boolean);
+            report(`COMPANION_PLACE nearby status=${found.status} pages=${pages.length} ms=${Math.max(0, now() - started)}`);
+            if (found.status !== 'ok') nearbyCache.delete(key);
+            return {status: found.status, pages};
+        });
+        nearbyCache.set(key, {at: now(), promise});
+        while (nearbyCache.size > DETAILS_MAX) nearbyCache.delete(nearbyCache.keys().next().value);
+        return promise;
+    }
+
     // Was schon da ist, ohne Abruf (für „rausschauen“).
     function known({name, kind = '', lat, lon} = {}) {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
@@ -219,7 +407,7 @@ function createPlaceKnowledge({fetchRemote, now = Date.now, log = () => {}} = {}
         return hit?.result?.status === 'ok' ? hit.result : null;
     }
 
-    return Object.freeze({lookup, known});
+    return Object.freeze({lookup, known, details: detailsFor, section, entity, nearby});
 }
 
 module.exports = {createPlaceKnowledge, pick, shorten, norm, languageForIcao};

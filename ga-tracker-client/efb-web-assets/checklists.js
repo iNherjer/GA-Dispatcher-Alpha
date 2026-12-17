@@ -3792,7 +3792,9 @@ ${routeLines}`;
           case 2:
             abortToolRequest('radio');
             entry.loading = true;
-            if (entry.key !== key) entry.data = null;
+            // Im Freiflug bleibt die alte Liste stehen, bis die der neuen Position fertig ist (sonst baut sie sich
+            // beim Weiterfliegen jedes Mal leer und dann neu auf).
+            if (entry.key !== key && !(String(entry.key || '').startsWith('free:') && key.startsWith('free:'))) entry.data = null;
             entry.key = key;
             entry.error = '';
             entry.controller = ((_window$gaChecklistHo21 = window.gaChecklistHost) === null || _window$gaChecklistHo21 === void 0 || (_window$gaChecklistHo22 = _window$gaChecklistHo21.createAbortController) === null || _window$gaChecklistHo22 === void 0 ? void 0 : _window$gaChecklistHo22.call(_window$gaChecklistHo21)) || new AbortController();
@@ -3999,13 +4001,14 @@ ${routeLines}`;
     var origin = radioFreeOrigin();
     return origin ? `free:${origin.lat.toFixed(1)},${origin.lon.toFixed(1)}` : getRouteKey();
   }
+  var RADIO_FREE_FREQ_WAIT_MS = 2500;
   function ensureFreeRadioTool(_x15, _x16, _x17, _x18, _x19) {
     return _ensureFreeRadioTool.apply(this, arguments);
   }
   function _ensureFreeRadioTool() {
     _ensureFreeRadioTool = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee10(entry, origin, key, controller, commitAllowed) {
       var _window$GANavigationW4;
-      var area, _yield$Promise$all3, _yield$Promise$all4, aptItems, navItems, airspaceItems, radioAirspaces, ctrAirports, airports, navaids;
+      var area, _yield$Promise$all3, _yield$Promise$all4, aptItems, navItems, airspaceItems, radioAirspaces, ctrAirports, airports, loads, settled, all, navaids;
       return _regenerator().w(function (_context10) {
         while (1) switch (_context10.n) {
           case 0:
@@ -4045,18 +4048,25 @@ ${routeLines}`;
           case 2:
             airports = aptItems.map(normalizeToolAirport).filter(a => (a === null || a === void 0 ? void 0 : a.icao) && Number.isFinite(a.lat) && Number.isFinite(a.lon)).map(a => _objectSpread(_objectSpread({}, a), {}, {
               routeDist: navBetween(origin.lat, origin.lon, a.lat, a.lon).dist
-            })).filter(a => a.routeDist <= RADIO_FREE_AIRPORT_NM).sort((a, b) => a.routeDist - b.routeDist).slice(0, 12);
-            airports.forEach(a => {
-              if (typeof fetchAirportFreq === 'function' && radioAirportNeedsFrequencyLoad(a.icao)) {
-                loadRadioAirportFrequencies(a.icao).then(() => {
-                  var _window$gaChecklistRe2, _window12;
-                  if (state.view === 'radio') (_window$gaChecklistRe2 = (_window12 = window).gaChecklistRefresh) === null || _window$gaChecklistRe2 === void 0 || _window$gaChecklistRe2.call(_window12);
-                });
-              }
+            })).filter(a => a.routeDist <= RADIO_FREE_AIRPORT_NM).sort((a, b) => a.routeDist - b.routeDist).slice(0, 12); // Frequenzen der Plätze kurz abwarten, damit die Liste einmal vollständig erscheint statt Platz für
+            // Platz zu wachsen. Was später kommt, zeichnet die Liste gesammelt noch einmal.
+            loads = typeof fetchAirportFreq === 'function' ? airports.filter(a => radioAirportNeedsFrequencyLoad(a.icao)).map(a => loadRadioAirportFrequencies(a.icao).catch(() => null)) : [];
+            if (!loads.length) {
+              _context10.n = 4;
+              break;
+            }
+            settled = false;
+            all = Promise.all(loads).then(() => {
+              settled = true;
             });
-            if (airports.length) setTimeout(() => {
-              if (state.view === 'radio') render();
-            }, 1100);
+            _context10.n = 3;
+            return Promise.race([all, new Promise(resolve => setTimeout(resolve, RADIO_FREE_FREQ_WAIT_MS))]);
+          case 3:
+            if (!settled) all.then(() => {
+              var _window$gaChecklistRe2, _window12;
+              if (state.view === 'radio' && commitAllowed()) (_window$gaChecklistRe2 = (_window12 = window).gaChecklistRefresh) === null || _window$gaChecklistRe2 === void 0 || _window$gaChecklistRe2.call(_window12);
+            });
+          case 4:
             navaids = navItems.filter(n => {
               var _n$geometry2;
               return n === null || n === void 0 || (_n$geometry2 = n.geometry) === null || _n$geometry2 === void 0 ? void 0 : _n$geometry2.coordinates;
@@ -4077,11 +4087,11 @@ ${routeLines}`;
               };
             }).filter(n => n.radioKind && Number.isFinite(n.lat) && Number.isFinite(n.lon) && n.routeDist <= RADIO_FREE_NAVAID_NM).sort((a, b) => a.routeDist - b.routeDist).slice(0, 8);
             if (commitAllowed()) {
-              _context10.n = 3;
+              _context10.n = 5;
               break;
             }
             return _context10.a(2);
-          case 3:
+          case 5:
             entry.data = {
               free: true,
               origin,
@@ -4094,7 +4104,7 @@ ${routeLines}`;
               generatedAt: Date.now()
             };
             entry.updatedAt = Date.now();
-          case 4:
+          case 6:
             return _context10.a(2);
         }
       }, _callee10);

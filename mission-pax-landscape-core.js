@@ -165,6 +165,12 @@ function kindOf(tags) {
   if (tags.aeroway) return 'airfield';
   return null;
 }
+// Gebetshaus nach Religion (OSM-Merkmal religion); ohne Angabe wie bisher Kirche.
+const WORSHIP_LABELS = Object.freeze({ muslim: 'Moschee', jewish: 'Synagoge', buddhist: 'Tempel', hindu: 'Tempel', sikh: 'Tempel', shinto: 'Schrein' });
+function worshipLabel(religion) {
+  if (!religion || religion === 'christian') return KINDS.church.label;
+  return WORSHIP_LABELS[religion] || 'Gebetshaus';
+}
 function nameOf(tags, kind) {
   const name = String(tags['bridge:name'] || tags.name || '').trim();
   const ref = String(tags.ref || '').trim().split(';')[0];
@@ -254,14 +260,16 @@ function evaluate(json, position = {}, request = {}) {
     }
     if (!pick) continue;
     const key = `${kind}:${name}`;
-    if (!best.has(key) || best.get(key).dist > pick.dist) best.set(key, { kind, name, dist: pick.dist, rel: pick.rel, at: pick.at });
+    if (!best.has(key) || best.get(key).dist > pick.dist) best.set(key, { kind, name, dist: pick.dist, rel: pick.rel, at: pick.at, tags });
   }
-  const all = [...best.values()].sort((a, b) => a.dist - b.dist);
+  // Gipfel nach Höhe gewichtet: ein hoher Berg in 4 km ist auffälliger als ein Vorgipfel nebenan (Matterhorn, User-Freigabe 17.12.2026).
+  const rank = entry => entry.kind === 'mountain' && finite(entry.tags.ele) ? entry.dist / Math.max(1, finite(entry.tags.ele) / 1000) ** 2 : entry.dist;
+  const all = [...best.values()].sort((a, b) => rank(a) - rank(b));
   const perKind = all.reduce((acc, entry) => ({ ...acc, [entry.kind]: (acc[entry.kind] || 0) + 1 }), {});
   return all.slice(0, MAX_FEATURES).map(entry => ({
     kind: entry.kind,
     unique: perKind[entry.kind] === 1,
-    label: KINDS[entry.kind].label,
+    label: entry.kind === 'church' ? worshipLabel(entry.tags.religion) : KINDS[entry.kind].label,
     name: entry.name,
     distanceNm: Math.round(entry.dist * NM_PER_M * 10) / 10,
     side: hdg == null ? null : (entry.dist < 900 ? 'fast unter uns'

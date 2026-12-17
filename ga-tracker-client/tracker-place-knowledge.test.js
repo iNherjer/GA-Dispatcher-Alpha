@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createPlaceKnowledge, pick, shorten, languageForIcao} = require('./tracker-place-knowledge');
 
-const page = (index, title, extract = `${title} ist ein Ort mit einer langen Geschichte und vielen schönen Ecken im Schwarzwald.`) => ({index, title, extract});
+const page = (index, title, extract = `${title} ist ein Ort mit einer langen Geschichte und vielen schönen Ecken im Schwarzwald. Er liegt auf einer Hochfläche über zwei Tälern.`) => ({index, title, extract});
 
 test('pick: same name first, the bracket that matches the map kind wins; otherwise name plus a kind word', () => {
     const pages = [page(1, 'Burg Hohenzollern'), page(2, 'Volksbank Hohenzollern-Balingen'), page(3, 'Hohenzollern (Berg)'), page(4, 'Hohenzollern (Adelsgeschlecht)')];
@@ -24,6 +24,21 @@ test('pick: same name first, the bracket that matches the map kind wins; otherwi
     assert.equal(pick([page(1, 'Mönchsberg')], 'Moenchsberg', 'mountain').title, 'Mönchsberg', 'umlauts and ß are normalised');
 });
 
+test('pick: last generously a title starting with the name (or the name with the title), the nearest to the target point', () => {
+    const at = (index, title, lat, lon) => ({...page(index, title), coordinates: [{lat, lon}]});
+    const near = {lat: 48.27, lon: 8.42};
+    const pages = [at(1, 'Rhein-Pfalz-Kreis', 49.4, 8.4), at(2, 'Freiburg im Breisgau', 47.99, 7.85), at(3, 'SC Freiburg', 48.0, 7.9),
+        at(4, 'Freiburg Hauptbahnhof', 47.997, 7.841), page(5, 'Freiburg Flughafen')];
+    assert.equal(pick(pages, 'Freiburg', '', near, 400).title, 'Freiburg im Breisgau', 'nearest of the matches; SC Freiburg does not start with it');
+    assert.equal(pick(pages, 'Freiburg', 'place', near, 400).title, 'Freiburg im Breisgau');
+    assert.equal(pick(pages, 'Freiburg', 'castle', near, 400), null, 'other kinds only at a seen object');
+    assert.equal(pick(pages, 'Rhein', '', near, 400), null, 'hyphenated compounds do not count');
+    assert.equal(pick([at(1, 'Kehler FV', 48.57, 7.81), at(2, 'Kehl', 48.571, 7.809)], 'Kehl am Rhein', 'place', near, 400).title, 'Kehl');
+    const church = [at(1, 'St. Michael (Lauterbach)', 48.23, 8.35)];
+    assert.equal(pick(church, 'St. Michael', 'church', {lat: 48.268, lon: 8.401, nearKm: 2}), null, 'a namesake 5 km from the seen church is not it');
+    assert.equal(pick(church, 'St. Michael', 'church', {lat: 48.231, lon: 8.351, nearKm: 2}).title, 'St. Michael (Lauterbach)');
+});
+
 test('shorten keeps a few sentences and drops the first bracket', () => {
     assert.equal(shorten('Freiburg im Breisgau (alemannisch Friburg) ist eine Großstadt.'), 'Freiburg im Breisgau ist eine Großstadt.');
     const long = 'Satz eins ist recht lang und erzählt etwas. '.repeat(20);
@@ -31,17 +46,25 @@ test('shorten keeps a few sentences and drops the first bracket', () => {
     assert.ok(shorten(long).endsWith('.'));
 });
 
-function setup(responses) {
+// Die Abfrage des genauen Titels (vor der Suche) beantwortet der Aufbau selbst mit „gibt es nicht“,
+// außer titles liefert dazu Seiten; sie zählt nicht in calls.
+function setup(responses, titles = {}) {
     let t = 0;
-    const calls = [], logs = [];
+    const calls = [], logs = [], titleCalls = [];
     const knowledge = createPlaceKnowledge({now: () => t, log: line => logs.push(line), fetchRemote: async (url, options) => {
-        calls.push({url: new URL(url), options});
+        const parsed = new URL(url);
+        if (parsed.searchParams.get('titles') && !parsed.searchParams.get('generator')) {
+            titleCalls.push(parsed);
+            const hit = titles[`${parsed.host.split('.')[0]}:${parsed.searchParams.get('titles')}`];
+            return {ok: true, status: 200, json: async () => ({query: {pages: hit ? {1: hit} : {'-1': {missing: ''}}}})};
+        }
+        calls.push({url: parsed, options});
         const next = responses.shift();
         if (next === 'hang') return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(Error('abort'))));
         if (typeof next === 'number') return {ok: false, status: next};
         return {ok: true, status: 200, json: async () => ({query: {pages: Object.fromEntries((next || []).map((p, i) => [String(i), p]))}})};
     }});
-    return {knowledge, calls, logs, advance: ms => { t += ms; }};
+    return {knowledge, calls, logs, titleCalls, advance: ms => { t += ms; }};
 }
 
 test('one request near the own position; result cached for the name within 25 km, also while still loading', async () => {
@@ -94,12 +117,83 @@ test('lookups run one at a time; 429 honours retry-after', async () => {
     assert.equal((await knowledge.lookup({name: 'Feldberg', lat: 48, lon: 8})).status, 'none');
 });
 
+test('the exact title comes first when it lies near enough; a far namesake or a disambiguation does not count', async () => {
+    const city = {title: 'Freiburg im Breisgau', extract: 'Freiburg im Breisgau ist eine Großstadt in Baden-Württemberg und liegt am Rand des Schwarzwalds.',
+        coordinates: [{lat: 47.995, lon: 7.85}], pageprops: {wikibase_item: 'Q2833'}};
+    const {knowledge, calls, titleCalls} = setup([], {'de:Freiburg im Breisgau': city});
+    const found = await knowledge.lookup({name: 'Freiburg im Breisgau', kind: 'place', lat: 47.99, lon: 7.89, nearKm: 2});
+    assert.equal(found.title, 'Freiburg im Breisgau');
+    assert.equal(found.qid, 'Q2833');
+    assert.equal(calls.length, 0, 'no search needed');
+    assert.equal(titleCalls.length, 1);
+    const far = setup([[]], {'de:Freiburg im Breisgau': city});
+    assert.equal((await far.knowledge.lookup({name: 'Freiburg im Breisgau', kind: 'place', lat: 48.5, lon: 9.0, nearKm: 2})).status, 'none', 'seen object 90 km off is not this city');
+    const ambiguous = setup([[]], {'de:Kappel': {title: 'Kappel', extract: 'Kappel steht für mehrere Orte.', coordinates: [{lat: 48, lon: 8}], pageprops: {disambiguation: ''}}});
+    assert.equal((await ambiguous.knowledge.lookup({name: 'Kappel', lat: 48, lon: 8, localLanguage: 'de'})).status, 'none');
+});
+
+test('details: fact sheet from Wikidata with named references, and the article sections; one section as text', async () => {
+    const calls = [];
+    const responses = {
+        sections: {parse: {sections: [{toclevel: 1, line: 'Geschichte', index: '1'}, {toclevel: 2, line: 'Mittelalter', index: '2'}, {toclevel: 1, line: '<i>Politik</i>', index: '3'}]}},
+        claims: {entities: {Q2833: {claims: {
+            P1082: [{rank: 'normal', mainsnak: {datavalue: {type: 'quantity', value: {amount: '+230000', unit: '1'}}}, qualifiers: {P585: [{datavalue: {value: {time: '+2020-12-31T00:00:00Z', precision: 11}}}]}},
+                {rank: 'normal', mainsnak: {datavalue: {type: 'quantity', value: {amount: '+237460', unit: '1'}}}, qualifiers: {P585: [{datavalue: {value: {time: '+2023-12-31T00:00:00Z', precision: 11}}}]}}],
+            P6: [{rank: 'normal', mainsnak: {datavalue: {type: 'wikibase-entityid', value: {id: 'Q1'}}}, qualifiers: {P582: [{}]}},
+                {rank: 'normal', mainsnak: {datavalue: {type: 'wikibase-entityid', value: {id: 'Q52733438'}}}}],
+            P2044: [{rank: 'normal', mainsnak: {datavalue: {type: 'quantity', value: {amount: '+278', unit: 'http://www.wikidata.org/entity/Q11573'}}}}]}}}},
+        labels: {entities: {Q52733438: {labels: {de: {value: 'Martin Horn'}}}}},
+        text: {parse: {text: {'*': '<h2>Politik<span class="mw-editsection">[<a>bearbeiten</a>]</span></span></h2><p>Oberbürgermeister ist Martin Horn.<sup class="reference">[1]</sup></p><table><tr><td>2018</td><td>Horn</td></tr></table><div>30</div>'}}}
+    };
+    const knowledge = createPlaceKnowledge({fetchRemote: async url => {
+        const parsed = new URL(url);
+        calls.push(parsed);
+        const action = parsed.searchParams.get('action');
+        const kind = action === 'parse' ? (parsed.searchParams.get('prop') === 'sections' ? 'sections' : 'text')
+            : parsed.searchParams.get('props') === 'claims' ? 'claims' : 'labels';
+        return {ok: true, status: 200, json: async () => responses[kind]};
+    }});
+    const info = await knowledge.details({language: 'de', title: 'Freiburg im Breisgau', qid: 'Q2833'});
+    assert.deepEqual(info.sections.map(row => row.name), ['Geschichte', 'Politik']);
+    assert.equal(info.steckbrief.Einwohner, '237.460 (Stand 31.12.2023)', 'the latest count');
+    assert.equal(info.steckbrief['Bürgermeister oder Regierungschef'], 'Martin Horn (Q52733438)', 'the one in office, with its id');
+    assert.equal(info.steckbrief['Höhe über dem Meer'], '278 m');
+    assert.equal(calls.find(c => c.searchParams.get('props') === 'labels').searchParams.get('ids'), 'Q52733438');
+    assert.equal(await knowledge.details({language: 'de', title: 'Freiburg im Breisgau', qid: 'Q2833'}), info, 'kept');
+    const part = await knowledge.section({language: 'de', title: 'Freiburg im Breisgau', name: 'politik'});
+    assert.equal(part.status, 'ok');
+    assert.equal(part.text, 'Politik\nOberbürgermeister ist Martin Horn.\n2018 | Horn |');
+    assert.equal(calls.at(-1).searchParams.get('section'), '3');
+    const count = calls.length;
+    assert.equal(await knowledge.section({language: 'de', title: 'Freiburg im Breisgau', name: 'Politik'}), part, 'a loaded section is kept');
+    assert.equal(calls.length, count);
+    assert.equal((await knowledge.section({language: 'de', title: 'Freiburg im Breisgau', name: 'Sport'})).status, 'unknown_section');
+});
+
+test('entity: a reference id leads to its article in German, else the country language or English, else Wikidata alone', async () => {
+    const answers = [
+        {entities: {Q52733438: {labels: {de: {value: 'Martin Horn'}}, descriptions: {de: {value: 'deutscher Politiker'}}, sitelinks: {dewiki: {title: 'Martin Horn (Politiker)'}}}}},
+        {query: {pages: {1: {title: 'Martin Horn (Politiker)', extract: 'Martin Horn ist ein deutscher parteiloser Politiker. Seit 2018 ist er Oberbürgermeister von Freiburg.', pageprops: {wikibase_item: 'Q52733438'}}}}},
+        {entities: {Q7: {labels: {en: {value: 'Someone'}}, descriptions: {en: {value: 'local figure'}}, sitelinks: {}}}}
+    ];
+    const calls = [];
+    const knowledge = createPlaceKnowledge({fetchRemote: async url => { calls.push(new URL(url)); const body = answers.shift(); return {ok: true, status: 200, json: async () => body}; }});
+    const person = await knowledge.entity({qid: 'Q52733438', localLanguage: 'fr'});
+    assert.equal(person.title, 'Martin Horn (Politiker)');
+    assert.equal(person.language, 'de');
+    assert.equal(calls[0].searchParams.get('sitefilter'), 'dewiki|frwiki|enwiki');
+    assert.equal(await knowledge.entity({qid: 'Q52733438'}), person, 'kept');
+    const bare = await knowledge.entity({qid: 'Q7'});
+    assert.deepEqual([bare.title, bare.language, bare.text], ['Someone', 'wikidata', 'local figure']);
+    assert.equal((await knowledge.entity({qid: 'x'})).status, 'none');
+});
+
 test('abroad: the Wikipedia of the country language first, because the map names places in that language', async () => {
-    const {knowledge, calls} = setup([[], [page(1, 'Basílica de Nuestra Señora del Pilar (Buenos Aires)', 'La Basílica de Nuestra Señora del Pilar es un templo católico en el barrio de Recoleta, Buenos Aires.')]]);
+    const {knowledge, calls} = setup([[], [page(1, 'Basílica de Nuestra Señora del Pilar (Buenos Aires)', 'La Basílica de Nuestra Señora del Pilar es un templo católico en el barrio de Recoleta, Buenos Aires. Es una de las iglesias más antiguas de la ciudad.')]]);
     const found = await knowledge.lookup({name: 'Basílica de Nuestra Señora del Pilar', kind: 'church', lat: -34.59, lon: -58.39, localLanguage: 'es'});
     assert.equal(found.status, 'ok');
     assert.equal(found.language, 'es');
-    assert.deepEqual(calls.map(c => c.url.host), ['de.wikipedia.org', 'es.wikipedia.org']);
+    assert.deepEqual(calls.filter(c => c.url.searchParams.get('gsrsearch')).map(c => c.url.host), ['de.wikipedia.org', 'es.wikipedia.org']);
     assert.equal(pick([page(1, 'Iglesia de San Ignacio')], 'San Ignacio', 'church').title, 'Iglesia de San Ignacio');
     const at = (title, lat, lon, index = 1) => ({...page(index, title), coordinates: [{lat, lon}]});
     assert.equal(pick([at('Iglesia matriz San Ignacio de Loyola (Junín)', -34.59, -60.95)], 'Iglesia de San Ignacio de Loyola', 'church', {lat: -34.61, lon: -58.37}), null, 'same name 250 km away is not it');

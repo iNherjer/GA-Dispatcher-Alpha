@@ -116,3 +116,10 @@ test('silent read of loaded tiles never requests another tile or a remote lookup
   assert.equal(store.readyElements({lat:49,lon:8}).partial,true);
   assert.equal(calls,before);
 });
+
+test('Kartenfilter: Ausfahrten keine Straße, Religion und Gipfelhöhe mitgeben (17.12.2026)', () => {
+  const point = { type: 'point', parts: [[{ lat: 48, lon: 8 }]] };
+  assert.equal(toElement({ ...point, layer: 'transportation_name', props: { class: 'motorway', subclass: 'junction', ref: '439' } }), null);
+  assert.equal(toElement({ ...point, layer: 'poi', props: { class: 'place_of_worship', subclass: 'muslim', name: 'Merkez' } }).tags.religion, 'muslim');
+  assert.equal(toElement({ ...point, layer: 'mountain_peak', props: { class: 'peak', name: 'Matterhorn', ele: 4478 } }).tags.ele, '4478');
+});

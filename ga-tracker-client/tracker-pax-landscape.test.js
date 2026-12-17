@@ -167,3 +167,15 @@ test('requestFor (v688): direction, clock and kinds from the sentence, all kinds
  assert.ok(!clock.kinds.includes('bridge'));
  assert.equal(core.requestFor('Schau mal raus').direction,null);
 });
+
+test('Gebetshaus nach Religion, Gipfel nach Höhe gewichtet (17.12.2026)', () => {
+  const json = { elements: [
+    { tags: { amenity: 'place_of_worship', religion: 'muslim', name: 'Merkez' }, lat: north(0.3), lon: 8.4 },
+    { tags: { amenity: 'place_of_worship', name: 'St. Peter' }, lat: north(0.4), lon: 8.4 },
+    { tags: { natural: 'peak', name: 'Vorgipfel', ele: '2800' }, lat: north(1.5), lon: 8.4 },
+    { tags: { natural: 'peak', name: 'Hauptgipfel', ele: '4400' }, lat: north(3), lon: 8.4 }
+  ] };
+  const found = core.evaluate(json, pos, { kinds: ['church', 'mountain'], direction: 'ahead' });
+  assert.deepEqual(found.filter(f => f.kind === 'church').map(f => f.label), ['Moschee', 'Kirche']);
+  assert.deepEqual(found.filter(f => f.kind === 'mountain').map(f => f.name), ['Hauptgipfel', 'Vorgipfel']);
+});

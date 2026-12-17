@@ -48,6 +48,7 @@ const toolbox=createCompanionToolbox({
     {kind:'airfield',unique:true,label:'Flugplatz',name:'Flugplatz Freiburg',distanceNm:0.1,side:'fast unter uns'}]})}),
   // Ortswissen (Etappe 5): echtes Wikipedia, kein Gemini-Budget.
   placeKnowledge:require('../ga-tracker-client/tracker-place-knowledge').createPlaceKnowledge({fetchRemote:globalThis.fetch,log:l=>lines.push(l)}),
+  fetchRemote:globalThis.fetch,
   log:l=>lines.push(l)
 });
 const lines=[],spokenTexts=[];

@@ -355,8 +355,10 @@ function formatAsLimit(lim) {
                     smoothedVS=smoothedVS===0?vs:smoothedVS*.7+vs*.3;lastMotion=gps;
                 }
                 var choice = window.gaProfileModePreference || 'AUTO';
-                if(choice==='ROUTE') { window._hdgAutoActivated=true; window.vpEnsureRouteMode(); }
-                else if(smoothedGS>20&&vpMode==='ROUTE'&&(choice==='HDG'||!window._hdgAutoActivated)) {window._hdgAutoActivated=true;vpToggleMode();}
+                // Ohne Route (Freiflug) zeigt der Routenmodus nichts: dann immer HDG, auch gegen die gespeicherte Wahl.
+                var noRoute=!(routeWaypoints&&routeWaypoints.length>=2);
+                if(choice==='ROUTE'&&!noRoute) { window._hdgAutoActivated=true; window.vpEnsureRouteMode(); }
+                else if(smoothedGS>20&&vpMode==='ROUTE'&&(noRoute||choice==='HDG'||!window._hdgAutoActivated)) {window._hdgAutoActivated=true;vpToggleMode();}
                 vpUpdateLiveProfilePosition(flight.lat,flight.lon,flight.altFt,flight.headingDeg,true);
                 if(smoothedGS<=30) {
                     if(predictionLayer)predictionLayer.clear();

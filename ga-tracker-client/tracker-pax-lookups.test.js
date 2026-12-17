@@ -50,6 +50,15 @@ test('pax tasks: standby frequency from the radio list (destination, station wor
     navaids: [{ type: 'VOR', ident: 'TGO', name: 'Tango', freq: '112.500' }], waypoints: [] }, Date.now());
   assert.deepEqual(pickStandbyFrequency(list, 'Ziel'), { station: 'EDTD Donaueschingen INFO', value: '124.230' });
   assert.deepEqual(pickStandbyFrequency(list, 'Freiburg Turm'), { station: 'EDTF Freiburg TWR', value: '118.255' });
+  // Kategorie wie in der Liste angezeigt (international, auch Rohnamen): Radio statt Segelflug.
+  const offenburg = { nearby: { stations: [], airports: [{ icao: 'EDTO', name: 'Offenburg', distNm: 6,
+    freqs: [{ label: 'Segelflug', value: '123.505' }, { label: 'Radio', value: '129.780' }] }] } };
+  assert.deepEqual(pickStandbyFrequency(offenburg, 'Offenburg Radio'), { station: 'EDTO Offenburg Radio', value: '129.780' });
+  assert.deepEqual(pickStandbyFrequency(offenburg, 'Offenburg Segelflug'), { station: 'EDTO Offenburg Segelflug', value: '123.505' });
+  assert.deepEqual(pickStandbyFrequency(offenburg, 'die Radio Frequenz'), { station: 'EDTO Offenburg Radio', value: '129.780' });
+  const abroad = { nearby: { stations: [], airports: [{ icao: 'EGKB', name: 'Biggin Hill', distNm: 4,
+    freqs: [{ label: 'BIGGIN HILL APPROACH', value: '129.405' }, { label: 'Turm', value: '134.805' }] }] } };
+  assert.deepEqual(pickStandbyFrequency(abroad, 'Biggin Hill Approach'), { station: 'BIGGIN HILL APPROACH', value: '129.405' });
   assert.deepEqual(pickStandbyFrequency(list, 'Langen Information'), { station: 'Langen Information FIS', value: '128.950' });
   assert.equal(pickStandbyFrequency(list, 'Tango'), null, 'navaids are no COM frequency');
   assert.equal(pickStandbyFrequency(list, 'Stuttgart'), null);

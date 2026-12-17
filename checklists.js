@@ -3077,7 +3077,9 @@ ${routeLines}`;
         if (entry.loading && entry.key === key && !force) return;
         abortToolRequest('radio');
         entry.loading = true;
-        if (entry.key !== key) entry.data = null;
+        // Im Freiflug bleibt die alte Liste stehen, bis die der neuen Position fertig ist (sonst baut sie sich
+        // beim Weiterfliegen jedes Mal leer und dann neu auf).
+        if (entry.key !== key && !(String(entry.key || '').startsWith('free:') && key.startsWith('free:'))) entry.data = null;
         entry.key = key;
         entry.error = '';
         entry.controller = window.gaChecklistHost?.createAbortController?.() || new AbortController();
@@ -3195,6 +3197,7 @@ ${routeLines}`;
         return origin ? `free:${origin.lat.toFixed(1)},${origin.lon.toFixed(1)}` : getRouteKey();
     }
 
+    const RADIO_FREE_FREQ_WAIT_MS = 2500;
     async function ensureFreeRadioTool(entry, origin, key, controller, commitAllowed) {
         // Kurzes Stueck um die Position: dieselbe Luftraum-Auswahl wie entlang einer Route ergibt die
         // Lufträume, in denen das Flugzeug gerade ist (FIS, CTR, TMZ ...).
@@ -3220,12 +3223,16 @@ ${routeLines}`;
             .filter(a => a.routeDist <= RADIO_FREE_AIRPORT_NM)
             .sort((a, b) => a.routeDist - b.routeDist)
             .slice(0, 12);
-        airports.forEach(a => {
-            if (typeof fetchAirportFreq === 'function' && radioAirportNeedsFrequencyLoad(a.icao)) {
-                loadRadioAirportFrequencies(a.icao).then(() => { if (state.view === 'radio') window.gaChecklistRefresh?.(); });
-            }
-        });
-        if (airports.length) setTimeout(() => { if (state.view === 'radio') render(); }, 1100);
+        // Frequenzen der Plätze kurz abwarten, damit die Liste einmal vollständig erscheint statt Platz für
+        // Platz zu wachsen. Was später kommt, zeichnet die Liste gesammelt noch einmal.
+        const loads = typeof fetchAirportFreq === 'function'
+            ? airports.filter(a => radioAirportNeedsFrequencyLoad(a.icao)).map(a => loadRadioAirportFrequencies(a.icao).catch(() => null)) : [];
+        if (loads.length) {
+            let settled = false;
+            const all = Promise.all(loads).then(() => { settled = true; });
+            await Promise.race([all, new Promise(resolve => setTimeout(resolve, RADIO_FREE_FREQ_WAIT_MS))]);
+            if (!settled) all.then(() => { if (state.view === 'radio' && commitAllowed()) window.gaChecklistRefresh?.(); });
+        }
         const navaids = navItems.filter(n => n?.geometry?.coordinates).map(n => {
             const lat = Number(n.geometry.coordinates[1]), lon = Number(n.geometry.coordinates[0]);
             const typeLabel = typeof getOpenAipNavaidTypeLabel === 'function' ? getOpenAipNavaidTypeLabel(n.type) : 'Funkfeuer';

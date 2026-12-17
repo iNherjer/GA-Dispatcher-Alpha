@@ -39,7 +39,7 @@ function toElement(feature) {
   const p = feature.props || {}, name = nameOf(p), ref = String(p.ref || '').trim();
   const tags = {};
   if (feature.layer === 'poi') {
-    if (p.class === 'place_of_worship') tags.amenity = 'place_of_worship';
+    if (p.class === 'place_of_worship') { tags.amenity = 'place_of_worship'; if (p.subclass) tags.religion = p.subclass; }
     else if (p.class === 'castle') tags.historic = p.subclass === 'ruins' ? 'ruins' : 'castle';
     else if (/^(tower|communications_tower|water_tower|lighthouse)$/.test(p.subclass || '')) tags.man_made = 'tower';
     else return null;
@@ -53,12 +53,14 @@ function toElement(feature) {
     if (!/^(river|canal)$/.test(p.class || '') || p.brunnel === 'tunnel') return null;
     tags.waterway = p.class;
   } else if (feature.layer === 'transportation_name') {
-    if (!ROAD_CLASSES.has(p.class)) return null;
+    // Ausfahrten (subclass junction) tragen nur ihre Nummer als ref, keine Straße.
+    if (!ROAD_CLASSES.has(p.class) || p.subclass === 'junction') return null;
     tags.highway = p.class;
     if (p.brunnel === 'bridge') tags.bridge = 'yes';
   } else if (feature.layer === 'mountain_peak') {
     if (p.class !== 'peak' && p.class !== 'volcano') return null;
     tags.natural = 'peak';
+    if (finite(p.ele) != null) tags.ele = String(p.ele);
   } else if (feature.layer === 'aerodrome_label') {
     tags.aeroway = 'aerodrome';
   } else return null;
@@ -71,6 +73,37 @@ function toElement(feature) {
   }
   // Linien: alle Teile als Mitglieder (die Auswertung nimmt den naechsten Punkt).
   return { tags, members: feature.parts.map(part => ({ role: 'outer', geometry: part })) };
+}
+
+// Fläche (m²) eines Ringes nach der Schuhbandformel, auf die Breite bezogen.
+function ringAreaM2(ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return 0;
+  const k = Math.cos(ring[0].lat * Math.PI / 180) * 111320, sum = ring.reduce((acc, a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    return acc + (a.lon * k) * (b.lat * 111320) - (b.lon * k) * (a.lat * 111320);
+  }, 0);
+  return Math.abs(sum) / 2;
+}
+function ringContains(ring, lat, lon) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if ((a.lat > lat) !== (b.lat > lat) && lon < (b.lon - a.lon) * (lat - a.lat) / (b.lat - a.lat) + a.lon) inside = !inside;
+  }
+  return inside;
+}
+// Ein Gewässername, dessen Wasserfläche kleiner als ein Platz ist, ist ein Brunnen oder Becken: aus der Luft kein See.
+const MIN_WATER_M2 = 3000;
+// Der Namenspunkt liegt oft knapp am Rand der Fläche, daher auch „bis 20 m daneben“. Kacheln führen Namenspunkte
+// der Nachbarn mit (ohne deren Fläche): gezählt wird ein Namenspunkt nur in seiner eigenen Kachel.
+function tinyWater(feature, water, entry) {
+  if (feature.layer !== 'water_name' || feature.type !== 'point') return false;
+  const point = feature.parts[0] && feature.parts[0][0];
+  if (!point) return false;
+  const own = tileFor(point.lat, point.lon, entry.z);
+  if (own.x !== entry.x || own.y !== entry.y) return true;
+  const ring = water.find(r => ringContains(r, point.lat, point.lon) || r.some(q => distanceM(q.lat, q.lon, point.lat, point.lon) <= 20));
+  return !!ring && ringAreaM2(ring) < MIN_WATER_M2;
 }
 
 function tilesAround(lat, lon, zoom, radiusM) {
@@ -153,8 +186,10 @@ function createSurroundings(options = {}) {
         if (!response?.ok) return { status: 'failed', elements: [] };
         const bytes = new Uint8Array(await response.arrayBuffer());
         const near = entry.z >= NEAR_ZOOM;
-        const decoded = decodeTile(bytes, entry.z, entry.x, entry.y, near ? NEAR_LAYERS.concat('aeroway') : FAR_LAYERS);
-        const elements = decoded.filter(feature => feature.layer !== 'aeroway').map(toElement).filter(Boolean);
+        const decoded = decodeTile(bytes, entry.z, entry.x, entry.y, near ? NEAR_LAYERS.concat('aeroway', 'water') : FAR_LAYERS);
+        const water = near ? decoded.filter(feature => feature.layer === 'water' && feature.type === 'polygon').flatMap(feature => feature.parts.filter((part, i) => !feature.outer || feature.outer[i])) : [];
+        const elements = decoded.filter(feature => feature.layer !== 'aeroway' && feature.layer !== 'water' && !(near && tinyWater(feature, water, entry)))
+          .map(toElement).filter(Boolean);
         // Rollfeld (Piste, Rollweg, Vorfeld) mit Geometrie fuer die Platz-Orientierung (tracker-ground-spot.js).
         const ground = near ? decoded.filter(feature => feature.layer === 'aeroway' && GROUND_CLASSES.has(feature.props?.class))
           .map(feature => ({ cls: feature.props.class, ref: String(feature.props.ref || ''), type: feature.type,

@@ -206,12 +206,18 @@ const LABEL_WORDS = [[/turm|tower|twr/i, /TWR|TOWER|TURM/i], [/info|information/
 function pickStandbyFrequency(list, station, extra = {}) {
   if (!list) return null;
   const want = String(station || '').toLowerCase();
+  const words = value => String(value || '').toLowerCase().normalize('NFC').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const wantWords = new Set(words(want));
+  const labelAsked = label => { const list = words(label); return list.length > 0 && list.every(word => wantWords.has(word)); };
   const com = value => { const v = Number(String(value || '').replace(',', '.')); return v >= 118 && v <= 136.99 ? v.toFixed(3) : null; };
   const pickIn = (freqs, name) => {
     const rows = (Array.isArray(freqs) ? freqs : []).map(row => ({ label: text(row && row.label, 40), value: com(row && row.value) })).filter(row => row.value);
     if (!rows.length) return null;
+    // Die Kategorie steht als Label in der Liste („Radio“, „Turm“, „Segelflug“, „BIGGIN HILL APPROACH“): Stehen alle
+    // Wörter eines Labels in der Anfrage, ist diese Frequenz gemeint, das längste Label zuerst. Sonst die Kurzformen.
+    const asked = rows.filter(item => labelAsked(item.label)).sort((a, b) => b.label.length - a.label.length)[0];
     const byLabel = LABEL_WORDS.find(([asked]) => asked.test(want));
-    const row = (byLabel && rows.find(item => byLabel[1].test(item.label))) || rows.find(item => !/ATIS/i.test(item.label)) || rows[0];
+    const row = asked || (byLabel && rows.find(item => byLabel[1].test(item.label))) || rows.find(item => !/ATIS/i.test(item.label)) || rows[0];
     // Traegt die Frequenz schon den Stationsnamen („DONAUESCHINGEN INFORMATION“), reicht dieser.
     const first = String(row.label || '').split(/\s+/)[0].toLowerCase();
     const named = first.length > 3 && String(name || '').toLowerCase().includes(first);
@@ -224,7 +230,11 @@ function pickStandbyFrequency(list, station, extra = {}) {
     const value = com(list.current.frequency);
     return value ? { station: text(list.current.station || list.current.name, 60) || 'aktuell zustaendig', value } : null;
   }
-  const tokens = want.split(/[^a-z0-9äöüß]+/i).filter(token => token.length > 3 && !/^(turm|tower|info|information|ground|frequenz|approach|anflug|radar)$/.test(token));
+  // Wörter, die in der Liste als Kategorie-Label stehen („Radio“, „Segelflug“), sind kein Ortsname.
+  const labelWords = new Set([list.dest, list.dep, ...(list.airports || []), ...((list.nearby && list.nearby.airports) || []), ...(list.enroute || [])]
+    .filter(Boolean).flatMap(row => (row.freqs || []).flatMap(f => words(f && f.label))));
+  const tokens = want.split(/[^a-z0-9äöüß]+/i).filter(token => token.length > 3 && !labelWords.has(token)
+    && !/^(turm|tower|info|information|ground|frequenz|approach|anflug|radar)$/.test(token));
   const hit = hay => tokens.length && tokens.some(token => String(hay || '').toLowerCase().includes(token));
   const airports = [list.dest, list.dep, ...(Array.isArray(list.airports) ? list.airports : [])].filter(Boolean);
   const airport = airports.find(apt => hit(`${apt.icao} ${apt.name}`));
@@ -248,10 +258,9 @@ function pickStandbyFrequency(list, station, extra = {}) {
   if (space) return pickIn(space.freqs, space.name.replace(/\s*\[[^\]]*\]/g, ''));
   // Nur eine Art genannt („den Turm“): der naechste Platz der Umgebung, der sie hat, hoechstens 10 NM entfernt.
   const byLabel = !tokens.length && LABEL_WORDS.find(([asked]) => asked.test(want));
-  if (byLabel) {
-    const close = nearby.airports.find(apt => (apt.distNm == null || apt.distNm <= 10) && apt.freqs.some(f => byLabel[1].test(f.label)));
-    if (close) return pickIn(close.freqs, airportName(close));
-  }
+  const close = !tokens.length && nearby.airports.find(apt => (apt.distNm == null || apt.distNm <= 10)
+    && apt.freqs.some(f => labelAsked(f.label) || (byLabel && byLabel[1].test(f.label))));
+  if (close) return pickIn(close.freqs, airportName(close));
   return null;
 }
 

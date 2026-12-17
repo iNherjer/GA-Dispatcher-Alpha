@@ -65,6 +65,18 @@ test('standby is a proposal with a fixed question and only tunes on apply', asyn
     assert.match(unknown.response.fehler, /keine passende Frequenz/);
 });
 
+test('standby with a frequency from the list: picks that one, refuses one not on the list', async () => {
+    const {box, sample, logs} = setup();
+    box.observe(sample());
+    const atis = await box.run({name: 'standby_frequenz', args: {station: 'Freiburg ATIS', frequenz: '129,075'}});
+    assert.equal(atis.proposal.question, 'Soll ich dir Freiburg ATIS auf 129,075 ins Standby drehen?');
+    const wrong = await box.run({name: 'standby_frequenz', args: {station: 'Freiburg', frequenz: '122,500'}});
+    assert.equal(wrong.response.fehler, 'diese Frequenz steht nicht in der Funkliste');
+    assert.deepEqual(logs.filter(line => line.startsWith('COMPANION_TOOL call')), [
+        'COMPANION_TOOL call name=standby_frequenz station="Freiburg ATIS" frequenz="129,075" proposal="Freiburg ATIS 129,075 ins Standby von COM 1"',
+        'COMPANION_TOOL call name=standby_frequenz station="Freiburg" frequenz="122,500" fehler="diese Frequenz steht nicht in der Funkliste"']);
+});
+
 test('a failed tune is reported as failure, not as done', async () => {
     const {box, sample} = setup({tuneRadio: async () => ({ok: false, error: 'simulator_not_connected'})});
     box.observe(sample());
@@ -137,53 +149,96 @@ test('traffic: glance on demand, sightings only airborne and quiet only when wat
     assert.match(event.facts.hoehe, /tiefer/);
 });
 
-test('nachschlagen: offered only with place knowledge; looks up near the aircraft and says where it comes from', async () => {
+test('nachschlagen: offered only with place knowledge; by name near the aircraft, with fact sheet and sections; honest when nothing is found', async () => {
     const asked = [];
-    const placeKnowledge = {lookup: async request => { asked.push(request); return request.name === 'Feldberg'
-        ? {status: 'ok', title: 'Feldberg (Schwarzwald)', text: 'Der Feldberg ist mit 1493 m der höchste Berg des Schwarzwalds.'} : {status: 'none'}; },
-    known: () => null};
+    const placeKnowledge = {
+        lookup: async request => { asked.push(request); return request.name === 'Feldberg'
+            ? {status: 'ok', title: 'Feldberg (Schwarzwald)', text: 'Der Feldberg ist mit 1493 m der höchste Berg des Schwarzwalds.', language: 'de', qid: 'Q694'} : {status: 'none'}; },
+        details: async request => { asked.push(request); return {status: 'ok', steckbrief: {'Höhe über dem Meer': '1493 m'}, sections: [{name: 'Geschichte', index: '1'}]}; },
+        section: async request => (request.name === 'Geschichte' ? {status: 'ok', name: 'Geschichte', text: 'Skisport seit 1891.'} : {status: 'unknown_section'}),
+        known: () => null};
     const {box, sample} = setup({placeKnowledge});
     assert.ok(!setup().box.declarations().some(d => d.name === 'nachschlagen'));
     assert.ok(box.declarations().some(d => d.name === 'nachschlagen'));
     assert.ok(box.promptLines().some(line => /so viel, wie jemand mit deinem Hintergrund/.test(line)));
     box.observe(sample({onGround: false}));
-    assert.deepEqual((await box.run({name: 'nachschlagen', args: {name: 'Feldberg', art: 'berg'}})).response,
-        {nachgeschlagen: {name: 'Feldberg (Schwarzwald)', wissen: 'Der Feldberg ist mit 1493 m der höchste Berg des Schwarzwalds.', quelle: 'Wikipedia'}});
-    assert.deepEqual(asked[0], {name: 'Feldberg', kind: 'mountain', lat: 48, lon: 7.8, radiusKm: 40, timeoutMs: 3000, localLanguage: 'de'});
-    assert.deepEqual((await box.run({name: 'nachschlagen', args: {name: 'Atlantis'}})).response, {status: 'dazu nichts Verlässliches gefunden', hinweis: 'sag ehrlich, dass du darüber nichts weißt'});
+    assert.deepEqual((await box.run({name: 'nachschlagen', args: {ziel: 'Feldberg', art: 'berg'}})).response,
+        {nachgeschlagen: {name: 'Feldberg (Schwarzwald)', kurz: 'Der Feldberg ist mit 1493 m der höchste Berg des Schwarzwalds.', kennung: 'Q694', quelle: 'Wikipedia',
+            steckbrief: {'Höhe über dem Meer': '1493 m'}, abschnitte: ['Geschichte']}});
+    assert.deepEqual(asked[0], {name: 'Feldberg', kind: 'mountain', lat: 48, lon: 7.8, radiusKm: 40, timeoutMs: 4000, localLanguage: 'de'});
+    assert.deepEqual(asked[1], {language: 'de', title: 'Feldberg (Schwarzwald)', qid: 'Q694', timeoutMs: 4000});
+    // Rückfrage nach dem Weiterfliegen: derselbe Eintrag ohne neuen Abruf, auch unter Titel oder Kennung; ein Abschnitt dazu.
+    box.observe(sample({onGround: false, lat: 48.6}));
+    assert.equal((await box.run({name: 'nachschlagen', args: {ziel: 'Q694'}})).response.nachgeschlagen.name, 'Feldberg (Schwarzwald)');
+    assert.deepEqual((await box.run({name: 'nachschlagen', args: {ziel: 'Feldberg (Schwarzwald)', abschnitt: 'Geschichte'}})).response,
+        {nachgeschlagen: {name: 'Feldberg (Schwarzwald)', abschnitt: 'Geschichte', text: 'Skisport seit 1891.', steckbrief: {'Höhe über dem Meer': '1493 m'}, quelle: 'Wikipedia'}});
+    const unknown = (await box.run({name: 'nachschlagen', args: {ziel: 'Feldberg', abschnitt: 'Sport'}})).response;
+    assert.equal(unknown.hinweis, 'diesen Abschnitt gibt es nicht, hier die Übersicht');
+    assert.deepEqual(unknown.nachgeschlagen.abschnitte, ['Geschichte']);
+    assert.equal(unknown.nachgeschlagen.steckbrief['Höhe über dem Meer'], '1493 m');
+    assert.equal(asked.length, 2);
+    assert.deepEqual((await box.run({name: 'nachschlagen', args: {ziel: 'Atlantis'}})).response, {status: 'dazu nichts Verlässliches gefunden', hinweis: 'sag ehrlich, dass du darüber nichts findest'});
     placeKnowledge.lookup = async () => ({status: 'ok', title: 'Teatro Colón', text: 'The Teatro Colón is the main opera house in Buenos Aires.', language: 'en'});
-    assert.equal((await box.run({name: 'nachschlagen', args: {name: 'Teatro Colón'}})).response.nachgeschlagen.quelle, 'englische Wikipedia');
+    assert.equal((await box.run({name: 'nachschlagen', args: {ziel: 'Teatro Colón'}})).response.nachgeschlagen.quelle, 'englische Wikipedia');
 });
 
-test('rausschauen brings what is already looked up and quietly preloads the two nearest places', async () => {
-    const preloaded = [];
+test('rausschauen numbers what it shows; nachschlagen takes the number with the map name, kind and point; ids from a fact sheet are followed directly', async () => {
+    const asked = [];
     const placeKnowledge = {
-        lookup: async request => { preloaded.push(request.name); return {status: 'none'}; },
-        known: ({name}) => (name === 'Schauinsland' ? {status: 'ok', title: 'Schauinsland', text: 'Hausberg von Freiburg.'} : null)
-    };
+        lookup: async request => { asked.push(request); return {status: 'ok', title: request.name, text: `${request.name} ist ein Ort.`, language: 'de', qid: 'Q2833'}; },
+        details: async () => ({status: 'ok', steckbrief: {'Bürgermeister oder Regierungschef': 'Martin Horn (Q52733438)'}, sections: []}),
+        entity: async request => { asked.push(request); return {status: 'ok', title: 'Martin Horn (Politiker)', text: 'Martin Horn ist Oberbürgermeister.', language: 'de', qid: request.qid}; },
+        known: () => null};
     const {box, sample} = setup({placeKnowledge, createSurroundings: () => ({lookup: async () => ({status: 'ok', features: [
-        {kind: 'place', unique: true, label: 'Ort', name: 'Freiburg im Breisgau', distanceNm: 1.4, side: 'rechts'},
-        {kind: 'mountain', unique: true, label: 'Berg', name: 'Schauinsland', distanceNm: 6.2, side: 'hinten rechts'},
-        {kind: 'road', unique: true, label: 'Strasse', name: 'A 5', distanceNm: 2, side: 'links'},
-        {kind: 'lake', unique: true, label: 'See', name: 'Flückigersee', distanceNm: 3, side: 'vorne'}]})})});
+        {kind: 'place', unique: true, label: 'Ort', name: 'Freiburg im Breisgau', distanceNm: 1.4, side: 'rechts', at: {lat: 47.99, lon: 7.85}},
+        {kind: 'mountain', unique: true, label: 'Berg', name: 'Schauinsland', distanceNm: 6.2, side: 'hinten rechts', at: {lat: 47.91, lon: 7.9}},
+        {kind: 'road', unique: true, label: 'Strasse', name: 'A 5', distanceNm: 2, side: 'links'}]})})});
     box.observe(sample({onGround: false}));
     const out = (await box.run({name: 'rausschauen', args: {richtung: 'rundum'}})).response;
-    assert.deepEqual(out.schon_nachgeschlagen, [{name: 'Schauinsland', wissen: 'Hausberg von Freiburg.', quelle: 'Wikipedia'}]);
-    assert.deepEqual(preloaded, ['Freiburg im Breisgau', 'Schauinsland']);
+    assert.deepEqual(out.objekte, [{nummer: 'o1', name: 'Freiburg im Breisgau', art: 'ort'}, {nummer: 'o2', name: 'Schauinsland', art: 'berg'}]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(asked.map(r => r.name), ['Freiburg im Breisgau'], 'the first is quietly preloaded');
+    const city = (await box.run({name: 'nachschlagen', args: {ziel: 'o1'}})).response.nachgeschlagen;
+    assert.equal(city.steckbrief['Bürgermeister oder Regierungschef'], 'Martin Horn (Q52733438)');
+    assert.equal(asked.length, 1, 'the preload is the answer');
+    assert.deepEqual(asked[0], {name: 'Freiburg im Breisgau', kind: 'place', lat: 47.99, lon: 7.85, radiusKm: 40, timeoutMs: 4000, localLanguage: 'de', nearKm: 2});
+    await box.run({name: 'nachschlagen', args: {ziel: 'O2'}});
+    assert.deepEqual([asked[1].name, asked[1].kind, asked[1].lat], ['Schauinsland', 'mountain', 47.91]);
+    const mayor = (await box.run({name: 'nachschlagen', args: {ziel: 'Q52733438'}})).response.nachgeschlagen;
+    assert.equal(mayor.name, 'Martin Horn (Politiker)');
+    assert.deepEqual(asked[2], {qid: 'Q52733438', localLanguage: 'de', timeoutMs: 4000});
+    assert.deepEqual((await box.run({name: 'nachschlagen', args: {ziel: 'o9'}})).response, {fehler: 'diese Nummer ist nicht mehr bekannt', hinweis: 'schau nochmal raus'});
+    // Der Verlauf trägt nur Text: Nummern und Kennungen stehen im Systemtext, der zuletzt benutzte Eintrag vorn.
+    const lines = box.promptLines().join('\n');
+    assert.match(lines, /Zuletzt draußen gesehen.*"nummer":"o1","name":"Freiburg im Breisgau","art":"ort"/);
+    assert.match(lines, /Zuletzt nachgeschlagen.*\[\{"name":"Martin Horn \(Politiker\)","kennung":"Q52733438"[^\]]*?\},\{"name":"Schauinsland"/);
+    assert.match(lines, /"name":"Freiburg im Breisgau","kennung":"Q2833","verweise":\{"Bürgermeister oder Regierungschef":"Martin Horn \(Q52733438\)"\}/);
 });
 
-test('nachschlagen uses the full map name and kind when the model shortens a name it just saw', async () => {
+test('rausschauen adds towers, wind and articles from the further sight; an article named like a map object gives that object its id; unnamed things are not looked up', async () => {
     const asked = [];
-    const placeKnowledge = {lookup: async request => { asked.push(request); return {status: 'none'}; }, known: () => null};
-    const {box, sample} = setup({placeKnowledge, createSurroundings: () => ({lookup: async () => ({status: 'ok', features: [
-        {kind: 'place', unique: true, label: 'Ort', name: 'Freiburg im Breisgau', distanceNm: 1.4, side: 'rechts'}]})})});
-    box.observe(sample({onGround: false}));
-    await box.run({name: 'rausschauen', args: {}});
-    asked.length = 0;
-    await box.run({name: 'nachschlagen', args: {name: 'Freiburg'}});
-    await box.run({name: 'nachschlagen', args: {name: 'Freiburger Münster'}});
-    await box.run({name: 'nachschlagen', args: {name: 'Freiburg', art: 'burg'}});
-    assert.deepEqual(asked.map(r => [r.name, r.kind]), [['Freiburg im Breisgau', 'place'], ['Freiburger Münster', ''], ['Freiburg', 'castle']]);
+    const placeKnowledge = {
+        lookup: async request => { asked.push(['lookup', request.name]); return {status: 'none'}; },
+        entity: async request => { asked.push(['entity', request.qid]); return {status: 'ok', title: 'Sender Brandenkopf', text: 'Der Sender Brandenkopf ist ein Sendeturm.', language: 'de', qid: request.qid}; },
+        details: async () => ({status: 'ok', steckbrief: {}, sections: []}),
+        nearby: async () => ({status: 'ok', pages: [{title: 'Brandenkopf', lat: 48.338, lon: 8.158, type: 'mountain', description: 'Berg', qid: 'Q885310'},
+            {title: 'Sender Brandenkopf', lat: 48.3383, lon: 8.1587, type: 'building', description: 'Sendeturm', qid: 'Q2270139'}]}),
+        known: () => null};
+    const empty = Buffer.from(JSON.stringify({infra: {poi: [{infra_type: 'telecom', man_made: 'mast', lat: 48.344, lon: 8.176}], clusters: []}, core: {obs: []}}));
+    const {box, sample} = setup({placeKnowledge, fetchRemote: async () => ({ok: true, arrayBuffer: async () => empty.buffer.slice(empty.byteOffset, empty.byteOffset + empty.length)}),
+        createSurroundings: () => ({lookup: async () => ({status: 'ok', features: [
+            {kind: 'mountain', unique: true, label: 'Berg', name: 'Brandenkopf', distanceNm: 1.1, side: 'vorne links', at: {lat: 48.338, lon: 8.158}}]})})});
+    box.observe(sample({onGround: false, lat: 48.345, lon: 8.18, hdg: 300}));
+    const out = (await box.run({name: 'rausschauen', args: {}})).response;
+    assert.deepEqual(out.objekte.map(o => [o.nummer, o.name, o.art]), [['o1', 'Brandenkopf', 'berg'], ['o2', undefined, 'mast'], ['o3', 'Sender Brandenkopf', 'bauwerk']]);
+    assert.equal(out.objekte[2].beschreibung, 'Sendeturm');
+    assert.match(out.objekte[1].wo, /links, ca\. 0,\d NM/);
+    await new Promise(resolve => setImmediate(resolve));
+    await box.run({name: 'nachschlagen', args: {ziel: 'o1'}}); // vorgeladen beim Rausschauen
+    await box.run({name: 'nachschlagen', args: {ziel: 'o3'}});
+    assert.deepEqual(asked, [['entity', 'Q885310'], ['entity', 'Q2270139']], 'both by their id, no name search');
+    assert.equal((await box.run({name: 'nachschlagen', args: {ziel: 'o2'}})).response.status, 'dazu nichts Verlässliches gefunden');
+    assert.equal(asked.length, 2);
 });
 
 test('erinnern: repeating every n minutes until ended; the open list carries numbers', async () => {
@@ -251,4 +306,48 @@ test('erinnern_ort: other places come from Wikipedia with a short description; o
     assert.equal(box.observe(sample({onGround: false, lat: 48.25, lon: 8.2228}), {available: true}), null, '3 NM away');
     advance(1000);
     assert.deepEqual(box.observe(sample({onGround: false, lat: 48.285, lon: 8.2228}), {available: true}).facts, {worum: 'Foto machen', ort: 'Wolfach'});
+});
+
+test('erinnern_ort for a river: asks back, then fires when the map shows the river below (not from Wikipedia)', async () => {
+    const requests = [];
+    let below = [];
+    const {box, sample, advance} = setup({createSurroundings: () => ({lookup: async (position, request) => {
+        requests.push(request);
+        return {status: 'ok', features: below};
+    }})});
+    box.observe(sample({onGround: false, gsKts: 100}));
+    assert.equal((await box.run({name: 'erinnern_ort', args: {ort: 'Rhein', art: 'fluss', minuten_vorher: 5, worum: 'x'}})).response.fehler,
+        'bei Flüssen und Straßen geht nur beim Überfliegen');
+    const out = await box.run({name: 'erinnern_ort', args: {ort: 'den Rhein', art: 'fluss', worum: 'Foto vom Rhein'}});
+    assert.equal(out.proposal.question, 'Soll ich dich erinnern, wenn wir über den Rhein fliegen?');
+    await out.proposal.apply();
+    below = [{kind: 'river', name: 'Kinzig', distanceNm: 0.2}];
+    advance(16000);
+    assert.equal(box.observe(sample({onGround: false}), {available: true}), null);
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual(requests.at(-1), {direction: 'below', kinds: ['river']});
+    advance(5000);
+    below = [{kind: 'river', name: 'Rhein', distanceNm: 0.4}];
+    box.observe(sample({onGround: false}), {available: true});
+    await new Promise(r => setImmediate(r));
+    assert.equal(requests.length, 1, 'checked at most every 15 s');
+    advance(11000);
+    box.observe(sample({onGround: false}), {available: true});
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual(box.observe(sample({onGround: false}), {available: true}).facts, {worum: 'Foto vom Rhein', ort: 'den Rhein'});
+});
+
+test('erinnern_ort for a motorway by its number: the map name "Autobahn A 81" matches "A81", not "A8"', async () => {
+    let below = [];
+    const {box, sample, advance} = setup({createSurroundings: () => ({lookup: async () => ({status: 'ok', features: below})})});
+    box.observe(sample({onGround: false, gsKts: 100}));
+    for (const ort of ['A8', 'A81']) await (await box.run({name: 'erinnern_ort', args: {ort, art: 'strasse', worum: ort}})).proposal.apply();
+    below = [{kind: 'road', name: 'Autobahn A 81', distanceNm: 0.3}];
+    advance(16000);
+    box.observe(sample({onGround: false}), {available: true});
+    await new Promise(r => setImmediate(r));
+    const event = box.observe(sample({onGround: false}), {available: true});
+    assert.deepEqual(event.facts, {worum: 'A81', ort: 'A81'});
+    box.done(event);
+    assert.equal(box.observe(sample({onGround: false}), {available: true}), null, 'A8 is not below');
 });
