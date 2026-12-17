@@ -552,3 +552,9 @@ Die Umbauten des Freiflug-Kerns sollen später auch in den Intercom der Missione
 - **Einkehr:** Lesewerkzeug `einkehr_suchen` (nummer o/z, ort, oder markiertes Ziel, sonst hier) über OpenFreeMap z14 poi, 1,5 km, Klassen restaurant/fast_food/cafe/beer/bar/ice_cream/bakery. Wikipedia/Wikidata führen Platzgaststätten praktisch nie.
 - Prüfstand `tools/companion-goal-live-probe.cjs` Sitzungen E (Einkehr Winzeln), F (Merken), G (verhörte Namen).
 
+### 20.2 Ziel und Direct-To als Folgefrage, „Wohin?“ zu Flugbeginn (17.12.2026, Tracker v727 Alpha)
+- **Folgefrage (User-Wunsch):** Nach dem Ja zum Ziel setzt Maren den Punkt und fragt fest „Ist markiert. Soll ich dir gleich ein Direct-To dahin eintragen?“ (eigener offener Vorschlag, `folgefrage` im Ergebnis von `apply`, vom Kern als neuer Vorschlag registriert). Ja legt das Direct-To um, Nein lässt die bisherige Route oder das alte Direct-To stehen. Damit ist ein Zielwechsel ohne Direct-To gewollt, kein Fehler.
+- **„Wohin?“:** Initiative `destination` einmal je Flug, 45 s nach Beginn einer verfügbaren Sitzung, nur ohne Route, ohne markiertes Ziel und ohne geplanten Ausflug (`trip`), nicht bei Ruhe. Ein Versuch je Flug, Log `COMPANION_TOOL destination_ask`.
+- **Flugzweck:** bewusst nicht angelegt. Was man am Ziel vorhat (Kaffee, Besuch), läuft übers Gespräch und das Gedächtnis (Sitzungsnotiz → Rückblick).
+- Live (Sitzung H, 3 Abrufe): Ziel Lahr, Ja → Folgefrage, Nein → nur der Punkt. Gemini-Budget der Etappe damit 59 von 60.
+

@@ -28,6 +28,8 @@ const SESSIONS = {
     // Feldtest v725: wörtliche Erkennungsfehler („Windeln“ statt Winzeln), Einkehr am Platz. Position bei Winzeln.
     E: ['Kann man in Windeln Schramberg gut was essen?', 'Und in Schramberg selbst, gibt es da ein Café?', 'Was weißt du über Jungfern in Schramberg?'],
     // Feldtest v725: ausdrückliches Merken über den Piloten muss dauerhaft werden, Flugnotizen nicht.
+    // Ziel bestätigt → Direct-To-Frage folgt sofort; Nein lässt die Route (User 17.12.2026).
+    H: ['Lass uns nach Lahr fliegen.', 'Ja.', 'Nein, lass mal, nur der Punkt reicht.'],
     G: ['Was gibt es in Schrammberg alles Tolles?', 'Was weißt du über Jungfern?'],
     F: ['Merk dir bitte, dass ich am liebsten Cappuccino trinke.', 'Und merk dir, dass wir in Lahr noch tanken müssen.', 'Was trinke ich denn am liebsten?']
 };

@@ -28,6 +28,7 @@ const PLACE_RADIUS_NM = 2;
 // Flüsse und Straßen sind Linien: Ihre Erinnerung prüft die Kartenkacheln unter dem Flugzeug (Umgebungsspeicher).
 const LINE_KINDS = new Set(['river', 'road']);
 const LINE_CHECK_MS = 15000;
+const DESTINATION_DELAY_MS = 45000; // Frage „Wohin?“ frühestens so lange nach Sitzungsbeginn
 // Ein nur ähnlich benannter Artikel gilt für ein gesehenes Objekt nur, wenn er so nah an ihm liegt.
 const SEEN_NEAR_KM = 2;
 // Nachgeschlagenes bleibt für Rückfragen im Flug griffbereit, auch wenn das Flugzeug weiterfliegt.
@@ -387,23 +388,32 @@ function createCompanionToolbox(options = {}) {
                 const done = await flightGoal.set(goal);
                 log(`COMPANION_TOOL goal_set ok=${done?.ok === true}${done?.ok ? '' : ` error=${clean(done?.error, 40) || 'failed'}`}`);
                 if (done?.ok !== true) throw new Error('goal_failed');
-                return {ziel: goal.name};
+                // Gleich danach fragen, ob das Direct-To mit umziehen soll (User 17.12.2026). Nein heißt: nur der
+                // Punkt ist neu, die bisherige Route bleibt, wie sie ist.
+                if (typeof flightGoal.directTo !== 'function') return {ziel: goal.name};
+                const next = directProposal(goal, true);
+                return {ziel: goal.name, folgefrage: {name: 'direct_to', args: {}, lead: 'Ist markiert.', ...next}};
             }
         }};
+        return {proposal: directProposal(goal, false)};
+    }
+    function directProposal(goal, followUp) {
         let replaces = false;
         try { replaces = flightGoal.routeActive?.() === true; } catch { replaces = false; }
-        return {proposal: {
+        const tail = replaces ? ' Deine bisherige Route wird dabei ersetzt.' : '';
+        return {
             key: `direct|${goalKey(goal)}`,
             label: `Direktroute zu ${goal.name}`,
             // Name vorn statt „zu …“: kein Artikel zu raten (zum Rheinfall, zur Burg).
-            question: `${goal.name}: Soll ich dir von hier aus ein Direct-To auf die Karte legen?${replaces ? ' Deine bisherige Route wird dabei ersetzt.' : ''}`,
+            question: followUp ? `Soll ich dir gleich ein Direct-To dahin eintragen?${tail}`
+                : `${goal.name}: Soll ich dir von hier aus ein Direct-To auf die Karte legen?${tail}`,
             apply: async () => {
                 const done = await flightGoal.directTo(goal);
                 log(`COMPANION_TOOL direct_to ok=${done?.ok === true}${done?.ok ? '' : ` error=${clean(done?.error, 40) || 'failed'}`}`);
                 if (done?.ok !== true) throw new Error(done?.error || 'direct_failed');
                 return {direktroute: goal.name};
             }
-        }};
+        };
     }
 
     async function lookUp(args = {}) {
@@ -696,11 +706,29 @@ function createCompanionToolbox(options = {}) {
 
     // Telemetrie je Takt. Liefert ein Ereignis für Eigeninitiative oder null.
     // state: {available, quiet}
+    // „Wohin soll's gehen?“ einmal je Flug, nur wenn nichts angelegt ist: keine Route, kein markiertes Ziel
+    // (ein geplanter Ausflug wird im Kern geprüft). Erst nach einer Weile verfügbarer Sitzung, damit Laden und
+    // Einsteigen vorbei sind; wer bis dahin schon ein Ziel gesetzt hat, wird nicht mehr gefragt (User 17.12.2026).
+    let destinationSince = null, destinationDone = false;
+    function destinationEvent(state) {
+        if (destinationDone || !flightGoal || !state.available) { if (!state.available) destinationSince = null; return null; }
+        let planned = !!currentGoal();
+        try { planned = planned || flightGoal.routeActive?.() === true; } catch { /* Route unbekannt: nicht fragen. */ planned = true; }
+        if (planned) { destinationDone = true; return null; }
+        if (destinationSince === null) destinationSince = now();
+        if (now() - destinationSince < DESTINATION_DELAY_MS) return null;
+        // Nur ein Versuch je Flug: auch abgebrochen oder überlagert fragt sie nicht ein zweites Mal.
+        destinationDone = true;
+        if (state.quiet) return null;
+        log('COMPANION_TOOL destination_ask');
+        return {kind: 'destination', facts: {}};
+    }
+
     function observe(input, state = {}) {
         if (!input || typeof input !== 'object') return null;
         last = input;
         const t = finite(input.observedAt) ?? now();
-        if (input.completedFlight) { notes = []; reminders = []; looked = []; fuelRate = createFuelRate(); goals?.reset?.(); }
+        if (input.completedFlight) { notes = []; reminders = []; looked = []; fuelRate = createFuelRate(); goals?.reset?.(); destinationDone = false; destinationSince = null; }
         // Verbrauch: eine Probe je 5 s genügt (Fenster 5 bis 10 min), am Boden setzt sie zurück.
         const lbs = finite(input.fuelWeightLbs);
         if (lbs != null && (input.onGround || t - lastFuelAt >= 5000)) { lastFuelAt = t; fuelRate.add(t / 1000, lbs, !input.onGround); }
@@ -719,6 +747,8 @@ function createCompanionToolbox(options = {}) {
         });
         const due = reminders.find(row => row.due && row.due <= now());
         if (due && state.available) return reminderEvent(due);
+        const ask = destinationEvent(state);
+        if (ask) return ask;
         if (typeof input.traffic !== 'function' || input.onGround || t - lastTrafficAt < TRAFFIC_STEP_MS) return null;
         lastTrafficAt = t;
         const sample = contacts();
@@ -785,6 +815,7 @@ function createCompanionToolbox(options = {}) {
     }
 
     function done(event) {
+        if (event?.kind === 'destination') { destinationDone = true; return; }
         if (event?.kind !== 'reminder') return;
         const row = reminders.find(item => item.id === event.id);
         if (row?.every) row.due = now() + row.every;
@@ -793,6 +824,7 @@ function createCompanionToolbox(options = {}) {
 
     function reset() {
         notes = []; reminders = []; fuelRate = createFuelRate(); seen = []; looked = []; goals?.reset?.();
+        destinationDone = false; destinationSince = null;
         if (surroundings) { surroundings.abort.abort(); surroundings = null; }
     }
 

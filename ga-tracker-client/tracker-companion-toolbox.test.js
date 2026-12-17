@@ -394,7 +394,13 @@ test('ziel_setzen: a proposal with place and direction; only apply marks it; the
     const out = await box.run({name: 'ziel_setzen', args: {nummer: 'z1'}});
     assert.match(out.proposal.question, /^Rheinfall, \d+ Meilen auf 4 Uhr: Soll ich dir das als Ziel auf der Karte markieren\?$/);
     assert.equal(calls.length, 0, 'nothing marked before the yes');
-    assert.deepEqual(await out.proposal.apply(), {ziel: 'Rheinfall'});
+    const applied = await out.proposal.apply();
+    assert.equal(applied.ziel, 'Rheinfall');
+    // Gleich danach die Direct-To-Frage als eigener Vorschlag (User 17.12.2026).
+    assert.equal(applied.folgefrage.name, 'direct_to');
+    assert.equal(applied.folgefrage.lead, 'Ist markiert.');
+    assert.match(applied.folgefrage.question, /^Soll ich dir gleich ein Direct-To dahin eintragen\?$/);
+    assert.match(applied.folgefrage.key, /^direct\|/);
     assert.equal(marked().qid, 'Q1');
     assert.ok(box.promptLines().some(line => line.startsWith('Ziel für diesen Flug') && line.includes('Rheinfall')));
     assert.ok(box.declarations().some(d => d.name === 'ziel_entfernen'));
@@ -469,4 +475,32 @@ test('einkehr_suchen asks the dining source at a named place, the marked goal or
     assert.ok(withGoal.box.declarations().some(d => d.name === 'einkehr_suchen'));
     const missing = await plain.box.run({name: 'einkehr_suchen', args: {ort: 'Nirgendwo'}});
     assert.ok(missing.response.fehler);
+});
+
+test('destination ask: once per flight after a settling time, never with a goal, a route or quiet', () => {
+    let route = false;
+    const flightGoal = {get: () => null, set: async () => ({ok: true}), clear: async () => ({ok: true}), directTo: async () => ({ok: true}), routeActive: () => route};
+    const goals = {observe() {}, reset() {}, suggest: async () => ({status: 'leer'}), get: () => null, offeredNamed: () => null};
+    const {box, sample, advance, logs} = setup({flightGoal, goals});
+    assert.equal(box.observe(sample(), {available: true}), null, 'not right away');
+    advance(30000);
+    assert.equal(box.observe(sample(), {available: true}), null);
+    advance(20000);
+    assert.deepEqual(box.observe(sample(), {available: true}), {kind: 'destination', facts: {}});
+    advance(60000);
+    assert.equal(box.observe(sample(), {available: true}), null, 'only once');
+    assert.ok(logs.some(line => line === 'COMPANION_TOOL destination_ask'));
+    box.observe(sample({completedFlight: {runwayCode: 'EDTF'}}), {available: true});
+    route = true;
+    advance(60000);
+    assert.equal(box.observe(sample(), {available: true}), null, 'a route is a plan');
+    route = false;
+    box.reset();
+    box.observe(sample(), {available: true});
+    advance(50000);
+    assert.equal(box.observe(sample(), {available: true, quiet: true}), null, 'quiet: no ask');
+    box.reset();
+    box.observe(sample(), {available: false});
+    advance(50000);
+    assert.equal(box.observe(sample(), {available: false}), null, 'not while blocked');
 });

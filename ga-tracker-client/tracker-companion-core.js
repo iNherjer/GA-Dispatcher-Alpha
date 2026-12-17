@@ -244,6 +244,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (now() - interrupted.at <= INTERRUPTED_TTL_MS) event = interrupted.event;
             else interrupted = null;
         }
+        // Ein gemeinsam geplanter Ausflug ist schon ein Ziel für heute: dann nicht nach dem Wohin fragen.
+        if (event?.kind === 'destination' && trip) { toolbox?.done?.(event); event = null; }
         if (event) void announce(event);
     }
     function blockedNow() { try { return blocked(); } catch { return 'status_unavailable'; } }
@@ -343,10 +345,23 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         async function execute(kind, apply, args, key = '') {
             if (typeof apply !== 'function') return {response: {fehler: 'nicht mehr verfügbar'}, final: false};
             try {
-                const result = await apply();
+                const raw = await apply();
                 effects.executed.push(kind);
                 effects.done.push({kind, args, key});
-                return {response: {status: 'ausgeführt', ...(result && typeof result === 'object' ? result : {})}, final: true};
+                // Folgefrage des Werkzeugs (Ziel markiert → „Direct-To gleich dazu?“, User 17.12.2026): wird ein neuer
+                // offener Vorschlag mit fester Rückfrage; erst ein weiteres Ja führt ihn aus.
+                const {folgefrage: next, ...result} = raw && typeof raw === 'object' ? raw : {};
+                if (next && typeof next.apply === 'function' && typeof next.name === 'string' && kinds.get(next.name) === 'act') {
+                    appliers.clear();
+                    effectKeys.clear();
+                    const proposal = dialog.propose(next.name, next.args || {}, next.label);
+                    appliers.set(proposal.id, next.apply);
+                    if (typeof next.key === 'string') effectKeys.set(proposal.id, `${next.name}:${next.key}`);
+                    effects.proposal = proposal.id;
+                    const question = [next.lead, next.question].filter(Boolean).join(' ');
+                    return {response: {status: 'ausgeführt', ...result, folgefrage: {id: proposal.id, frage: question}}, final: true, speak: question};
+                }
+                return {response: {status: 'ausgeführt', ...result}, final: true};
             } catch {
                 return {response: {fehler: 'konnte nicht ausgeführt werden'}, final: false};
             }
@@ -359,6 +374,10 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         reminder: {
             task: 'Der Pilot hatte dich gebeten, ihn jetzt zu erinnern. Erinnere ihn kurz und natürlich daran, als Daten:',
             fixed: facts => `Du wolltest, dass ich dich erinnere: ${facts.worum}.`
+        },
+        destination: {
+            task: 'Ihr seid am Anfang eures Fluges und es ist noch kein Ziel ausgemacht. Frag den Piloten kurz und natürlich, wohin es heute gehen soll. Schlag selbst noch nichts vor. Als Daten:',
+            fixed: () => 'Sag mal, wohin soll es heute eigentlich gehen?'
         },
         traffic: {
             task: 'Du siehst gerade draußen ein anderes Flugzeug. Sag es dem Piloten sofort, knapp mit Uhrzeit-Richtung und Höhe, als Daten:',

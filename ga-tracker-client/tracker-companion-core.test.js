@@ -468,3 +468,63 @@ test('recognition gets a spelling aid with the passenger name and the names the 
     const system = calls.find(c => c.stage === 'turn').body.systemInstruction.parts[0].text;
     assert.match(system, /Spracherkennung .* verhört/);
 });
+
+test('a confirmed goal asks right away for the direct-to; yes runs it, no keeps the old route', async () => {
+    const applied = [];
+    const box = {
+        declarations: () => [{name: 'ziel_setzen', kind: 'act', description: 'Ziel'}, {name: 'direct_to', kind: 'act', description: 'Direct'}],
+        promptLines: () => [],
+        run: async ({name}) => (name === 'ziel_setzen' ? {proposal: {key: 'goal|1', label: 'Ziel auf der Karte: Freiburg', question: 'Freiburg: Soll ich dir das als Ziel auf der Karte markieren?',
+            apply: async () => { applied.push('goal'); return {ziel: 'Freiburg', folgefrage: {name: 'direct_to', args: {}, key: 'direct|1', label: 'Direktroute zu Freiburg',
+                lead: 'Ist markiert.', question: 'Soll ich dir gleich ein Direct-To dahin eintragen?', apply: async () => { applied.push('direct'); return {direktroute: 'Freiburg'}; }}}; }}}
+            : {response: {fehler: 'nicht erwartet'}})
+    };
+    const {core, turn, calls} = setup({toolbox: box, turns: [
+        () => [fn('ziel_setzen', {ort: 'Freiburg'})],
+        () => [fn('bestaetigen', {id: 'v1'})],
+        body => { assert.match(body.systemInstruction.parts[0].text, /Offener Vorschlag v2/); return [fn('bestaetigen', {id: 'v2'}), say('Liegt drauf.')]; },
+        () => [fn('ziel_setzen', {ort: 'Freiburg'})],
+        () => [fn('bestaetigen', {id: 'v3'})],
+        () => [fn('ablehnen', {id: 'v4'}), say('Gut, dann nur der Punkt.')]
+    ]});
+    await turn('Lass uns nach Freiburg');
+    await turn('Ja');
+    assert.deepEqual(applied, ['goal']);
+    assert.equal(core.dialogState(), 'awaiting');
+    const tts = calls.filter(c => c.stage === 'tts').map(c => JSON.stringify(c.body));
+    assert.match(tts[1], /Ist markiert\. Soll ich dir gleich ein Direct-To dahin eintragen\?/);
+    await turn('Ja, mach');
+    assert.deepEqual(applied, ['goal', 'direct']);
+    assert.equal(core.dialogState(), 'free');
+    await turn('Nochmal Freiburg');
+    await turn('Ja');
+    await turn('Nein, lass die Route');
+    assert.deepEqual(applied, ['goal', 'direct', 'goal']);
+    assert.equal(core.dialogState(), 'free');
+});
+
+test('destination ask is spoken as an initiative, but not when a planned outing exists', async () => {
+    const lines = [];
+    const events = [{kind: 'destination', facts: {}}];
+    const {seen, box} = eventToolbox(events);
+    const {core, state, calls} = setup({toolbox: box, plain: 'Sag mal, wohin geht es heute?', report: l => lines.push(l)});
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: true, gsKts: 0, aglFt: 0, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 10 && !seen.done.length; i++) await settle();
+    assert.equal(seen.done[0]?.kind, 'destination');
+    assert.match(JSON.stringify(calls.find(c => c.stage === 'text').body), /noch kein Ziel ausgemacht/);
+    assert.ok(lines.some(l => /COMPANION_INITIATIVE kind=destination event=completed/.test(l)));
+});
+
+test('a planned outing counts as today\'s plan: the destination ask is dropped silently', async () => {
+    const events = [];
+    const {seen, box} = eventToolbox(events);
+    const {core, state, calls} = setup({toolbox: box});
+    core.setTrip({from: 'EDTF', to: 'EDTL', until: state.now + 3600000});
+    events.push({kind: 'destination', facts: {}});
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: true, gsKts: 0, aglFt: 0, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(seen.done[0]?.kind, 'destination', 'marked as done');
+    assert.equal(calls.filter(c => c.stage === 'text' || c.stage === 'tts').length, 0, 'nothing said');
+});
