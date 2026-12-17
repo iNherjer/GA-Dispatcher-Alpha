@@ -215,8 +215,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v727';
-const TRACKER_VERSION_CODE = 727;
+const TRACKER_VERSION = 'v728';
+const TRACKER_VERSION_CODE = 728;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -6110,6 +6110,11 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     };
     let paxSpeechHandler;
     try {
+      // Spätere Ausflüge (Etappe 7): Cloud-Feld companionTrips, gelesen im Companion-Abgleich, geschrieben nach Ja/Landung.
+      const companionCloudClient = TRACKER_COMPANION_SUPPORTED && voiceCredentials && syncId && pin
+        ? require('./tracker-companion-cloud').createClient({ pilotId: String(syncId), pin: String(pin) }) : null;
+      const companionTrips = companionCloudClient
+        ? require('./tracker-companion-trips').createTripCloud({ client: companionCloudClient, log: writeDebugLog }) : null;
       trackerCompanion = require('./tracker-companion-intercom').createCompanionIntercom({
         pilotId: String(syncId),
         plannerProcess: TRACKER_COMPANION_SUPPORTED && voiceCredentials
@@ -6137,6 +6142,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
           fetchRemote: globalThis.fetch,
           // Flug gestalten (Etappe 6): Ziel und Direct-To nur über die Navigation des Trackers, Plätze aus dem Katalog.
           airports: () => require('./tracker-companion-destinations').catalog(),
+          trips: companionTrips,
           flightGoal: {
             get: () => cockpitTools.companionGoal(),
             set: goal => { const result = cockpitTools.setCompanionGoal(goal); if (result.ok) broadcastNavigation(); return result; },
@@ -6146,13 +6152,21 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
               if (result.ok) { cockpitTools.setCompanionGoal(goal); broadcastNavigation(); }
               return result;
             },
-            routeActive: () => (cockpitTools.navigation().points || []).length >= 2
+            routeActive: () => (cockpitTools.navigation().points || []).length >= 2,
+            // Ausflug (Umbauplan §22.3): Route mit Briefing setzen, ausdrücklich abräumen, Ziel der Route lesen.
+            startTrip: trip => { const result = cockpitTools.companionRoute(trip); if (result.ok) broadcastNavigation(); return result; },
+            clearRoute: info => { const result = cockpitTools.clearCompanionRoute(info); if (result.ok) broadcastNavigation(); return result; },
+            destination: () => {
+              const nav = cockpitTools.navigation();
+              return nav.runId || (nav.points || []).length < 2 ? '' : String(nav.context?.destinationIcao || '');
+            }
           }
         } : null
       });
       paxSpeechHandler = trackerCompanion.handle;
       if (TRACKER_COMPANION_SUPPORTED && syncId && pin) {
-        require('./tracker-companion-cloud').start({pilotId:String(syncId),pin:String(pin),companion:trackerCompanion});
+        require('./tracker-companion-cloud').start({pilotId:String(syncId),pin:String(pin),companion:trackerCompanion,
+          trips:companionTrips,client:companionCloudClient || undefined});
       }
     } catch (error) {
       trackerCompanion = null;

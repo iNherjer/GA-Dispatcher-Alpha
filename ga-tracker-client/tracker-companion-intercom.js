@@ -30,6 +30,12 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     // Werkzeugkasten (Etappe 3): Datenquellen kommen vom Tracker, ohne sie bleibt der Kern beim Gespräch.
     // keep: ausdrückliches Merken über den Piloten geht direkt ins Langzeitgedächtnis (Feldtest v725).
     toolbox:tools ? require('./tracker-companion-toolbox').createCompanionToolbox({...tools, keep:coreRecall ? text=>coreRecall.keep(text) : null,
+      // Späterer Ausflug (Etappe 7): Platzarten und Tempo aus der Ausflugseinstellung der App, geflogener Ausflug ins Gedächtnis.
+      outing:()=>savedCommand?.outing || null,
+      onTripFlown:row=>coreRecall?.note(`Gemeinsam geplanten Ausflug von ${row.from} nach ${row.to} geflogen${row.activities.length ? `, vorgehabt: ${row.activities.join(', ')}` : ''}`.slice(0,200)),
+      onTripPostponed:row=>coreRecall?.note(`Gemeinsam geplanten Ausflug nach ${row.to} zurückgestellt, nicht geflogen${row.reason ? ` (${row.reason})` : ''}${row.activities.length ? `, vorgehabt war: ${row.activities.join(', ')}` : ''}`.slice(0,200)),
+      // Briefing des Ausflugs, wenn die Planung ruht (Umbauplan §22): ein Abruf Flash-Lite, sonst aus den Daten.
+      tripBriefing:useCore && voice ? require('./tracker-companion-trip-briefing').createTripBriefing({fetchRemote:voice.fetchRemote,apiKey:voice.apiKey,log:previewLog}) : null,
       now, random, log:previewLog}) : undefined,
     recall:coreRecall,
     currentPlan:()=>output?.geminiPlan?.() ?? voice.geminiPlan,

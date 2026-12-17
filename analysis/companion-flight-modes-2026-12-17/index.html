@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flugarten mit Maren</title>
+<meta name="claude:search" content="Ablaufplan für einen Passagier-Companion im Flugsimulator: zwei Diagramme zeigen, wie man zu Flugbeginn und während des Flugs zwischen Freiflug ohne Ziel, spontanem Direct-To und geplantem Ausflug wechselt. Darunter eine Tabelle aller Übergänge mit festen Rückfragen und offene Entscheidungen. Zustandsdiagramm und Entscheidungsbaum im Stil einer VFR-Karte.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1720);--ink:light-dark(#14202b,#e6edf3);--soft:light-dark(#5b6b78,#9fb0bd);--sky:light-dark(#e6f2fa,#16293a);--line:light-dark(#c9d6df,#2a3d4d);--mag:light-dark(#b0186a,#ff6fb5);--blue:light-dark(#1f6fa8,#7cc4ff);--green:light-dark(#2f7d4f,#7fd39f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--sky);border-bottom:3px solid var(--mag)}
+.wrap{max-width:1100px;margin:0 auto;padding:0 18px}
+header .wrap{padding-block:26px 22px}
+h1{font:600 clamp(32px,5vw,48px)/1.05 "Barlow Condensed",sans-serif;margin:0 0 10px}
+h2{font:600 28px/1.1 "Barlow Condensed",sans-serif;margin:40px 0 8px}
+p{max-width:70ch;margin:8px 0}
+.lead{font-size:17px}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:18px 0 0}
+.mode{background:var(--bg);border:2px solid var(--line);border-radius:10px;padding:12px 14px}
+.mode b{display:block;font:600 20px/1.2 "Barlow Condensed",sans-serif}
+.mode.c{border-color:var(--mag)}.mode.b{border-color:var(--blue)}.mode.a{border-color:var(--green)}
+.mode span{color:var(--soft);font-size:15px}
+figure{margin:16px 0 0}
+svg{width:100%;height:auto;display:block;max-width:900px}
+figcaption{color:var(--soft);font-size:15px;margin-top:8px;max-width:70ch}
+.key{display:flex;flex-wrap:wrap;gap:16px;font-size:15px;margin:10px 0 0}
+.key i{display:inline-block;width:26px;height:0;border-top:3px solid currentColor;vertical-align:middle;margin-right:6px}
+.key .p i{border-color:var(--mag)}.key .o i{border-top-style:dashed}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-top:12px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--soft)}
+td:first-child{white-space:nowrap;font-weight:600}
+q{font-style:italic}
+.tag{display:inline-block;font-size:13px;padding:1px 7px;border-radius:9px;margin-right:4px;border:1px solid currentColor}
+.tag.m{color:var(--mag)}.tag.w{color:var(--blue)}.tag.app{color:var(--soft)}.tag.sys{color:var(--green)}
+ol li,ul li{margin:6px 0;max-width:75ch}
+.open{background:var(--sky);border-radius:10px;padding:6px 18px 14px;margin-top:14px}
+footer{color:var(--soft);font-size:14px;padding:30px 0 40px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft);font-weight:400}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Drei Flugarten mit Maren: wie man hinkommt und wieder weg</h1>
+<p class="lead">Jede Flugart ist jederzeit erreichbar, über Marens Vorschlag, über einen eigenen Wunsch oder über die App. Wirkt etwas auf Karte oder Ausflugsliste, kommt immer eine feste Frage, und erst das Ja handelt.</p>
+<div class="modes">
+<div class="mode a"><b>A · Freiflug ohne Ziel</b><span>Keine Route, kein Ziel. Maren lässt sich überraschen.</span></div>
+<div class="mode b"><b>B · Spontanes Ziel</b><span>Direct-To oder markiertes Ziel, heute ausgedacht.</span></div>
+<div class="mode c"><b>C · Geplanter Ausflug</b><span>Aus der Liste: Route, Vorhaben, Bodenziele, Briefing.</span></div>
+</div>
+</div></header>
+
+<main class="wrap">
+<h2>1 · Flugbeginn: Maren fragt, wohin es geht</h2>
+<p>Einmal je Flug und nur, wenn noch keine Route und kein Ziel liegen. Liegt schon eine Route, fragt sie nicht. Ist es die Route eines angenommenen Ausflugs, ist man direkt in C, sonst in B.</p>
+<figure>
+<svg viewBox="0 0 860 540" role="img" aria-label="Entscheidungsbaum zu Flugbeginn: mit Ausflügen in der Liste schlägt Maren einen vor, sonst fragt sie wohin; jede Antwort führt zu A, B oder C.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+<marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--mag)"/></marker>
+</defs>
+<g font-family="Barlow, sans-serif" font-size="14" fill="currentColor" stroke="none">
+<!-- nodes -->
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="270" y="10" width="240" height="44" rx="8"/>
+<rect x="270" y="92" width="240" height="44" rx="22"/>
+<rect x="30" y="182" width="270" height="56" rx="8" stroke="var(--mag)" stroke-width="2"/>
+<rect x="450" y="182" width="270" height="56" rx="8" stroke="var(--mag)" stroke-width="2"/>
+<rect x="510" y="304" width="230" height="56" rx="8" stroke="var(--mag)" stroke-width="2"/>
+<rect x="30" y="450" width="200" height="60" rx="10" stroke="var(--mag)" stroke-width="3"/>
+<rect x="280" y="450" width="200" height="60" rx="10" stroke="var(--blue)" stroke-width="3"/>
+<rect x="540" y="450" width="200" height="60" rx="10" stroke="var(--green)" stroke-width="3"/>
+</g>
+<text x="390" y="37" text-anchor="middle">Flugbeginn, keine Route</text>
+<text x="390" y="119" text-anchor="middle">Ausflüge in der Liste?</text>
+<text x="165" y="206" text-anchor="middle" font-weight="600">Maren schlägt einen</text>
+<text x="165" y="226" text-anchor="middle" font-weight="600">geplanten Ausflug vor</text>
+<text x="585" y="206" text-anchor="middle" font-weight="600">Maren: „Wohin soll's</text>
+<text x="585" y="226" text-anchor="middle" font-weight="600">gehen?“</text>
+<text x="625" y="328" text-anchor="middle" font-weight="600">Maren macht</text>
+<text x="625" y="348" text-anchor="middle" font-weight="600">spontane Vorschläge</text>
+<text x="130" y="476" text-anchor="middle" font-weight="600" font-size="16">C · Ausflug</text>
+<text x="130" y="496" text-anchor="middle" font-size="13">Route + Briefing</text>
+<text x="380" y="476" text-anchor="middle" font-weight="600" font-size="16">B · Spontanes Ziel</text>
+<text x="380" y="496" text-anchor="middle" font-size="13">Direct-To</text>
+<text x="640" y="476" text-anchor="middle" font-weight="600" font-size="16">A · Ohne Ziel</text>
+<text x="640" y="496" text-anchor="middle" font-size="13">Freiflug</text>
+<!-- edges -->
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<line x1="390" y1="54" x2="390" y2="90" marker-end="url(#ar)"/>
+<polyline points="300,114 165,114 165,180" marker-end="url(#ar)"/>
+<polyline points="480,114 585,114 585,180" marker-end="url(#ar)"/>
+<line x1="300" y1="210" x2="448" y2="210" marker-end="url(#ar)"/>
+<line x1="110" y1="238" x2="110" y2="448" marker-end="url(#ar)" stroke="var(--mag)" stroke-width="2"/>
+<line x1="470" y1="238" x2="200" y2="448" marker-end="url(#ar)" stroke-dasharray="6 4"/>
+<line x1="520" y1="238" x2="400" y2="448" marker-end="url(#ar)" stroke-dasharray="6 4"/>
+<line x1="625" y1="238" x2="625" y2="302" marker-end="url(#ar)" stroke-dasharray="6 4"/>
+<line x1="560" y1="360" x2="450" y2="448" marker-end="url(#ar)" stroke-dasharray="6 4"/>
+<line x1="660" y1="360" x2="660" y2="448" marker-end="url(#ar)" stroke-dasharray="6 4"/>
+<polyline points="720,214 765,214 765,480 742,480" marker-end="url(#ar)" stroke-dasharray="6 4"/>
+</g>
+<!-- edge labels -->
+<text x="232" y="106" text-anchor="middle">ja</text>
+<text x="548" y="106" text-anchor="middle">nein</text>
+<text x="374" y="200" text-anchor="middle">nein</text>
+<text x="374" y="230" text-anchor="middle" font-size="13">„Wohin dann?“</text>
+<text x="104" y="340" text-anchor="end" fill="var(--mag)" font-weight="600">Ja</text>
+<text x="290" y="300" text-anchor="middle" font-size="13">„lieber der</text>
+<text x="290" y="316" text-anchor="middle" font-size="13">andere Ausflug“</text>
+<text x="420" y="400" text-anchor="end" font-size="13">„nach X“</text>
+<text x="632" y="276" text-anchor="start" font-size="13">„Schlag was vor“</text>
+<text x="506" y="412" text-anchor="start" font-size="13">eins gewählt</text>
+<text x="668" y="410" text-anchor="start" font-size="13">nichts</text>
+<text x="668" y="426" text-anchor="start" font-size="13">passt</text>
+<text x="773" y="330" text-anchor="start" font-size="13">„einfach</text>
+<text x="773" y="346" text-anchor="start" font-size="13">fliegen“</text>
+</g>
+</svg>
+<figcaption>Hat Maren einen Ausflug vorgeschlagen und der Pilot lehnt ab, fragt sie nur einmal nach („Wohin dann?“). Lehnt er auch das ab, bleibt es beim Freiflug, und sie fragt in diesem Flug nicht wieder.</figcaption>
+</figure>
+<div class="key"><span class="p"><i></i>Maren schlägt vor, Pilot sagt Ja</span><span class="o"><i></i>Antwort oder eigener Wunsch des Piloten</span></div>
+
+<h2>2 · Unterwegs: jederzeit wechseln</h2>
+<p>Ab dem Start kann der Pilot jede Flugart selbst ansteuern. Maren schlägt danach nichts mehr ungefragt vor. Sie reagiert auf Wünsche und auf Änderungen in der App.</p>
+<figure>
+<svg viewBox="0 0 780 470" role="img" aria-label="Zustandsdiagramm: zwischen Ausflug, spontanem Ziel und Freiflug ohne Ziel führt in beide Richtungen je ein beschrifteter Übergang.">
+<defs>
+<marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+</defs>
+<g font-family="Barlow, sans-serif" font-size="13" fill="currentColor">
+<g fill="none" stroke-width="3">
+<rect x="240" y="20" width="300" height="72" rx="10" stroke="var(--mag)"/>
+<rect x="30" y="330" width="220" height="72" rx="10" stroke="var(--blue)"/>
+<rect x="530" y="330" width="220" height="72" rx="10" stroke="var(--green)"/>
+</g>
+<text x="390" y="48" text-anchor="middle" font-size="17" font-weight="600">C · Geplanter Ausflug</text>
+<text x="390" y="70" text-anchor="middle">anderer Ausflug: zurückstellen + starten</text>
+<text x="140" y="358" text-anchor="middle" font-size="17" font-weight="600">B · Spontanes Ziel</text>
+<text x="140" y="380" text-anchor="middle">neues Ziel ersetzt das alte</text>
+<text x="640" y="358" text-anchor="middle" font-size="17" font-weight="600">A · Ohne Ziel</text>
+<text x="640" y="380" text-anchor="middle">Karte leer</text>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<line x1="300" y1="92" x2="120" y2="326" marker-end="url(#ar2)"/>
+<line x1="170" y1="326" x2="340" y2="96" marker-end="url(#ar2)"/>
+<line x1="480" y1="92" x2="660" y2="326" marker-end="url(#ar2)"/>
+<line x1="610" y1="326" x2="440" y2="96" marker-end="url(#ar2)"/>
+<line x1="252" y1="350" x2="526" y2="350" marker-end="url(#ar2)"/>
+<line x1="528" y1="384" x2="254" y2="384" marker-end="url(#ar2)"/>
+</g>
+<text x="168" y="190" text-anchor="end">„Lieber nach X“</text>
+<text x="168" y="206" text-anchor="end">App: andere Route</text>
+<text x="262" y="232" text-anchor="start">„Ausflug nach Y“</text>
+<text x="262" y="248" text-anchor="start">App: ✓ im Banner</text>
+<text x="612" y="190" text-anchor="start">„Heute nicht“</text>
+<text x="612" y="206" text-anchor="start">Landung am Ziel</text>
+<text x="518" y="232" text-anchor="end">„Ausflug nach Y“</text>
+<text x="518" y="248" text-anchor="end">„Was ist geplant?“</text>
+<text x="518" y="264" text-anchor="end">App: ✓ im Banner</text>
+<text x="390" y="342" text-anchor="middle">„Ziel weg, einfach fliegen“</text>
+<text x="390" y="404" text-anchor="middle">„Lass uns nach X“ · „Hast du eine Idee?“</text>
+<text x="390" y="420" text-anchor="middle">App: Direct-To / Route</text>
+</g>
+</svg>
+<figcaption>Jeder Pfeil aus C hinaus stellt den Ausflug zurück: Er bleibt in der Liste, wird als „nicht geflogen“ markiert und im Gedächtnis vermerkt. Nur die Landung am Zielplatz löscht ihn als geflogen.</figcaption>
+</figure>
+
+<h2>3 · Alle Übergänge mit Marens fester Frage</h2>
+<table class="stack">
+<thead><tr><th>Von → Nach</th><th>Auslöser</th><th>Feste Frage (erst Ja handelt)</th><th>Was passiert</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+
+<h2>4 · Regeln, die überall gelten</h2>
+<ol>
+<li><b>Nur eine Initiative je Flug:</b> Maren fragt zu Flugbeginn einmal. Danach schlägt sie nichts ungefragt vor, ausgenommen die Rückfrage, wenn die App die Route eines Ausflugs ändert.</li>
+<li><b>Welcher Ausflug zuerst:</b> einer, der am aktuellen Platz beginnt, sonst der zuletzt geplante. Alle anderen nur, wenn der Pilot danach fragt.</li>
+<li><b>Feste Fragen:</b> Alles, was Karte oder Liste ändert, braucht das Ja zur festen Frage. Lesen (Liste ansehen, Vorschläge holen) geht sofort.</li>
+<li><b>Ein Ausflug wird nie stillschweigend vergessen.</b> Wer C verlässt, stellt zurück. Löschen geht nur mit ✗ in der App oder durch eine Landung am Ziel.</li>
+<li><b>Route vom Tracker:</b> Ausflug und Direct-To setzt der Tracker. App und EFB folgen; das Briefing erscheint in der App im Briefing-Fenster und im EFB auf der Briefing-Karte.</li>
+<li><b>Nur im Freiflug:</b> Während einer Mission gibt es nichts davon, wie heute bei Direct-To.</li>
+</ol>
+
+<div class="open">
+<h2>Offen: deine Entscheidung</h2>
+<ol>
+<li><b>App ändert die Route während eines Ausflugs.</b> Vorschlag: Maren fragt einmal <q>Fliegen wir doch nicht nach Freiburg? Soll ich den Ausflug zurückstellen?</q> Bei Nein bleibt der Ausflug angenommen, nur mit der neuen Route.</li>
+<li><b>Nach der Landung am Ausflugsziel</b> beginnt der nächste Flug wieder bei Flugbeginn: Maren fragt erneut, auch nach dem Rückflug. Vorschlag: ja, wie bei jedem Flug.</li>
+<li><b>Vorschläge bei „Schlag was vor“:</b> Sollen dort neben spontanen Zielen auch die geplanten Ausflüge auftauchen? Vorschlag: nein. Ausflüge nennt sie nur zu Flugbeginn oder auf Nachfrage, sonst wird die Liste unübersichtlich.</li>
+</ol>
+</div>
+</main>
+<footer class="wrap">GA Dispatcher · Freiflug-Passagier, Umbauplan §22 · Entwurf vom 17.12.2026</footer>
+
+<script>
+{
+const R=[
+['Start → C','Maren schlägt den passenden Ausflug vor','„Wir hatten doch den Ausflug nach Freiburg geplant. Wollen wir den heute fliegen?“','Route Lahr → Freiburg mit Briefing, Ausflug angenommen','m'],
+['Start → B','Antwort auf „Wohin?“ mit einem Ort','„Direct-To nach X von hier?“','Direktroute von der Position','w'],
+['Start → B','„Schlag was vor“, dann eins gewählt','wie Direct-To','Direktroute zum gewählten Ziel','w'],
+['Start → C','„Lieber den Ausflug nach Konstanz“','„Sollen wir heute den Ausflug nach Konstanz fliegen?“','Route mit Briefing, angenommen','w'],
+['Start → A','„Einfach fliegen“, „lass dich überraschen“, nichts passt','keine','nichts; Maren fragt in diesem Flug nicht wieder','w'],
+['A → B','„Lass uns nach X“, „Hast du eine Idee?“','„Direct-To nach X?“','Direktroute','w'],
+['A → C','„Ausflug nach Y“, „Was hatten wir geplant?“','„Sollen wir heute den Ausflug nach Y fliegen?“','Route mit Briefing, angenommen','w'],
+['A → C','✓ im Banner der App','keine (der Klick ist das Ja)','Route über den Tracker, angenommen','app'],
+['B → A','„Ziel weg“, „einfach so fliegen“','„Soll ich Ziel und Route wegnehmen?“','Karte leer','w'],
+['B → B','neues Ziel','„Direct-To nach Z? Die bisherige Route wird ersetzt.“','neue Direktroute','w'],
+['B → C','„Ausflug nach Y“ oder ✓ in der App','„Sollen wir heute den Ausflug nach Y fliegen? Die bisherige Route wird ersetzt.“','Route mit Briefing, angenommen','w'],
+['C → A','„Heute nicht“, „einfach rumfliegen“','„Dann stellen wir den Ausflug nach Freiburg zurück und fliegen ohne Ziel?“','zurückgestellt, Gedächtnis, Karte leer','w'],
+['C → B','„Lieber nach X“','„Dann stellen wir den Ausflug nach Freiburg zurück und fliegen direkt nach X?“','zurückgestellt + Direktroute','w'],
+['C → B','App setzt eine andere Route','„Fliegen wir doch nicht nach Freiburg? Soll ich den Ausflug zurückstellen?“','bei Ja zurückgestellt, Route der App bleibt (offen, siehe unten)','app'],
+['C → C','„Lieber der Ausflug nach Konstanz“','„Freiburg zurückstellen und stattdessen nach Konstanz?“','alter zurückgestellt, neuer angenommen','w'],
+['C → fertig','Landung am Zielplatz (Zwischenstopps zählen nicht)','keine','Ausflug gelöscht, Erlebnis im Gedächtnis, nächster Flug beginnt bei Flugbeginn','sys'],
+['C → A','12 h ohne Landung am Ziel','keine','nicht mehr angenommen, bleibt in der Liste','sys']
+];
+const tag={m:'<span class="tag m">Maren</span>',w:'<span class="tag w">Pilot</span>',app:'<span class="tag app">App</span>',sys:'<span class="tag sys">automatisch</span>'};
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+document.getElementById('rows').innerHTML=R.map(r=>`<tr><td>${esc(r[0])}</td><td>${tag[r[4]]}${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>

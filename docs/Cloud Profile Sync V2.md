@@ -390,3 +390,7 @@ von IDs (`checklists`, `mission`, `weather`, `radio`, `warnings`, `place`, `near
 Feldweise zusammengeführt wie `favoriteAirports` (in `SYNC_MERGE_FIELDS`). `null` heißt keine Favoriten (kein
 Upload für Profile ohne Favoriten); ein Cloud-Profil ohne das Feld lässt die lokale Wahl unberührt. Nur Web; das
 EFB (`gaChecklistHost`) speichert lokal und löst keinen Upload aus.
+
+## Spätere Ausflüge mit dem Companion (17.12.2026)
+
+Profilfeld `companionTrips` (`pax-companion-trips-core.js`, Schema `ga.companion-trips.v1`): im Gespräch geplante Ausflüge je Companion-Profil (höchstens 12 je Profil, 36 insgesamt) mit Start, Ziel, Stand (`planning`/`ready`), Vorhaben, Bodenzielen, Marens Satz, Briefing und Strecke. Der Tracker legt nach dem Ja des Piloten an, ergänzt, schreibt das Briefing und löscht den Ausflug nach einer zugeordneten Landung. Die Web-App zeigt bereite Ausflüge bei den Missionsanfragen und kann sie verwerfen. Beide schreiben ausschließlich dieses Feld per `fieldPatch` gegen die zuvor gelesene Revision und wiederholen nach 409 (höchstens 3). Nicht in `SYNC_MERGE_FIELDS`: Der Vollprofil-Upload von `sync.js` lässt den Abschnitt unberührt. Lesen ohne zusätzliches Polling: im Tracker im 90-s-Abgleich der Companion-Auswahl, im Web bei vollständigen Profilabrufen (`gaApplyCloudCompanionTrips`). Details: `docs/Freiflug-Passagier Umbauplan.md` §21/§22.

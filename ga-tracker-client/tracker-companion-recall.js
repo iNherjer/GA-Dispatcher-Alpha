@@ -384,13 +384,18 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
         });
         return {status: 'dauerhaft gemerkt'};
     }
+    // Belegtes Ereignis von außen (geflogener Ausflug, Etappe 7): Sitzungsnotiz, der Rückblick übernimmt es.
+    function note(text) {
+        if (!profile || typeof text !== 'string' || !text.trim() || text.length > 200) return;
+        event(generation, text.trim());
+    }
     function idle() { return chain; }
     function snapshot() {
         return {session: session.map(row => ({...row})), pending: pending.map(row => ({...row})), long: long.map(row => ({...row})), relation: {...relation}};
     }
 
-    return Object.freeze({setProfile, observe, afterTurn, sessionEnd, promptLines, declarations, run, keep, idle, snapshot,
+    return Object.freeze({setProfile, observe, afterTurn, sessionEnd, promptLines, declarations, run, keep, note, idle, snapshot,
         loaded: () => loaded});
 }
 
-module.exports = {createCompanionRecall, applyChanges, SCHEMA};
+module.exports = {createCompanionRecall, applyChanges, callJson, SCHEMA};

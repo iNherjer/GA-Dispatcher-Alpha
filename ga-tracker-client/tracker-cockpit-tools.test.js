@@ -122,3 +122,30 @@ test('companion goal: shown in navigation, gone with a mission; Direct-To to any
   assert.equal(f.tools.clearCompanionGoal().ok, true);
   assert.equal(f.tools.companionGoal(), null);
 });
+test('companion trip route: from the start field with briefing, from the live position when away, explicit clear marker', () => {
+  const f = fixture();
+  const lahr = { icao:'EDTL', name:'Lahr', lat:48.3693, lon:7.8277 }, freiburg = { icao:'EDTF', name:'Freiburg', lat:48.0225, lon:7.8325 };
+  const trip = { id:'trip-1', from:lahr, to:freiburg, briefing:{ title:'Ausflug mit Maren: Lahr → Freiburg', story:'Kaffee in der Altstadt.' } };
+  const result = f.tools.companionRoute(trip);
+  assert.equal(result.ok, true);
+  const nav = f.tools.navigation();
+  assert.deepEqual([nav.points[0].icao, nav.points[1].icao], ['EDTL', 'EDTF'], 'standing at Lahr: the route starts at the field');
+  assert.deepEqual(nav.briefing, { title:'Ausflug mit Maren: Lahr → Freiburg', story:'Kaffee in der Altstadt.', companionTrip:'trip-1' });
+  assert.equal(f.tools.snapshot().briefing.story, 'Kaffee in der Altstadt.', 'the EFB briefing card gets it');
+  assert.equal(nav.companionCleared, undefined);
+  const cleared = f.tools.clearCompanionRoute({ reason:'companion_trip', to:'EDTF' });
+  assert.equal(cleared.ok, true);
+  const empty = f.tools.navigation();
+  assert.equal(empty.points.length, 0);
+  assert.equal(empty.companionCleared.to, 'EDTF');
+  assert.equal(empty.companionCleared.reason, 'companion_trip');
+  // Weit weg vom Startplatz (Offenburg-Umgebung): Route ab der Live-Position; eine neue Route löscht die Markierung.
+  const away = fixture({ getFlight: () => ({ lat:48.5, lon:7.95, capturedAt:100000 }) });
+  away.tools.companionRoute(trip);
+  assert.equal(away.tools.navigation().points[0].icao, 'GPS');
+  f.tools.companionRoute(trip);
+  assert.equal(f.tools.navigation().companionCleared, undefined);
+  f.setRun({ missionId:'m1' });
+  assert.equal(f.tools.companionRoute(trip).error, 'mission_active');
+  assert.equal(f.tools.clearCompanionRoute({}).error, 'mission_active');
+});

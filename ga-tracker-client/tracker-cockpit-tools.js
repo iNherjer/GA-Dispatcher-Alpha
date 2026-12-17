@@ -17,6 +17,9 @@ function createCockpitTools(options) {
   let route = null, pendingPayload = null, cloudSource = '', detour = null;
   // Ziel des Freiflug-Passagiers (Etappe 6): nur Anzeige, keine Route und keine Missionsdaten. Lebt im Speicher.
   let companionGoal = null;
+  // Ausflug zurückgestellt oder ohne Ziel weiter (Umbauplan §22.3): ausdrückliches Abräumen für die App, bis eine
+  // neue Route kommt. Eine leere Route allein räumt in der App nichts ab (eigene private Routen bleiben).
+  let companionCleared = null;
   let navigationState = {}, navigationIdentity = null;
   const now = options.now || Date.now;
   const validPoint = p => p && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90
@@ -94,9 +97,41 @@ function createCockpitTools(options) {
       points: buildRoute({ lat: flight.lat, lng: flight.lon, existing: false }, destination, 'Live GPS Position', 'GPS') });
     return { ok: true, navigation: navigation() };
   }
+  // Geplanter Ausflug des Passagiers als Freiflug-Route mit Briefing. Start am Startplatz, es sei denn, das
+  // Flugzeug steht live mehr als 3 NM davon entfernt: dann von der Position aus.
+  function companionRoute(trip) {
+    if (options.getRun()) return { ok: false, error: 'mission_active' };
+    const from = trip?.from, to = trip?.to;
+    const field = p => p && validPoint(p) && /^[A-Z0-9-]{2,12}$/.test(String(p.icao || ''));
+    if (!field(from) || !field(to)) return { ok: false, error: 'invalid_trip' };
+    const flight = options.getFlight();
+    const live = options.isSimulatorConnected() && validPoint(flight) && now() - Number(flight.capturedAt || 0) < 30000;
+    const away = live && Math.hypot((flight.lat - from.lat) * 60, (flight.lon - from.lon) * 60 * Math.cos(from.lat * Math.PI / 180)) > 3;
+    const start = away ? { lat: flight.lat, lng: flight.lon, existing: false } : { lat: from.lat, lng: from.lon, existing: true };
+    const startIcao = away ? 'GPS' : from.icao;
+    const title = String(trip.briefing?.title || '').slice(0, 200);
+    const story = String(trip.briefing?.story || '').slice(0, 2000);
+    const points = routeEdit.normalize(buildRoute(start, { lat: to.lat, lon: to.lon, icao: to.icao, name: String(to.name || to.icao).slice(0, 100) },
+      away ? 'Live GPS Position' : String(from.name || from.icao).slice(0, 100), startIcao));
+    commit({ schema: 'ga.navigation-route.v1', id: randomUUID(), revision: Number(route?.revision || 0) + 1, updatedAt: now(),
+      departureIcao: startIcao, destinationIcao: to.icao, points, resetPoints: points,
+      briefing: story ? { title, story, companionTrip: String(trip.id || '').slice(0, 64) } : null });
+    companionGoal = null;
+    return { ok: true, navigation: navigation() };
+  }
+  function clearCompanionRoute(info = {}) {
+    if (options.getRun()) return { ok: false, error: 'mission_active' };
+    const to = /^[A-Z0-9-]{2,12}$/.test(String(info.to || '')) ? String(info.to) : '';
+    companionGoal = null;
+    if (cloudSource) commit({ schema: 'ga.navigation-route.v1', points: [], cloudSource });
+    else { if (options.filename) fs.rmSync(options.filename, { force: true }); route = null; }
+    companionCleared = { id: randomUUID(), reason: String(info.reason || 'companion').slice(0, 40), ...(to ? { to } : {}), at: now() };
+    return { ok: true, navigation: navigation() };
+  }
   function navigation(run = options.getRun(), projectedMap = null) {
     const nav = navigationCore(run, projectedMap);
     nav.companionGoal = currentGoal();
+    if (!run && !route && companionCleared) nav.companionCleared = { ...companionCleared };
     return nav;
   }
   function navigationCore(run, projectedMap) {
@@ -154,6 +189,7 @@ function createCockpitTools(options) {
     }
     cloudSource = next.cloudSource;
     route = next.points?.length >= 2 ? next : null;
+    if (route) companionCleared = null;
   }
   async function execute(request) {
     const data = request.payload || {};
@@ -310,7 +346,7 @@ function createCockpitTools(options) {
     else { if (options.filename) fs.rmSync(options.filename, { force: true }); route = null; }
   }
   return { execute, snapshot, navigation, version, clear, adoptCloud,
-    companionGoal: currentGoal, setCompanionGoal, clearCompanionGoal, directToPoint };
+    companionGoal: currentGoal, setCompanionGoal, clearCompanionGoal, directToPoint, companionRoute, clearCompanionRoute };
 }
 function createNavigationRelay(cockpitTools, broadcastNavigation = () => {}) {
   const navigationRequests = new Map();

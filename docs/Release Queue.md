@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- 17.12.2026 · [Tracker v728 Alpha](Tracker-v728-Release.md), Web v2714, EFB-Webassets 72801. Ausflüge mit dem Passagier planen (Cloud-Feld companionTrips, Banner unter Missionsanfragen) und drei Flugarten: Ausflug starten, zurückstellen mit Abräumen, Direct-To.
 - 17.12.2026 · [Tracker v727 Alpha](Tracker-v727-Release.md): Direct-To als Folgefrage nach dem Ziel, Frage „Wohin?“ zu Flugbeginn.
 - 17.12.2026 · [Tracker v726 Alpha](Tracker-v726-Release.md): Flug gestalten (Ziel, Marker, Direct-To), Merken dauerhaft, Schreibhilfe der Spracherkennung, Einkehr suchen.
 - 17.12.2026 · [Desktop 1.7.22](Tracker-Desktop-1.7.22-Release.md) für alle (Alpha-Download und regulärer Updater). „Mit Windows starten“ erkennt den Eintrag bei Installationspfad mit Leerzeichen.

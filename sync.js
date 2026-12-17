@@ -11952,6 +11952,9 @@ function _handleTrackerAck(ack) {
     if (ackType === 'navigation_route_changed') {
         if (window.gaNavigationAvailable()) window.gaRenderCompanionGoal?.(ack.navigation?.companionGoal || null);
         if (window.gaNavigationAvailable() && !window.gaNavigationDragging) navigationClient.receive(ack.navigation);
+        // Passagier hat Route und Ziel ausdrücklich abgeräumt (Ausflug zurückgestellt, ohne Ziel weiter): nur dann
+        // endet auch der private Flug der App, und nur, wenn er noch genau dorthin führt (companion-trip-offers.js).
+        if (window.gaNavigationAvailable() && ack.navigation?.companionCleared) window.gaCompanionTripCleared?.(ack.navigation.companionCleared);
         return;
     }
     if (ackType === 'mission_voice_playback_ack') {
@@ -18355,6 +18358,7 @@ async function silentSyncLoad(options = {}) {
             _syncApplyHiddenGroupNotesFromCloud(fields);
             window.gaCrewPresence?.applyShareFromCloud?.(fields.crewShare);
             window.gaApplyCloudNavcomMode?.(data.navcomMode);
+            window.gaApplyCloudCompanionTrips?.(data.companionTrips);
             if (fields.aircraftPresets) applyAircraftPresetsFromSync(fields.aircraftPresets);
             _syncApplyFollowupsFromCloud(fields);
 
@@ -18641,6 +18645,7 @@ async function checkCloudAfterIdle() {
                 _syncApplyHiddenGroupNotesFromCloud(fields);
                 window.gaCrewPresence?.applyShareFromCloud?.(fields.crewShare);
                 window.gaApplyCloudNavcomMode?.(data.navcomMode);
+                window.gaApplyCloudCompanionTrips?.(data.companionTrips);
                 if (fields.aircraftPresets) applyAircraftPresetsFromSync(fields.aircraftPresets);
                 _syncApplyFollowupsFromCloud(fields);
                 if (fields.groupName !== undefined) {

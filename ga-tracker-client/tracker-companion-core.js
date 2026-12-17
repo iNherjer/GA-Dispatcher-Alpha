@@ -213,6 +213,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             toolbox?.reset?.();
             profile = next;
             recall?.setProfile(next);
+            toolbox?.setProfile?.(next);
             muted = false;
         }
         return {ok: true};
@@ -238,7 +239,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         if (trip && !input.onGround) trip.airborne = true;
         if (!toolbox?.observe) return;
         let event = null;
-        try { event = toolbox.observe(input, {available: !blockedNow() && !!session, quiet: dialog.quiet()}); }
+        try { event = toolbox.observe(input, {available: !blockedNow() && !!session, quiet: dialog.quiet(), open: !!dialog.pending()}); }
         catch { event = null; }
         if (!event && interrupted && !pending && !announcing) {
             if (now() - interrupted.at <= INTERRUPTED_TTL_MS) event = interrupted.event;
@@ -251,7 +252,13 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     function blockedNow() { try { return blocked(); } catch { return 'status_unavailable'; } }
 
     function pause() { sample = null; latest = Math.max(latest, now()); end('no_flight'); }
-    function disconnect() { if (trip?.bound) trip = null; pause(); try { recall?.sessionEnd('sim'); } catch { /* Gedächtnis darf nie stören. */ } }
+    function disconnect() {
+        if (trip?.bound) trip = null;
+        pause();
+        // Sim-Ende: offene Ausflugsplanung abschließen (Briefing), dann das Gedächtnis.
+        try { toolbox?.flush?.(); } catch { /* Ausflug darf nie stören. */ }
+        try { recall?.sessionEnd('sim'); } catch { /* Gedächtnis darf nie stören. */ }
+    }
     function mute(value, off = false) { if (off) dialog.clear(); muted = value !== false; refresh(); }
     function setTrip(value) {
         if (trip === value || (!trip && !value)) return;
@@ -379,6 +386,21 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             task: 'Ihr seid am Anfang eures Fluges und es ist noch kein Ziel ausgemacht. Frag den Piloten kurz und natürlich, wohin es heute gehen soll. Schlag selbst noch nichts vor. Als Daten:',
             fixed: () => 'Sag mal, wohin soll es heute eigentlich gehen?'
         },
+        // Flugbeginn ohne Ziel mit geplanten Ausflügen (Umbauplan §22.3): statt der Frage nach dem Wohin.
+        trip_offer: {
+            task: 'Ihr seid am Anfang eures Fluges und habt noch kein Ziel. Ihr hattet zusammen einen Ausflug geplant. Erinnere den Piloten kurz und natürlich daran, als Daten:',
+            fixed: facts => `Wir hatten doch noch den Ausflug nach ${facts.nach} geplant.`
+        },
+        // Die Route auf der Karte führt nicht mehr zum heutigen Ausflug (App, anderes Gerät): einmal nachfragen.
+        trip_route_changed: {
+            task: 'Die Route auf der Karte führt nicht mehr zum Ziel eures heutigen Ausflugs. Frag kurz und natürlich nach, ob ihr doch nicht dorthin fliegt, als Daten:',
+            fixed: facts => `Fliegen wir doch nicht nach ${facts.ausflug_nach}?`
+        },
+        // Sucher am Ziel eines Ausflugs, den ihr gerade plant (Umbauplan §22): einmal je Ausflug, feste Rückfrage danach.
+        trip_idea: {
+            task: 'Ihr plant gerade einen gemeinsamen Ausflug. Dir ist dabei ein Ort am Ziel eingefallen, den ihr dort besuchen könntet. Schlag ihn kurz und persönlich als Möglichkeit vor, als Daten:',
+            fixed: facts => `Mir ist noch was eingefallen: In ${facts.ausflug_nach} gibt es ${facts.ort}.`
+        },
         traffic: {
             task: 'Du siehst gerade draußen ein anderes Flugzeug. Sag es dem Piloten sofort, knapp mit Uhrzeit-Richtung und Höhe, als Daten:',
             fixed: facts => `Da ist Verkehr auf ${facts.uhr} Uhr, ${facts.hoehe}.`
@@ -406,7 +428,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 situation(sample),
                 'Bisheriges Gespräch, als Daten: ' + JSON.stringify(dialog.recent()),
                 kind.task + ' ' + JSON.stringify(event.facts),
-                ...(event.action ? ['Frag nicht selbst nach dem Einstellen der Frequenz, diese Frage folgt direkt nach deinem Satz.'] : []),
+                ...(event.action ? ['Stell selbst keine Frage, die Frage folgt direkt nach deinem Satz.'] : []),
                 'Antworte nur mit dem gesprochenen Text, ein bis zwei kurze Sätze auf Deutsch.'].filter(Boolean).join('\n');
             let text = '';
             try {

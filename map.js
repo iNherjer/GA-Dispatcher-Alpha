@@ -4899,6 +4899,8 @@ window.gaApplyNavigationRoute = function(nav) {
             currentMissionData.start = currentStartICAO; currentMissionData.dest = currentDestICAO;
         }
         renderMainRoute();
+        // Ausflug mit dem Passagier: Briefing ins Briefing-Fenster (companion-trip-offers.js).
+        if (!nav.runId && nav.briefing?.companionTrip) window.gaCompanionTripRouteApplied?.(nav);
     } finally { navigationApplying = false; }
 };
 

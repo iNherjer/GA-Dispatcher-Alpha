@@ -600,6 +600,23 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Gegenprobe Pizzeria:** Der Wikipedia-Artikel „Flugplatz Winzeln-Schramberg“ (Q1433947) hat nur Geschichte, Meisterschaften, Weblinks; Winzeln und Schramberg nennen keine Platzgaststätte. Die OpenFreeMap-Kachel z14 führt sie: „Fliegerklause Ristorante-Pizzeria da Mario“ (class restaurant).
 - **Umgesetzt (lokal, für v726):** `merken` mit `dauerhaft` → `recall.keep` schreibt direkt als art pilot ins Langzeitgedächtnis (nur mit Datei und Vorlieben im Profil), Rückblick-Zeitlimit 40 s. Schreibhilfe der Erkennung aus Passagiername, markiertem Ziel, Nachgeschlagenem, Gesehenem, angebotenen Zielen und Funkliste (`toolbox.transcriptionNames`), dazu ein Satz im Systemtext. Neues Lesewerkzeug `einkehr_suchen` (`tracker-companion-dining.js`, 1,5 km, nur Kachelklassen). Live 17 Abrufe: Cappuccino dauerhaft, Tanknotiz nur im Flug, Einkehr in Schramberg in 0,2 s mit echten Namen. Restbefund: Bei „Jungfern“ ohne Schreibhilfe (Text-Probe) sagt Maren noch „Du meinst bestimmt Junghans!“; im Flug sollte die Schreibhilfe den Namen schon richtig liefern (Feldtest offen). Offen: Flugzähler `relation.flights` blieb 0, nicht geklärt (zählt nur bei `completedFlight` mit `sharedFlights`).
 
+
+## 17.12.2026 – Etappe 7 Freiflug-Passagier: Ausflüge in der Cloud, Platzsuche „Colmar“
+
+- **Beobachtung:** `ausflug_planen` mit „Colmar“ fand keinen Platz. Die Live-Probe (Sitzung L) zeigte `fehler="Zielplatz nicht sicher gefunden"`, danach fand Maren LFGA erst über `nachschlagen`.
+- **Beleg:** In `airports.json` tragen LFGA, LFGC (Strasbourg Neuhof), LFGD (Arbois), LFGE (Avallon), LFGG (Belfort), LFGH (Cosne), LFGI (Dijon Darois) alle die Stadt „Colmar“. `tracker-companion-destinations.js` `lookup` gibt bei mehreren Treffern absichtlich `null` zurück.
+- **Konsequenz:** Wer einen dieser Orte beim Namen nennt, bekommt keinen Platz, sondern nur die ehrliche Antwort und braucht die Kennung. Dasselbe betrifft den alten Ausflugsweg und jeden, der den Katalog nach Stadt durchsucht. Die Ursache liegt in den Seed-Daten (Stadtfeld), nicht in der Suche.
+- **Offene Gegenprobe:** prüfen, ob noch mehr Länder dieses Muster haben (gleiche Stadt bei vielen Plätzen einer Quelle). Die Daten wurden nicht geändert, das braucht die Freigabe des Users.
+- **Cloud-Feld `companionTrips`:** Der Tracker schreibt per `fieldPatch` gegen die gelesene Revision, die Web-App ebenso (Verwerfen). Der Vollprofil-Upload von `sync.js` kennt das Feld nicht und behält den fremden Abschnitt. Gelesen wird ohne eigenes Polling: im Tracker im gemeinsamen 90-s-Abgleich, im Web bei vollständigen Profilabrufen (Stand §22).
+
+### 17.12.2026 – Bodenziele am Zielplatz: OpenFreeMap-POI ohne Bedeutungsmaß
+
+- **Beobachtung:** Für den Ausflugs-Sucher (Umbauplan §22) taugen die OFM-POI-Kacheln (z14) nicht als Quelle für Ausflugsziele.
+- **Beleg:** In 7 km um EDTF stehen etwa 180 `attraction/attraction` und 190 `attraction/viewpoint`. Allein der Mundenhof liefert Dutzende Einträge (jedes Gehege: Gibbon, Erdmännchen, Strauß …). Der Rang (`rank`) ordnet nur innerhalb der Kachel, das Münster fehlt als eigene Klasse. Eine Wikidata-Umkreisabfrage mit festen Klassen (8 km, ≥ 2 Sprachversionen) liefert dagegen geordnet Münster, Augustinermuseum, Burg Zähringen, Schlossberg, Mundenhof (Park); Konstanz Mainau, Reichenau; Antwort 0,2 bis 5 s.
+- **Konsequenz:** `tracker-companion-trip-scout.js` nutzt Wikidata. OFM bleibt für Einkehr (`einkehr_suchen`), dort ist die Klasse (Café, Restaurant) das Merkmal. Kleine Orte liefern meist nur Kirchen und Kapellen (Winzeln: Burg Herrenzimmern, dann Kirchen).
+- **Offene Gegenprobe:** Ländliche Plätze ohne Wikidata-Treffer bekommen keinen Vorschlag; im Feldtest prüfen, ob das stört.
+
+
 ## 17.12.2026 – Stadtnamen im Flugplatzbestand: kopierte Städte in Frankreich korrigiert
 
 - **Beobachtung:** Die Gegenprobe zur Platzsuche „Colmar“ (Etappe 7 Freiflug-Passagier) zeigt dasselbe Muster in ganz Frankreich: Läufe aufeinanderfolgender Kennungen tragen die Stadt eines Vorgängers (LFGC–LFGI „Colmar“, LFGL–LFGV „Dole“, LFET–LFFZ „Guiscriff“, LFGX–LFHN „Verdun“, LFNJ–LFNZ „Mende“, LFPP/LFPQ „Paris“, LFSU–LFSW „Strasbourg“ usw.).

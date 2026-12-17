@@ -405,7 +405,7 @@ test('initiative with a later action: the reminder asks, the next yes runs it (v
     for (let i = 0; i < 10 && !seen.done.length; i++) await settle();
     const spoken = calls.filter(c => c.stage === 'tts').map(c => JSON.stringify(c.body)).join('\n');
     assert.match(spoken, /Wir sind gleich bei Freiburg\. Soll ich dir Freiburg Turm auf 118,255 ins Standby drehen\?/);
-    assert.match(JSON.stringify(calls.find(c => c.stage === 'text').body), /diese Frage folgt direkt/);
+    assert.match(JSON.stringify(calls.find(c => c.stage === 'text').body), /die Frage folgt direkt nach deinem Satz/);
     assert.ok(lines.some(l => /COMPANION_INITIATIVE kind=reminder event=proposal/.test(l)));
     const result = await turn('Ja bitte');
     assert.ok(result.ok);

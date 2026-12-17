@@ -92,6 +92,16 @@ function createCompanionToolbox(options = {}) {
     // Einkehr um einen genannten Ort (Feldtest v725, Winzeln): OpenFreeMap-Kacheln, nur lesen.
     const dining = options.dining || (typeof options.fetchRemote === 'function'
         ? require('./tracker-companion-dining').createDining({fetchRemote: options.fetchRemote, now, log}) : null);
+    // Späterer Ausflug (Etappe 7, Umbauplan §21/§22): eigener Baustein, Cloud-Feld companionTrips.
+    const tripPlanning = options.trips && typeof options.trips.add === 'function' && typeof options.airports === 'function'
+        ? require('./tracker-companion-trip-planning').createTripPlanning({trips: options.trips, airports: options.airports, route: flightGoal,
+            outing: typeof options.outing === 'function' ? options.outing : () => null,
+            scout: options.tripScout || (typeof options.fetchRemote === 'function'
+                ? require('./tracker-companion-trip-scout').createTripScout({fetchRemote: options.fetchRemote, now, log}) : null),
+            briefing: options.tripBriefing || null,
+            onFlown: typeof options.onTripFlown === 'function' ? options.onTripFlown : () => {},
+            onPostponed: typeof options.onTripPostponed === 'function' ? options.onTripPostponed : () => {},
+            sample: () => last, now, log}) : null;
 
     function position() {
         return last && finite(last.lat) != null && finite(last.lon) != null
@@ -400,20 +410,54 @@ function createCompanionToolbox(options = {}) {
     function directProposal(goal, followUp) {
         let replaces = false;
         try { replaces = flightGoal.routeActive?.() === true; } catch { replaces = false; }
-        const tail = replaces ? ' Deine bisherige Route wird dabei ersetzt.' : '';
+        // Ein Ausflug, den ihr heute fliegt, wird in derselben Frage zurückgestellt (Umbauplan §22.3).
+        const today = tripPlanning?.active?.() || null;
+        const tail = today ? '' : replaces ? ' Deine bisherige Route wird dabei ersetzt.' : '';
+        const tripPlace = today ? tripPlanning.label?.(today.to) || today.to : '';
         return {
             key: `direct|${goalKey(goal)}`,
             label: `Direktroute zu ${goal.name}`,
             // Name vorn statt „zu …“: kein Artikel zu raten (zum Rheinfall, zur Burg).
-            question: followUp ? `Soll ich dir gleich ein Direct-To dahin eintragen?${tail}`
-                : `${goal.name}: Soll ich dir von hier aus ein Direct-To auf die Karte legen?${tail}`,
+            question: today
+                ? (followUp ? `Sollen wir den Ausflug nach ${tripPlace} zurückstellen und gleich ein Direct-To dahin eintragen?`
+                    : `${goal.name}: Dann stellen wir den Ausflug nach ${tripPlace} zurück und fliegen von hier direkt dorthin?`)
+                : followUp ? `Soll ich dir gleich ein Direct-To dahin eintragen?${tail}`
+                    : `${goal.name}: Soll ich dir von hier aus ein Direct-To auf die Karte legen?${tail}`,
             apply: async () => {
                 const done = await flightGoal.directTo(goal);
                 log(`COMPANION_TOOL direct_to ok=${done?.ok === true}${done?.ok ? '' : ` error=${clean(done?.error, 40) || 'failed'}`}`);
                 if (done?.ok !== true) throw new Error(done?.error || 'direct_failed');
-                return {direktroute: goal.name};
+                if (today) await tripPlanning.shelve(today, {reason: `stattdessen ${goal.name}`});
+                return {direktroute: goal.name, ...(today ? {ausflug_zurueckgestellt: tripPlace} : {})};
             }
         };
+    }
+    // Ohne Ziel weiter (Umbauplan §22.3): Route und Markierung weg, ein laufender Ausflug wird zurückgestellt.
+    function freeAvailable() {
+        if (!flightGoal || typeof flightGoal.clearRoute !== 'function') return false;
+        let route = false;
+        try { route = flightGoal.routeActive?.() === true; } catch { route = false; }
+        return route || !!currentGoal() || !!tripPlanning?.active?.();
+    }
+    function freeProposal() {
+        if (!freeAvailable()) return {response: {fehler: 'es liegt gar kein Ziel auf der Karte'}};
+        const today = tripPlanning?.active?.() || null;
+        const tripPlace = today ? tripPlanning.label?.(today.to) || today.to : '';
+        return {proposal: {
+            key: today ? `free|${today.id}` : 'free',
+            label: 'ohne Ziel weiterfliegen',
+            question: today ? `Dann stellen wir den Ausflug nach ${tripPlace} zurück und fliegen ohne Ziel weiter?`
+                : 'Soll ich Route und Ziel von der Karte nehmen?',
+            apply: async () => {
+                if (today) { await tripPlanning.shelve(today, {clear: true, reason: 'ohne Ziel weiter'}); return {karte: 'leer', ausflug_zurueckgestellt: tripPlace}; }
+                let to = '';
+                try { to = flightGoal.destination?.() || ''; } catch { to = ''; }
+                const done = await flightGoal.clearRoute({reason: 'companion_free', to});
+                log(`COMPANION_TOOL route_clear ok=${done?.ok === true}`);
+                if (done?.ok !== true) throw new Error(done?.error || 'clear_failed');
+                return {karte: 'leer'};
+            }
+        }};
     }
 
     async function lookUp(args = {}) {
@@ -507,6 +551,7 @@ function createCompanionToolbox(options = {}) {
                 ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
                 art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'}})},
         {name: 'ziel_entfernen', kind: 'direct', description: 'Nimmt die Zielmarkierung von der Karte, wenn der Pilot das Ziel nicht mehr will.'},
+        {name: 'ohne_ziel_weiter', kind: 'act', description: 'Wenn der Pilot ohne Ziel einfach frei weiterfliegen will: nimmt Route und Zielmarkierung von der Karte; ein Ausflug, den ihr heute fliegt, wird dabei zurückgestellt. Das Werkzeug fragt selbst nach.'},
         {name: 'einkehr_suchen', kind: 'read', description: 'Sucht in den Kartendaten, wo man an einem Ort oder Flugplatz essen oder einkehren kann (Restaurant, Café, Biergarten, Imbiss). Ohne Angaben: am markierten Ziel, sonst hier.',
             parameters: S({nummer: {type: 'string', description: 'Nummer eines gesehenen Objekts (o3) oder Ziels (z2)'},
                 ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
@@ -520,12 +565,14 @@ function createCompanionToolbox(options = {}) {
             .filter(tool => tool.name !== 'ziel_vorschlagen' || goals)
             .filter(tool => !['ziel_setzen', 'direct_to'].includes(tool.name) || flightGoal)
             .filter(tool => tool.name !== 'ziel_entfernen' || currentGoal())
-            .filter(tool => tool.name !== 'einkehr_suchen' || dining);
+            .filter(tool => tool.name !== 'ohne_ziel_weiter' || freeAvailable())
+            .filter(tool => tool.name !== 'einkehr_suchen' || dining)
+            .concat(tripPlanning ? tripPlanning.declarations() : []);
     }
 
     // Argumente der Orts-, Funk- und Blickwerkzeuge ins Log (Feldtest-Auswertung); keine Gesprächsinhalte wie merken.
     const LOGGED_ARGS = {rausschauen: ['richtung', 'uhr', 'arten'], nachschlagen: ['ziel', 'name', 'art', 'abschnitt'], erinnern_ort: ['ort', 'art', 'minuten_vorher', 'funk'],
-        standby_frequenz: ['station', 'frequenz'], ziel_vorschlagen: ['art', 'richtung'], ziel_setzen: ['nummer', 'ort', 'art'], direct_to: ['nummer', 'ort', 'art'], einkehr_suchen: ['nummer', 'ort', 'art']};
+        standby_frequenz: ['station', 'frequenz'], ziel_vorschlagen: ['art', 'richtung'], ziel_setzen: ['nummer', 'ort', 'art'], direct_to: ['nummer', 'ort', 'art'], einkehr_suchen: ['nummer', 'ort', 'art'], ausflug_planen: ['von', 'nach'], ausflug_starten: ['ausflug']};
     function logCall(name, a, outcome) {
         const keys = LOGGED_ARGS[name];
         if (!keys) return;
@@ -653,8 +700,11 @@ function createCompanionToolbox(options = {}) {
                 // Kein Ziel aus dem Stegreif (Live-Probe 17.12.2026: „Freiburg direkt vor uns“, 1 NM): ehrlich bleiben.
                 return {response: {fehler: why, hinweis: 'schlag kein Ziel aus dem Kopf vor; sag ehrlich, dass dir gerade nichts einfällt, oder frag, worauf er Lust hat'}};
             }
+            case 'ausflug_planen': case 'ausflug_ergaenzen': case 'ausfluege_ansehen': case 'ausflug_verschieben': case 'ausflug_starten':
+                return tripPlanning ? tripPlanning.run(name, a) : {response: {fehler: 'Ausflugsliste gerade nicht erreichbar'}};
             case 'ziel_setzen': return goalProposal(a, false);
             case 'direct_to': return goalProposal(a, true);
+            case 'ohne_ziel_weiter': return freeProposal();
             case 'ziel_entfernen': {
                 const goal = currentGoal();
                 if (!goal) return {response: {fehler: 'kein Ziel markiert'}};
@@ -687,7 +737,7 @@ function createCompanionToolbox(options = {}) {
 
     // Für den Systemtext: was der Pax für diesen Flug weiß (Notizen, offene Erinnerungen).
     function promptLines() {
-        const lines = [];
+        const lines = [...(tripPlanning?.promptLines() || [])];
         if (notes.length) lines.push('Was dir der Pilot auf diesem Flug zu merken gab, als Daten: ' + JSON.stringify(notes.map(note => note.text)));
         if (reminders.length) lines.push('Offene Erinnerungen, als Daten: ' + JSON.stringify(reminders.map(reminderView)));
         if (spotter.watching('companion', now())) lines.push('Du achtest gerade besonders auf Verkehr.');
@@ -720,14 +770,22 @@ function createCompanionToolbox(options = {}) {
         // Nur ein Versuch je Flug: auch abgebrochen oder überlagert fragt sie nicht ein zweites Mal.
         destinationDone = true;
         if (state.quiet) return null;
+        // Geplante Ausflüge in der Liste: Maren schlägt einen vor; ein Nein führt zum Wohin (Umbauplan §22.3).
+        let offer = null;
+        try { offer = tripPlanning?.offerEvent?.() || null; } catch { offer = null; }
+        if (offer) return offer;
         log('COMPANION_TOOL destination_ask');
         return {kind: 'destination', facts: {}};
     }
 
     function observe(input, state = {}) {
         if (!input || typeof input !== 'object') return null;
+        const before = last;
         last = input;
         const t = finite(input.observedAt) ?? now();
+        // Ausflug: Startplatz, Landung, ruhende Planung, Vorschlag des Suchers (eigener Baustein).
+        let tripEvent = null;
+        try { tripEvent = tripPlanning?.observe(input, before, state) || null; } catch { tripEvent = null; }
         if (input.completedFlight) { notes = []; reminders = []; looked = []; fuelRate = createFuelRate(); goals?.reset?.(); destinationDone = false; destinationSince = null; }
         // Verbrauch: eine Probe je 5 s genügt (Fenster 5 bis 10 min), am Boden setzt sie zurück.
         const lbs = finite(input.fuelWeightLbs);
@@ -749,6 +807,7 @@ function createCompanionToolbox(options = {}) {
         if (due && state.available) return reminderEvent(due);
         const ask = destinationEvent(state);
         if (ask) return ask;
+        if (tripEvent) return tripEvent;
         if (typeof input.traffic !== 'function' || input.onGround || t - lastTrafficAt < TRAFFIC_STEP_MS) return null;
         lastTrafficAt = t;
         const sample = contacts();
@@ -816,6 +875,7 @@ function createCompanionToolbox(options = {}) {
 
     function done(event) {
         if (event?.kind === 'destination') { destinationDone = true; return; }
+        if (tripPlanning?.done(event)) return;
         if (event?.kind !== 'reminder') return;
         const row = reminders.find(item => item.id === event.id);
         if (row?.every) row.due = now() + row.every;
@@ -825,6 +885,7 @@ function createCompanionToolbox(options = {}) {
     function reset() {
         notes = []; reminders = []; fuelRate = createFuelRate(); seen = []; looked = []; goals?.reset?.();
         destinationDone = false; destinationSince = null;
+        tripPlanning?.reset();
         if (surroundings) { surroundings.abort.abort(); surroundings = null; }
     }
 
@@ -838,6 +899,7 @@ function createCompanionToolbox(options = {}) {
         };
         const goal = currentGoal();
         if (goal) add(goal.name);
+        for (const name of tripPlanning?.transcriptionNames() || []) add(name);
         for (const row of looked) add(row.view?.name);
         for (const f of seen) add(f.name);
         for (const name of goals?.offeredNames?.() || []) add(name);
@@ -849,7 +911,9 @@ function createCompanionToolbox(options = {}) {
         return names.slice(0, max);
     }
 
-    return Object.freeze({declarations, run, promptLines, observe, done, reset, transcriptionNames});
+    function setProfile(value) { tripPlanning?.setProfile(value); }
+    function flush() { tripPlanning?.flush(); }
+    return Object.freeze({declarations, run, promptLines, observe, done, reset, transcriptionNames, setProfile, flush});
 }
 
 module.exports = {createCompanionToolbox, spokenFrequency, spokenStation, GROUND_VIEW_NM};

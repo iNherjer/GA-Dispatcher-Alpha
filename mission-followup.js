@@ -2474,7 +2474,11 @@
         const root = document.getElementById('followupRequestBanner');
         if (!root) return;
         const due = duePendingRequests();
-        if (!due.length) {
+        // Fertig geplante Ausflüge mit dem Companion (companion-trip-offers.js) stehen mit in der Liste.
+        let trips = [];
+        try { trips = window.gaCompanionTripOffers?.items?.() || []; } catch (_) { trips = []; }
+        const total = due.length + trips.length;
+        if (!total) {
             root.hidden = true;
             root.innerHTML = '';
             return;
@@ -2483,7 +2487,7 @@
         // After this render pass (saving the attempt re-renders the list).
         scheduleCharterRecaps(due);
         const seen = readSeenIds();
-        const unseen = due.filter(req => !seen.has(req.id));
+        const unseen = [...due, ...trips].filter(req => !seen.has(req.id));
         const isOpen = readBannerOpen();
         if (isOpen && unseen.length) {
             unseen.forEach(req => seen.add(req.id));
@@ -2503,7 +2507,7 @@
         chev.textContent = '▸';
         const title = document.createElement('span');
         title.className = 'followup-banner-title';
-        title.textContent = uiText(`Missionsanfragen (${due.length})`, `Mission requests (${due.length})`);
+        title.textContent = uiText(`Missionsanfragen (${total})`, `Mission requests (${total})`);
         header.append(chev, title);
         if (badgeCount > 0) {
             const badge = document.createElement('span');
@@ -2521,6 +2525,7 @@
         const list = document.createElement('div');
         list.className = 'followup-request-list';
         due.forEach(req => list.appendChild(renderRequestItem(req)));
+        trips.forEach(trip => { try { list.appendChild(window.gaCompanionTripOffers.renderItem(trip)); } catch (_) {} });
         root.appendChild(list);
     }
 
@@ -2531,7 +2536,9 @@
     }
     function writeSeenIds(set) {
         try {
-            const live = new Set(getRequests().map(req => req.id));
+            let trips = [];
+            try { trips = window.gaCompanionTripOffers?.items?.() || []; } catch (_) { trips = []; }
+            const live = new Set([...getRequests(), ...trips].map(req => req.id));
             localStorage.setItem(SEEN_KEY, JSON.stringify([...set].filter(id => live.has(id))));
         } catch (_) {}
     }
@@ -3323,6 +3330,7 @@
 
     window.missionFollowupSaveCharterExperience = saveCharterExperience;
     window.missionFollowupInit = init;
+    window.missionFollowupRender = render;
     window.missionFollowupMaybeCreateFromCompletedMission = maybeCreateFromCompletedMission;
     window.missionFollowupAirportFromRef = airportFromRef;
     window.missionFollowupBuildPipelineContext = buildPipelineContext;
