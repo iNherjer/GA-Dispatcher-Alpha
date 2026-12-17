@@ -26,3 +26,4 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 
 - Gesamte Suite: 2324 Tests, 2322 bestanden, 0 fehlgeschlagen, 2 übersprungen.
 - Gemini-Live-Tests: 56 von 60 freigegebenen Abrufen (Etappe 6: 39, Korrekturen: 17).
+- EXE: 201.100.821 Bytes, SHA-256 `60342cade066802a83b1962c8b8aa8e2beab6563ae824a20f1f4633810127842`; öffentlicher Download geprüft.
