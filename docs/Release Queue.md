@@ -27,6 +27,15 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-17 · „Mit Windows starten“: Eintrag bei Pfad mit Leerzeichen erkannt
+- **Artefakt:** Desktop-App
+- **Dateien:** `ga-tracker-client/desktop/lib/login-item.js`, `ga-tracker-client/desktop/tests/login-item.test.js`
+- **Was:** `getLoginItemSettings` bekommt den eigenen EXE-Pfad gequotet als `path`.
+- **Warum:** In 1.7.21 sprang der Schalter auf dem Test-PC weiter zurück. Electron zerlegt ohne `path` den Pfad ungequotet; bei `…\Programs\VFR Multitool Tracker\…` bleibt `…\Programs\VFR`, kein Run-Eintrag passt.
+- **Tests:** `npm test` (Desktop) 203 bestanden, 3 übersprungen; der neue Test bildet Electrons Pfadzerlegung nach und schlägt mit dem Code aus 1.7.21 fehl.
+- **Doku beim Release:** `docs/Tracker-Desktop-1.7.22-Release.md` anlegen.
+- **Pruefen im Feld:** Schalter bleibt an; aus/an; Neustart; Anmeldung startet die App (`via=login`).
+
 ## Ausgeliefert
 
 - 17.12.2026 · [Desktop 1.7.21](Tracker-Desktop-1.7.21-Release.md) für alle (Alpha-Download und regulärer Updater). „Mit Windows starten“ springt nicht mehr zurück.

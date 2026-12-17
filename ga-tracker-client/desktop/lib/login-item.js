@@ -21,13 +21,25 @@ function ownLaunchItem(settings) {
     && String(item?.scope || 'user') === 'user') || null;
 }
 
-function loginItemState(app, platform = process.platform) {
+// Windows: Ohne `path` zerlegt Electron den eigenen EXE-Pfad ungequotet; bei Leerzeichen
+// ("...\Programs\VFR Multitool Tracker\VFR Multitool Tracker.exe") bleibt nur "...\Programs\VFR"
+// uebrig und kein Run-Eintrag passt (Desktop 1.7.21: Schalter sprang weiter zurueck).
+// Deshalb den Pfad selbst in Anfuehrungszeichen mitgeben.
+function quotedExecPath(execPath) {
+  const raw = String(execPath || '').replace(/^"+|"+$/g, '');
+  return raw ? `"${raw}"` : '';
+}
+
+function loginItemState(app, platform = process.platform, execPath = process.execPath) {
   // Nur die installierte Windows-App: im Entwicklungsstart wuerde electron.exe eingetragen.
   if (platform !== 'win32' || !app?.isPackaged) {
     return { supported: false, enabled: false, blockedByWindows: false };
   }
   try {
-    const settings = app.getLoginItemSettings({ args: [LOGIN_START_ARG] }) || {};
+    const query = { args: [LOGIN_START_ARG] };
+    const exe = quotedExecPath(execPath);
+    if (exe) query.path = exe;
+    const settings = app.getLoginItemSettings(query) || {};
     const item = ownLaunchItem(settings);
     const enabled = Boolean(item);
     return {
@@ -41,11 +53,11 @@ function loginItemState(app, platform = process.platform) {
   }
 }
 
-function setLoginItem(app, enabled, platform = process.platform) {
-  const before = loginItemState(app, platform);
+function setLoginItem(app, enabled, platform = process.platform, execPath = process.execPath) {
+  const before = loginItemState(app, platform, execPath);
   if (!before.supported) return { ok: false, message: 'Mit Windows starten gibt es nur in der installierten Windows-App.', loginItem: before };
   app.setLoginItemSettings({ ...loginItemQuery(), openAtLogin: enabled === true });
-  const after = loginItemState(app, platform);
+  const after = loginItemState(app, platform, execPath);
   const ok = after.enabled === (enabled === true);
   return {
     ok,
