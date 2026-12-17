@@ -24,4 +24,9 @@ Tracker unverändert.
 
 ## Artefakt
 
-- Wird beim Release ergänzt.
+- `VFR-Multitool-Tracker-Setup-1.7.21.exe` aus Commit `53099c17d` (Tag `tracker-desktop-v1.7.21`), 100611627 Bytes,
+  SHA-512 `lxHyMlkFfg+P4mSE/E0q7lLhHBtqAtz461Nx6XwEEg12731rlvmumeIWuiXoL+p2hCIIDHXIvMmUpJPmnqtv1w==`,
+  SHA-256 `5723e2773ebe75e38637213da4ed4a466ab117f7cfc5d0b23a0c50823b5d22cb`;
+  Build-Prüfung „packed runtime dependencies verified count=16“.
+- Öffentlicher Download bytegenau geprüft; `alpha.yml`, `latest.yml` und Download-Knopf der Web-App seit Web v2708.
+  Rückfall: beide Kanaldateien auf 1.7.20.
