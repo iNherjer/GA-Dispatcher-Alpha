@@ -26,3 +26,4 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 
 - Gesamte Suite: 2374 Tests, 2366 bestanden, 6 fehlgeschlagen, 2 übersprungen. Der SAR-Integrationsfall ist auch auf v730 (a6e4b35af) rot; Brand, Warnungen und Flugjournal einzeln grün (Schwankung in der vollen Suite).
 - Gemini-Live: Probe Z1–Z3 (15 Abrufe), Ja mit Fremdanliegen zurückgehalten, Direct-To zurückgenommen.
+- EXE: 201.193.810 Bytes, SHA-256 `f14817b84f07e98899cc4d2c1efc296fd0c03fd80bbec4e34d6f7bc55185cea9`; öffentlicher Download geprüft. Release-Commit `51577b33e`.
