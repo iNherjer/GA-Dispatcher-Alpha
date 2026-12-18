@@ -53,6 +53,7 @@
 
     let initialized = false;
     const acceptingIds = new Set();
+    let lastBannerSignature = '';
 
     function nowMs() { return Date.now(); }
 
@@ -2481,6 +2482,7 @@
         if (!total) {
             root.hidden = true;
             root.innerHTML = '';
+            lastBannerSignature = '';
             return;
         }
         root.hidden = false;
@@ -2496,7 +2498,9 @@
         const badgeCount = isOpen ? 0 : unseen.length;
         root.classList.toggle('is-new', badgeCount > 0);
         root.classList.toggle('is-open', isOpen);
-        root.innerHTML = '';
+        // Build off-screen and swap only on a real change: cloud pulls and debug refreshes call render()
+        // often, and replacing the same cards each time made the glareshield shadow above them blink.
+        const next = document.createElement('div');
         const header = document.createElement('button');
         header.type = 'button';
         header.className = 'followup-banner-header followup-banner-toggle';
@@ -2520,13 +2524,20 @@
             writeBannerOpen(!readBannerOpen());
             render();
         });
-        root.appendChild(header);
-        if (!isOpen) return;
-        const list = document.createElement('div');
-        list.className = 'followup-request-list';
-        due.forEach(req => list.appendChild(renderRequestItem(req)));
-        trips.forEach(trip => { try { list.appendChild(window.gaCompanionTripOffers.renderItem(trip)); } catch (_) {} });
-        root.appendChild(list);
+        next.appendChild(header);
+        if (isOpen) {
+            const list = document.createElement('div');
+            list.className = 'followup-request-list';
+            due.forEach(req => list.appendChild(renderRequestItem(req)));
+            trips.forEach(trip => { try { list.appendChild(window.gaCompanionTripOffers.renderItem(trip)); } catch (_) {} });
+            next.appendChild(list);
+        }
+        // Data as well as markup: the buttons' handlers hold the request objects.
+        let signature = next.innerHTML;
+        try { signature += JSON.stringify([due, trips]); } catch (_) { signature = ''; }
+        if (signature && signature === lastBannerSignature && root.firstChild) return;
+        lastBannerSignature = signature;
+        root.replaceChildren(...next.childNodes);
     }
 
     const SEEN_KEY = 'gaFollowupSeenRequestIds';

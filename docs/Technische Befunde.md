@@ -705,3 +705,11 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
   - Bestätigt: Standby aus dem Verzeichnis, Namenskorrektur Brantenkopf → Brandenkopf, Flugplatzangebot für Freiburg und Lahr. Bei Lahr ersetzte der Auszug den Eintrag (`replaced=1`).
   - Offen: Das Modell setzt `ortsmitte` nicht von sich aus. Es trifft die Stadt über den vollen Wikipedia-Namen; das nehmen wir als Modellschwäche hin.
   - Live ungeprüft (Budget): Auszug nach dem Ausflug und Rückblick; das ist bisher nur durch Unit-Tests belegt.
+
+## 18.12.2026 – Web: Glareshield-Schatten blinkt bei geöffneten Missionsanfragen · Basis 549db5ebe
+
+- **Beobachtung (User):** Im NavCom-Design blinkt der Schatten des Glareshields, solange das Feld „Missionsanfragen“ aufgeklappt ist.
+- **Beleg (Code):** `render()` in `mission-followup.js` leerte das Banner (`innerHTML = ''`) und baute alle Karten bei jedem Aufruf neu, auch ohne Änderung. Aufgerufen wird es über `writeRequests` (jeder Cloud-Abgleich mit `followUpRequests`) und über `vpRefreshWeatherDebugReport` → `missionFollowupInit` (u. a. Missions-Phasen-Debug bis zu 1×/s, Szenen-Debug-Ereignisse). Das Banner liegt direkt unter dem Glareshield, dessen `filter: drop-shadow` bei jedem Austausch darunter neu gezeichnet wird.
+- **Konsequenz:** Banner wird jetzt außerhalb des DOM gebaut und nur bei geänderter Darstellung oder geänderten Daten ausgetauscht. Lokale Messung (Chrome): 40 Refresh-Aufrufe → 0 DOM-Ersetzungen; vorher je Aufruf eine.
+- **Offene Gegenprobe:** Blinken im Browser des Users (vermutlich Safari) nach Ausrollen bestätigen. Bleibt es, ist der nächste Verdacht die Ebenenbildung des `drop-shadow`-Filters selbst (eigene Compositing-Ebene fürs Glareshield).
+- **Für andere Bereiche:** Häufig gerufene Render-Funktionen unter dem Glareshield (oder unter anderen Filter-Ebenen) nicht blind per `innerHTML` neu aufbauen.
