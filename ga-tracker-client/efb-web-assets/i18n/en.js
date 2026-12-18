@@ -442,6 +442,7 @@
     "cl.efb.notAvailable": "This feature is not yet available in the EFB. Precipitation radar can be selected in the layer menu.",
     "cl.efb.actionNotAvailable": "This action is not yet available in the EFB.",
     "cl.home.listCount": "{count} visible · {community} community",
+    "cl.mission.tripsWaiting": "No active mission · {count} trip planned",
     "cl.tool.weather": "Weather",
     "cl.home.weatherRoute": "Overview • route",
     "cl.home.weatherNoRoute": "Plan a route for en-route weather",

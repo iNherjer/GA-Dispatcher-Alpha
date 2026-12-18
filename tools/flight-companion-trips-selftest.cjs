@@ -1,13 +1,18 @@
 'use strict';
-// Etappe 7 (Umbauplan §22): fertig geplante Ausflüge aus dem Cloud-Feld companionTrips im Banner der Missionsanfragen.
-// Echtes Banner (mission-followup.js), echte Direct-To-Übernahme; Cloud-Client und Flugplatzdaten als Attrappen. Nur Chromium.
+// Etappe 7 (Umbauplan §22): fertig geplante Ausflüge aus dem Cloud-Feld companionTrips im Missionsmenü des Seitenmenüs
+// (seit Feldtest v732; das Banner der Missionsanfragen bleibt dabei leer). Echte Direct-To-Übernahme; das Seitenmenü
+// (checklists.js) als schlanke Attrappe mit derselben Anbindung, Cloud-Client und Flugplatzdaten als Attrappen. Nur Chromium.
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {chromium}=require(process.env.GA_PLAYWRIGHT_MODULE ||
   require('node:os').homedir()+'/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
-const map=read('map.js'),app=read('app.js');
+const map=read('map.js'),app=read('app.js'),checklists=read('checklists.js');
+// Anbindung im echten Seitenmenü: Mission Control plus Abschnitt, auch im Sekundentakt.
+assert.match(checklists,/function renderMissionView\(\) \{\s*renderMissionTool\(\);[\s\S]{0,200}gaCompanionTripOffers\.renderSection\(\)/);
+assert.match(checklists,/else if \(state\.view === 'mission'\) renderMissionView\(\);/);
+assert.doesNotMatch(read('mission-followup.js'),/gaCompanionTripOffers/,'the banner no longer lists trips');
 function extract(source,start,end) {
   const a=source.indexOf(start),b=source.indexOf(end,a);
   assert.ok(a>=0 && b>a);
@@ -23,7 +28,7 @@ const nav=extract(app,'function calcNav(','function getDestinationPoint(');
     page.on('pageerror',e=>errors.push(e.message));
     page.on('dialog',d=>d.accept());
     page.setDefaultTimeout(4000);
-    await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<div id="followupRequestBanner" hidden></div>'}));
+    await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<div id="followupRequestBanner" hidden></div><div id="drawer"></div>'}));
     await page.goto('http://localhost:8663/');
     for (const f of ['pax-companion-profile-core.js','pax-companion-store.js','pax-companion-trips-core.js'])
       await page.addScriptTag({content:read(f)});
@@ -55,20 +60,27 @@ const nav=extract(app,'function calcNav(','function getDestinationPoint(');
         currentStartICAO:'',currentDestICAO:'',polyline:null,routeWaypoints:[],
         markDirectToFreeflightMissionData:md=>{md.freeflightOnly=true;},
         syncDirectToFreeflightRouteState:none,populateBriefingUI:(title,story)=>{window.story=story;},
-        endFreeflightModeSilently:none,refreshDirectToRouteLikeDispatch:none,fitMapToRouteWaypoints:none,showMapToast:none
+        endFreeflightModeSilently:none,refreshDirectToRouteLikeDispatch:none,fitMapToRouteWaypoints:none,showMapToast:none,
+        // Seitenmenü-Attrappe: Missionsansicht offen, Neuzeichnen wie renderMissionView.
+        gaChecklistCurrentView:()=>'mission',
+        gaChecklistRefresh:()=>{ const drawer=document.getElementById('drawer'); drawer.replaceChildren();
+          const section=gaCompanionTripOffers.renderSection(); if (section) drawer.append(section); }
       });
     });
     await page.addScriptTag({content:read('companion-trip-offers.js')});
     await page.addScriptTag({content:read('mission-followup.js')});
-    const box=page.locator('#followupRequestBanner');
-    // Erst der Cloud-Abgleich bringt die Ausflüge; nur fertig geplante erscheinen.
+    const banner=page.locator('#followupRequestBanner');
+    const box=page.locator('#drawer');
+    // Erst der Cloud-Abgleich bringt die Ausflüge; nur fertig geplante erscheinen, im Seitenmenü, nicht im Banner.
     await page.evaluate(()=>{ missionFollowupRender(); gaApplyCloudCompanionTrips(undefined); });
-    assert.equal(await box.isHidden(),true);
+    assert.equal(await box.locator('.companion-trip-offer').count(),0);
     await page.evaluate(()=>gaApplyCloudCompanionTrips(cloud.value));
-    await box.waitFor({state:'visible'});
+    await box.locator('.companion-trip-offer').waitFor({state:'visible'});
     assert.equal(await box.locator('.companion-trip-offer').count(),1);
+    await page.evaluate(()=>missionFollowupRender());
+    assert.equal(await banner.isHidden(),true,'no floating banner for trips');
     const text=await box.innerText();
-    assert.match(text,/Missionsanfragen \(1\)/);
+    assert.match(text,/Geplante Ausflüge \(1\)/);
     assert.match(text,/Ausflug mit Maren: EDTL → EDTF/);
     assert.match(text,/Kaffee trinken · Mundenhof · ~11 min/);
     assert.match(text,/trinken Kaffee und schauen beim Mundenhof vorbei/);
@@ -105,7 +117,7 @@ const nav=extract(app,'function calcNav(','function getDestinationPoint(');
     assert.deepEqual(Object.keys(write.fields),['companionTrips']);
     assert.deepEqual([write.options.fieldPatch,write.options.expectedRevision],[true,8]);
     assert.deepEqual(write.fields.companionTrips.items.map(row=>row.id),['trip-0002-bbbb']);
-    await box.waitFor({state:'hidden'});
+    await page.waitForFunction(()=>!document.querySelector('#drawer .companion-trip-section'));
     assert.deepEqual(errors,[]);
     console.log('chromium companion trips passed');
   } finally { await browser.close(); }

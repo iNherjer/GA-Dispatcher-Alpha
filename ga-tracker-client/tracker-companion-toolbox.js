@@ -67,10 +67,12 @@ function createCompanionToolbox(options = {}) {
         tuneRadio: typeof options.tuneRadio === 'function' ? options.tuneRadio : null});
     // Einkehr und Ziele brauchen einander (Einkehr am Ziel, Ziel über Orte finden): spät gebunden.
     let navigation = null;
-    const places = createPlaceTools({sample, surroundings, radioList, placeKnowledge, fetchRemote, dining: options.dining || null,
+    // Eine Einkehrquelle für einkehr_suchen und die gemischten Zielvorschläge (Flugplatz mit Einkehr bevorzugt).
+    const dining = options.dining || (fetchRemote ? require('./tracker-companion-dining').createDining({fetchRemote, now, log}) : null);
+    const places = createPlaceTools({sample, surroundings, radioList, placeKnowledge, fetchRemote, dining,
         resolveGoal: a => navigation.resolveGoal(a), currentGoal: () => navigation.currentGoal(), now, log});
     navigation = createNavigation({flightGoal, goals: options.goals || null, fetchRemote, airports: options.airports,
-        locate: places.locate, tripPlanning, undo, sample, now, log});
+        locate: places.locate, tripPlanning, dining, undo, sample, now, log});
     // Langzeitgedächtnis für ausdrückliches „merk dir“ über den Piloten (tracker-companion-recall keep).
     const reminders = createReminders({sample, surroundings, locate: places.locate, radio, now, log,
         keep: typeof options.keep === 'function' ? options.keep : null});

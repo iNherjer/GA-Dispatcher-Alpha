@@ -123,3 +123,23 @@ test('Kartenfilter: Ausfahrten keine Straße, Religion und Gipfelhöhe mitgeben 
   assert.equal(toElement({ ...point, layer: 'poi', props: { class: 'place_of_worship', subclass: 'muslim', name: 'Merkez' } }).tags.religion, 'muslim');
   assert.equal(toElement({ ...point, layer: 'mountain_peak', props: { class: 'peak', name: 'Matterhorn', ele: 4478 } }).tags.ele, '4478');
 });
+
+test('country borders from the boundary layer: admin level 2 only, no sea borders, ISO-3 codes; distance to the line', () => {
+  const { borderOf, distanceToLineM } = require('./tracker-surroundings');
+  const line = [{ lat: 48.0, lon: 7.6 }, { lat: 48.2, lon: 7.6 }];
+  assert.deepEqual(borderOf({ layer: 'boundary', type: 'line', props: { admin_level: 2, maritime: 0, adm0_l: 'FRA' }, parts: [line] }),
+    { codes: ['FRA'], parts: [line] });
+  assert.equal(borderOf({ layer: 'boundary', type: 'line', props: { admin_level: 8, maritime: 0 }, parts: [line] }), null);
+  assert.equal(borderOf({ layer: 'boundary', type: 'line', props: { admin_level: 2, maritime: 1, adm0_l: 'FRA' }, parts: [line] }), null);
+  const d = distanceToLineM(48.1, 7.62, line);
+  assert.ok(d > 1400 && d < 1550, String(d));
+  assert.ok(distanceToLineM(48.3, 7.6, line) > 11000, 'beyond the end the end point counts');
+});
+
+test('a border matches the asked country when the tiles name it or name no country at all (DEU/AUT without code)', () => {
+  const { borderMatches } = require('./tracker-surroundings');
+  assert.equal(borderMatches(['FRA'], 'FRA'), true);
+  assert.equal(borderMatches(['FRA'], 'CHE'), false);
+  assert.equal(borderMatches([], 'AUT'), true);
+  assert.equal(borderMatches(['CHE'], ''), true);
+});

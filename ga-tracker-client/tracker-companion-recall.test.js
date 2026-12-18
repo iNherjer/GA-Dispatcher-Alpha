@@ -408,3 +408,56 @@ test('close: saves the open session and reports whether anything is left', async
     assert.equal(recall.hasUnsaved(), false);
     assert.deepEqual(readFile(directory).entries.map(row => row.text), ['du Tierarzt bist']);
 });
+
+test('a turn that works on the memory itself (forget) is not extracted (field test v732)', async () => {
+    const {recall, calls, logs} = setup({answers: [add(['plan', 'du nach Freiburg willst'])]});
+    await recall.afterTurn('Vergiss das mit dem Kaffee.', 'Soll ich vergessen, dass du Kaffee magst?', [], {memory: true});
+    assert.equal(calls.length, 0, 'no extract call');
+    assert.ok(logs.some(line => /extract_skipped reason=memory_turn/.test(line)));
+    await recall.afterTurn('Heute nach Freiburg.', 'Schön.');
+    assert.equal(calls.length, 1, 'the next normal turn is extracted again');
+});
+
+test('the recap replaces only within the same kind: a one-time plan does not push out a lasting preference (field test v732)', async () => {
+    const {recall, state} = setup({answers: [add(['pilot', 'du gern Cappuccino trinkst']), add(['pilot', 'du gern Cappuccino trinkst']),
+        add(['plan', 'du heute in Lahr einen Espresso trinkst'])]});
+    await recall.afterTurn('Ich trinke gern Cappuccino.', 'Gut zu wissen.');
+    await recall.sessionEnd('sim');
+    const id = recall.snapshot().long[0].id;
+    state.answers.push({neu: [], ersetzt: [{id, art: 'gemeinsam', text: 'wir am 18.12. in Lahr Espresso getrunken haben'}], vergessen: []});
+    await recall.afterTurn('Heute in Lahr ein Espresso.', 'Klar.');
+    await recall.sessionEnd('sim');
+    const long = recall.snapshot().long;
+    assert.ok(long.some(row => row.id === id && row.art === 'pilot' && row.text === 'du gern Cappuccino trinkst'), 'preference stays');
+    assert.ok(long.some(row => row.art === 'gemeinsam' && /Espresso/.test(row.text)), 'the plan comes in as its own entry');
+});
+
+test('an open point without any reference for three meetings expires; a replaced one starts counting again', async () => {
+    const answers = [add(['offen', 'wir an den Bodensee wollen']), add(['offen', 'wir an den Bodensee wollen'])];
+    for (let i = 0; i < 3; i++) answers.push(add(['thema', `wir über Wolken ${i} sprechen`]), add(['pilot', `du Wolken ${i} magst`]));
+    const {recall, logs} = setup({answers});
+    await recall.afterTurn('Wir wollen an den Bodensee.', 'Gern.');
+    await recall.sessionEnd('sim');
+    assert.ok(recall.snapshot().long.some(row => row.art === 'offen'));
+    for (let i = 0; i < 3; i++) {
+        await recall.afterTurn(`Schöne Wolken ${i}.`, 'Ja.');
+        await recall.sessionEnd('sim');
+    }
+    assert.ok(!recall.snapshot().long.some(row => row.art === 'offen'), 'expired after three meetings without reference');
+    assert.ok(recall.snapshot().long.some(row => row.art === 'pilot'), 'other kinds stay');
+    assert.ok(logs.some(line => /open_expired count=1/.test(line)));
+});
+
+test('a done open point becomes what came of it (offen → gemeinsam), no duplicate entry', async () => {
+    const {recall, state} = setup({answers: [add(['offen', 'wir an den Bodensee wollen']), add(['offen', 'wir an den Bodensee wollen'])]});
+    await recall.afterTurn('Wir wollen an den Bodensee.', 'Gern.');
+    await recall.sessionEnd('sim');
+    const id = recall.snapshot().long[0].id;
+    state.answers.push(add(['plan', 'ihr in Konstanz am See Kaffee trinkt']));
+    state.answers.push({neu: [], ersetzt: [{id, art: 'gemeinsam', text: 'wir am 18.12. in Konstanz am See Kaffee getrunken haben'}], vergessen: []});
+    await recall.afterTurn('Heute fliegen wir nach Konstanz.', 'Schön.');
+    await recall.sessionEnd('sim');
+    const long = recall.snapshot().long;
+    assert.ok(!long.some(row => row.art === 'offen'), 'the open point is resolved');
+    assert.ok(long.some(row => row.id === id && row.art === 'gemeinsam' && /Konstanz/.test(row.text)), 'replaced in place with the new kind');
+});

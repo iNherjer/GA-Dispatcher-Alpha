@@ -1045,7 +1045,7 @@
         else if (state.view === 'nearest') renderNearestTool();
         else if (state.view === 'airport-info') renderAirportInfoTool();
         else if (state.view === 'cargo') renderCargoTool();
-        else if (state.view === 'mission') renderMissionTool();
+        else if (state.view === 'mission') renderMissionView();
         else renderHome();
         if (state.view === 'mission' && window.gaChecklistHost?.flightPlanActions) {
             bodyEl.insertAdjacentHTML('beforeend', window.gaChecklistHost.flightPlanActions());
@@ -1612,7 +1612,9 @@
     function missionHomeSummary() {
         if (window.gaChecklistHost?.missionSummary) return window.gaChecklistHost.missionSummary();
         const data = missionGlobalData();
-        if (!data.exists) return 'Keine aktive Mission';
+        let trips = 0;
+        try { trips = window.gaCompanionTripOffers?.items?.().length || 0; } catch (_) { trips = 0; }
+        if (!data.exists) return trips ? tx('cl.mission.tripsWaiting', 'Keine aktive Mission · {count} Ausflug geplant', { count: trips }) : 'Keine aktive Mission';
         const runtimeSnapshot = missionRuntimePhaseSnapshot();
         const active = runtimeSnapshot
             ? !!runtimeSnapshot.active
@@ -1621,6 +1623,15 @@
         if (next) return next.replace(/^Nächster Schritt:\s*/i, '').slice(0, 88);
         if (!data.accepted) return 'Entwurf · im Briefing annehmen';
         return active ? `${missionDomainLabel(missionTaskDomain(data))} läuft` : 'Mission liegt bereit';
+    }
+
+    // Mission Control plus geplante Ausflüge mit dem Freiflug-Passagier (companion-trip-offers.js, nur Web;
+    // Feldtest v732: raus aus dem schwebenden Banner der Missionsanfragen).
+    function renderMissionView() {
+        renderMissionTool();
+        let section = null;
+        try { section = window.gaCompanionTripOffers && window.gaCompanionTripOffers.renderSection ? window.gaCompanionTripOffers.renderSection() : null; } catch (_) { section = null; }
+        if (section) bodyEl.appendChild(section);
     }
 
     function renderMissionTool() {
@@ -5427,7 +5438,7 @@ ${routeLines}`;
         // snapshots. Replacing its entire menu here causes a one-second blink.
         if (window.gaChecklistHost?.missionView) return;
         const scrollTop = bodyEl.scrollTop;
-        renderMissionTool();
+        renderMissionView();
         bodyEl.scrollTop = scrollTop;
     }, 1000);
 

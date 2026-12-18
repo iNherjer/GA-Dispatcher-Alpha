@@ -81,6 +81,29 @@ test('quiet: ruhe is offered, applied, then only wieder_reden is offered until u
     assert.equal(core.dialogState(), 'free');
 });
 
+test('quiet keeps an open proposal, answers with a fixed sentence plus the open question, and ends after ten minutes (field test v732)', async () => {
+    const applied = [];
+    const {core, state, turn, calls} = setup({toolbox: standbyToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '118.505'})],
+        () => [fn('ruhe'), say('Okay.')],
+        body => { const id = body.systemInstruction.parts[0].text.match(/Offener Vorschlag (v\d+)/)[1]; return [fn('bestaetigen', {id})]; },
+        () => [say('Ist drin.')]
+    ]});
+    const {QUIET_SENTENCE} = require('./tracker-companion-core');
+    await turn('Freiburg Turm ins Standby');
+    const ttsBefore = calls.filter(c => c.stage === 'tts').length;
+    await turn('Hören');
+    assert.equal(core.dialogState(), 'quiet');
+    const spoken = calls.filter(c => c.stage === 'tts').slice(ttsBefore).map(c => JSON.stringify(c.body)).join(' ');
+    assert.ok(spoken.includes(QUIET_SENTENCE.slice(0, 30)), 'fixed sentence, not the model words');
+    assert.ok(spoken.includes('Soll ich dir 118.505 ins Standby drehen?'), 'the open question again');
+    await turn('Ja');
+    assert.deepEqual(applied, ['118.505'], 'the proposal survived the quiet request');
+    assert.equal(core.dialogState(), 'quiet');
+    state.now += 10 * 60000;
+    assert.equal(core.dialogState(), 'free', 'quiet ends on its own');
+});
+
 function standbyToolbox(applied) {
     return {
         declarations: () => [{name: 'set_standby', kind: 'act', description: 'Standby setzen',
@@ -400,7 +423,7 @@ test('memory: prompt lines and tools of recall reach the turn; it learns only af
         promptLines: () => ['Was du aus diesem Flug weißt, als Daten: [{"id":"F2","text":"Er will nach Freiburg."}]'],
         declarations: () => [{name: 'vergessen', kind: 'direct', description: 'Eintrag löschen.', parameters: {type: 'object', properties: {id: {type: 'string'}}, required: ['id']}}],
         run: async ({name, args}) => { seen.push(['run', name, args.id]); return {response: {status: 'vergessen'}, final: true}; },
-        afterTurn: (user, reply) => seen.push(['learn', user, reply])
+        afterTurn: (user, reply, facts, options) => seen.push(['learn', user, reply, options?.memory === true])
     };
     let playOk = false;
     const {turn, calls, core, state} = setup({recall, play: async (audio, signal, queued) => { queued?.(); return playOk; }, turns: [
@@ -413,7 +436,7 @@ test('memory: prompt lines and tools of recall reach the turn; it learns only af
     assert.match(turnBodies(calls)[0].systemInstruction.parts[0].text, /Er will nach Freiburg/);
     playOk = true;
     assert.equal((await turn('Vergiss das mit Freiburg')).ok, true);
-    assert.deepEqual(seen.filter(row => row[0] !== 'profile'), [['run', 'vergessen', 'F2'], ['learn', 'Vergiss das mit Freiburg', 'Schon vergessen.']]);
+    assert.deepEqual(seen.filter(row => row[0] !== 'profile'), [['run', 'vergessen', 'F2'], ['learn', 'Vergiss das mit Freiburg', 'Schon vergessen.', true]], 'a memory turn is flagged, so it is not extracted (field test v732)');
     state.now += 1000;
     core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: true, gsKts: 0, simPaused: false, inMenuOrMap: false, completedFlight: {kind: 'free'}});
     assert.deepEqual(seen.at(-1), ['landed']);
@@ -748,4 +771,45 @@ test('intercom switched off in the audio settings ends the memory session like a
     state.audio = {enabled: true, paxEnabled: false};
     core.state();
     assert.deepEqual(seen.filter(row => row[0] === 'end'), [['end', 'intercom_off']]);
+});
+
+test('a proposal made as another tool (direct_to without goal → ziel_setzen) stays the same proposal when the model calls that tool on the yes (live probe Paket E)', async () => {
+    const applied = [];
+    const params = {type: 'object', properties: {ort: {type: 'string'}}, required: ['ort']};
+    const box = {
+        declarations: () => [{name: 'ziel_setzen', kind: 'act', description: 'Ziel', parameters: params},
+            {name: 'direct_to', kind: 'act', description: 'Direct-To', parameters: params}],
+        run: async ({name}) => ({proposal: {...(name === 'direct_to' ? {as: 'ziel_setzen'} : {}), key: 'goal|lahr', label: 'Ziel auf der Karte: Lahr',
+            question: 'Lahr: Soll ich dir das als Ziel auf der Karte markieren?', apply: async () => { applied.push(name); return {}; }}})
+    };
+    const {core, turn, calls} = setup({toolbox: box, turns: [
+        () => [fn('direct_to', {ort: 'Lahr'})],
+        () => [fn('ziel_setzen', {ort: 'Lahr'})],
+        () => [fn('bestaetigen', {id: 'v1'})],
+        () => [say('Ist markiert.')]
+    ]});
+    await turn('Lass uns nach Lahr fliegen');
+    assert.equal(core.dialogState(), 'awaiting');
+    await turn('Ja');
+    assert.match(JSON.stringify(turnBodies(calls)[2].contents), /vorschlag offen, nicht ausgeführt/, "same proposal, not asked again");
+    assert.deepEqual(applied, ['direct_to'], 'the yes executes the open proposal');
+});
+
+test('yes plus the original tool in the same turn is not another concern (proposal.as)', async () => {
+    const applied = [];
+    const params = {type: 'object', properties: {ort: {type: 'string'}}, required: ['ort']};
+    const box = {
+        declarations: () => [{name: 'ziel_setzen', kind: 'act', description: 'Ziel', parameters: params},
+            {name: 'direct_to', kind: 'act', description: 'Direct-To', parameters: params}],
+        run: async ({name}) => ({proposal: {...(name === 'direct_to' ? {as: 'ziel_setzen'} : {}), key: 'goal|lahr', label: 'Ziel auf der Karte: Lahr',
+            question: 'Lahr: Soll ich dir das als Ziel auf der Karte markieren?', apply: async () => { applied.push(name); return {}; }}})
+    };
+    const {turn} = setup({toolbox: box, turns: [
+        () => [fn('direct_to', {ort: 'Lahr'})],
+        () => [fn('bestaetigen', {id: 'v1'}), fn('direct_to', {ort: 'Lahr'})],
+        () => [say('Ist markiert.')]
+    ]});
+    await turn('Direct-To nach Lahr');
+    await turn('Ja');
+    assert.deepEqual(applied, ['direct_to'], 'executed once, not held as another concern');
 });

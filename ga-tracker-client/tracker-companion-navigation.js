@@ -17,10 +17,12 @@ const DESTINATION_RETRY_MS = 30000;
 const DESTINATION_TRIES = 2;
 // Ort mit gleichnamigem Flugplatz (Umbauplan §23.6): Platz aus dem Katalog höchstens so weit vom Ort.
 const SAME_NAME_AIRFIELD_KM = 15;
+// Direct-To zum Ziel des heutigen Ausflugs (Feldtest v732): ohne Kennung zählt ein Punkt so nah am Ausflugsplatz.
+const TRIP_GOAL_KM = 3;
 
 // ziel_vorschlagen … direct_to stehen in der Werkzeugliste vor rueckgaengig, ziel_entfernen danach (Reihenfolge im Werkzeugkasten).
 const TOOLS = [
-    {name: 'ziel_vorschlagen', kind: 'read', description: 'Sucht Ausflugsziele in der Umgebung bis 60 Meilen, wenn der Pilot eine Idee will, wohin es gehen könnte. Gibt höchstens drei mit Nummer; erneut gefragt kommen andere.',
+    {name: 'ziel_vorschlagen', kind: 'read', description: 'Sucht Ausflugsziele in der Umgebung bis 60 Meilen, wenn der Pilot eine Idee will, wohin es gehen könnte. Gibt höchstens drei mit Nummer; erneut gefragt kommen andere. Gemischt kommen eine Sehenswürdigkeit, ein Flugplatz und ein geplanter Ausflug oder ein weiterer Ort.',
         parameters: S({art: {type: 'string', enum: goalStore.ARTS, description: 'Nur diese Art, leer für gemischt'},
             richtung: {type: 'string', enum: ['voraus', 'links', 'rechts', 'hinten', 'egal'], description: 'Wo das Ziel liegen soll'}})},
     {name: 'ziel_setzen', kind: 'act', description: 'Markiert ein Ziel für diesen Flug auf der Karte. Nur, wenn der Pilot es so will. Das Werkzeug sucht den Ort und fragt selbst nach.',
@@ -28,7 +30,7 @@ const TOOLS = [
             ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
             art: {type: 'string', enum: KIND_LIST, description: 'Art, falls bekannt'},
             ortsmitte: {type: 'boolean', description: 'Nur true, wenn der Pilot ausdrücklich den Ort selbst statt seines Flugplatzes will'}})},
-    {name: 'direct_to', kind: 'act', description: 'Legt eine Direktroute von hier zu einem Ziel auf die Karte. Nur auf Wunsch des Piloten. Ohne Angaben zum markierten Ziel.',
+    {name: 'direct_to', kind: 'act', description: 'Legt eine Direktroute von hier zu einem Ziel auf die Karte. Nur auf Wunsch des Piloten. Ohne Angaben zum markierten Ziel. Ist noch kein Ziel markiert, markiert das Werkzeug erst das Ziel und fragt danach nach dem Direct-To.',
         parameters: S({nummer: {type: 'string', description: 'Nummer aus ziel_vorschlagen (z2)'},
             ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
             art: {type: 'string', enum: KIND_LIST, description: 'Art, falls bekannt'},
@@ -50,7 +52,7 @@ const goalKey = goal => `${goal.lat.toFixed(3)},${goal.lon.toFixed(3)}`;
  * tripPlanning: Ausflüge (laufender Ausflug wird zurückgestellt); undo: tracker-companion-undo; sample: createFlightSample.
  */
 function createNavigation({flightGoal = null, goals = null, fetchRemote = null, airports = null, locate = async () => null, tripPlanning = null,
-    undo, sample, now = Date.now, log = () => {}} = {}) {
+    dining = null, undo, sample, now = Date.now, log = () => {}} = {}) {
     // Flug gestalten (Etappe 6): Zielvorrat im Hintergrund, Ziel und Direct-To über die Navigation des Trackers.
     const store = goals || (flightGoal && typeof fetchRemote === 'function'
         ? goalStore.createGoalStore({fetchRemote, airports, now, log}) : null);
@@ -127,7 +129,12 @@ function createNavigation({flightGoal = null, goals = null, fetchRemote = null, 
             : {fehler: 'noch kein Ziel gewählt'}};
         const where = goalWhere(goal);
         const named = [spokenGoal(goal), where].filter(Boolean).join(', ');
+        // Erst Ziel, dann Direct-To (Feldtest v732, Umbauplan §23.7): Ohne markiertes Ziel wird ein Direct-To-Wunsch
+        // zuerst als Ziel markiert, die Folgefrage bietet danach das Direct-To an. Code statt Prompt.
+        const asGoal = direct && !currentGoal();
+        if (asGoal) direct = false;
         if (!direct) return {proposal: {
+            ...(asGoal ? {as: 'ziel_setzen'} : {}),
             key: `goal|${goalKey(goal)}`,
             label: `Ziel auf der Karte: ${goal.name}`,
             question: `${named}: Soll ich dir das als Ziel auf der Karte markieren?`,
@@ -138,17 +145,31 @@ function createNavigation({flightGoal = null, goals = null, fetchRemote = null, 
                 // Gleich danach fragen, ob das Direct-To mit umziehen soll (User 17.12.2026). Nein heißt: nur der
                 // Punkt ist neu, die bisherige Route bleibt, wie sie ist.
                 if (typeof flightGoal.directTo !== 'function') return {ziel: goal.name};
-                const next = directProposal(goal, true);
+                const next = await directProposal(goal, true);
                 return {ziel: goal.name, folgefrage: {name: 'direct_to', args: {}, lead: 'Ist markiert.', ...next}};
             }
         }};
-        return {proposal: directProposal(goal, false)};
+        return {proposal: await directProposal(goal, false)};
     }
-    function directProposal(goal, followUp) {
+    // Liegt das Ziel am Platz des heutigen Ausflugs? Dann bleibt der Ausflug (Feldtest v732: Direct-To EDNY bei
+    // angenommenem Ausflug nach EDNY stellte ihn zurück). Kennung gleich oder Punkt nah am Platz aus dem Katalog.
+    async function atTripField(goal, today) {
+        const code = String(today?.to || '').toUpperCase();
+        if (!code) return false;
+        if (goal.icao) return String(goal.icao).toUpperCase() === code;
+        if (typeof airports !== 'function') return false;
+        let row = null;
+        try { row = (await airports())?.byCode?.(code) || null; } catch { row = null; }
+        return !!row && Number.isFinite(row.lat) && Number.isFinite(row.lon)
+            && goalStore.distanceNm(row, goal) * 1.852 <= TRIP_GOAL_KM;
+    }
+    async function directProposal(goal, followUp) {
         let replaces = false;
         try { replaces = flightGoal.routeActive?.() === true; } catch { replaces = false; }
-        // Ein Ausflug, den ihr heute fliegt, wird in derselben Frage zurückgestellt (Umbauplan §22.3).
-        const today = tripPlanning?.active?.() || null;
+        // Ein Ausflug, den ihr heute fliegt, wird in derselben Frage zurückgestellt (Umbauplan §22.3),
+        // außer das Direct-To führt zu seinem eigenen Ziel.
+        const running = tripPlanning?.active?.() || null;
+        const today = running && !(await atTripField(goal, running)) ? running : null;
         const tail = today ? '' : replaces ? ' Deine bisherige Route wird dabei ersetzt.' : '';
         const tripPlace = today ? tripPlanning.label?.(today.to) || today.to : '';
         return {
@@ -200,7 +221,10 @@ function createNavigation({flightGoal = null, goals = null, fetchRemote = null, 
     async function run(name, a) {
         switch (name) {
             case 'ziel_vorschlagen': {
-                const found = await store.suggest(position() || {}, {art: a.art, richtung: a.richtung});
+                // Gemischt: geplante Ausflüge und Einkehr am Flugplatz kommen mit (Feldtest v732).
+                let planned = [];
+                if (!a.art) { try { planned = (await tripPlanning?.plannedGoals?.()) || []; } catch { planned = []; } }
+                const found = await store.suggest(position() || {}, {art: a.art, richtung: a.richtung, planned, dining});
                 if (found.ziele) return {response: {ziele: found.ziele}};
                 const why = {'lädt': 'Ausflugsziele werden noch geladen', leer: 'nichts Passendes in der Umgebung',
                     keine_position: 'Position unbekannt'}[found.status] || 'Ausflugsziele gerade nicht verfügbar';
@@ -224,7 +248,9 @@ function createNavigation({flightGoal = null, goals = null, fetchRemote = null, 
     function offers(name) {
         if (name === 'ziel_vorschlagen') return !!store;
         if (name === 'ziel_setzen' || name === 'direct_to') return !!flightGoal;
-        if (name === 'ziel_entfernen') return !!currentGoal();
+        // Solange sich die letzte Änderung zurücknehmen lässt, nur rueckgaengig (Feldtest v732: „nimm das zurück“
+        // löschte über ziel_entfernen das Ziel ohne Rückfrage).
+        if (name === 'ziel_entfernen') return !!currentGoal() && !undo?.offers?.();
         if (name === 'ohne_ziel_weiter') return freeAvailable();
         return true;
     }

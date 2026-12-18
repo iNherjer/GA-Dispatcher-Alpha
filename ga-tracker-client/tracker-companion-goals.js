@@ -3,7 +3,8 @@
 // - Sehenswürdigkeiten aus einer Wikidata-Umkreisabfrage (eine Abfrage, ~5 s, ~100 KB CSV). Bedeutung = Zahl der
 //   Wikipedia-Sprachversionen. Auswahl nur über feste Wikidata-Klassen (Merkmale), nie über Namen.
 //   Die Wikipedia-Umkreissuche taugt dafür nicht: höchstens 10 km Radius (Messung 17.12.2026).
-// - Flugplätze aus dem lokalen Katalog (airports.json), nur auf Nachfrage nach einem Platz.
+// - Flugplätze aus dem lokalen Katalog (airports.json). Gemischt (Feldtest v732): eine Sehenswürdigkeit, ein Flugplatz
+//   (mit Einkehr in der Nähe bevorzugt, Kacheldaten) und ein geplanter Ausflug oder ein weiterer Ort.
 // Kein Modellaufruf, kein Dateiscan im Gesprächspfad. Die Liste steht nie im Prompt (G12: ungefragte Ideen).
 
 const SPARQL_URL = 'https://query.wikidata.org/sparql';
@@ -22,6 +23,10 @@ const LABEL_TIMEOUT_MS = 8000;
 const MIN_LINKS = 4;
 const LABELED = 150;
 const WAIT_MS = 2500;
+// Gemischter Vorschlag (Feldtest v732): je eine Sehenswürdigkeit, ein Flugplatz (mit Einkehr bevorzugt) und ein
+// geplanter Ausflug oder ein weiterer Ort. Einkehr wird an so vielen der besten Plätze geprüft, kurz und parallel.
+const DINING_CHECK = 3;
+const DINING_WAIT_MS = 2000;
 
 // Wikidata-Klasse -> Art. Nur direkte Klassen (P31); Unterklassen-Pfade sind zu langsam (Abfrage > 60 s).
 const CLASSES = Object.freeze({
@@ -175,7 +180,8 @@ function createGoalStore({fetchRemote, airports = null, now = Date.now, log = ()
     function view(goal, from, hdg) {
         const nm = distanceNm(from, goal);
         const {rel, ...where} = direction(from, goal, hdg);
-        return {nummer: goal.id, name: goal.name, art: goal.art, entfernung_nm: Math.round(nm), ...where, ...(goal.icao ? {kennung: goal.icao} : {}), ...(goal.qid ? {kennung_wikidata: goal.qid} : {})};
+        return {nummer: goal.id, name: goal.name, art: goal.art, entfernung_nm: Math.round(nm), ...where, ...(goal.icao ? {kennung: goal.icao} : {}), ...(goal.qid ? {kennung_wikidata: goal.qid} : {}),
+            ...(goal.einkehr ? {einkehr: goal.einkehr} : {})};
     }
 
     function remember(goal) {
@@ -210,48 +216,77 @@ function createGoalStore({fetchRemote, airports = null, now = Date.now, log = ()
     }
 
     /**
-     * Höchstens limit Ziele. art: eine aus ARTS oder leer (gemischt, je Art höchstens eines).
+     * Höchstens limit Ziele. art: eine aus ARTS (nur diese Art) oder leer (gemischt: eine Sehenswürdigkeit, ein
+     * Flugplatz, ein geplanter Ausflug oder ein weiterer Ort). planned: geplante Ausflüge [{icao, name, lat, lon}];
+     * dining: Einkehrquelle ({near(place)}) für den Flugplatz im gemischten Vorschlag.
      * Liefert {ziele:[…]} oder {status:'lädt'|'leer'|'keine_position'}.
      */
-    async function suggest(position, {art = '', richtung = '', limit = 3, waitMs = WAIT_MS} = {}) {
+    async function suggest(position, {art = '', richtung = '', limit = 3, waitMs = WAIT_MS, planned = [], dining = null} = {}) {
         if (!valid(position)) return {status: 'keine_position'};
         const from = {lat: position.lat, lon: position.lon};
         const hdg = Number.isFinite(position.hdg) ? position.hdg : null;
         const wanted = ARTS.includes(art) ? art : '';
-        let pool;
-        if (wanted === 'flugplatz') {
-            pool = await airportGoals(from);
-        } else {
+        const sights = async () => {
             const pendingLoad = refresh(from) || loading;
             if (!data && pendingLoad) await Promise.race([pendingLoad, new Promise(resolve => setTimeout(resolve, waitMs))]);
-            if (!data) return {status: loading ? 'lädt' : 'nicht_verfügbar'};
-            pool = data.items.map(item => ({...item, art: wanted && item.arts.includes(wanted) ? wanted : item.arts[0]}))
+            if (!data) return null;
+            return data.items.map(item => ({...item, art: wanted && item.arts.includes(wanted) ? wanted : item.arts[0]}))
                 .filter(item => !wanted || item.arts.includes(wanted));
-        }
-        const scored = [];
-        for (const goal of pool) {
-            const nm = distanceNm(from, goal);
-            if (nm < MIN_NM || nm > RADIUS_NM) continue;
-            const d = direction(from, goal, hdg);
-            if (!inDirection(d.rel, richtung)) continue;
-            const key = goal.qid || goal.icao;
-            // Bedeutung zählt, weite Strecke kostet etwas, schon Gesagtes rückt nach hinten.
-            const score = (goal.art === 'flugplatz' ? 1 + 2 * goal.links : Math.log(1 + goal.links)) * (nm > 40 ? 0.8 : 1) - (said.has(key) ? 10 : 0)
-                - (goal.art === 'flugplatz' ? nm / 100 : 0);
-            scored.push({goal, score});
-        }
-        scored.sort((a, b) => b.score - a.score);
-        const picked = [];
-        const arts = new Set();
-        for (const {goal} of scored) {
-            if (picked.length >= limit) break;
-            if (!wanted && arts.has(goal.art)) continue;
-            picked.push(goal);
-            arts.add(goal.art);
+        };
+        // Bedeutung zählt, weite Strecke kostet etwas, schon Gesagtes rückt nach hinten.
+        const rank = pool => {
+            const scored = [];
+            for (const goal of pool) {
+                const nm = distanceNm(from, goal);
+                if (nm < MIN_NM || nm > RADIUS_NM) continue;
+                const d = direction(from, goal, hdg);
+                if (!inDirection(d.rel, richtung)) continue;
+                const key = goal.qid || goal.icao;
+                const score = (goal.art === 'flugplatz' ? 1 + 2 * goal.links : goal.art === 'ausflug' ? 1 : Math.log(1 + goal.links))
+                    * (nm > 40 ? 0.8 : 1) - (said.has(key) ? 10 : 0) - (goal.art === 'flugplatz' ? nm / 100 : 0);
+                scored.push({goal, score});
+            }
+            return scored.sort((a, b) => b.score - a.score).map(row => row.goal);
+        };
+        let picked = [];
+        if (wanted === 'flugplatz') picked = rank(await airportGoals(from)).slice(0, limit);
+        else if (wanted) {
+            const pool = await sights();
+            if (!pool) return {status: loading ? 'lädt' : 'nicht_verfügbar'};
+            picked = rank(pool).slice(0, limit);
+        } else {
+            const [pool, fields] = await Promise.all([sights(), airportGoals(from)]);
+            const sightList = rank(pool || []);
+            const fieldList = rank(fields);
+            const trips = rank((Array.isArray(planned) ? planned : []).filter(row => row && typeof row.icao === 'string'
+                && Number.isFinite(row.lat) && Number.isFinite(row.lon)).map(row => ({icao: row.icao, name: row.name || row.icao, lat: row.lat, lon: row.lon, art: 'ausflug', links: 0})));
+            if (!pool && !fieldList.length && !trips.length) return {status: loading ? 'lädt' : 'nicht_verfügbar'};
+            const field = await withDining(fieldList, dining);
+            const sight = sightList[0] || null;
+            const third = trips.find(row => row.icao !== field?.icao)
+                || sightList.find(row => row !== sight && row.art !== sight?.art)
+                || fieldList.find(row => row !== field && row.icao !== field?.icao) || null;
+            picked = [sight, field, third].filter(Boolean).slice(0, limit);
         }
         if (!picked.length) return {status: 'leer'};
         for (const goal of picked) said.add(goal.qid || goal.icao);
-        return {ziele: picked.map(goal => view(remember(goal), from, hdg))};
+        // Einkehr gilt für diesen Vorschlag; ein schon gemerkter Platz bekommt sie hier mit.
+        return {ziele: picked.map(goal => view({...remember(goal), ...(goal.einkehr ? {einkehr: goal.einkehr} : {})}, from, hdg))};
+    }
+
+    // Unter den besten Plätzen den ersten mit Einkehr in der Nähe nehmen; ohne Antwort in kurzer Zeit den besten.
+    async function withDining(list, dining) {
+        if (!list.length) return null;
+        if (typeof dining?.near !== 'function') return list[0];
+        const candidates = list.slice(0, DINING_CHECK);
+        const timeout = new Promise(resolve => { const timer = setTimeout(() => resolve(null), DINING_WAIT_MS); timer.unref?.(); });
+        const results = await Promise.all(candidates.map(goal => Promise.race([
+            Promise.resolve().then(() => dining.near({name: goal.name, lat: goal.lat, lon: goal.lon})).catch(() => null), timeout])));
+        const index = results.findIndex(found => found?.status === 'ok' && found.list?.length);
+        log(`COMPANION_TOOL goals_mix dining_checked=${candidates.length} dining_hit=${index >= 0 ? index + 1 : 0}`);
+        if (index < 0) return list[0];
+        const near = results[index].list[0];
+        return {...candidates[index], einkehr: `${near.name} (${near.art}, ${near.entfernung_m} m)`};
     }
 
     // Namen der zuletzt angebotenen Ziele, neueste zuerst (Schreibhilfe der Spracherkennung).

@@ -16,9 +16,15 @@ const MAX_REMINDERS = 5;
 const REMINDER_MAX_DELAY_MS = 3 * 60 * 1000; // länger blockiert (Mission, Pause): verfällt
 // Ortserinnerung: fällig im Umkreis; mit „Minuten vorher“ zählt die Restflugzeit über Grund.
 const PLACE_RADIUS_NM = 2;
-// Flüsse und Straßen sind Linien: Ihre Erinnerung prüft die Kartenkacheln unter dem Flugzeug (Umgebungsspeicher).
-const LINE_KINDS = new Set(['river', 'road']);
+// Flüsse, Straßen und Landesgrenzen sind Linien: Ihre Erinnerung prüft die Kartenkacheln unter dem Flugzeug
+// (Umgebungsspeicher). Fällig beim Überflug, also höchstens so weit von der Linie (etwa 1 NM, Umbauplan §23.7).
+const LINE_KINDS = new Set(['river', 'road', 'border']);
 const LINE_CHECK_MS = 15000;
+const BORDER_RADIUS_M = 1852;
+// Nur hier: Landesgrenze als Art der Ortserinnerung (die Kartenauswertung der Landschaft kennt sie nicht).
+const REMINDER_KINDS = {...KIND_WORDS, grenze: 'border'};
+// Ein eben gefundener Ort gilt beim erneuten Aufruf mit demselben Namen weiter, ohne neue Suche (Feldtest v732, Rhein).
+const FOUND_KEEP_MS = 10 * 60 * 1000;
 
 const TOOLS = [
     {name: 'merken', kind: 'direct', description: 'Merkt sich etwas, um das der Pilot ausdrücklich bittet.',
@@ -30,8 +36,9 @@ const TOOLS = [
             worum: {type: 'string', description: 'Woran du erinnern sollst'},
             funk: {type: 'string', description: 'Welche Stelle du dann ins Standby drehen sollst, falls er das möchte'}}, ['worum'])},
     {name: 'erinnern_ort', kind: 'act', description: 'Stellt eine Erinnerung für einen Ort: über dem Ort oder einige Minuten davor. Mit funk bietest du dort an, diese Frequenz einzustellen. Das Werkzeug sucht den Ort und fragt selbst nach, welcher gemeint ist. Nimm es für jeden genannten Ort, auch einen, den du nicht kennst.',
-        parameters: S({ort: {type: 'string', description: 'Ort, Flugplatz (Name oder Kennung), Berg, See …'},
-            art: {type: 'string', enum: KIND_LIST, description: 'Art, falls bekannt; bei fluss und strasse erinnert es beim Überfliegen (Straßen mit Nummer, z. B. A81)'},
+        parameters: S({ort: {type: 'string', description: 'Ort, Flugplatz (Name oder Kennung), Berg, See, Fluss, Grenze …'},
+            art: {type: 'string', enum: [...KIND_LIST, 'grenze'], description: 'Art, falls bekannt; bei fluss, strasse und grenze erinnert es beim Überfliegen (Straßen mit Nummer, z. B. A81)'},
+            land: {type: 'string', description: 'Bei grenze: ISO-3-Code des Nachbarlands (FRA, CHE, AUT …), leer für jede Landesgrenze'},
             minuten_vorher: {type: 'integer', description: 'So viele Minuten vor Erreichen des Orts, 1 bis 60; leer heißt beim Überfliegen'},
             worum: {type: 'string', description: 'Woran du erinnern sollst'},
             funk: {type: 'string', description: 'Welche Stelle du dort ins Standby drehen sollst, falls er das möchte'}}, ['ort', 'worum'])},
@@ -41,6 +48,8 @@ const TOOLS = [
 
 // Straßennummern ohne Leerzeichen vergleichen: „A 81“ = „A81“, „I 95“ = „I-95“, „M25“; „A8“ bleibt nicht „A81“.
 const lineWords = value => placeNorm(value).replace(/\b([a-z]{1,3}) (\d+[a-z]?)\b/g, '$1$2').split(' ').filter(Boolean);
+// Gleich, wenn alle Wörter des einen Namens im anderen stehen („den Rhein“ / „Rhein“ / „Alter Rhein“).
+const sameLine = (said, map) => said.length > 0 && map.length > 0 && (said.every(word => map.includes(word)) || map.every(word => said.includes(word)));
 
 /**
  * sample: createFlightSample; surroundings: createSurroundingsLease; locate(name, kind): Ortswissen;
@@ -99,42 +108,21 @@ function createReminders({sample, surroundings, locate = async () => null, radio
             case 'erinnern_ort': {
                 const topic = clean(a.worum, 160);
                 const name = clean(a.ort, 80);
-                const kind = KIND_WORDS[a.art] || '';
+                const kind = REMINDER_KINDS[a.art] || '';
                 const before = a.minuten_vorher == null || a.minuten_vorher === '' ? 0 : Math.round(Number(a.minuten_vorher));
                 if (!name || !topic || !(before >= 0 && before <= 60)) return {response: {fehler: 'Ort und Anlass nötig, Minuten vorher 1 bis 60'}};
                 if (reminders.length >= MAX_REMINDERS) return {response: {fehler: 'schon zu viele Erinnerungen offen'}};
                 const radioWanted = clean(a.funk, 80);
                 if (radioWanted && !radio.canTune()) return {response: {fehler: 'Funk einstellen geht gerade nicht'}};
-                // Fluss oder Straße: kein Punkt, sondern der Überflug laut Karte (Wikipedia kennt nur Quelle oder Mündung).
-                if (LINE_KINDS.has(kind)) {
-                    if (!surroundings.available()) return {response: {fehler: 'Kartenumgebung nicht verfügbar'}};
-                    if (before) return {response: {fehler: 'bei Flüssen und Straßen geht nur beim Überfliegen', hinweis: 'biete an, beim Überfliegen zu erinnern'}};
-                    return {proposal: {
-                        key: `line|${kind}|${placeNorm(name)}|${topic}`,
-                        label: `Erinnerung beim Überfliegen: ${name}, ${topic}`,
-                        question: `Soll ich dich erinnern, wenn wir über ${name} fliegen${radioWanted ? ', und dann anbieten, die Frequenz einzustellen' : ''}?`,
-                        apply: async () => {
-                            if (reminders.length >= MAX_REMINDERS) throw new Error('too_many');
-                            addReminder({topic, radio: radioWanted, line: {name, kind, words: lineWords(name)}, due: 0});
-                            return {ort: name, worum: topic};
-                        }
-                    }};
-                }
-                const place = await locate(name, kind);
-                if (!place) return {response: {fehler: 'Ort nicht sicher gefunden', hinweis: 'sag ehrlich, dass du diesen Ort nicht kennst; er kann ihn genauer nennen, etwa mit Nachbarort oder Kennung'}};
-                const when = before ? `etwa ${before} Minuten vorher` : 'wenn wir darüber sind';
-                const named = place.description ? `${place.title}, ${place.description}` : place.title;
-                const ask = before ? `etwa ${before} Minuten vorher erinnern` : 'erinnern, wenn wir darüber sind';
-                return {proposal: {
-                    key: `${place.title}|${before}|${topic}`,
-                    label: `Erinnerung ${when}: ${place.title}, ${topic}`,
-                    question: `${named}: Soll ich dich ${ask}${radioWanted ? ' und dann anbieten, die Frequenz einzustellen' : ''}?`,
-                    apply: async () => {
-                        if (reminders.length >= MAX_REMINDERS) throw new Error('too_many');
-                        addReminder({topic, radio: radioWanted, place: {title: place.title, lat: place.at.lat, lon: place.at.lon, minutesBefore: before}, due: 0});
-                        return {ort: place.title, worum: topic};
-                    }
-                }};
+                const country = kind === 'border' ? clean(a.land, 20).toUpperCase() : '';
+                if (country && !/^[A-Z]{3}$/.test(country)) return {response: {fehler: 'Land bitte als ISO-3-Code'}};
+                // Derselbe Name wie eben (auch nach einem verfallenen Vorschlag): der gefundene Ort gilt, keine neue Suche.
+                const again = foundFor(name, kind);
+                const target = again || await findTarget(name, kind, country);
+                if (target.fehler) return {response: target};
+                rememberFound(name, kind, target);
+                return target.line ? lineProposal(target.line, topic, radioWanted, before)
+                    : placeProposal(target.place, topic, radioWanted, before);
             }
             case 'erinnerung_beenden': {
                 const id = Math.round(Number(a.id));
@@ -146,6 +134,75 @@ function createReminders({sample, surroundings, locate = async () => null, radio
             }
             default: return null;
         }
+    }
+
+    // Ziel einer Ortserinnerung: Linie (Fluss, Straße, Landesgrenze; ohne Art auch ein gleichnamiger Fluss in den
+    // Kacheln der Umgebung) oder Ort über locate. Nie geraten: nichts gefunden heißt ehrlicher Fehler.
+    async function findTarget(name, kind, country) {
+        if (LINE_KINDS.has(kind)) {
+            // Fluss, Straße oder Grenze: kein Punkt, sondern der Überflug laut Karte (Wikipedia kennt nur Quelle oder Mündung).
+            if (!surroundings.available()) return {fehler: 'Kartenumgebung nicht verfügbar'};
+            return {line: {name, kind, words: lineWords(name), ...(kind === 'border' ? {country} : {})}};
+        }
+        if (!kind && surroundings.available()) {
+            const river = await riverNearby(name);
+            if (river) return {line: {name, kind: 'river', words: lineWords(name)}};
+        }
+        const place = await locate(name, kind);
+        if (!place) return {fehler: 'Ort nicht sicher gefunden', hinweis: 'sag ehrlich, dass du diesen Ort nicht kennst; er kann ihn genauer nennen, etwa mit Nachbarort oder Kennung'};
+        return {place};
+    }
+    // Ohne Art: Liegt ein Fluss oder Kanal mit genau diesem Namen in den Kacheln der Umgebung, ist er eine Linie.
+    async function riverNearby(name) {
+        const here = position();
+        const cache = here && surroundings.get();
+        if (!cache) return false;
+        const said = lineWords(name);
+        let found = null;
+        try { found = await cache.lookup(here, {kinds: ['river']}, {waitMs: 2500}); } catch { found = null; }
+        return (found?.features || []).some(feature => sameLine(said, lineWords(feature.name)));
+    }
+    let found = []; // [{key, target, at}]
+    const foundKey = (name, kind) => `${kind}|${placeNorm(name)}`;
+    function foundFor(name, kind) {
+        found = found.filter(row => now() - row.at <= FOUND_KEEP_MS);
+        // Ohne Art passt auch ein eben gefundener Eintrag mit Art (das Modell lässt sie beim zweiten Mal gern weg).
+        const row = found.find(item => item.key === foundKey(name, kind)) || (!kind ? found.find(item => item.name === placeNorm(name)) : null);
+        if (row) log('COMPANION_TOOL reminder_place reused=1');
+        return row ? row.target : null;
+    }
+    function rememberFound(name, kind, target) {
+        const key = foundKey(name, kind);
+        found = found.filter(row => row.key !== key).concat({key, name: placeNorm(name), target, at: now()}).slice(-6);
+    }
+
+    function lineProposal(line, topic, radioWanted, before) {
+        if (before) return {response: {fehler: 'bei Flüssen, Straßen und Grenzen geht nur beim Überfliegen', hinweis: 'biete an, beim Überfliegen zu erinnern'}};
+        return {proposal: {
+            key: `line|${line.kind}|${placeNorm(line.name)}|${line.country || ''}|${topic}`,
+            label: `Erinnerung beim Überfliegen: ${line.name}, ${topic}`,
+            question: `Soll ich dich erinnern, wenn wir über ${line.name} fliegen${radioWanted ? ', und dann anbieten, die Frequenz einzustellen' : ''}?`,
+            apply: async () => {
+                if (reminders.length >= MAX_REMINDERS) throw new Error('too_many');
+                addReminder({topic, radio: radioWanted, line, due: 0});
+                return {ort: line.name, worum: topic};
+            }
+        }};
+    }
+    function placeProposal(place, topic, radioWanted, before) {
+        const when = before ? `etwa ${before} Minuten vorher` : 'wenn wir darüber sind';
+        const named = place.description ? `${place.title}, ${place.description}` : place.title;
+        const ask = before ? `etwa ${before} Minuten vorher erinnern` : 'erinnern, wenn wir darüber sind';
+        return {proposal: {
+            key: `${place.title}|${before}|${topic}`,
+            label: `Erinnerung ${when}: ${place.title}, ${topic}`,
+            question: `${named}: Soll ich dich ${ask}${radioWanted ? ' und dann anbieten, die Frequenz einzustellen' : ''}?`,
+            apply: async () => {
+                if (reminders.length >= MAX_REMINDERS) throw new Error('too_many');
+                addReminder({topic, radio: radioWanted, place: {title: place.title, lat: place.at.lat, lon: place.at.lon, minutesBefore: before}, due: 0});
+                return {ort: place.title, worum: topic};
+            }
+        }};
     }
 
     // Vergessen im Gedächtnis (tracker-companion-recall): die Flugnotiz mit genau diesem Text fällt mit heraus.
@@ -194,18 +251,28 @@ function createReminders({sample, surroundings, locate = async () => null, radio
         if (!cache) return;
         lineCheckAt = now();
         lineChecking = true;
-        const kinds = [...new Set(open.map(row => row.line.kind))];
-        Promise.resolve(cache.lookup(here, {direction: 'below', kinds}, {waitMs: 4000})).then(found => {
-            for (const feature of found?.features || []) {
-                // Gleich, wenn alle Wörter des einen Namens im anderen stehen („den Rhein“ / „Rhein“ / „Alter Rhein“).
+        const named = open.filter(row => row.line.kind !== 'border');
+        const borders = open.filter(row => row.line.kind === 'border');
+        const kinds = [...new Set(named.map(row => row.line.kind))];
+        const checks = [];
+        if (kinds.length) checks.push(Promise.resolve(cache.lookup(here, {direction: 'below', kinds}, {waitMs: 4000})).then(hit => {
+            for (const feature of hit?.features || []) {
                 const map = lineWords(feature.name);
-                for (const row of open) {
-                    const said = row.line.words;
-                    if (!row.due && reminders.includes(row) && row.line.kind === feature.kind && said.length && map.length
-                        && (said.every(word => map.includes(word)) || map.every(word => said.includes(word)))) row.due = now();
+                for (const row of named) {
+                    if (!row.due && reminders.includes(row) && row.line.kind === feature.kind && sameLine(row.line.words, map)) row.due = now();
                 }
             }
-        }, () => {}).finally(() => { lineChecking = false; });
+        }, () => {}));
+        // Landesgrenze: nächste Grenze (zum genannten Land oder jede) höchstens etwa 1 NM entfernt.
+        if (borders.length && typeof cache.borderNear === 'function') {
+            for (const country of new Set(borders.map(row => row.line.country || ''))) {
+                checks.push(Promise.resolve(cache.borderNear(here, {country}, {waitMs: 4000})).then(hit => {
+                    if (!(hit?.distanceM != null && hit.distanceM <= BORDER_RADIUS_M)) return;
+                    for (const row of borders) if (!row.due && reminders.includes(row) && (row.line.country || '') === country) row.due = now();
+                }, () => {}));
+            }
+        }
+        Promise.all(checks).finally(() => { lineChecking = false; });
     }
 
     // Telemetrie je Takt: Orts- und Linienerinnerungen prüfen, zu lange blockierte verfallen lassen.
@@ -242,7 +309,7 @@ function createReminders({sample, surroundings, locate = async () => null, radio
         else reminders = reminders.filter(item => item.id !== event.id);
     }
 
-    function reset() { notes = []; reminders = []; }
+    function reset() { notes = []; reminders = []; found = []; }
 
     return Object.freeze({tools: TOOLS, offers: () => true, run, forgetNote, promptLines, observe, eventFor, done,
         flightCompleted: reset, reset});

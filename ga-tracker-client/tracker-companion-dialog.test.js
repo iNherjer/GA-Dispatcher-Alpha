@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {createDialogState, HISTORY_IDLE_MS, PROPOSAL_TTL_MS} = require('./tracker-companion-dialog');
+const {createDialogState, HISTORY_IDLE_MS, PROPOSAL_TTL_MS, QUIET_MS} = require('./tracker-companion-dialog');
 
 test('a proposal is only open after its question was heard, and only its own id confirms it', () => {
     let t = 1000;
@@ -46,9 +46,24 @@ test('history keeps eight turns and is forgotten after a long silence; quiet is 
     assert.equal(d.recent()[0].user, 'u2');
     d.setQuiet(true);
     assert.equal(d.state(), 'quiet');
-    t += HISTORY_IDLE_MS + 1;
-    assert.deepEqual(d.recent(), []);
+    t += QUIET_MS - 1;
     assert.equal(d.quiet(), true);
     d.clear();
+    assert.equal(d.quiet(), false);
+    t += HISTORY_IDLE_MS + 1;
+    assert.deepEqual(d.recent(), []);
+});
+
+test('quiet ends on its own after ten minutes (field test v732)', () => {
+    let t = 0;
+    const d = createDialogState({now: () => t});
+    d.setQuiet(true);
+    t += QUIET_MS - 1;
+    assert.equal(d.state(), 'quiet');
+    t += 1;
+    assert.equal(d.quiet(), false);
+    assert.equal(d.state(), 'free');
+    d.setQuiet(true);
+    d.setQuiet(false);
     assert.equal(d.quiet(), false);
 });

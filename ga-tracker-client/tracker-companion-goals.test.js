@@ -50,16 +50,48 @@ test('parseCsv keeps known classes only and merges classes of one item', () => {
 test('suggest: mixed list by importance, one per kind, within 5..60 NM, with clock direction', async () => {
     const {fetchRemote} = fake();
     const store = createGoalStore({fetchRemote});
+    // Without airports and planned trips: a sight and a further place of another kind.
     const result = await store.suggest({lat: 48.0, lon: 7.85, hdg: 0});
-    assert.deepEqual(result.ziele.map(z => z.name), ['Rheinfall', 'Feldberg', 'Hohkönigsburg']);
+    assert.deepEqual(result.ziele.map(z => z.name), ['Rheinfall', 'Feldberg']);
     assert.ok(result.ziele.every(z => z.entfernung_nm >= 5 && z.entfernung_nm <= 60));
     assert.equal(result.ziele[0].nummer, 'z1');
     assert.equal(result.ziele[0].kennung_wikidata, 'Q1');
-    assert.ok(result.ziele[2].uhr >= 10, 'Hohkönigsburg liegt links voraus');
+    const next = await store.suggest({lat: 48.0, lon: 7.85, hdg: 0});
+    assert.deepEqual(next.ziele.map(z => z.name), ['Hohkönigsburg', 'Titisee'], 'asked again: others first');
+    assert.ok(next.ziele[0].uhr >= 10, 'Hohkönigsburg liegt links voraus');
     assert.equal(store.get('z3').name, 'Hohkönigsburg');
     assert.equal(store.offeredNamed('hohkonigsburg').id, 'z3');
     assert.equal(store.offeredNamed('Hohkönig'), null, 'whole name only');
     assert.ok(Number.isFinite(store.get('z3').lat));
+});
+
+test('mixed suggestion (field test v732): one sight, one airfield preferring food nearby, one planned trip', async () => {
+    const {fetchRemote} = fake();
+    const fields = [
+        {code: 'EDTF', label: 'Freiburg', lat: 48.02, lon: 7.83, category: 'ga'},          // < 5 NM: too close
+        {code: 'EDTL', label: 'Lahr', lat: 48.37, lon: 7.83, category: 'ga'},
+        {code: 'EDSI', label: 'Binningen', lat: 47.79, lon: 8.92, category: 'ga'},
+        {code: 'EDTZ', label: 'Konstanz', lat: 47.68, lon: 9.14, category: 'ga'},
+        {code: 'EDXX', label: 'Militär', lat: 48.2, lon: 8.0, category: 'ga', aipType: 5}];
+    const airports = async () => ({nearby: () => fields});
+    const logs = [];
+    const store = createGoalStore({fetchRemote, airports, log: line => logs.push(line)});
+    const asked = [];
+    const dining = {near: async place => { asked.push(place.name); return place.name === 'Binningen'
+        ? {status: 'ok', list: [{name: 'Fliegerstüble', art: 'Restaurant', entfernung_m: 150}]} : {status: 'leer', list: []}; }};
+    const planned = [{icao: 'EDTZ', name: 'Konstanz', lat: 47.68, lon: 9.14}];
+    const result = await store.suggest({lat: 48.0, lon: 7.85, hdg: 0}, {planned, dining});
+    assert.deepEqual(result.ziele.map(z => [z.name, z.art]), [['Rheinfall', 'wasserfall'], ['Binningen', 'flugplatz'], ['Konstanz', 'ausflug']]);
+    assert.equal(result.ziele[1].einkehr, 'Fliegerstüble (Restaurant, 150 m)');
+    assert.equal(result.ziele[2].kennung, 'EDTZ');
+    assert.ok(asked.includes('Lahr') && !asked.includes('Freiburg'), 'food is checked only at fitting fields');
+    assert.ok(logs.some(line => /goals_mix dining_checked=3 dining_hit=2/.test(line)));
+    // No food anywhere and no planned trip: the best field and a further sight.
+    const plain = createGoalStore({fetchRemote, airports});
+    const other = await plain.suggest({lat: 48.0, lon: 7.85, hdg: 0}, {dining: {near: async () => ({status: 'leer', list: []})}});
+    assert.deepEqual(other.ziele.map(z => z.art), ['wasserfall', 'flugplatz', 'berg']);
+    assert.equal(other.ziele[1].name, 'Lahr');
+    assert.equal(other.ziele[1].einkehr, undefined);
 });
 
 test('suggest: asked kind and direction filter; repeated asking brings the next ones first', async () => {

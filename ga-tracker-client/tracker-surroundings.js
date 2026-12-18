@@ -17,7 +17,15 @@ const TILEJSON_TTL_MS = 6 * 60 * 60 * 1000;
 const NEAR_ZOOM = 14, NEAR_RADIUS_M = 4000;
 const FAR_ZOOM = 12, FAR_RADIUS_M = 15000;
 const NEAR_LAYERS = ['poi', 'mountain_peak', 'water_name', 'aerodrome_label'];
-const FAR_LAYERS = ['place', 'water_name', 'waterway', 'transportation_name', 'mountain_peak', 'aerodrome_label'];
+const FAR_LAYERS = ['place', 'water_name', 'waterway', 'transportation_name', 'mountain_peak', 'aerodrome_label', 'boundary'];
+// Landesgrenzen (admin_level 2, ohne Seegrenzen) als eigene Linien fuer die Erinnerung beim Ueberflug (Umbauplan §23.7).
+// Sie tragen keinen Namen, nur die ISO-3-Codes der Laender links und rechts (adm0_l/adm0_r, oft nur einer).
+function borderOf(feature) {
+  const p = feature.props || {};
+  if (feature.layer !== 'boundary' || Number(p.admin_level) !== 2 || Number(p.maritime) === 1 || feature.type !== 'line') return null;
+  const codes = [p.adm0_l, p.adm0_r].map(code => String(code || '').trim().toUpperCase()).filter(code => /^[A-Z]{3}$/.test(code));
+  return { codes, parts: feature.parts };
+}
 const MAX_PARALLEL = 4;
 const TILE_TIMEOUT_MS = 6000;
 const UPDATE_MIN_MOVE_M = 700;
@@ -126,6 +134,27 @@ function distanceM(lat1, lon1, lat2, lon2) {
   return 2 * r * Math.asin(Math.sqrt(a));
 }
 
+// Passt eine Grenzlinie zum gewuenschten Nachbarland? Die Kacheln nennen oft nur ein Land oder keins (Probe
+// 18.12.2026: DEU/FRA am Oberrhein nur FRA, DEU/AUT bei Kufstein ohne Code). Ohne Code gilt sie fuer jedes Land.
+function borderMatches(codes, country) {
+  return !country || !codes.length || codes.includes(country);
+}
+// Abstand eines Punkts zu einer Linie (Teilstuecke in einer lokalen Ebene), in Metern.
+function distanceToLineM(lat, lon, line) {
+  if (!Array.isArray(line) || !line.length) return Infinity;
+  const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 111320;
+  let best = Infinity;
+  for (let i = 0; i < line.length; i++) {
+    const ax = (line[i].lon - lon) * kx, ay = (line[i].lat - lat) * ky;
+    if (i === line.length - 1) { best = Math.min(best, Math.hypot(ax, ay)); break; }
+    const bx = (line[i + 1].lon - lon) * kx, by = (line[i + 1].lat - lat) * ky;
+    const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}
+
 function createSurroundings(options = {}) {
   const fetchRemote = typeof options.fetchRemote === 'function' ? options.fetchRemote : globalThis.fetch;
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
@@ -194,7 +223,8 @@ function createSurroundings(options = {}) {
         const ground = near ? decoded.filter(feature => feature.layer === 'aeroway' && GROUND_CLASSES.has(feature.props?.class))
           .map(feature => ({ cls: feature.props.class, ref: String(feature.props.ref || ''), type: feature.type,
             parts: feature.parts, outer: feature.outer })) : [];
-        return { status: 'ok', elements, ground, bytes: bytes.length };
+        const borders = near ? [] : decoded.map(borderOf).filter(Boolean);
+        return { status: 'ok', elements, ground, borders, bytes: bytes.length };
       } catch (_) {
         return { status: 'failed', elements: [] };
       } finally {
@@ -211,7 +241,7 @@ function createSurroundings(options = {}) {
       if (existing && (existing.status !== 'failed' || now() - existing.at < FAILED_RETRY_MS)) return existing;
       const entry = { key, z, x, y, status: 'loading', elements: [], ground: [], at: now() };
       entry.promise = fetchTile(entry).then(result => {
-        entry.status = result.status; entry.elements = result.elements; entry.ground = result.ground || []; entry.at = now();
+        entry.status = result.status; entry.elements = result.elements; entry.ground = result.ground || []; entry.borders = result.borders || []; entry.at = now();
         return entry;
       });
       tiles.set(key, entry);
@@ -292,6 +322,33 @@ function createSurroundings(options = {}) {
     return { status, features };
   }
 
+  // Naechste Landesgrenze um die Position (Fernring, wartet hoechstens waitMs auf ladende Kacheln).
+  // country: ISO-3-Code; leer heisst jede Landesgrenze. Liefert { status, distanceM, codes } oder distanceM null.
+  async function borderNear(position = {}, request = {}, lookupOptions = {}) {
+    const lat = finite(position.lat), lon = finite(position.lon);
+    if (lat == null || lon == null) return { status: 'no_position', distanceM: null, codes: [] };
+    const entries = ensure(tilesAround(lat, lon, FAR_ZOOM, farRadius));
+    const waitMs = finite(lookupOptions.waitMs) || LOOKUP_WAIT_MS;
+    let timer = null;
+    const timeout = new Promise(resolve => { timer = setTimeout(resolve, waitMs); });
+    try { await Promise.race([Promise.all(entries.map(entry => entry.promise)), timeout]); }
+    finally { clearTimeout(timer); }
+    const ready = entries.filter(entry => entry.status === 'ok');
+    if (!ready.length) return { status: 'failed', distanceM: null, codes: [] };
+    const country = String(request.country || '').trim().toUpperCase();
+    let best = null;
+    for (const entry of ready) {
+      for (const border of entry.borders || []) {
+        if (!borderMatches(border.codes, country)) continue;
+        for (const part of border.parts) {
+          const dist = distanceToLineM(lat, lon, part);
+          if (best === null || dist < best.distanceM) best = { distanceM: dist, codes: border.codes };
+        }
+      }
+    }
+    return { status: ready.length === entries.length ? 'ok' : 'partial', distanceM: best ? Math.round(best.distanceM) : null, codes: best ? best.codes : [] };
+  }
+
   function publicState() {
     let loading = 0, failed = 0;
     for (const entry of tiles.values()) { if (entry.status === 'loading') loading++; else if (entry.status === 'failed') failed++; }
@@ -310,7 +367,7 @@ function createSurroundings(options = {}) {
     }
     return {elements:result,partial};
   }
-  return { update, lookup, groundFeatures, publicState, readyElements };
+  return { update, lookup, borderNear, groundFeatures, publicState, readyElements };
 }
 
-module.exports = { createSurroundings, toElement, tilesAround, NEAR_ZOOM, FAR_ZOOM };
+module.exports = { createSurroundings, toElement, borderOf, borderMatches, distanceToLineM, tilesAround, NEAR_ZOOM, FAR_ZOOM };

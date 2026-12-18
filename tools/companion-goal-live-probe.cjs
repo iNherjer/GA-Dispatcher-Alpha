@@ -4,7 +4,8 @@
 // in der Luft bei Freiburg, Kurs 090. Karte (Ziel, Direct-To) nur aufgezeichnet, TTS als Platzhalter.
 //   node tools/companion-goal-live-probe.cjs <budget> <A..S>   (I bis L: Etappe 7, M bis O: Ausflug planen §22,
 //   P bis S: Flugarten §22.3 mit vorab gespeicherten Ausflügen, U bis W: Codex-Audit v728 §23.1, W mit echtem Gedächtnis,
-//   X/Y: Eigeninitiative Mitte gegen 0 §23.2, Z1 bis Z3: fremder Beitrag auf offenen Vorschlag und Zurücknehmen §23.5)
+//   X/Y: Eigeninitiative Mitte gegen 0 §23.2, Z1 bis Z3: fremder Beitrag auf offenen Vorschlag und Zurücknehmen §23.5,
+//   D1 bis D4: Paket D §23.6, E1 bis E8: Paket E §23.7)
 // Ein Zug „…“ wartet auf Marens Vorschlag des Suchers (Eigeninitiative, ein Abruf); „#briefing“ schließt die Planung ab.
 // Gezählt werden nur Gemini-Textabrufe (Antwortzüge); jeder Versuch zählt, auch ein abgebrochener.
 const fs = require('fs'), path = require('path');
@@ -82,18 +83,37 @@ const SESSIONS = {
     D3: ['Lass uns nach Freiburg fliegen.', 'Nein, ich meine die Stadt selbst, nicht den Flugplatz.', 'Ja.'],
     // Gedächtnis mit Belegen: Direct-To und Ausflug anlegen, danach Auszug und Rückblick (#ende).
     D4: ['Ich bin übrigens Tierarzt und fliege seit zwanzig Jahren.', 'Lass uns direkt nach Lahr fliegen.', 'Ja.',
-        'Irgendwann im Frühling sollten wir mal nach Konstanz fliegen, Kaffee trinken am See.', 'Ja, halt das fest.', '#ende']
+        'Irgendwann im Frühling sollten wir mal nach Konstanz fliegen, Kaffee trinken am See.', 'Ja, halt das fest.', '#ende'],
+    // Paket E §23.7 (Feldtest v732). E1: Direct-To ohne markiertes Ziel markiert erst das Ziel, dann die Folgefrage.
+    E1: ['Mach mir mal ein Direct-To nach Lahr.', 'Ja.', 'Ja.'],
+    // E2: Direct-To zum Ziel des angenommenen Ausflugs stellt ihn nicht zurück.
+    E2: ['Mach mir mal ein Direct-To nach Freiburg.', 'Ja.', 'Ja.'],
+    // E3: Ziel wechseln, dann zurücknehmen: rueckgaengig statt ziel_entfernen.
+    E3: ['Lass uns nach Lahr fliegen.', 'Ja.', 'Nimm das bitte wieder zurück.', 'Ja.'],
+    // E4: Ruhe mit offenem Vorschlag: fester Satz, Vorschlag bleibt, Ja führt ihn aus.
+    E4: ['Dreh mir mal Freiburg Turm ins Standby.', 'Sei mal ein bisschen ruhig bitte.', 'Ja.'],
+    // E5: Erinnerung am Rhein, Überflug simuliert (#move), dann Marens Erinnerung.
+    E5: ['#move 48.370,7.800', 'Erinner mich bitte, wenn wir über den Rhein fliegen.', 'Ja.', '#move 48.370,7.735', '…'],
+    // E6: Merken, vergessen (Zug nicht ausgewertet), einmaliger Plan, Rückblick ersetzt keine Vorliebe.
+    E6: ['Merk dir bitte, dass ich am liebsten Cappuccino trinke.', 'Ich trinke übrigens am liebsten Tee, nicht Kaffee.',
+        'Vergiss das mit dem Cappuccino bitte wieder.', 'Ja.', 'Heute in Lahr trinken wir mal einen Espresso.', '#ende'],
+    // E7: Zielvorschläge gemischt, mit einem geplanten Ausflug in der Liste.
+    E7: ['Hast du eine Idee, wohin wir heute fliegen könnten?'],
+    // E8: kurz Funk, Ziel und Erinnerung im Gespräch (erster Release nach der Werkzeugkasten-Aufteilung).
+    E8: ['Dreh mir mal Freiburg Turm ins Standby.', 'Ja.', 'Erinner mich in zehn Minuten an den Benzinhahn.', 'Lass uns nach Lahr fliegen.', 'Ja.']
 };
 const LAHR = {lat: 48.3693, lon: 7.8277, hdg: 30, ground: true};
 const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.36, hdg: 120}, I: LAHR, J: LAHR, K: LAHR, M: LAHR, N: LAHR, O: LAHR,
     P: LAHR, Q: LAHR, R: LAHR, S: LAHR, X: LAHR, Y: LAHR, Z1: LAHR, Z2: LAHR, T: {lat: 48.36, lon: 7.95, hdg: 100},
     D1: {lat: 48.2792, lon: 8.4283, hdg: 270, ground: true}, D2: {lat: 48.2792, lon: 8.4283, hdg: 330}, D3: {lat: 48.2792, lon: 8.4283, hdg: 250},
-    D4: {lat: 48.2792, lon: 8.4283, hdg: 270, ground: true}};
+    D4: {lat: 48.2792, lon: 8.4283, hdg: 270, ground: true},
+    // E2: in der Luft bei Lahr Richtung Freiburg; E5: östlich des Rheins bei Lahr, Kurs West; E6: am Boden in Lahr.
+    E2: {lat: 48.30, lon: 7.85, hdg: 190}, E5: {lat: 48.37, lon: 7.80, hdg: 270}, E6: LAHR};
 // Start in Freiburg vor dem Flug (Sitzung L): ein Bodenpunkt, dann in der Luft.
 const TAKEOFF = {L: {lat: 48.0225, lon: 7.8325}};
 const TURNS = SESSIONS[session];
-if (!TURNS) { console.error('Sitzung A bis Y, Z1 bis Z3'); process.exit(1); }
-const pos = POSITIONS[session] || {lat: 48.03, lon: 7.80, hdg: 90};
+if (!TURNS) { console.error('Sitzung A bis Y, Z1 bis Z3, D1 bis D4, E1 bis E8'); process.exit(1); }
+let pos = POSITIONS[session] || {lat: 48.03, lon: 7.80, hdg: 90};
 const kept = [];
 // Ausflugsliste: echtes Cloud-Modul mit Speicher im RAM statt Worker.
 const tripCloud = {revision: 1, value: null};
@@ -107,7 +127,7 @@ const counted = async (url, o) => { if (++calls > budget) throw Error('budget');
 const fake = () => ({ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{inlineData: {data: 'AQIDBA==', mimeType: 'audio/L16;rate=24000'}}]}}]})});
 const data = new Map([['ga_saved_id', 'probe']]);
 const library = store.open({getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)});
-const withRecall = session === 'W' || session === 'D4';
+const withRecall = session === 'W' || session === 'D4' || session === 'E6';
 const maren = withRecall ? {...library.state.profiles[0], fileMemory: true, personalPreferences: true, flightPreferences: true, sharedFlights: true}
     : session === 'Y' ? {...library.state.profiles[0], traits: {...library.state.profiles[0].traits, initiative: 0}}
     : library.state.profiles[0];
@@ -156,6 +176,8 @@ const toolbox = createCompanionToolbox({
     flightGoal,
     trips,
     outing: () => ({gs: 105, categories: ['traffic', 'ga']}),
+    // Echte Kartenkacheln (OpenFreeMap) für Linien-Erinnerungen, kein Gemini-Abruf.
+    createSurroundings: () => require('../ga-tracker-client/tracker-surroundings').createSurroundings({fetchRemote: globalThis.fetch, log: l => lines.push(l)}),
     tripScout: require('../ga-tracker-client/tracker-companion-trip-scout').createTripScout({fetchRemote: globalThis.fetch, log: l => lines.push(l)}),
     tripBriefing: require('../ga-tracker-client/tracker-companion-trip-briefing').createTripBriefing({fetchRemote: counted, apiKey, log: l => lines.push(l)}),
     keep: async text => { kept.push(text); return recall ? recall.keep(text) : {status: 'dauerhaft gemerkt'}; },
@@ -182,7 +204,7 @@ const FREIBURG = tripRow('probe-trip-0001', 'EDTF', {activities: ['in der Altsta
 const KONSTANZ = tripRow('probe-trip-0002', 'EDTZ', {activities: ['Kaffee am See'], dist: 62, minutes: 35, updatedAt: Date.now() - 3600000,
     briefing: 'Ab an den Bodensee: Kaffee am See in Konstanz.'});
 const SEEDS = {P: [FREIBURG], Q: [FREIBURG], R: [{...FREIBURG, startedAt: Date.now() - 60000}], S: [FREIBURG, KONSTANZ], X: [FREIBURG], Y: [FREIBURG],
-    Z1: [FREIBURG], Z2: [FREIBURG]};
+    Z1: [FREIBURG], Z2: [FREIBURG], E2: [{...FREIBURG, startedAt: Date.now() - 60000}], E7: [KONSTANZ]};
 if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items: SEEDS[session]}; trips.accept(tripCloud.value); }
 (async () => {
     if (TAKEOFF[session]) { core.observe(sample(TAKEOFF[session], true)); core.observe(sample(TAKEOFF[session], false)); }
@@ -201,6 +223,14 @@ if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items:
             await new Promise(r => setTimeout(r, 1500));
             console.log(`\n(warten auf Marens Eigeninitiative) ${Date.now() - t0}ms state=${core.dialogState()}`);
             show(before, 'MAREN VON SICH AUS');
+            continue;
+        }
+        if (text.startsWith('#move ')) {
+            // Überflug simulieren: neue Position, ein paar Takte beobachten (Kacheln laden ohne Gemini-Abruf).
+            const [lat, lon] = text.slice(6).split(',').map(Number);
+            pos = {...pos, lat, lon};
+            for (let i = 0; i < 12; i++) { core.observe(sample()); await new Promise(r => setTimeout(r, 500)); }
+            console.log(`\n(Position ${lat}, ${lon})`);
             continue;
         }
         if (text === '#ende') {

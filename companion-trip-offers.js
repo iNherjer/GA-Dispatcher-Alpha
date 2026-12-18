@@ -1,6 +1,6 @@
 // Spätere Ausflüge mit dem Companion bei den Missionsanfragen (Freiflug-Passagier Etappe 7, Umbauplan §22).
 // Der Tracker plant und schreibt das Cloud-Feld companionTrips; fertig geplante Ausflüge (Status „ready“) erscheinen
-// hier im Banner der Folgemissionen. ✓ öffnet den Ausflug als Freiflug mit Ziel und Briefing und markiert ihn als
+// im Missionsmenü des Seitenmenüs der Kartenansicht (checklists.js; bis Feldtest v732 im Banner der Folgemissionen). ✓ öffnet den Ausflug als Freiflug mit Ziel und Briefing und markiert ihn als
 // angenommen (startedAt): Daran erkennt der Tracker den heutigen Ausflug, Maren kennt dann Ziel und Vorhaben.
 // ✗ verwirft ihn (feldweise, gegen die gelesene Revision). Nach dem Flug löscht ihn der Tracker; stellt Maren ihn im
 // Flug zurück, steht er wieder ohne Markierung hier.
@@ -12,7 +12,13 @@
     const busy = new Set();
     const text = (de, en) => (window.MissionOutputLanguage ? window.MissionOutputLanguage.text(de, en) : de);
     const pilot = () => (typeof getSyncId === 'function' ? String(getSyncId() || '').toUpperCase() : '');
-    const redraw = () => { try { window.missionFollowupRender?.(); } catch (_) { /* Banner zeichnet beim nächsten Mal. */ } };
+    // Seitenmenü neu zeichnen, wenn dort gerade Mission (oder die Übersicht mit dem Zähler) offen ist.
+    const redraw = () => {
+        try {
+            const view = window.gaChecklistCurrentView?.();
+            if (view === 'mission' || view === 'home') window.gaChecklistRefresh?.();
+        } catch (_) { /* Menü zeichnet beim nächsten Mal. */ }
+    };
 
     function read() {
         const id = pilot();
@@ -184,5 +190,21 @@
         return true;
     };
 
-    window.gaCompanionTripOffers = {items, renderItem};
+    // Abschnitt fürs Missionsmenü: Überschrift und je Ausflug eine Karte; ohne Ausflug nichts.
+    function renderSection() {
+        const list = items();
+        if (!list.length) return null;
+        const section = document.createElement('section');
+        section.className = 'companion-trip-section';
+        const head = document.createElement('div');
+        head.className = 'companion-trip-section-title';
+        head.textContent = text(`Geplante Ausflüge (${list.length})`, `Planned trips (${list.length})`);
+        const body = document.createElement('div');
+        body.className = 'followup-request-list';
+        list.forEach(entry => { try { body.appendChild(renderItem(entry)); } catch (_) { /* ein kaputter Eintrag stört die anderen nicht */ } });
+        section.append(head, body);
+        return section;
+    }
+
+    window.gaCompanionTripOffers = {items, renderItem, renderSection};
 })();

@@ -205,7 +205,7 @@
       "desk.mikrofon-verstaerkung": "Gain",
       "desk.erkennung-test": "Speech recognition (test)",
       "desk.intercom-aufnahmen": "Save intercom recordings",
-      "desk.intercom-aufnahmen-info": "For troubleshooting speech recognition: keeps the last 20 intercom questions as WAV, each raw from the microphone and as sent to recognition. Stays on this PC only. Default: off.",
+      "desk.intercom-aufnahmen-info": "For troubleshooting speech recognition: keeps the intercom questions of the day as WAV (the last 20 from earlier days), each raw from the microphone and as sent to recognition. Stays on this PC only. Default: off.",
       "desk.erkennung-auto": "Follow intercom model",
       "desk.erkennung-lite": "Always Flash-Lite",
       "desk.erkennung-test-hint": "For comparison only. Applies immediately (from tracker v686, otherwise from the next tracker start).",

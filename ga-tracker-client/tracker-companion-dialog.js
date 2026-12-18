@@ -7,6 +7,8 @@ const HISTORY_TURNS = 8;
 const HISTORY_IDLE_MS = 15 * 60000;
 const PROPOSAL_TTL_MS = 60000;
 const MAX_TEXT = 600;
+// Ruhe endet pauschal nach dieser Zeit (Feldtest v732, User 18.12.2026: ein verhörtes „Hörst du mich?“ hielt Maren bis Flugende stumm).
+const QUIET_MS = 10 * 60000;
 
 // Reihenfolge der Felder spielt keine Rolle (Modelle liefern sie wechselnd).
 function stable(value) {
@@ -16,8 +18,8 @@ function stable(value) {
 }
 const same = (a, b) => stable(a ?? {}) === stable(b ?? {});
 
-function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS} = {}) {
-    let quiet = false;
+function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS, quietMs = QUIET_MS} = {}) {
+    let quietUntil = 0;
     let proposal = null; // {id, kind, args, label, armed, expires}
     let sequence = 0;
     let history = [];    // [{user, model, at}]
@@ -82,15 +84,20 @@ function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS} = {
     function clear() {
         proposal = null;
         history = [];
-        quiet = false;
+        quietUntil = 0;
     }
+
+    const quiet = () => {
+        if (quietUntil && now() >= quietUntil) quietUntil = 0;
+        return quietUntil > 0;
+    };
 
     return {
         pending, propose, arm, extend, drop, take, matches, remember, recent, clear,
-        quiet: () => quiet,
-        setQuiet(value) { quiet = value === true; },
-        state: () => (quiet ? 'quiet' : pending() ? 'awaiting' : 'free')
+        quiet,
+        setQuiet(value) { quietUntil = value === true ? now() + quietMs : 0; },
+        state: () => (quiet() ? 'quiet' : pending() ? 'awaiting' : 'free')
     };
 }
 
-module.exports = {createDialogState, same, HISTORY_TURNS, HISTORY_IDLE_MS, PROPOSAL_TTL_MS};
+module.exports = {createDialogState, same, HISTORY_TURNS, HISTORY_IDLE_MS, PROPOSAL_TTL_MS, QUIET_MS};

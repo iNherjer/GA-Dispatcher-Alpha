@@ -1263,7 +1263,7 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
       destroyPlaceMiniMaps();
       placeRenderKey = '';
     }
-    if (state.view === 'home') renderHome();else if (state.view === 'list') renderList();else if (state.view === 'manager') renderManager();else if (state.view === 'viewer') renderViewer();else if (state.view === 'editor') renderEditor();else if (state.view === 'import') renderImport();else if (state.view === 'weather') renderWeatherTool();else if (state.view === 'radio') renderRadioTool();else if (state.view === 'warnings') renderWarningsTool();else if (state.view === 'place') renderPlaceTool();else if (state.view === 'nearest') renderNearestTool();else if (state.view === 'airport-info') renderAirportInfoTool();else if (state.view === 'cargo') renderCargoTool();else if (state.view === 'mission') renderMissionTool();else renderHome();
+    if (state.view === 'home') renderHome();else if (state.view === 'list') renderList();else if (state.view === 'manager') renderManager();else if (state.view === 'viewer') renderViewer();else if (state.view === 'editor') renderEditor();else if (state.view === 'import') renderImport();else if (state.view === 'weather') renderWeatherTool();else if (state.view === 'radio') renderRadioTool();else if (state.view === 'warnings') renderWarningsTool();else if (state.view === 'place') renderPlaceTool();else if (state.view === 'nearest') renderNearestTool();else if (state.view === 'airport-info') renderAirportInfoTool();else if (state.view === 'cargo') renderCargoTool();else if (state.view === 'mission') renderMissionView();else renderHome();
     if (state.view === 'mission' && (_window$gaChecklistHo5 = window.gaChecklistHost) !== null && _window$gaChecklistHo5 !== void 0 && _window$gaChecklistHo5.flightPlanActions) {
       bodyEl.insertAdjacentHTML('beforeend', window.gaChecklistHost.flightPlanActions());
     }
@@ -1801,13 +1801,35 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
     var _window$gaChecklistHo7;
     if ((_window$gaChecklistHo7 = window.gaChecklistHost) !== null && _window$gaChecklistHo7 !== void 0 && _window$gaChecklistHo7.missionSummary) return window.gaChecklistHost.missionSummary();
     var data = missionGlobalData();
-    if (!data.exists) return 'Keine aktive Mission';
+    var trips = 0;
+    try {
+      var _window$gaCompanionTr, _window$gaCompanionTr2;
+      trips = ((_window$gaCompanionTr = window.gaCompanionTripOffers) === null || _window$gaCompanionTr === void 0 || (_window$gaCompanionTr2 = _window$gaCompanionTr.items) === null || _window$gaCompanionTr2 === void 0 ? void 0 : _window$gaCompanionTr2.call(_window$gaCompanionTr).length) || 0;
+    } catch (_) {
+      trips = 0;
+    }
+    if (!data.exists) return trips ? tx('cl.mission.tripsWaiting', 'Keine aktive Mission · {count} Ausflug geplant', {
+      count: trips
+    }) : 'Keine aktive Mission';
     var runtimeSnapshot = missionRuntimePhaseSnapshot();
     var active = runtimeSnapshot ? !!runtimeSnapshot.active : typeof window.missionRuntimeIsActive === 'function' && window.missionRuntimeIsActive();
     var next = missionRuntimeText('missionRuntimeNextStep');
     if (next) return next.replace(/^Nächster Schritt:\s*/i, '').slice(0, 88);
     if (!data.accepted) return 'Entwurf · im Briefing annehmen';
     return active ? `${missionDomainLabel(missionTaskDomain(data))} läuft` : 'Mission liegt bereit';
+  }
+
+  // Mission Control plus geplante Ausflüge mit dem Freiflug-Passagier (companion-trip-offers.js, nur Web;
+  // Feldtest v732: raus aus dem schwebenden Banner der Missionsanfragen).
+  function renderMissionView() {
+    renderMissionTool();
+    var section = null;
+    try {
+      section = window.gaCompanionTripOffers && window.gaCompanionTripOffers.renderSection ? window.gaCompanionTripOffers.renderSection() : null;
+    } catch (_) {
+      section = null;
+    }
+    if (section) bodyEl.appendChild(section);
   }
   function renderMissionTool() {
     var _window$gaChecklistHo8, _window$gaTrackerExec, _window$GAMissionCont, _data$md19, _data$md20, _data$md21, _data$md22, _data$md23, _data$md24, _data$contract8, _cargoOutcome$conditi2, _data$passenger8;
@@ -7165,7 +7187,7 @@ ${routeLines}`;
     // snapshots. Replacing its entire menu here causes a one-second blink.
     if ((_window$gaChecklistHo15 = window.gaChecklistHost) !== null && _window$gaChecklistHo15 !== void 0 && _window$gaChecklistHo15.missionView) return;
     var scrollTop = bodyEl.scrollTop;
-    renderMissionTool();
+    renderMissionView();
     bodyEl.scrollTop = scrollTop;
   }, 1000);
   window.gaChecklistRefresh = function () {

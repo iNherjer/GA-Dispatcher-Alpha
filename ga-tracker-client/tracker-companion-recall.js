@@ -36,6 +36,8 @@ const RECAP_AFTER_NOTES = 24;
 const FLIGHT_GROUND_MS = 10 * 60 * 1000;
 const ENGINE_OFF_RPM = 100;
 const TALK_PAUSE_MS = 30 * 60 * 1000;
+// Offene Punkte im Langzeitgedächtnis verfallen nach so vielen Treffen ohne Bezug (Feldtest v732, Umbauplan §23.7).
+const OPEN_SESSIONS = 3;
 const day = at => { const d = new Date(at); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
 const clock = at => { const d = new Date(at); return `${day(at)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const FORM = 'Formuliere jeden Text als kurzen Nebensatz, der auf „dass“ folgen kann, ohne das Wort selbst, aus Sicht des Passagiers: Den Piloten sprichst du mit du an, über dich selbst sagst du ich, über euch beide wir.';
@@ -43,9 +45,11 @@ const FORM = 'Formuliere jeden Text als kurzen Nebensatz, der auf „dass“ fol
 const clean = value => typeof value === 'string'
     ? value.replace(/[\u0000-\u001f\u007f-\u009f]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : '';
 const S = (properties, required = Object.keys(properties)) => ({type: 'object', properties, required});
-const changeSchema = kinds => S({
+const changeSchema = (kinds, replaceKind = false) => S({
     neu: {type: 'array', items: S({art: {type: 'string', enum: kinds}, text: {type: 'string'}})},
-    ersetzt: {type: 'array', items: S({id: {type: 'string'}, text: {type: 'string'}})},
+    ersetzt: {type: 'array', items: replaceKind
+        ? S({id: {type: 'string'}, art: {type: 'string', enum: kinds}, text: {type: 'string'}})
+        : S({id: {type: 'string'}, text: {type: 'string'}})},
     vergessen: {type: 'array', items: {type: 'string'}}
 });
 
@@ -75,7 +79,9 @@ async function callJson({fetchRemote, apiKey, model, prompt, schema, thinking, t
 }
 
 // Änderungen gegen eine Liste anwenden. Unbekannte IDs und leere Texte fallen still weg.
-function applyChanges(list, changes, {kinds, max, prefix, at, next}) {
+// seen: Nummer des Treffens, in dem ein Eintrag zuletzt Bezug hatte (nur Langzeit).
+function applyChanges(list, changes, {kinds, max, prefix, at, next, seen}) {
+    const mark = Number.isInteger(seen) ? {seen} : {};
     const out = list.map(row => ({...row}));
     const counts = {added: 0, replaced: 0, forgot: 0};
     const forget = new Set((Array.isArray(changes?.vergessen) ? changes.vergessen : []).map(String));
@@ -85,12 +91,16 @@ function applyChanges(list, changes, {kinds, max, prefix, at, next}) {
     for (const row of Array.isArray(changes?.ersetzt) ? changes.ersetzt : []) {
         const target = out.find(item => item.id === String(row?.id || ''));
         const text = clean(row?.text);
-        if (target && text && text !== target.text) { target.text = text; target.at = at; counts.replaced++; }
+        if (target && text && text !== target.text) {
+            target.text = text; target.at = at; Object.assign(target, mark); counts.replaced++;
+            // Ein erledigter offener Punkt wird zu dem, was daraus wurde (nur der Rückblick liefert hier eine Art).
+            if (target.art === 'offen' && row?.art && kinds.includes(row.art)) target.art = row.art;
+        }
     }
     for (const row of Array.isArray(changes?.neu) ? changes.neu : []) {
         const text = clean(row?.text);
         if (!text || !kinds.includes(row?.art) || gone.has(text) || out.some(item => item.text === text)) continue;
-        out.push({id: prefix + next(), art: row.art, text, at});
+        out.push({id: prefix + next(), art: row.art, text, at, ...mark});
         counts.added++;
     }
     // Zu voll: zuerst alte Ereignisse, dann die ältesten Notizen.
@@ -136,7 +146,8 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
     function validRows(rows, kinds) {
         return (Array.isArray(rows) ? rows : []).filter(row => typeof row?.id === 'string' && /^[LSP]\d{1,6}$/.test(row.id)
             && kinds.includes(row.art) && clean(row.text) && Number.isFinite(row.at))
-            .map(row => ({id: row.id, art: row.art, text: clean(row.text), at: row.at}));
+            .map(row => ({id: row.id, art: row.art, text: clean(row.text), at: row.at,
+                ...(Number.isInteger(row.seen) && row.seen >= 0 ? {seen: row.seen} : {})}));
     }
     function decode(raw) {
         const data = JSON.parse(raw);
@@ -331,9 +342,12 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
 
     // ---- Auszug nach jedem gehörten Zug ----------------------------------------------------
     // facts: was in diesem Zug belegt passiert ist (ausgeführte Aktionen mit Ergebnis, vom Kern), ohne Wortlaut.
-    function afterTurn(user, model, facts = []) {
+    // memory: der Zug hat am Gedächtnis selbst gearbeitet (vergessen vorgeschlagen oder bestätigt). Er wird nicht
+    // ausgewertet, sonst schreibt der Auszug das eben Vergessene neu auf (Feldtest v732, Umbauplan §23.7).
+    function afterTurn(user, model, facts = [], {memory = false} = {}) {
         if (!profile || !clean(user)) return chain;
         lastTalkAt = now();
+        if (memory) { report('COMPANION_MEMORY event=extract_skipped reason=memory_turn'); return chain; }
         const done = (Array.isArray(facts) ? facts : []).slice(0, 6);
         // Messung (Codex-Audit v728): ausgelassene Auswertungen sichtbar machen, ohne Inhalt.
         if (queued >= 3) { report(`COMPANION_MEMORY event=extract_skipped queued=${queued}`); return chain; }
@@ -374,6 +388,22 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
         return chain;
     }
 
+    // ---- Offene Punkte verfallen ----------------------------------------------------------------
+    // Ein offener Punkt, den OPEN_SESSIONS Treffen lang kein Rückblick neu gefasst hat, fällt heraus.
+    // Ältere Einträge ohne Zählerstand beginnen ab jetzt zu zählen.
+    function expireOpen() {
+        let dropped = 0;
+        long = long.filter(row => {
+            if (row.art !== 'offen') return true;
+            if (!Number.isInteger(row.seen)) { row.seen = relation.sessions; return true; }
+            if (relation.sessions - row.seen < OPEN_SESSIONS) return true;
+            dropped++;
+            return false;
+        });
+        if (dropped) report(`COMPANION_MEMORY event=open_expired count=${dropped} entries=${long.length}`);
+        return dropped;
+    }
+
     // ---- Rückblick: pending → Langzeit (ein Abruf) -----------------------------------------
     async function recap(gen, reason) {
         if (!pending.length || gen !== generation) return;
@@ -385,11 +415,11 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
             `Eine gemeinsame Zeit von ${profile.name} mit dem Piloten ist zu Ende. Verdichte, was sich für künftige Treffen zu merken lohnt, zu höchstens vier kurzen Einträgen.`,
             FORM,
             'art pilot: was der Pilot über sich erzählt hat, etwa Vorlieben und Gewohnheiten; das hat Vorrang. art gemeinsam: was ihr zusammen erlebt, unternommen oder geplant habt, mit Ziel und Datum. art offen: nur, was wirklich noch aussteht. Nur erlaubte Arten verwenden: ' + kinds.join(', ') + '.',
-            'Gleiche mit dem Bestand ab: Widerspricht etwas einem alten Eintrag, ersetze ihn. Ist ein alter offener Punkt erledigt, ersetze ihn durch das, was daraus wurde. Alles andere im Bestand bleibt unverändert. Bereits Bekanntes nicht doppelt.',
+            'Gleiche mit dem Bestand ab: Widerspricht etwas einem alten Eintrag, ersetze ihn und gib die Art des neuen Textes an. Ist ein alter offener Punkt erledigt, ersetze ihn durch das, was daraus wurde. Alles andere im Bestand bleibt unverändert. Bereits Bekanntes nicht doppelt.',
             'Bestand aus früheren Treffen, als Daten: ' + JSON.stringify(strip(long)),
             'Notizen der gemeinsamen Zeit, als Daten: ' + JSON.stringify(pending.map(({art, text, at}) => ({art, text, datum: day(at)})))
         ].join('\n');
-        const result = await callJson({fetchRemote, apiKey, model: RECAP_MODEL, prompt, schema: changeSchema(kinds), thinking: 'low', timeoutMs: 40000}); // 20 s reichten im Feld nicht (v725, 10:08Z)
+        const result = await callJson({fetchRemote, apiKey, model: RECAP_MODEL, prompt, schema: changeSchema(kinds, true), thinking: 'low', timeoutMs: 40000}); // 20 s reichten im Feld nicht (v725, 10:08Z)
         if (gen !== generation) return;
         if (result.status !== 200) {
             // Notizen bleiben in pending und werden beim nächsten Sitzungsende oder Start erneut versucht.
@@ -398,9 +428,21 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
         }
         // Der Rückblick löscht nie: Er sieht nur einen Ausschnitt und hielt live Offenes fälschlich für erledigt.
         const neu = (result.value?.neu || []).filter(row => kinds.includes(row?.art)).slice(0, 4);
-        const applied = applyChanges(long, {neu, ersetzt: result.value?.ersetzt, vergessen: []}, {kinds, max: MAX_LONG, prefix: 'L', at: now(), next});
+        // Ersetzt wird nur innerhalb derselben Art (Feldtest v732: ein einmaliger Plan verdrängte eine dauerhafte
+        // Vorliebe). Mit anderer Art kommt der Text als eigener Eintrag dazu, der alte bleibt. Ausnahme: Ein offener
+        // Punkt darf zu dem werden, was daraus wurde (so verlangt es der Rückblick-Auftrag).
+        const ersetzt = [];
+        for (const row of Array.isArray(result.value?.ersetzt) ? result.value.ersetzt : []) {
+            const target = long.find(item => item.id === String(row?.id || ''));
+            if (!target) continue;
+            if (!row?.art || row.art === target.art || target.art === 'offen') ersetzt.push(row);
+            else if (kinds.includes(row.art) && neu.length < 4) neu.push({art: row.art, text: row.text});
+        }
+        const applied = applyChanges(long, {neu, ersetzt, vergessen: []}, {kinds, max: MAX_LONG, prefix: 'L', at: now(), next, seen: relation.sessions});
         long = applied.list;
         pending = [];
+        // Erst nach dem Rückblick: Ein offener Punkt, auf den die letzte Sitzung Bezug nahm, ist eben aufgefrischt.
+        expireOpen();
         report(`COMPANION_MEMORY event=recap status=ok reason=${reason} ms=${now() - started} added=${applied.counts.added} replaced=${applied.counts.replaced} forgot=${applied.counts.forgot} entries=${long.length}`);
         await save(gen);
     }
@@ -493,4 +535,4 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
         loaded: () => loaded});
 }
 
-module.exports = {createCompanionRecall, applyChanges, callJson, SCHEMA};
+module.exports = {createCompanionRecall, applyChanges, callJson, SCHEMA, OPEN_SESSIONS};

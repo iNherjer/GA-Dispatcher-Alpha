@@ -176,6 +176,18 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
         if (result.status !== 'updated') return {response: {status: 'stand schon so drin', vorhaben: row.activities || []}, final: true};
         return {response: {status: 'dazugeschrieben', vorhaben: result.row.activities || []}, final: true};
     }
+    // Geplante Ausflüge als mögliche Ziele (gemischte Zielvorschläge, Feldtest v732); der heutige nicht.
+    async function plannedGoals() {
+        if (!usable || !profileId()) return [];
+        const today = current();
+        const ix = await index();
+        if (!ix) return [];
+        return trips.list(profileId()).filter(row => row.id !== today?.id).map(row => {
+            const field = ix.byCode?.(row.to);
+            return field && Number.isFinite(field.lat) && Number.isFinite(field.lon)
+                ? {icao: row.to, name: nameOf(ix, row.to), lat: field.lat, lon: field.lon} : null;
+        }).filter(Boolean);
+    }
     async function overview() {
         const rows = trips.list(profileId());
         if (!rows.length) return {status: 'noch keine Ausflüge geplant'};
@@ -518,7 +530,7 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
         return {ok: true, changed};
     }
     return {declarations, run, observe, done, promptLines, transcriptionNames, setProfile, reset, flush, names,
-        active: () => (usable && profileId() ? current() : null), shelve, offerEvent, label, saveState, restoreState};
+        active: () => (usable && profileId() ? current() : null), shelve, offerEvent, label, saveState, restoreState, plannedGoals};
 }
 
 module.exports = {createTripPlanning, SETTLE_MS};

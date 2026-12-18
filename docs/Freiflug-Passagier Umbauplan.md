@@ -859,3 +859,32 @@ Eigenständig wie bisher: `tracker-companion-trip-planning.js` (Ausflüge, häng
 9. **Zielvorschläge mischen (einfach):** eine Sehenswürdigkeit, ein Flugplatz (bevorzugt mit Einkehr in der Nähe), dazu ein geplanter Ausflug oder ein weiterer Ort. Gewichtung nach Persona und Gedächtnis kommt mit §23.2a.
 
 **Nur festhalten:** EFB meldet beim Start `TypeError` (Paket 0.4.28, core-error); Hauptschleife bis 2,6 s (`TRACKER_TELEMETRY_DELAY`); Relay-Handshake-Timeout etwa alle 15 min. Speichern beim Beenden über den Button mit Desktop 1.7.23 noch ungeprüft (im Test lief noch 1.7.22/v731).
+
+**Stand Paket E (18.12.2026, lokal gebaut, Release Tracker v733 Alpha + Web v2722 + Desktop 1.7.24 nur nach OK):**
+1. `tracker-companion-navigation.js`: `direct_to` ohne markiertes Ziel läuft als Ziel setzen; nach dem Ja kommt die feste Direct-To-Folgefrage. Code, kein Prompt.
+2. Direct-To zum Ziel des angenommenen Ausflugs (Kennung gleich `to` oder Punkt ≤ 3 km vom Platz) stellt den Ausflug nicht zurück und fragt nicht danach.
+3. `ziel_entfernen` wird nicht angeboten, solange `rueckgaengig` offen ist (5 min nach der letzten Kartenänderung).
+4. Ruhe (`tracker-companion-dialog.js`, `tracker-companion-core.js`): `quietUntil` statt Schalter, endet nach 10 min von selbst; `ruhe` antwortet mit festem Satz („Alles klar, ich halte mich die nächsten zehn Minuten zurück …“) und hängt die feste Frage eines offenen Vorschlags an; der Vorschlag bleibt offen und gilt mit Ja.
+5. Linien (`tracker-surroundings.js`, `tracker-companion-reminders.js`): Fernkacheln (z12) liefern zusätzlich Landesgrenzen (`boundary` admin_level 2, nicht maritim, ISO-3 aus `adm0_l/adm0_r`); `erinnern_ort` kennt `art: grenze` mit `land` (ISO-3), fällig ≤ 1 NM zur Grenzlinie. Die geteilte Landschaftsauswertung bleibt unberührt. Der beim Vorschlag gefundene Ort gilt 10 min und wird beim Bestätigen wiederverwendet (`reminder_place reused=1`); ohne Art prüft das Werkzeug zuerst einen gleichnamigen Fluss in der Umgebung.
+6. Gedächtnis (`tracker-companion-recall.js`): Züge mit `vergessen` (Vorschlag oder Bestätigung) werden nicht ausgewertet (`extract_skipped reason=memory_turn`); der Rückblick ersetzt nur innerhalb derselben Art, sonst kommt der Text als eigener Eintrag dazu; offene Punkte (`art offen`) tragen den Treffenzähler `seen` und fallen nach 3 Treffen ohne Neufassung heraus (`open_expired`). Ältere Einträge ohne Zähler beginnen ab jetzt zu zählen.
+7. Web: Ausflüge stehen im Missionsmenü des Seitenmenüs (`checklists.js` `renderMissionView`, Abschnitt aus `companion-trip-offers.js` `renderSection`, auch im Sekundentakt), die Mission-Kachel nennt die Zahl ohne aktive Mission. `mission-followup.js` zeigt nur noch Folgeaufträge. Selbsttest `tools/flight-companion-trips-selftest.cjs` umgestellt. EFB unverändert (der Abschnitt fehlt dort mangels Modul).
+8. Desktop (`desktop/lib/pax-talk.js`): Aufnahmen des heutigen Tages bleiben (höchstens 300 Fragen), von früheren Tagen die letzten 20; Hinweistext in DE/EN angepasst.
+9. `tracker-companion-goals.js`: gemischt eine Sehenswürdigkeit, ein Flugplatz (unter den 3 besten der erste mit Einkehr ≤ 1,5 km aus den Kacheln, je 2 s, mit `einkehr` im Ergebnis) und ein geplanter Ausflug (`plannedGoals`, nicht der heutige) oder ein weiterer Ort anderer Art. Mit Art-Wunsch wie bisher.
+
+Tests: neue Fälle in Dialog, Kern, Werkzeugkasten, Umgebung, Ausflüge, Ziele, Gedächtnis und Desktop; Live-Probe Sitzungen E1 bis E8 in `tools/companion-goal-live-probe.cjs`.
+
+Nachtrag aus der Live-Probe: Rief das Modell auf das Ja hin `ziel_setzen` statt `bestaetigen`, entstand ein zweiter, gleichlautender Vorschlag (E3). Ein Vorschlag kann jetzt als anderes act-Werkzeug gestellt werden (`proposal.as`); `direct_to` ohne Ziel stellt ihn als `ziel_setzen`, ein Ja über dieses Werkzeug bestätigt ihn. Kern-Test ergänzt.
+
+Live-Probe 18.12.2026 (30 Gemini-Abrufe, vom User freigegeben; Probe bekam echte Kartenkacheln für Linien):
+- E1/E2 bestätigt: Direct-To ohne Ziel markiert zuerst, die Folgefrage bietet das Direct-To an; Direct-To Freiburg bei angenommenem Ausflug nach EDTF führt aus, ohne zurückzustellen (Ausflug bleibt `angenommen`).
+- E3 (nach dem Nachtrag) bestätigt: „Nimm das bitte wieder zurück.“ nach dem Markieren läuft über `rueckgaengig`, kein `ziel_entfernen`.
+- E4 bestätigt: fester Ruhe-Satz mit angehängter Standby-Frage, das Ja dreht Freiburg Turm ins Standby.
+- E5 bestätigt: Rhein als Linie angenommen (`reminder kind=line`); Überflug ohne Gemini mit echten Kacheln geprüft: bei 48,37/7,80 nicht fällig, bei 48,37/7,735 fällig.
+- E7 bestätigt: Mischung Rheinfall (Sehenswürdigkeit), Bremgarten (Flugplatz mit Einkehr, 1 von 3 Plätzen mit Treffer), Konstanz (geplanter Ausflug).
+- Modellschwäche: Mehrere Ja-Züge riefen das Werkzeug erneut statt `bestaetigen`; der Kern ordnet es dem offenen Vorschlag zu und führt einmal aus. Ohne Kartenumgebung sagte das Modell trotz Fehler „Mach ich!“ (alter Befund, hingenommen).
+- Live ungeprüft (Budget): E6 Vergessen + Rückblick (nur Unit-Tests) und E8 Zeit-Erinnerung; Funk (E4), Ziel (E1–E3) und Ort-Erinnerung (E5) liefen nach der Werkzeugkasten-Aufteilung live.
+
+Code-Durchsicht vor dem Release (18.12.2026), drei Korrekturen mit Tests:
+- `proposal.as`: Ein Ja zusammen mit dem ursprünglichen Werkzeug im selben Zug (`bestaetigen` + `direct_to`) galt als anderes Anliegen und wurde zurückgehalten. Der Kern merkt sich den Ursprung des Vorschlags (`origins`).
+- Rückblick: Ein erledigter offener Punkt darf seine Art wechseln (offen → gemeinsam), wie es der Rückblick-Auftrag verlangt. Offene Punkte verfallen erst nach dem Rückblick, damit ein Bezug in der letzten Sitzung sie noch auffrischt.
+- Grenzen: Die Kacheln tragen oft nur einen oder keinen Ländercode (Oberrhein nur FRA, Deutschland–Österreich bei Kufstein ohne Code). Eine Linie ohne Code gilt für jedes Land (`borderMatches`); vorher hätte „Grenze zu Österreich“ nie ausgelöst.

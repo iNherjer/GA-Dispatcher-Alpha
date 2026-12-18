@@ -317,7 +317,7 @@ test('erinnern_ort for a river: asks back, then fires when the map shows the riv
     }})});
     box.observe(sample({onGround: false, gsKts: 100}));
     assert.equal((await box.run({name: 'erinnern_ort', args: {ort: 'Rhein', art: 'fluss', minuten_vorher: 5, worum: 'x'}})).response.fehler,
-        'bei Flüssen und Straßen geht nur beim Überfliegen');
+        'bei Flüssen, Straßen und Grenzen geht nur beim Überfliegen');
     const out = await box.run({name: 'erinnern_ort', args: {ort: 'den Rhein', art: 'fluss', worum: 'Foto vom Rhein'}});
     assert.equal(out.proposal.question, 'Soll ich dich erinnern, wenn wir über den Rhein fliegen?');
     await out.proposal.apply();
@@ -335,6 +335,45 @@ test('erinnern_ort for a river: asks back, then fires when the map shows the riv
     box.observe(sample({onGround: false}), {available: true});
     await new Promise(r => setImmediate(r));
     assert.deepEqual(box.observe(sample({onGround: false}), {available: true}).facts, {worum: 'Foto vom Rhein', ort: 'den Rhein'});
+});
+
+test('erinnern_ort at a country border: fires within about 1 NM of the border to that country only (field test v732)', async () => {
+    let border = {status: 'ok', distanceM: 9000, codes: ['FRA']};
+    const asked = [];
+    const {box, sample, advance} = setup({createSurroundings: () => ({lookup: async () => ({status: 'ok', features: []}),
+        borderNear: async (position, request) => { asked.push(request.country); return border; }})});
+    box.observe(sample({onGround: false, gsKts: 100}));
+    const out = await box.run({name: 'erinnern_ort', args: {ort: 'die Grenze zu Frankreich', art: 'grenze', land: 'fra', worum: 'Transponder'}});
+    assert.equal(out.proposal.question, 'Soll ich dich erinnern, wenn wir über die Grenze zu Frankreich fliegen?');
+    await out.proposal.apply();
+    advance(16000);
+    box.observe(sample({onGround: false}), {available: true});
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual(asked, ['FRA']);
+    assert.equal(box.observe(sample({onGround: false}), {available: true}), null, '9 km away: not yet');
+    border = {status: 'ok', distanceM: 1500, codes: ['FRA']};
+    advance(16000);
+    box.observe(sample({onGround: false}), {available: true});
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual(box.observe(sample({onGround: false}), {available: true}).facts, {worum: 'Transponder', ort: 'die Grenze zu Frankreich'});
+    assert.equal((await box.run({name: 'erinnern_ort', args: {ort: 'Grenze', art: 'grenze', land: 'Frankreich', worum: 'x'}})).response.fehler, 'Land bitte als ISO-3-Code');
+});
+
+test('erinnern_ort without a kind: a river of that name in the map tiles nearby becomes a line; a repeated call reuses the found place without a new search', async () => {
+    const lookups = [];
+    const {box, sample} = setup({createSurroundings: () => ({lookup: async () => ({status: 'ok', features: [{kind: 'river', name: 'Kinzig', distanceNm: 3}]})}),
+        placeKnowledge: {lookup: async q => { lookups.push(q.name); return lookups.length === 1 ? {status: 'ok', title: 'Brandenkopf', description: 'Berg', at: {lat: 48.33, lon: 8.15}} : {status: 'none'}; }}});
+    box.observe(sample({onGround: false, gsKts: 100}));
+    const river = await box.run({name: 'erinnern_ort', args: {ort: 'Kinzig', worum: 'Foto'}});
+    assert.equal(river.proposal.question, 'Soll ich dich erinnern, wenn wir über Kinzig fliegen?');
+    assert.match(river.proposal.label, /Überfliegen/);
+    assert.deepEqual(lookups, [], 'a line from the tiles needs no Wikipedia');
+    const first = await box.run({name: 'erinnern_ort', args: {ort: 'Brandenkopf', worum: 'Funk'}});
+    assert.match(first.proposal.question, /^Brandenkopf, Berg: Soll ich dich erinnern/);
+    // Der Vorschlag ging verloren (Ruhe); das Modell ruft erneut auf, die Suche fände diesmal nichts.
+    const again = await box.run({name: 'erinnern_ort', args: {ort: 'Brandenkopf', worum: 'Funk'}});
+    assert.match(again.proposal.question, /^Brandenkopf, Berg: Soll ich dich erinnern/);
+    assert.deepEqual(lookups, ['Brandenkopf'], 'no second search');
 });
 
 test('erinnern_ort for a motorway by its number: the map name "Autobahn A 81" matches "A81", not "A8"', async () => {
@@ -365,7 +404,7 @@ function goalSetup({routeActive = false, directFails = false} = {}) {
     };
     const offered = {z1: {id: 'z1', name: 'Rheinfall', lat: 47.677, lon: 8.615, art: 'wasserfall', qid: 'Q1'}};
     const goals = {asked: [], observe() {}, reset() {},
-        suggest: async (pos, wish) => { goals.asked.push(wish); return wish.art === 'see' ? {status: 'leer'}
+        suggest: async (pos, {art, richtung}) => { const wish = {art, richtung}; goals.asked.push(wish); return wish.art === 'see' ? {status: 'leer'}
             : {ziele: [{nummer: 'z1', name: 'Rheinfall', art: 'wasserfall', entfernung_nm: 36, uhr: 4}]}; },
         get: id => offered[id] || null,
         offeredNamed: name => (name === 'Rheinfall' ? offered.z1 : null)};
@@ -407,6 +446,24 @@ test('ziel_setzen: a proposal with place and direction; only apply marks it; the
     const removed = await box.run({name: 'ziel_entfernen', args: {}});
     assert.equal(removed.response.status, 'Markierung entfernt');
     assert.equal(marked(), null);
+});
+
+test('while the last change can be undone, ziel_entfernen is not offered, only rueckgaengig (field test v732)', async () => {
+    let t = 0;
+    let marked = null;
+    const flightGoal = {get: () => marked, set: async goal => { marked = goal; return {ok: true}; }, clear: async () => { marked = null; return {ok: true}; },
+        directTo: async () => ({ok: true}), routeActive: () => false,
+        save: () => ({goal: marked, stamp: marked?.name || ''}), restore: saved => { marked = saved.goal; return {ok: true}; }};
+    const offered = {z1: {id: 'z1', name: 'Rheinfall', lat: 47.677, lon: 8.615, art: 'wasserfall', qid: 'Q1'}};
+    const {box, sample} = setup({now: () => t, flightGoal, goals: {observe() {}, reset() {}, get: id => offered[id] || null, offeredNamed: () => null}});
+    box.observe(sample({onGround: false, hdg: 0}));
+    await (await box.run({name: 'ziel_setzen', args: {nummer: 'z1'}})).proposal.apply();
+    const names = () => box.declarations().map(d => d.name);
+    assert.ok(names().includes('rueckgaengig'));
+    assert.ok(!names().includes('ziel_entfernen'), '„nimm das zurück“ cannot remove the goal without a question');
+    t += 5 * 60 * 1000 + 1;
+    assert.ok(!names().includes('rueckgaengig'));
+    assert.ok(names().includes('ziel_entfernen'), 'after the undo window removing comes back');
 });
 
 test('ziel_setzen by airfield code from the catalog; unknown places are not guessed', async () => {
@@ -587,6 +644,30 @@ test('standby for a station outside the radio list: from the nearest catalog by 
         'Soll ich dir Freiburg Turm auf 118,255 ins Standby drehen?');
 });
 
+test('direct-to without a marked goal marks the goal first, the direct-to comes as the follow-up question (field test v732)', async () => {
+    let marked = null;
+    const moves = [];
+    const flightGoal = {get: () => marked, set: async goal => { moves.push('set'); marked = goal; return {ok: true}; }, clear: async () => ({ok: true}),
+        directTo: async () => { moves.push('direct'); return {ok: true}; }, routeActive: () => false};
+    const placeKnowledge = {lookup: async () => ({status: 'ok', title: 'Triberg im Schwarzwald', at: {lat: 48.13, lon: 8.23}})};
+    const {box, sample} = setup({placeKnowledge, flightGoal, goals: {observe() {}, reset() {}, get: () => null, offeredNamed: () => null}});
+    box.observe(sample({onGround: false, lat: 48.28, lon: 8.43, hdg: 0}));
+    const first = await box.run({name: 'direct_to', args: {ort: 'Triberg'}});
+    assert.match(first.proposal.question, /^Triberg im Schwarzwald, \d+ Meilen auf \d+ Uhr: Soll ich dir das als Ziel auf der Karte markieren\?$/);
+    assert.equal(first.proposal.label, 'Ziel auf der Karte: Triberg im Schwarzwald');
+    assert.equal(first.proposal.as, 'ziel_setzen', 'a yes via ziel_setzen is the same proposal');
+    assert.deepEqual(moves, [], 'nothing before the yes');
+    const applied = await first.proposal.apply();
+    assert.deepEqual(moves, ['set'], 'only the mark, no direct-to yet');
+    assert.equal(applied.folgefrage.name, 'direct_to');
+    assert.equal(applied.folgefrage.question, 'Soll ich dir gleich ein Direct-To dahin eintragen?');
+    await applied.folgefrage.apply();
+    assert.deepEqual(moves, ['set', 'direct']);
+    // Mit markiertem Ziel bleibt direct_to das Direct-To.
+    const second = await box.run({name: 'direct_to', args: {}});
+    assert.equal(second.proposal.question, 'Triberg im Schwarzwald: Soll ich dir von hier aus ein Direct-To auf die Karte legen?');
+});
+
 test('a place with a same-named airfield nearby offers the airfield in the fixed question; without one it stays the place', async () => {
     const field = {code: 'EDTF', label: 'Freiburg', name: 'freiburg', city: 'freiburg im breisgau', category: 'airfield', lat: 48.0225, lon: 7.8325, limited: false};
     const heli = {code: 'EDHF', label: 'Freiburg Uniklinik', name: 'freiburg uniklinik', city: 'freiburg', category: 'heli', lat: 47.99, lon: 7.84, limited: false};
@@ -595,12 +676,14 @@ test('a place with a same-named airfield nearby offers the airfield in the fixed
     const placeKnowledge = {lookup: async q => { looked.push(q.name); return q.name === 'Freiburg'
         ? {status: 'ok', title: 'Freiburg im Breisgau', at: {lat: 47.995, lon: 7.85}, description: 'Stadt in Baden-Württemberg'}
         : {status: 'ok', title: 'Triberg im Schwarzwald', at: {lat: 48.13, lon: 8.23}}; }};
-    const flightGoal = {get: () => null, set: async () => ({ok: true}), clear: async () => ({ok: true}), directTo: async () => ({ok: true}), routeActive: () => false};
+    let marked = null;
+    const flightGoal = {get: () => marked, set: async () => ({ok: true}), clear: async () => ({ok: true}), directTo: async () => ({ok: true}), routeActive: () => false};
     const {box, sample, logs} = setup({airports, placeKnowledge, flightGoal, goals: {observe() {}, reset() {}, get: () => null, offeredNamed: () => null}});
     box.observe(sample({onGround: false, lat: 48.28, lon: 8.43, hdg: 0}));
     const goal = await box.run({name: 'ziel_setzen', args: {ort: 'Freiburg'}});
     assert.match(goal.proposal.question, /^Freiburg, Flugplatz EDTF, \d+ Meilen auf \d+ Uhr: Soll ich dir das als Ziel auf der Karte markieren\?$/);
     assert.ok(logs.includes('COMPANION_TOOL goal_airfield icao=EDTF'));
+    marked = {name: 'Winzeln', lat: 48.28, lon: 8.43};
     const direct = await box.run({name: 'direct_to', args: {ort: 'Freiburg'}});
     assert.equal(direct.proposal.question, 'Freiburg, Flugplatz EDTF: Soll ich dir von hier aus ein Direct-To auf die Karte legen?');
     assert.equal(direct.proposal.label, 'Direktroute zu Freiburg');

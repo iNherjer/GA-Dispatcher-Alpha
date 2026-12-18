@@ -91,13 +91,13 @@ test('cloud store: an unmigrated profile is not written', async () => {
 
 const SCOUT = [{qid: 'Q1', name: 'Mainau', art: 'Park', links: 40, lat: 47.70, lon: 9.19, distanceKm: 5.1},
     {qid: 'Q2', name: 'Konstanzer Münster', art: 'Kathedrale', links: 16, lat: 47.66, lon: 9.17, distanceKm: 3.5}];
-function setup({outing = null, scoutList = SCOUT, flightGoal = undefined, briefingText = 'Ich freu mich auf unseren Kaffee am See in Konstanz, und danach schauen wir uns die Mainau an.'} = {}) {
+function setup({outing = null, scoutList = SCOUT, flightGoal = undefined, goals = null, briefingText = 'Ich freu mich auf unseren Kaffee am See in Konstanz, und danach schauen wir uns die Mainau an.'} = {}) {
     let t = 1_000_000;
     const client = fakeClient();
     const trips = createTripCloud({client});
     trips.accept(null);
     const logs = [], flown = [], briefed = [], postponed = [];
-    const box = createCompanionToolbox({now: () => t, log: line => logs.push(line), random: () => 0, flightGoal,
+    const box = createCompanionToolbox({now: () => t, log: line => logs.push(line), random: () => 0, flightGoal, goals,
         onTripPostponed: row => postponed.push(row),
         airports: async () => index, trips, outing: () => outing, onTripFlown: row => flown.push(row),
         tripScout: {around: async () => scoutList},
@@ -474,6 +474,27 @@ test('postponing clears the map; a direct-to postpones in the same question and 
     assert.equal(env.postponed.length, 2);
 });
 
+test('a direct-to to the destination of the accepted trip keeps the trip (field test v732: EDNY → trip_postponed)', async () => {
+    const route = fakeRoute();
+    const env = setup({flightGoal: route});
+    await env.trips.add(draft({status: 'ready', briefing: BRIEF, startedAt: env.at() - 1000}));
+    await warm(env);
+    route.goal = {name: 'Lahr', lat: 48.37, lon: 7.83};
+    const byCode = await env.box.run({name: 'direct_to', args: {ort: 'EDTZ'}});
+    assert.doesNotMatch(byCode.proposal.question, /zurück/);
+    const result = await byCode.proposal.apply();
+    assert.equal(result.ausflug_zurueckgestellt, undefined);
+    assert.ok(env.trips.get('trip-0001-aaaa').startedAt, 'still accepted');
+    assert.equal(env.postponed.length, 0);
+    assert.ok(!env.logs.some(line => line.startsWith('COMPANION_TOOL trip_postponed')));
+    // Ohne Kennung: ein Punkt gleich am Ausflugsplatz zählt ebenso; ein anderer Ort stellt weiter zurück.
+    const field = index.byCode('EDTZ');
+    route.goal = {name: 'Flugplatz Konstanz', lat: field.lat + 0.005, lon: field.lon};
+    assert.doesNotMatch((await env.box.run({name: 'direct_to', args: {}})).proposal.question, /zurück/);
+    route.goal = {name: 'Rheinfall', lat: 47.677, lon: 8.615};
+    assert.match((await env.box.run({name: 'direct_to', args: {}})).proposal.question, /Ausflug nach Konstanz zurück/);
+});
+
 test('ohne_ziel_weiter: with a trip it postpones and clears, without one it clears the route to its destination', async () => {
     const route = fakeRoute();
     const env = setup({flightGoal: route});
@@ -619,6 +640,7 @@ test('undo after a direct-to brings back the postponed trip and its route; a for
     const env = setup({flightGoal: route});
     await env.trips.add(draft({status: 'ready', briefing: BRIEF, startedAt: env.at() - 1000}));
     route.dest = 'EDTZ'; route.active = true;
+    route.goal = {name: 'Lahr', lat: 48.37, lon: 7.83}; // markiertes Ziel: direct_to bleibt das Direct-To (Feldtest v732)
     await warm(env);
     const launched = route.started.length;
     const out = await env.box.run({name: 'direct_to', args: {ort: 'EDTL'}});
@@ -644,4 +666,23 @@ test('undo after a direct-to brings back the postponed trip and its route; a for
     assert.ok(undoTool(env));
     env.advance(5 * 60 * 1000 + 1);
     assert.equal(undoTool(env), false);
+});
+
+test('mixed goal ideas get the planned trips, never the one flown today (field test v732)', async () => {
+    const asked = [];
+    const goals = {observe() {}, reset() {}, offeredNames: () => [], get: () => null, offeredNamed: () => null,
+        suggest: async (pos, wish) => { asked.push(wish); return {ziele: []}; }};
+    const route = fakeRoute();
+    const env = setup({flightGoal: route, goals});
+    await env.trips.add(draft({status: 'ready', briefing: BRIEF}));
+    await env.trips.add(draft({id: 'trip-0002-bbbb', from: 'EDTW', to: 'EDTL', status: 'planning', at: 2000, updatedAt: 9000}));
+    env.box.observe(env.sample({onGround: false}));
+    await env.box.run({name: 'ziel_vorschlagen', args: {}});
+    assert.deepEqual(asked[0].planned.map(row => row.icao).sort(), ['EDTL', 'EDTZ']);
+    assert.ok(asked[0].planned.every(row => Number.isFinite(row.lat) && row.name));
+    await env.trips.update('trip-0001-aaaa', d => { d.startedAt = env.at(); });
+    await env.box.run({name: 'ziel_vorschlagen', args: {}});
+    assert.deepEqual(asked[1].planned.map(row => row.icao), ['EDTL'], 'today\'s trip is not offered again');
+    await env.box.run({name: 'ziel_vorschlagen', args: {art: 'see'}});
+    assert.deepEqual(asked[2].planned, [], 'a wished kind gets no trips');
 });

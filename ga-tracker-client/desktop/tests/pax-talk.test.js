@@ -4,7 +4,7 @@ const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
 const os = require('node:os');
-const { normalizePaxTalkSettings, savePaxRecording, savePaxTranscript, MAX_SAVED_RECORDINGS } = require('../lib/pax-talk');
+const { normalizePaxTalkSettings, savePaxRecording, savePaxTranscript, MAX_SAVED_RECORDINGS, MAX_DAY_RECORDINGS } = require('../lib/pax-talk');
 const { TrackerProcess } = require('../lib/tracker-process');
 
 const root = path.resolve(__dirname, '..');
@@ -108,17 +108,30 @@ test('the tracker always gets the recognition test switch from the intercom menu
   }
 });
 
-test('diagnostic recordings keep raw and sent wav and only the last questions', () => {
+test('diagnostic recordings keep raw and sent wav; older days keep only the last questions', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pax-rec-'));
   const wav = () => { const bytes = new Uint8Array(100); bytes.set(Buffer.from('RIFF'), 0); bytes.set(Buffer.from('WAVE'), 8); return bytes; };
   assert.equal(savePaxRecording(dir, { raw: new Uint8Array(100) }).ok, false);
-  const first = savePaxRecording(dir, { raw: wav(), sent: wav(), now: new Date(Date.UTC(2026, 11, 7, 10, 0, 0)) });
-  assert.deepEqual(first.files, ['intercom-2026-12-07T10-00-00-000Z-roh.wav', 'intercom-2026-12-07T10-00-00-000Z-gesendet.wav']);
+  const first = savePaxRecording(dir, { raw: wav(), sent: wav(), now: new Date(Date.UTC(2026, 11, 6, 10, 0, 0)) });
+  assert.deepEqual(first.files, ['intercom-2026-12-06T10-00-00-000Z-roh.wav', 'intercom-2026-12-06T10-00-00-000Z-gesendet.wav']);
   for (let i = 1; i <= MAX_SAVED_RECORDINGS; i++) savePaxRecording(dir, { raw: wav(), sent: wav(), test: i % 2 === 0, now: new Date(Date.UTC(2026, 11, 7, 10, i, 0)) });
   const names = fs.readdirSync(dir);
   assert.equal(names.length, MAX_SAVED_RECORDINGS * 2);
-  assert.equal(names.some(name => name.startsWith('intercom-2026-12-07T10-00-00')), false);
+  assert.equal(names.some(name => name.startsWith('intercom-2026-12-06T10-00-00')), false);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('all intercom recordings of today stay, not only the last 20 questions (field test v732)', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pax-day-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const wav = () => { const bytes = new Uint8Array(100); bytes.set(Buffer.from('RIFF'), 0); bytes.set(Buffer.from('WAVE'), 8); return bytes; };
+  const count = MAX_SAVED_RECORDINGS * 3;
+  for (let i = 0; i < count; i++) savePaxRecording(dir, { raw: wav(), sent: wav(), now: new Date(2026, 11, 18, 10, i, 0) });
+  assert.equal(fs.readdirSync(dir).length, count * 2, 'every question of the day is kept');
+  // Next day: yesterday shrinks to the last questions, today's first one is there.
+  savePaxRecording(dir, { raw: wav(), sent: wav(), now: new Date(2026, 11, 19, 9, 0, 0) });
+  assert.equal(fs.readdirSync(dir).length, MAX_SAVED_RECORDINGS * 2);
+  assert.ok(MAX_DAY_RECORDINGS >= 200, 'a day keeps a long flight, but the folder stays bounded');
 });
 
 test('diagnostic recordings stay off by default and are saved only when switched on', () => {
@@ -131,7 +144,7 @@ test('diagnostic recordings stay off by default and are saved only when switched
 test('recognised text lands next to the recording and is pruned with it (Desktop 1.7.14)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pax-txt-'));
   const wav = () => { const bytes = new Uint8Array(100); bytes.set(Buffer.from('RIFF'), 0); bytes.set(Buffer.from('WAVE'), 8); return bytes; };
-  const first = savePaxRecording(dir, { raw: wav(), now: new Date(Date.UTC(2026, 11, 7, 9, 0, 0)) });
+  const first = savePaxRecording(dir, { raw: wav(), now: new Date(Date.UTC(2026, 11, 6, 9, 0, 0)) });
   assert.deepEqual(savePaxTranscript(dir, first.base, 'Test 123, kannst du mich hören?'), { ok: true, file: `${first.base}-erkannt.txt` });
   assert.equal(fs.readFileSync(path.join(dir, `${first.base}-erkannt.txt`), 'utf8'), 'Test 123, kannst du mich hören?\n');
   assert.equal(savePaxTranscript(dir, '../evil', 'x').ok, false);

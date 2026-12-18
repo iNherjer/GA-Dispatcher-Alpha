@@ -19,6 +19,7 @@ const {runTurn} = require('./tracker-companion-turn');
 const failure = error => ({ok: false, error});
 const maxGap = 5000;
 const S = (properties = {}, required = []) => ({type: 'object', properties, required});
+const QUIET_SENTENCE = 'Alles klar, ich halte mich die nächsten zehn Minuten zurück. Wenn du mich was fragst, antworte ich natürlich.';
 const idParam = S({id: {type: 'string', description: 'ID des offenen Vorschlags'}}, ['id']);
 
 function recordingError(audio) {
@@ -78,6 +79,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     const guard = createPaxGuard({now});
     const appliers = new Map(); // proposal id -> apply()
     const effectKeys = new Map(); // proposal id -> Wirkungsschlüssel des Werkzeugs (z. B. die Frequenz)
+    const origins = new Map(); // proposal id -> Werkzeug, das den Vorschlag unter anderem Namen gestellt hat (proposal.as)
     const questions = new Map(); // proposal id -> feste Rückfrage (für „Vorschlag bleibt offen“, Umbauplan §23.5)
 
     const pcAudio = () => !voice.audioControl || voice.audioControl.snapshot().target?.deviceId === 'pc';
@@ -166,6 +168,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         dialog.drop();
         appliers.clear();
         effectKeys.clear();
+        origins.clear();
         questions.clear();
     }
 
@@ -304,7 +307,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const kinds = new Map(external.map(d => [d.name, d.kind]));
         const declarations = [
             ...(quiet ? [{name: 'wieder_reden', description: 'Der Pilot möchte, dass du wieder von dir aus erzählst.'}]
-                : [{name: 'ruhe', description: 'Der Pilot möchte Ruhe: Du meldest dich nicht mehr von selbst, bis er dich wieder reden lässt. Auf direkte Fragen antwortest du weiter.'}]),
+                : [{name: 'ruhe', description: 'Der Pilot möchte Ruhe: Du meldest dich zehn Minuten lang nicht von selbst, außer mit bestellten Erinnerungen. Auf direkte Fragen antwortest du weiter.'}]),
             ...(open ? [
                 {name: 'bestaetigen', description: 'Der Pilot stimmt dem offenen Vorschlag zu.', parameters: idParam},
                 {name: 'ablehnen', description: 'Der Pilot lehnt den offenen Vorschlag ab oder will ihn nicht mehr. Will er etwas anderes, nimm das passende Werkzeug neu.', parameters: idParam}
@@ -317,17 +320,28 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             const other = String(call?.name || '');
             if (['ablehnen', 'ruhe', 'wieder_reden'].includes(other)) return true;
             const otherKind = kinds.get(other);
-            return (otherKind === 'act' || otherKind === 'direct') && other !== kind;
+            // Das Werkzeug, das den Vorschlag unter anderem Namen gestellt hat, wiederholt ihn nur (direct_to → ziel_setzen).
+            const origin = kind === open?.kind ? origins.get(open?.id) : '';
+            return (otherKind === 'act' || otherKind === 'direct') && other !== kind && other !== origin;
         };
         async function run({name, args}, batch = []) {
             // Nur Nachschauen hält einen offenen Vorschlag offen (User 18.12.2026); alles andere zählt als Antwort darauf.
-            if (kinds.get(name) === 'read') effects.looked = true; else effects.other = true;
+            // Ruhe auch nicht (Feldtest v732: der Rhein-Vorschlag ging mit einem verhörten „Hören“ verloren).
+            if (kinds.get(name) === 'read') effects.looked = true;
+            else if (name === 'ruhe') effects.calm = true;
+            else effects.other = true;
             if (name !== 'bestaetigen' && foreign({name})) effects.foreign = true;
             // Nach einer Zustimmung in diesem Zug wartet ein weiteres Anliegen auf den nächsten Beitrag (§23.5).
             if (effects.confirmed && name !== 'bestaetigen' && foreign({name}, effects.confirmed)) {
                 return {response: {status: 'nicht ausgeführt', grund: 'erst im nächsten Beitrag'}, final: true};
             }
-            if (name === 'ruhe' && !quiet) { effects.quiet = true; return {response: {status: 'ok'}, final: true}; }
+            // Fester, hörbarer Satz (Feldtest v732): Der Pilot hört, dass Maren jetzt still ist und wie lange.
+            // Ein offener Vorschlag bleibt; seine Frage kommt am Ende noch einmal (wie bei einer zurückgehaltenen Zustimmung).
+            if (name === 'ruhe' && !quiet) {
+                effects.quiet = true;
+                if (open && !effects.held) effects.held = open.id;
+                return {response: {status: 'ok'}, final: true, speak: QUIET_SENTENCE};
+            }
             if (name === 'wieder_reden' && quiet) { effects.quiet = false; return {response: {status: 'ok'}, final: true}; }
             if (open && ['bestaetigen', 'ablehnen'].includes(name)) {
                 // Auch ein Versuch mit falscher ID ist eine Antwort auf die Frage: offen halten, nichts ausführen.
@@ -347,6 +361,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 effectKeys.delete(taken.id);
                 if (name === 'ablehnen') return {response: {status: 'verworfen'}, final: true};
                 effects.confirmed = taken.kind;
+                if (recallNames.has(taken.kind)) effects.memory = true;
                 return execute(taken.kind, apply, taken.args, takenKey);
             }
             const kind = kinds.get(name);
@@ -365,8 +380,14 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             // Zustimmung gibt es nur über bestaetigen mit der ID (Codex-Audit v728, Umbauplan §23.1); eine
             // Rückfrage zum Vorschlag („War das wirklich …?“) bleibt so folgenlos, der Vorschlag bleibt offen.
             if (kind === 'act' && dialog.matches(name, args)) return stillOpen();
+            // Ein Zug, der am Gedächtnis selbst arbeitet (vergessen vorschlagen oder bestätigen), wird nicht ausgewertet
+            // (Feldtest v732: der Auszug schrieb das eben Vergessene neu auf).
+            if (recallNames.has(name)) effects.memory = true;
             const outcome = recallNames.has(name) ? await recall.run({name, args}) : await toolbox.run({name, args}, ctx);
-            const key = kind === 'act' && typeof outcome?.proposal?.key === 'string' ? `${name}:${outcome.proposal.key}` : '';
+            // Ein Werkzeug kann seinen Vorschlag als anderes act-Werkzeug stellen (direct_to ohne Ziel → ziel_setzen,
+            // Live-Probe Paket E): Ruft das Modell auf das Ja hin jenes Werkzeug, bleibt es derselbe Vorschlag.
+            const as = typeof outcome?.proposal?.as === 'string' && kinds.get(outcome.proposal.as) === 'act' ? outcome.proposal.as : name;
+            const key = kind === 'act' && typeof outcome?.proposal?.key === 'string' ? `${as}:${outcome.proposal.key}` : '';
             // Gleiche Wirkung wie eben ausgeführt oder wie der offene Vorschlag, nur anders benannt
             // („den Turm“ statt „Freiburg Turm“): kein zweiter Vorschlag.
             if (key && effects.done.some(row => row.key === key)) return {response: {status: 'bereits ausgeführt'}, final: true};
@@ -375,9 +396,11 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 // Neue Aktion: erst vorlesen, erst die Zustimmung zu genau diesem Vorschlag führt sie aus.
                 appliers.clear();
                 effectKeys.clear();
-                const proposal = dialog.propose(name, args, outcome.proposal.label);
+                origins.clear();
+                const proposal = dialog.propose(as, args, outcome.proposal.label);
                 appliers.set(proposal.id, outcome.proposal.apply);
                 if (key) effectKeys.set(proposal.id, key);
+                if (as !== name) origins.set(proposal.id, name);
                 effects.proposal = proposal.id;
                 effects.resolved = true;
                 // Die Rückfrage kommt fest vom Werkzeug, nicht vom Modell: keine verfrühte Zusage, ein Abruf weniger.
@@ -411,6 +434,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 if (next && typeof next.apply === 'function' && typeof next.name === 'string' && kinds.get(next.name) === 'act') {
                     appliers.clear();
                     effectKeys.clear();
+                    origins.clear();
                     const proposal = dialog.propose(next.name, next.args || {}, next.label);
                     appliers.set(proposal.id, next.apply);
                     if (typeof next.key === 'string') effectKeys.set(proposal.id, `${next.name}:${next.key}`);
@@ -513,6 +537,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (event.action && typeof event.action.apply === 'function') {
                 appliers.clear();
                 effectKeys.clear();
+                origins.clear();
                 const proposal = dialog.propose(event.action.name, event.action.args, event.action.label);
                 appliers.set(proposal.id, event.action.apply);
                 if (event.action.key) effectKeys.set(proposal.id, `${event.action.name}:${event.action.key}`);
@@ -589,7 +614,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const aborted = new Promise(resolve => signal.addEventListener('abort', () => resolve(null), {once: true}));
         const untilStopped = operation => Promise.race([operation, aborted]);
         const effects = {quiet: undefined, proposal: '', executed: [], done: [], resolved: false, looked: false, other: false,
-            foreign: false, confirmed: '', held: '', facts: []};
+            foreign: false, confirmed: '', held: '', calm: false, memory: false, facts: []};
         let service, effectId;
         try {
             service = voiceFor(signal, current);
@@ -667,13 +692,13 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             // Rückfrage zum Vorschlag) hält ihn offen; ausgeführt wird weiterhin nur über bestaetigen
             // (User 18.12.2026, Umbauplan §23.1, Live-Probe U).
             const stale = dialog.pending();
-            const lookedOnly = effects.looked && !effects.other;
+            const lookedOnly = (effects.looked || effects.calm) && !effects.other;
             if (stale && !effects.resolved && !lookedOnly) { dialog.drop(stale.id); appliers.delete(stale.id); }
             if (effects.proposal) dialog.arm(effects.proposal);
             else if (heldQuestion) dialog.extend(held.id); // Frage eben neu gestellt: die Frist läuft von vorn
             dialog.remember(question, reply);
             // Gedächtnis erst nach vollständig gehörter Antwort, still im Hintergrund.
-            try { recall?.afterTurn(question, reply, effects.facts); } catch { /* Gedächtnis darf die Antwort nie stören. */ }
+            try { recall?.afterTurn(question, reply, effects.facts, {memory: effects.memory}); } catch { /* Gedächtnis darf die Antwort nie stören. */ }
             trace('completed', ` state=${dialog.state()}${effects.executed.length ? ' executed=' + effects.executed.join('+') : ''}`);
             return withTranscript({ok: true});
         } catch {
@@ -692,4 +717,4 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         activeTrip: () => trip, dialogState: () => dialog.state()});
 }
 
-module.exports = {createCompanionCore, persona, situation};
+module.exports = {createCompanionCore, persona, situation, QUIET_SENTENCE};
