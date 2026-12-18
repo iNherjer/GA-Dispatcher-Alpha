@@ -778,6 +778,8 @@ function createCompanionToolbox(options = {}) {
         if (planned) { destinationDone = true; return null; }
         if (destinationSince === null) destinationSince = now();
         if (now() - destinationSince < DESTINATION_DELAY_MS) return null;
+        // Eigeninitiative 0: nicht nach dem Wohin fragen und keinen Ausflug vorschlagen (Umbauplan §23.2).
+        if (state.reserved) return null;
         // Nur ein Versuch je Flug: auch abgebrochen oder überlagert fragt sie nicht ein zweites Mal.
         destinationDone = true;
         if (state.quiet) return null;

@@ -55,14 +55,16 @@ async function test(browser, mobile=false) {
     assert.equal(await field('name').inputValue(),'Maren');
     const pace=control('#fc-initiative-hint');
     assert.equal(await field('initiative').inputValue(),'9');
-    assert.match(await pace.innerText(),/90 %.*7 Min.*5/);
+    assert.match(await pace.innerText(),/^Fragt zu Flugbeginn nach dem Ziel/);
     await field('initiative').press('Home');
-    assert.match(await pace.innerText(),/^Aus/);
+    assert.match(await pace.innerText(),/^0: Meldet sich nur bei Erinnerungen/);
     await field('initiative').press('End');
-    assert.match(await pace.innerText(),/100 %.*5 Min.*6/);
+    assert.match(await pace.innerText(),/^Fragt zu Flugbeginn/);
+    // Ohne Wirkung im neuen Kern (Umbauplan §23.2): ausgeblendet, Werte bleiben im Profil.
+    for (const key of ['placeMemory','contextualRecall','knowsMultitool']) assert.equal(await field(key).isVisible(),false,key);
+    for (const key of ['flightPreferences','personalPreferences','sharedFlights','fileMemory']) assert.equal(await field(key).isVisible(),true,key);
     assert.equal(await field('talkativeness').inputValue(),'9');
     await field('name').fill('Mari');
-    await field('knowsMultitool').uncheck();
     await field('flightPreferences').check();
     await press('Speichern');
     assert.equal(await status(),'Lokal gespeichert');
@@ -75,14 +77,13 @@ async function test(browser, mobile=false) {
     await open();
     assert.equal(await field('name').inputValue(),'Mari');
     assert.equal(await field('initiative').inputValue(),'10');
-    assert.equal(await field('knowsMultitool').isChecked(),false);
+    assert.equal(await field('knowsMultitool').isChecked(),true,'hidden value kept');
     assert.equal(await field('flightPreferences').isChecked(),true);
     await control('aside select').selectOption('thomas');
     await press('Anlegen');
     await field('preferred').check();
     await field('sharedFlights').check();
     assert.equal(await field('placeMemory').isChecked(),false);
-    await field('placeMemory').check();
     await field('fileMemory').check();
     await field('enabled').check();
     await press('Speichern');
@@ -90,12 +91,12 @@ async function test(browser, mobile=false) {
     assert.equal(sent.length,1);
     assert.equal(sent[0].selection.profile.name,'Thomas');
     assert.equal(sent[0].selection.profile.sharedFlights,true);
-    assert.equal(sent[0].selection.profile.placeMemory,true);
+    assert.equal(sent[0].selection.profile.placeMemory,false);
     assert.doesNotMatch(JSON.stringify(sent),/Mari/);
     const id=sent[0].selection.profile.id;
     assert.equal(sent[0].selection.profile.fileMemory,true);
-    const owner=require('node:crypto').createHash('sha256').update(JSON.stringify(['ga.companion-facts.v1','pilot',id])).digest('hex');
-    await control('.fc-editor small').filter({hasText:id+'-'+owner+'.json'}).waitFor();
+    const owner=require('node:crypto').createHash('sha256').update(JSON.stringify(['ga.companion-longterm.v1','pilot',id])).digest('hex');
+    await control('.fc-editor small').filter({hasText:id+'-'+owner.slice(0,32)+'.longterm.json'}).waitFor();
     await press('Duplizieren');
     assert.equal(await field('fileMemory').isChecked(),false);
     assert.equal(await field('sharedFlights').isChecked(),false);
@@ -110,7 +111,7 @@ async function test(browser, mobile=false) {
     const file=await downloading;
     const profile=JSON.parse(fs.readFileSync(await file.path(),'utf8'));
     assert.equal(profile.name,'Thomas');
-    assert.equal(profile.knowsMultitool,false);
+    assert.equal(profile.knowsMultitool,false,'Thomas template value survives the hidden field');
     const upload=buffer=>control('input[type=file]').setInputFiles({name:'profile.json',mimeType:'application/json',buffer});
     await upload(Buffer.from('{}'));
     await control('.fc-error').waitFor();
@@ -135,7 +136,7 @@ async function test(browser, mobile=false) {
     await page.evaluate(()=>GAI18n.setLanguage('en'));
     await open();
     assert.equal(await control('h2').innerText(),'My flight companions');
-    assert.match(await pace.innerText(),/Hourly limit/);
+    assert.match(await pace.innerText(),/^Asks where to go at the start of the flight/);
     assert.equal(await field('name').inputValue(),'Thomas');
     for (let i=0;i<3;i++) await press('Delete');
     assert.equal(await control('.fc-list button').count(),0);
@@ -286,7 +287,7 @@ async function mobileChecks(page) {
                 for (const el of d.querySelectorAll('header,footer,.fc-scroll,.fc-editor,aside,.fc-list')) {
                     if (el.scrollWidth>el.clientWidth+1) bad.push(el.className+' overflow');
                 }
-                for (const el of d.querySelectorAll('button,select,input:not([hidden],[type=checkbox]),textarea,.fc-check')) {
+                for (const el of d.querySelectorAll('button,select,input:not([hidden],[type=checkbox]),textarea,.fc-check:not([hidden])')) {
                     if (el.getBoundingClientRect().height<43) bad.push(el.name+' touch size');
                     if (el.matches('input,textarea,select') && parseFloat(getComputedStyle(el).fontSize)<16) bad.push(el.name+' font');
                 }

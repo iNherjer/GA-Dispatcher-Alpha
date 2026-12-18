@@ -3,7 +3,8 @@
 // Live-Probe Etappe 6 „Flug gestalten“: echte Antwortzüge mit echtem Zielvorrat (Wikidata, kein Gemini-Budget)
 // in der Luft bei Freiburg, Kurs 090. Karte (Ziel, Direct-To) nur aufgezeichnet, TTS als Platzhalter.
 //   node tools/companion-goal-live-probe.cjs <budget> <A..S>   (I bis L: Etappe 7, M bis O: Ausflug planen §22,
-//   P bis S: Flugarten §22.3 mit vorab gespeicherten Ausflügen, U bis W: Codex-Audit v728 §23.1, W mit echtem Gedächtnis)
+//   P bis S: Flugarten §22.3 mit vorab gespeicherten Ausflügen, U bis W: Codex-Audit v728 §23.1, W mit echtem Gedächtnis,
+//   X/Y: Eigeninitiative Mitte gegen 0 §23.2)
 // Ein Zug „…“ wartet auf Marens Vorschlag des Suchers (Eigeninitiative, ein Abruf); „#briefing“ schließt die Planung ab.
 // Gezählt werden nur Gemini-Textabrufe (Antwortzüge); jeder Versuch zählt, auch ein abgebrochener.
 const fs = require('fs'), path = require('path');
@@ -63,15 +64,18 @@ const SESSIONS = {
     // Ja ohne Bezug, dann Ja nach einer Zielfrage (mit Folgefrage Direct-To), Nein.
     V: ['Schöne Aussicht heute.', 'Ja.', 'Lass uns nach Lahr fliegen.', 'Ja.', 'Nein, nur der Punkt.'],
     // Vergessen nach Merken: dauerhaft gemerkt, vergessen, danach weder im Gedächtnis noch als Flugnotiz.
-    W: ['Merk dir bitte, dass ich am liebsten Cappuccino trinke.', 'Vergiss das mit dem Cappuccino bitte wieder.', 'Ja.', 'Was trinke ich denn am liebsten?']
+    W: ['Merk dir bitte, dass ich am liebsten Cappuccino trinke.', 'Vergiss das mit dem Cappuccino bitte wieder.', 'Ja.', 'Was trinke ich denn am liebsten?'],
+    // Eigeninitiative §23.2 am Boden in Lahr mit gespeichertem Ausflug: X Mitte (heute), Y Stufe 0 (nur Bestelltes).
+    X: ['…', 'Erinner mich in einer Minute an den Motorcheck.', '…', 'Was hatten wir eigentlich noch für Ausflüge geplant?'],
+    Y: ['…', 'Erinner mich in einer Minute an den Motorcheck.', '…', 'Was hatten wir eigentlich noch für Ausflüge geplant?']
 };
 const LAHR = {lat: 48.3693, lon: 7.8277, hdg: 30, ground: true};
 const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.36, hdg: 120}, I: LAHR, J: LAHR, K: LAHR, M: LAHR, N: LAHR, O: LAHR,
-    P: LAHR, Q: LAHR, R: LAHR, S: LAHR, T: {lat: 48.36, lon: 7.95, hdg: 100}};
+    P: LAHR, Q: LAHR, R: LAHR, S: LAHR, X: LAHR, Y: LAHR, T: {lat: 48.36, lon: 7.95, hdg: 100}};
 // Start in Freiburg vor dem Flug (Sitzung L): ein Bodenpunkt, dann in der Luft.
 const TAKEOFF = {L: {lat: 48.0225, lon: 7.8325}};
 const TURNS = SESSIONS[session];
-if (!TURNS) { console.error('Sitzung A bis W'); process.exit(1); }
+if (!TURNS) { console.error('Sitzung A bis Y'); process.exit(1); }
 const pos = POSITIONS[session] || {lat: 48.03, lon: 7.80, hdg: 90};
 const kept = [];
 // Ausflugsliste: echtes Cloud-Modul mit Speicher im RAM statt Worker.
@@ -87,6 +91,7 @@ const fake = () => ({ok: true, status: 200, json: async () => ({candidates: [{co
 const data = new Map([['ga_saved_id', 'probe']]);
 const library = store.open({getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)});
 const maren = session === 'W' ? {...library.state.profiles[0], fileMemory: true, personalPreferences: true, flightPreferences: true, sharedFlights: true}
+    : session === 'Y' ? {...library.state.profiles[0], traits: {...library.state.profiles[0].traits, initiative: 0}}
     : library.state.profiles[0];
 library.save(maren, {enabled: true});
 // Sitzung W: echtes Gedächtnis in einem Wegwerfordner, Auszüge zählen mit.
@@ -148,7 +153,7 @@ const FREIBURG = tripRow('probe-trip-0001', 'EDTF', {activities: ['in der Altsta
     dist: 21, minutes: 12, briefing: 'Wir fliegen von Lahr nach Freiburg, trinken in der Altstadt Kaffee und schauen uns das Münster an.'});
 const KONSTANZ = tripRow('probe-trip-0002', 'EDTZ', {activities: ['Kaffee am See'], dist: 62, minutes: 35, updatedAt: Date.now() - 3600000,
     briefing: 'Ab an den Bodensee: Kaffee am See in Konstanz.'});
-const SEEDS = {P: [FREIBURG], Q: [FREIBURG], R: [{...FREIBURG, startedAt: Date.now() - 60000}], S: [FREIBURG, KONSTANZ]};
+const SEEDS = {P: [FREIBURG], Q: [FREIBURG], R: [{...FREIBURG, startedAt: Date.now() - 60000}], S: [FREIBURG, KONSTANZ], X: [FREIBURG], Y: [FREIBURG]};
 if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items: SEEDS[session]}; trips.accept(tripCloud.value); }
 (async () => {
     if (TAKEOFF[session]) { core.observe(sample(TAKEOFF[session], true)); core.observe(sample(TAKEOFF[session], false)); }

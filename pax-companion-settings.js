@@ -5,6 +5,11 @@
     const core = window.GAPaxCompanionProfile;
     const i18n = window.GAI18n;
     const t = key => i18n.t('companions.'+key);
+    // Neuer Companion-Kern ist Standard (Umbauplan §23.2): Ortsgedächtnis, passende Erinnerungen und
+    // VFR-Multitool-Wissen wirken dort nicht und sind ausgeblendet; ihre Werte bleiben im Profil für den
+    // alten Kern (OpenAI-Stimme, Notschalter). true zeigt sie und die alte Taktbeschreibung wieder.
+    const legacyCore = false;
+    const legacyOnly = ['placeMemory','contextualRecall','knowsMultitool'];
     i18n.apply(document.getElementById('companionSettingsEntry'));
 
     function element(tag, parent, text, cls) {
@@ -134,17 +139,20 @@
         element('h3',editor,t('memory'),'fc-wide');
         element('small',editor,t('memoryHint'),'fc-wide');
         for (const key of core.memoryKeys) field(key,'checkbox');
+        if (!legacyCore) for (const key of legacyOnly) controls[key].parentElement.hidden=true;
         const fileInfo=element('small',editor,undefined,'fc-wide');
         fileInfo.style.overflowWrap='anywhere';
         async function showFile(profile) {
-            fileInfo.textContent=t('fileHint')+' '+profile.id+'-*.json';
+            // Neuer Kern: <profil>-<32 Zeichen>.longterm.json (tracker-companion-recall.js), alter Kern: <profil>-<hash>.json.
+            const suffix=legacyCore ? '.json' : '.longterm.json';
+            fileInfo.textContent=t('fileHint')+' '+profile.id+'-*'+suffix;
             if (store.guest || !window.crypto?.subtle) return;
             try {
                 const pilot=(localStorage.getItem('ga_saved_id') || '').trim();
-                const data=JSON.stringify(['ga.companion-facts.v1',pilot,profile.id]);
+                const data=JSON.stringify([legacyCore ? 'ga.companion-facts.v1' : 'ga.companion-longterm.v1',pilot,profile.id]);
                 const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
                 const owner=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
-                if (draft===profile) fileInfo.textContent=t('fileHint')+' '+profile.id+'-'+owner+'.json';
+                if (draft===profile) fileInfo.textContent=t('fileHint')+' '+profile.id+'-'+(legacyCore ? owner : owner.slice(0,32))+suffix;
             } catch { /* The profile prefix still identifies the file on older clients. */ }
         }
         const voiceRow=element('div',editor,undefined,'fc-voices fc-wide');
@@ -173,9 +181,9 @@
             updateValue();
             const level=Number(initiative.value);
             const pace=core.initiativePacing(level);
-            hint.textContent=level ? i18n.t('companions.pacing',{
+            hint.textContent=!level ? t('initiativeOff') : legacyCore ? i18n.t('companions.pacing',{
                 minutes:pace.minutes,attempts:pace.attempts,percent:level*10
-            }) : t('initiativeOff');
+            }) : t('initiativeOn');
             initiative.setAttribute('aria-valuetext',level ? level+' / 10' : t('initiativeOff'));
         };
         for (const key of traitKeys) if (key!=='initiative') field(key,'range');

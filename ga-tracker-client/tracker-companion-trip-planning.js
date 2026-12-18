@@ -448,6 +448,8 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
         if (!ixCache) void index();
         watchAccepted();
         if (now() - scanAt >= SCAN_MS) { scanAt = now(); settle(false); }
+        // Eigeninitiative 0 (Umbauplan §23.2): Buchführung läuft weiter, Maren meldet sich nicht von selbst.
+        if (state.reserved) return null;
         if (changeEvent) {
             if (!current()) changeEvent = null;
             else if (state.available && !state.quiet && !state.open) return changeEvent;

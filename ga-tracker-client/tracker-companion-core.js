@@ -239,7 +239,9 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         if (trip && !input.onGround) trip.airborne = true;
         if (!toolbox?.observe) return;
         let event = null;
-        try { event = toolbox.observe(input, {available: !blockedNow() && !!session, quiet: dialog.quiet(), open: !!dialog.pending()}); }
+        // Eigeninitiative 0 (Umbauplan §23.2): nur selbst bestellte Erinnerungen und Verkehr, keine Zielfrage, kein Ausflugsvorschlag.
+        const reserved = profile?.traits?.initiative === 0;
+        try { event = toolbox.observe(input, {available: !blockedNow() && !!session, quiet: dialog.quiet(), open: !!dialog.pending(), reserved}); }
         catch { event = null; }
         if (!event && interrupted && !pending && !announcing) {
             if (now() - interrupted.at <= INTERRUPTED_TTL_MS) event = interrupted.event;

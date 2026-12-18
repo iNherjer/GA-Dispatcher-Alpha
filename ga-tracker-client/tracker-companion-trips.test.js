@@ -390,6 +390,30 @@ test('flight start: a planned trip instead of the where-to; the one from here fi
     assert.equal(env.box.observe(env.sample(), free), null, 'only once per flight');
 });
 
+test('initiative 0: no trip offer at flight start, no scout idea, no route-changed question (plan §23.2)', async () => {
+    const env = setup({flightGoal: fakeRoute()});
+    await env.trips.add(draft({status: 'ready'}));
+    await warm(env);
+    env.advance(50000);
+    const reserved = {...free, reserved: true};
+    assert.equal(env.box.observe(env.sample(), reserved), null, 'no offer');
+    const planner = setup();
+    planner.box.observe(planner.sample());
+    const out = await planner.box.run({name: 'ausflug_planen', args: {nach: 'Konstanz'}});
+    await out.proposal.apply();
+    await tick();
+    planner.advance(11000);
+    assert.equal(planner.box.observe(planner.sample(), reserved), null, 'no scout idea');
+    assert.equal(planner.box.observe(planner.sample(), free)?.kind, 'trip_idea', 'the middle keeps it');
+    const route = fakeRoute();
+    const app = setup({flightGoal: route});
+    await app.trips.add(draft({status: 'ready', briefing: BRIEF, startedAt: app.at() - 1000}));
+    await warm(app);
+    await warm(app);
+    route.dest = 'EDTL';
+    assert.equal(app.box.observe(app.sample(), reserved), null, 'no question about the changed route');
+});
+
 test('flight start without trips asks where to; a declined offer hint ends once a route is set', async () => {
     const route = fakeRoute();
     const env = setup({flightGoal: route});

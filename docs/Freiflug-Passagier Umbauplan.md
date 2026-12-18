@@ -672,6 +672,40 @@ Statisches Audit von Codex auf v728 (`528388ad2`), alle sieben Funde im Code bes
 - **Regler ohne Gegenstück** (Ortsgedächtnis, passende Erinnerungen, Wissen über das VFR Multitool): im Editor ausblenden, solange der neue Kern läuft; anbinden nur, wo es fehlt.
 - **Gedächtnistext** in `i18n/de.js` (und en) auf den neuen Kern bringen (acht Gesprächspaare, Langzeitdatei, Hintergrundauswertung).
 
+**Stand (18.12.2026, lokal gebaut, Release Tracker v730 Alpha mit Web nur nach OK):**
+- **Prüfung, was der neue Kern liest:** Wesen aus Gesprächigkeit, Humor, Direktheit und Erfahrung (`persona()` im Kern); Gedächtnis aus `fileMemory`, `flightPreferences`, `personalPreferences`, `sharedFlights` (`tracker-companion-recall.js`). Ohne Wirkung: `placeMemory`, `contextualRecall`, `knowsMultitool` sowie die Regler Neugier, Flugangst, Abenteuerlust (Flugangst las auch der alte Kern nirgends). Eigeninitiative las bis v729 nur der alte Kern.
+- **Eigeninitiative 0** (`traits.initiative === 0`): Der Kern gibt `reserved` an `toolbox.observe`. Der Werkzeugkasten fragt dann nicht nach dem Wohin und bietet keinen Ausflug an (`destinationEvent`), die Ausflugsplanung führt ihre Buchführung (Abheben, Landung, Prüftakt, Briefing) weiter, meldet aber nichts (kein `trip_idea`, kein `trip_route_changed`). Selbst bestellte Erinnerungen und Verkehr kommen wie bisher. Antworten auf Ansprache bleiben unverändert. Wird der Regler im Flug wieder angehoben, gilt sofort das heutige Verhalten (die Zielfrage kann dann noch kommen, solange keine Route liegt).
+- **Mitte und hoch (1–10):** heutiges Verhalten. Eigene Bemerkungen bei hoher Stufe sind nicht gebaut (darf später kommen).
+- **Editor** (`pax-companion-settings.js`): Ortsgedächtnis, passende Erinnerungen und VFR-Multitool-Wissen sind ausgeblendet (User 18.12.2026: für alle, die Web-App weiß nicht, welcher Kern läuft). Ihre Werte bleiben im Profil, der alte Kern (OpenAI-Stimme, Notschalter `companion-core.json`) nutzt sie weiter. `legacyCore = true` zeigt sie und die alte Taktbeschreibung wieder. Der Hinweis unter dem Regler beschreibt Stufe 0 und 1–10 (`companions.initiativeOff`, neu `companions.initiativeOn`) statt Chance/Pause/Stundenlimit. Die Dateizeile nennt die Langzeitdatei `<profil>-<32 Zeichen>.longterm.json` mit demselben Hash wie der Tracker.
+- **Texte** (de/en, EFB-Kopien per `sync-efb-web-assets.js`): Gedächtnishinweis mit acht Gesprächspaaren (alle gehen bei jeder Antwort mit), 15 min Pause, Hintergrundauswertung nach jeder gehörten Antwort, Sitzung bis Sim-Ende/Missionsstart/Trackerende, Zusammenfassung fürs Langzeitgedächtnis nur mit einem Merken-Schalter, ohne Datei nur bis zum Trackerende. Dateihinweis ohne `.experiences.json`/„fiction“. „Gemeinsame Freiflüge merken“ ohne Ortsgedächtnis-Zusatz.
+- **Offen (User 18.12.2026: später entscheiden):** Neugier, Flugangst, Abenteuerlust anbinden oder ausblenden.
+- **Tests:** Kern +1 (reserved nur bei 0), Werkzeugkasten +1 (keine Zielfrage, bestellte Erinnerung kommt), Ausflüge +1 (kein Angebot, kein Suchervorschlag, keine Nachfrage zur geänderten Route; die Mitte behält den Vorschlag), Editor-Selbsttest (ausgeblendet, Werte bleiben, Hinweistexte de/en, Dateiname).
+- **Live** (`tools/companion-goal-live-probe.cjs` X/Y, am Boden in Lahr mit gespeichertem Ausflug nach Freiburg, 11 Abrufe): Y (Stufe 0) 72 s ohne eigenen Satz und ohne Abruf, bestellte Erinnerung nach einer Minute gesprochen, Frage nach den Ausflügen normal beantwortet. X (Mitte, Standard-Maren 9) nach 47 s Ausflugsvorschlag mit fester Frage, Erinnerung, Antwort. Suite 2366/2368, 2 übersprungen.
+- **Nebenbefund (nicht Paket B):** In X antwortete der Pilot auf den offenen Ausflugsvorschlag mit „Erinner mich in einer Minute an den Motorcheck.“ Das Modell rief `bestaetigen` und `erinnern` im selben Zug, der Ausflug wurde gestartet und die Route gelegt. Die Freigabe hängt damit allein an der Modellentscheidung für `bestaetigen`; ein Ja kam nicht. Entscheidung offen (siehe `docs/Technische Befunde.md` 18.12.2026).
+
+### 23.2a Vorhaben: Eigene Bemerkungen je Stufe der Eigeninitiative (User 18.12.2026, auf den Fahrplan, später ausarbeiten)
+
+**Ziel:** Der Regler Eigeninitiative soll halten, was ein Nutzer darunter versteht: Je höher die Stufe, desto öfter meldet sich Maren von selbst mit einer eigenen Bemerkung, Frage oder Erinnerung, die zur Lage passt. Heute ist er im neuen Kern nur ein Ein-Aus-Schalter: 0 = nur Bestelltes (Erinnerungen, Verkehr), 1–10 wirken gleich (Zielfrage, Ausflugsvorschlag, Sucher, Nachfrage bei geänderter Route).
+
+**Entscheidung des Users (18.12.2026):**
+- Möglichkeit 3 ist das Ziel: Bemerkungen nachbauen, die Stufe steuert die Häufigkeit.
+- Name („Gesprächigkeit · Eigeninitiative“) und Hinweis bleiben bis dahin, das Feature steckt nur im Entwickler-Build.
+- Kein Umbau zum Schalter; die Profile behalten ihre Werte 0–10.
+
+**Voraussetzungen (warum später):**
+1. Bestätigungsbefund geklärt: Ein fremder Beitrag kann einen offenen Vorschlag über `bestaetigen` auslösen (§23.2 Nebenbefund). Mehr eigene Züge erhöhen die Gelegenheit dazu.
+2. Kosten gemessen: `COMPANION_CALLS` aus Feldtestflügen (v729 und später) als Grundlage für Häufigkeit und Stundenlimit je Stufe, zusammen mit der Modellwahl (§23.3).
+3. Feldtests der Bausteine, auf denen Bemerkungen aufsetzen: Ortswissen, Landschaft, Gedächtnis, Ausflüge.
+4. Werkzeugkasten nach Fachbausteinen aufgeteilt (§23.4), bevor ein neuer Baustein dazukommt.
+
+**Ausarbeiten (Leitlinien §3):**
+- **Anlass aus Daten, nicht aus dem Prompt:** Landschaft unter uns, Ortswissen über Kennungen, Gedächtnis (offene Themen, gemeinsame Flüge), Flugphase. Keine Beispielsätze, keine Schlüsselwortlisten.
+- **Takt je Stufe:** Chance, Mindestpause, Stundenlimit. Vorbild ist `initiativePacing` im Profilkern; Relevanz und Ausguck des alten Kerns (`tracker-companion-relevance.js`, `tracker-companion-lookout.js`) prüfen und übernehmen statt neu erfinden.
+- **Ruhefenster:** Funk, Anflug und Landung, Pilot spricht, offene Rückfrage, Ruhe-Wunsch, Mission.
+- **Bemerkungen sind lesend:** Sie lösen keine Aktion aus und öffnen keinen Vorschlag.
+- **Editor:** Danach Name und Hinweis auf das neue Verhalten bringen (de/en). Stufe 0 bleibt wie in §23.2.
+- **Prüfung:** Live-Probe mit Budget nach User-OK, dazu Feldtest mit Abrufzähler.
+
 ### 23.3 Modellwahl
 Gesprächskern bleibt bewusst fest auf Flash-Lite mit 3 Flash als Rückfall (`tracker-companion-turn.js`); die Tarifwahl gilt für Erkennung und Sprachausgabe. Neu entscheiden nach der Messung aus Paket A.
 

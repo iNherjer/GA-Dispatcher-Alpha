@@ -591,3 +591,16 @@ test('a planned outing counts as today\'s plan: the destination ask is dropped s
     assert.equal(seen.done[0]?.kind, 'destination', 'marked as done');
     assert.equal(calls.filter(c => c.stage === 'text' || c.stage === 'tts').length, 0, 'nothing said');
 });
+
+test('initiative 0 reaches the toolbox as reserved; the middle does not (plan §23.2)', async () => {
+    const {seen, box} = eventToolbox([]);
+    const {core, state, maren} = setup({toolbox: box});
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: true, gsKts: 0, aglFt: 0, simPaused: false, inMenuOrMap: false});
+    assert.equal(seen.state.reserved, false, 'default profile: today\'s behaviour');
+    const quiet = JSON.parse(JSON.stringify({schema: 'ga.companion-selection.v1', enabled: true, profile: {...maren, traits: {...maren.traits, initiative: 0}}}));
+    core.configure('pilot', quiet);
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: true, gsKts: 0, aglFt: 0, simPaused: false, inMenuOrMap: false});
+    assert.equal(seen.state.reserved, true);
+});

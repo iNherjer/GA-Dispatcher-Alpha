@@ -505,6 +505,22 @@ test('destination ask: once per flight after a settling time, never with a goal,
     assert.equal(box.observe(sample(), {available: false}), null, 'not while blocked');
 });
 
+test('initiative 0: no destination ask, reminders and traffic stay (plan §23.2)', () => {
+    const flightGoal = {get: () => null, set: async () => ({ok: true}), clear: async () => ({ok: true}), directTo: async () => ({ok: true}), routeActive: () => false};
+    const goals = {observe() {}, reset() {}, suggest: async () => ({status: 'leer'}), get: () => null, offeredNamed: () => null};
+    const {box, sample, advance} = setup({flightGoal, goals});
+    box.observe(sample(), {available: true, reserved: true});
+    advance(60000);
+    assert.equal(box.observe(sample(), {available: true, reserved: true}), null, 'reserved: no ask');
+    assert.deepEqual(box.observe(sample(), {available: true}), {kind: 'destination', facts: {}}, 'raised again: today\'s behaviour');
+    const own = setup();
+    own.box.observe(own.sample(), {available: true, reserved: true});
+    return own.box.run({name: 'erinnern', args: {minuten: 1, worum: 'Motorcheck'}}).then(() => {
+        own.advance(61000);
+        assert.equal(own.box.observe(own.sample(), {available: true, reserved: true})?.kind, 'reminder', 'an ordered reminder still comes');
+    });
+});
+
 test('forgetNote drops exactly the flight note with that text (audit v728)', async () => {
     const {box, sample} = setup({keep: async () => ({status: 'dauerhaft gemerkt'})});
     box.observe(sample());
