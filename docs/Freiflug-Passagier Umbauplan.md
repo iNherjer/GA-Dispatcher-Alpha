@@ -706,6 +706,12 @@ Statisches Audit von Codex auf v728 (`528388ad2`), alle sieben Funde im Code bes
 - **Editor:** Danach Name und Hinweis auf das neue Verhalten bringen (de/en). Stufe 0 bleibt wie in §23.2.
 - **Prüfung:** Live-Probe mit Budget nach User-OK, dazu Feldtest mit Abrufzähler.
 
+**Ergänzung User (18.12.2026): Persönlichkeit soll mehr einspielen, Anlässe zum Reden aus der Umwelt.**
+- **Interessantes unter uns, nach Persona und Interessen:** Vorbild ist der Ausguck des alten Kerns (Flight Companions, Stand 12./13.12.2026): eigene OpenFreeMap-Umgebungskacheln um die Position, Themen wie Burgen, Ruinen, Gotteshäuser, Türme, Flugplätze, Seen, Flüsse, Gipfel; Interessen über Themenbegriffe als Bonus, Relevanzschwelle, je Kategorie eine Entscheidung pro Sitzung, Pause nach Gespräch. Die Kachel-Umkreissuche war dafür als Quelle gedacht und muss im neuen Kern noch ausgearbeitet werden (Abgleich mit Sicht/Ortswissen über Kennungen, damit eine Bemerkung später nachgeschlagen werden kann).
+- **Charakterregler mit Wirkung:** Flugangst (las auch der alte Kern nie), Neugier, Abenteuerlust. Flugangst/Vorsicht bestimmt, wie stark sie auf Turbulenz, Böen, starke Querlage, harte Landung reagiert; Neugier, wie oft sie bei Landschaft und Objekten nachfragt; Abenteuerlust, wie gern sie Ziele und Ausflüge vorschlägt. Damit ist auch die offene Entscheidung aus §23.2 (anbinden oder ausblenden) beantwortet: anbinden.
+- **Dynamische Anlässe aus Telemetrie und Umgebung, nicht aus dem Prompt:** Turbulenz und Böen (abgeleitete Werte aus SimConnect), Wetterwechsel (Wolken, Niederschlag, Sicht), Landschaftswechsel (Wald → Stadt → Wasser, Gebirge, Grenze), Flugphase. Je Anlass ein Datensatz an den Kern, der den Satz mit Persona formuliert; Stufe der Eigeninitiative steuert Häufigkeit, die Charakterregler die Schwelle je Anlassart.
+- Reihenfolge und Voraussetzungen wie oben; erst Feldtest v731 auswerten.
+
 ### 23.5 Paket C: Fremder Beitrag ist kein Ja, Kartenaktionen zurücknehmen (User-Freigabe 18.12.2026, Tracker v731 Alpha)
 **Anlass:** Live-Probe Paket B, Sitzung X: Auf einen offenen Ausflugsvorschlag sagte der Pilot „Erinner mich in einer Minute an den Motorcheck.“ Das Modell rief `bestaetigen` und `erinnern` **im selben Schritt** auf (Schritt 1, danach nur der Satz). Der Ausflug startete samt Route ohne Ja. Die bisherige Sperre hielt nur `direct`-Werkzeuge neben einem `act`-Werkzeug zurück; `bestaetigen` zählte dort nicht.
 
