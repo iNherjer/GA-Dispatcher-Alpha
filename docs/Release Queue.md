@@ -29,7 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
-- 18.12.2026 · [Tracker v732 Alpha](Tracker-v732-Release.md) + [Desktop 1.7.23 Alpha](Tracker-Desktop-1.7.23-Release.md), Web v2718/v2719, EFB-Webassets 73201. Freiflug-Passagier sichert sein Gedächtnis (Flugende, Pause, Beenden mit Wartezeit), Funk aus dem Flugplatzverzeichnis, Namenskorrektur, Flugplatz zum Ort, Auszug mit Belegen.
+- 18.12.2026 · [Tracker v732 Alpha](Tracker-v732-Release.md) + [Desktop 1.7.23](Tracker-Desktop-1.7.23-Release.md) für alle, Web v2718/v2719, EFB-Webassets 73201. Freiflug-Passagier sichert sein Gedächtnis (Flugende, Pause, Beenden mit Wartezeit), Funk aus dem Flugplatzverzeichnis, Namenskorrektur, Flugplatz zum Ort, Auszug mit Belegen.
 - 18.12.2026 · [Tracker v731 Alpha](Tracker-v731-Release.md), Web v2717, EFB-Webassets 73101. Fremder Beitrag auf einen offenen Vorschlag gilt nicht als Ja, Kartenaktionen des Passagiers lassen sich 5 Minuten lang zurücknehmen.
 - 18.12.2026 · [Tracker v730 Alpha](Tracker-v730-Release.md), Web v2716, EFB-Webassets 73001. Eigeninitiative 0 wirkt im neuen Passagier-Kern (nur bestellte Erinnerungen und Verkehr), Editor blendet wirkungslose Gedächtnisschalter aus, Gedächtnistexte auf den neuen Kern.
 - 18.12.2026 · [Tracker v729 Alpha](Tracker-v729-Release.md), Web v2715, EFB-Webassets 72901. Absicherung des Freiflug-Passagiers nach dem Audit: Bestätigung nur über `bestaetigen`, späte Antworten verworfen, nur eigene Route abräumen, Vergessen vollständig, ehrliches Merken, Abrufzähler.

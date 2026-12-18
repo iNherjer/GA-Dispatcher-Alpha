@@ -1,7 +1,7 @@
 # Tracker-Desktop 1.7.23 – Warten, bis der Passagier sein Gedächtnis gesichert hat
 
-18.12.2026 · Download in der Alpha-Web-App und `channel/desktop/alpha.yml`. Der reguläre Updater (`latest.yml`) bleibt
-auf 1.7.22. Erscheint zusammen mit [Tracker v732 Alpha](Tracker-v732-Release.md).
+18.12.2026 · Download in der Alpha-Web-App, `channel/desktop/alpha.yml` und regulärer Updater (`latest.yml`,
+am selben Tag auf Wunsch des Users für alle, vor dem Windows-Test). Erscheint zusammen mit [Tracker v732 Alpha](Tracker-v732-Release.md).
 
 ## Änderungen
 
@@ -26,4 +26,4 @@ auf 1.7.22. Erscheint zusammen mit [Tracker v732 Alpha](Tracker-v732-Release.md)
   SHA-256 `29803fab86970dad73ecf71bca55d189130aa5335be8c7b9bef5bb2f8848769c`;
   Build-Prüfung „packed runtime dependencies verified count=16“.
 - Öffentlicher Download bytegenau geprüft; `alpha.yml` und Download-Knopf der Web-App seit Web v2719.
-  `latest.yml` bleibt auf 1.7.22. Rückfall: `alpha.yml` auf 1.7.22. Kein Windows-Test.
+  `latest.yml` ebenfalls auf 1.7.23 (User 18.12.2026). Rückfall: beide Kanaldateien auf 1.7.22. Kein Windows-Test.
