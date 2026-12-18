@@ -28,4 +28,4 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 - Gesamte Suite: 2368 Tests, 2366 bestanden, 0 fehlgeschlagen, 2 übersprungen.
 - Editor-Selbsttest `tools/flight-companion-settings-selftest.cjs` grün in Chromium (Desktop, mobil); WebKit lokal nicht installiert.
 - Gemini-Live: Probe X/Y (11 Abrufe), Stufe 0 gegen Mitte am Boden in Lahr.
-- EXE: wird nach dem Build eingetragen.
+- EXE: 201.181.568 Bytes, SHA-256 `eed1fc59ee3ccc95df252b4278d7f2c9b8a7933c0d541e996fbe1174c83472ee`; öffentlicher Download geprüft. Release-Commit `d6c487a6c`.
