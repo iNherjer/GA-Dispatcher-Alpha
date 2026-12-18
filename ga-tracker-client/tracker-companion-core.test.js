@@ -217,6 +217,45 @@ test('an open proposal lapses when the next turn does not answer it', async () =
     assert.deepEqual(applied, []);
 });
 
+function lookingToolbox(applied) {
+    const base = standbyToolbox(applied);
+    return {
+        declarations: () => [...base.declarations(), {name: 'funkliste_ansehen', kind: 'read', description: 'Funkliste'}],
+        run: async call => call.name === 'funkliste_ansehen' ? {response: {daten: 'Freiburg Turm 118.505'}} : base.run(call)
+    };
+}
+
+test('a turn that only looks something up keeps the open proposal; the later yes confirms it (User 18.12.2026)', async () => {
+    const applied = [];
+    const {core, turn} = setup({toolbox: lookingToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '118.505'})],
+        () => [fn('funkliste_ansehen')], () => [say('Ja, laut Liste ist das Freiburg Turm.')],
+        body => { assert.match(body.systemInstruction.parts[0].text, /Offener Vorschlag v1/); return [fn('bestaetigen', {id: 'v1'})]; },
+        () => [say('Ist drin.')]
+    ]});
+    await turn('Freiburg Turm ins Standby');
+    await turn('War das wirklich die Frequenz von Freiburg?');
+    assert.deepEqual(applied, [], 'looking up never executes');
+    assert.equal(core.dialogState(), 'awaiting');
+    await turn('Ja');
+    assert.deepEqual(applied, ['118.505']);
+    assert.equal(core.dialogState(), 'free');
+});
+
+test('looking up next to another tool, or plain talk, still lets the proposal lapse', async () => {
+    const applied = [];
+    const {core, turn} = setup({toolbox: lookingToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '118.505'})],
+        () => [fn('funkliste_ansehen'), fn('ruhe')], () => [say('Gut, ich bin still.')],
+        () => [say('Gern.')]
+    ]});
+    await turn('Freiburg Turm ins Standby');
+    await turn('Schau mal nach und dann Ruhe bitte');
+    assert.notEqual(core.dialogState(), 'awaiting');
+    await turn('Ja');
+    assert.deepEqual(applied, []);
+});
+
 // ---- Etappe 3: Werkzeugkasten und Eigeninitiative --------------------------------------------
 function eventToolbox(events, extra = {}) {
     const seen = {observed: 0, done: [], ctx: null};

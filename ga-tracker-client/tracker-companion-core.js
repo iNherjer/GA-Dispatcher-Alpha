@@ -285,6 +285,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             ...external.map(({name, description, parameters}) => ({name, description, ...(parameters ? {parameters} : {})}))
         ];
         async function run({name, args}, batch = []) {
+            // Nur Nachschauen hält einen offenen Vorschlag offen (User 18.12.2026); alles andere zählt als Antwort darauf.
+            if (kinds.get(name) === 'read') effects.looked = true; else effects.other = true;
             if (name === 'ruhe' && !quiet) { effects.quiet = true; return {response: {status: 'ok'}, final: true}; }
             if (name === 'wieder_reden' && quiet) { effects.quiet = false; return {response: {status: 'ok'}, final: true}; }
             if (open && ['bestaetigen', 'ablehnen'].includes(name)) {
@@ -516,7 +518,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const watchdog = setInterval(() => { if (!current()) token.abort(); }, 500);
         const aborted = new Promise(resolve => signal.addEventListener('abort', () => resolve(null), {once: true}));
         const untilStopped = operation => Promise.race([operation, aborted]);
-        const effects = {quiet: undefined, proposal: '', executed: [], done: [], resolved: false};
+        const effects = {quiet: undefined, proposal: '', executed: [], done: [], resolved: false, looked: false, other: false};
         let service, effectId;
         try {
             service = voiceFor(signal, current);
@@ -584,8 +586,12 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             }
             // Ein gestellter Vorschlag gilt für genau den nächsten Zug. Bleibt er dort unbeantwortet
             // (Themenwechsel, andere Antwort), verfällt er, damit ein späteres Ja ihn nicht auslöst.
+            // Ausnahme: Ein reiner Nachschau-Zug (nur lesende Werkzeuge, etwa die Funkliste bei einer
+            // Rückfrage zum Vorschlag) hält ihn offen; ausgeführt wird weiterhin nur über bestaetigen
+            // (User 18.12.2026, Umbauplan §23.1, Live-Probe U).
             const stale = dialog.pending();
-            if (stale && !effects.resolved) { dialog.drop(stale.id); appliers.delete(stale.id); }
+            const lookedOnly = effects.looked && !effects.other;
+            if (stale && !effects.resolved && !lookedOnly) { dialog.drop(stale.id); appliers.delete(stale.id); }
             if (effects.proposal) dialog.arm(effects.proposal);
             dialog.remember(question, reply);
             // Gedächtnis erst nach vollständig gehörter Antwort, still im Hintergrund.

@@ -6,7 +6,7 @@
 
 Folgen aus dem Codex-Audit von v728, Plan `docs/Freiflug-Passagier Umbauplan.md` §23.1.
 
-- **Bestätigung nur über `bestaetigen`:** Ruft das Modell eine vorgeschlagene Aktion mit gleichen Argumenten oder gleicher Wirkung noch einmal auf, wird nichts ausgeführt und nichts erneut vorgelesen. Das Modell erfährt „Vorschlag offen“ mit der ID. Eine Rückfrage zum Vorschlag führt ihn damit nicht mehr aus.
+- **Bestätigung nur über `bestaetigen`:** Ruft das Modell eine vorgeschlagene Aktion mit gleichen Argumenten oder gleicher Wirkung noch einmal auf, wird nichts ausgeführt und nichts erneut vorgelesen. Das Modell erfährt „Vorschlag offen“ mit der ID. Eine Rückfrage zum Vorschlag führt ihn damit nicht mehr aus. Ein Zug, der nur nachschaut (etwa in der Funkliste), hält den Vorschlag offen, sodass ein späteres Ja ihn bestätigt (höchstens 60 s).
 - **Späte Antworten verworfen:** Ausflugsplanung, Erweitern, Briefing und Landungszuordnung prüfen nach jedem Warten Profil und Sitzung. Nach Profil-, Missions- oder Sim-Wechsel wird nichts mehr gesetzt oder ins falsche Profil geschrieben.
 - **Nur die eigene Route abräumen:** Zurückstellen löscht nur die Route des Ausflugs (Ausflugs-ID im Briefing oder dessen Ziel). Eine fremde Route bleibt. Beim Ausflugsstart wird zuerst der Cloud-Eintrag geschrieben, dann die Route gesetzt; scheitert die Route, sagt Maren das.
 - **Vergessen vollständig:** `vergessen` entfernt auch die gleichlautende Flugnotiz aus `merken`.
@@ -24,5 +24,5 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 
 ## Verifikation
 
-- Gesamte Suite: 2363 Tests, 2360 bestanden, 2 übersprungen, 1 fehlgeschlagen: `intercom v699` (Missions-Runtime, lädt keine geänderte Datei; die Logprüfung `/118|Freiburg/` trifft gelegentlich, einzeln und im Wiederholungslauf grün).
-- Gemini-Live: Probe U–W (21 Abrufe): Rückfrage zum Funkvorschlag, Ja ohne Bezug, Ja nach Zielfrage, Vergessen nach Merken.
+- Gesamte Suite: 2365 Tests, 2363 bestanden, 0 fehlgeschlagen, 2 übersprungen (im Lauf davor fiel einmal `intercom v699` der Missions-Runtime aus: lädt keine geänderte Datei, Logprüfung `/118|Freiburg/` trifft gelegentlich).
+- Gemini-Live: Probe U erneut nach „Nachschau hält offen“ (5 Abrufe): Ja nach Rückfrage bestätigt einmal. Probe U–W (21 Abrufe): Rückfrage zum Funkvorschlag, Ja ohne Bezug, Ja nach Zielfrage, Vergessen nach Merken.
