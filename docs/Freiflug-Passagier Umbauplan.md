@@ -888,3 +888,17 @@ Code-Durchsicht vor dem Release (18.12.2026), drei Korrekturen mit Tests:
 - `proposal.as`: Ein Ja zusammen mit dem ursprünglichen Werkzeug im selben Zug (`bestaetigen` + `direct_to`) galt als anderes Anliegen und wurde zurückgehalten. Der Kern merkt sich den Ursprung des Vorschlags (`origins`).
 - Rückblick: Ein erledigter offener Punkt darf seine Art wechseln (offen → gemeinsam), wie es der Rückblick-Auftrag verlangt. Offene Punkte verfallen erst nach dem Rückblick, damit ein Bezug in der letzten Sitzung sie noch auffrischt.
 - Grenzen: Die Kacheln tragen oft nur einen oder keinen Ländercode (Oberrhein nur FRA, Deutschland–Österreich bei Kufstein ohne Code). Eine Linie ohne Code gilt für jedes Land (`borderMatches`); vorher hätte „Grenze zu Österreich“ nie ausgelöst.
+
+## 24. Vorhaben „Bordbibliothek“: Handbücher als PDF (User 18.12.2026, auf den Fahrplan, hinten angestellt)
+**Idee (User):** In der Windows-App ein Ablagefeld für PDFs, etwa das Handbuch der Comanche. Die Datei wird in einen eigenen Ordner kopiert, Maren bekommt ein Lesewerkzeug. Fragen wie „maximale CHT?“ oder „was ist beim Landen wichtig, und der Autopilot piept immer“ beantwortet sie aus dem Handbuch nach Sinn, auch wenn die Antwort verstreut oder versteckt ist (Piepen → Pilot muss nachtrimmen), und erklärt das Warum.
+
+**Richtung (User):** Das ganze Handbuch auf Anfrage einmal in den Kontext laden und für Rückfragen behalten statt Abschnittssuche, weil so nach Sinn geantwortet wird. Bedingung: keine Unmengen an Tokens.
+
+**Skizze (noch nicht entschieden):**
+- Import einmal pro Datei: Text je Seite lokal; eingescannte Seiten, Tabellen und Diagramme einmalig von Gemini lesen lassen. Zuordnung je Flugzeug-Preset („Bordunterlagen“), auch Supplements wie der Autopilot.
+- Eigener Nebenabruf statt Hauptkontext: Werkzeug `handbuch_fragen(frage)` fragt das Handbuch in einem eigenen Gemini-Aufruf und gibt Antwort und Seiten an Maren zurück. Der Gesprächskern bleibt schlank.
+- Tokens sparen: Context Caching des Handbuchs beim ersten Nachschlagen, für die Sitzung behalten (TTL, Verlängerung bei Rückfragen). Größe begrenzen (etwa 300 Seiten); erst darüber Abschnittssuche mit Zusammenfassungen je Abschnitt.
+- Antworten trennen „steht im Handbuch (Seite …)“ von allgemeinem Wissen. Sim-Modell kann vom echten Handbuch abweichen, das darf Maren sagen.
+- Kein inhaltlicher Torwächter, welche PDFs erlaubt sind (keine Semantik als Sperre). Der enge Zuschnitt reicht: Bordunterlagen je Flugzeug, kurze Auszüge mit Seitenangabe, keine fortlaufende Wiedergabe, Größengrenze. Alles bleibt lokal.
+
+**Vor dem Bau:** Machbarkeitsprobe mit einem echten POH (ganzes Handbuch im Kontext gegen Suche): Treffer, Erklärung, Kosten je Frage und Rückfrage.
