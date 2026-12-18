@@ -696,7 +696,7 @@ Statisches Audit von Codex auf v728 (`528388ad2`), alle sieben Funde im Code bes
 1. Bestätigungsbefund geklärt: Ein fremder Beitrag kann einen offenen Vorschlag über `bestaetigen` auslösen (§23.2 Nebenbefund). Mehr eigene Züge erhöhen die Gelegenheit dazu.
 2. Kosten gemessen: `COMPANION_CALLS` aus Feldtestflügen (v729 und später) als Grundlage für Häufigkeit und Stundenlimit je Stufe, zusammen mit der Modellwahl (§23.3).
 3. Feldtests der Bausteine, auf denen Bemerkungen aufsetzen: Ortswissen, Landschaft, Gedächtnis, Ausflüge.
-4. Werkzeugkasten nach Fachbausteinen aufgeteilt (§23.4), bevor ein neuer Baustein dazukommt.
+4. Werkzeugkasten nach Fachbausteinen aufgeteilt (§23.4), bevor ein neuer Baustein dazukommt. Erledigt 18.12.2026 (lokal, Schnitt in §23.4).
 
 **Ausarbeiten (Leitlinien §3):**
 - **Anlass aus Daten, nicht aus dem Prompt:** Landschaft unter uns, Ortswissen über Kennungen, Gedächtnis (offene Themen, gemeinsame Flüge), Flugphase. Keine Beispielsätze, keine Schlüsselwortlisten.
@@ -738,7 +738,27 @@ Statisches Audit von Codex auf v728 (`528388ad2`), alle sieben Funde im Code bes
 Gesprächskern bleibt bewusst fest auf Flash-Lite mit 3 Flash als Rückfall (`tracker-companion-turn.js`); die Tarifwahl gilt für Erkennung und Sprachausgabe. Neu entscheiden nach der Messung aus Paket A.
 
 ### 23.4 Backlog (kein Fehler)
-Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kacheln plus Wikidata im Zielvorrat, gebündelte Hintergrundauswertung mehrerer Züge, Werkzeugkasten (rund 900 Zeilen) beim nächsten größeren Anbau nach Fachbausteinen aufteilen.
+Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kacheln plus Wikidata im Zielvorrat, gebündelte Hintergrundauswertung mehrerer Züge. ~~Werkzeugkasten nach Fachbausteinen aufteilen~~ erledigt, siehe unten.
+
+**Werkzeugkasten aufgeteilt (18.12.2026, lokal, Voraussetzung 4 für §23.2a; reiner Umbau, geht mit der nächsten Tracker-Version mit, `tracker.js` unverändert):**
+`tracker-companion-toolbox.js` (vorher 1.086 Zeilen, jetzt 186) führt nur noch zusammen: feste Reihenfolge der Deklarationen (`ORDER`), Angebot je Zustand (`offers` des Bausteins), Zuordnung Werkzeug → Baustein, Diagnose-Log `COMPANION_TOOL call …`, Vorrang der Ereignisse in `observe` (fällige Erinnerung → Frage zu Flugbeginn → Ausflug → Verkehr) und das Einwickeln rücknehmbarer Aktionen. Jeder Baustein folgt dem Muster `createX({...})` mit eingefrorener Rückgabe `{tools, offers, run, …}`:
+
+| Baustein | Werkzeuge | Dazu |
+|---|---|---|
+| `tracker-companion-tool-base.js` | – | Hilfsfunktionen, Objektarten (`KIND_WORDS`), letzte Telemetrie (`createFlightSample`), Umgebungsspeicher auf Abruf (`createSurroundingsLease`) |
+| `tracker-companion-instruments.js` | `tank_ansehen`, `wetter_ansehen` | Verbrauchsproben je 5 s |
+| `tracker-companion-radio-tools.js` | `funkliste_ansehen`, `naechste_plaetze`, `standby_frequenz` | `standbyProposal` (auch Flugplatzverzeichnis, Paket D), `spokenStation`/`spokenFrequency`, Namen für die Erkennung |
+| `tracker-companion-place-tools.js` | `rausschauen`, `nachschlagen`, `einkehr_suchen` | `locate` (Orte für Erinnerungen und Ziele), Gesehenes/Nachgeschlagenes mit Nummern, Ortswissen-Satz im Systemtext |
+| `tracker-companion-traffic.js` | `verkehr_ansehen`, `verkehr_beobachten` | Sichtungen als Eigeninitiative (2 s, nur in der Luft) |
+| `tracker-companion-reminders.js` | `merken`, `erinnern`, `erinnern_ort`, `erinnerung_beenden` | Orts- und Überflugprüfung, Verfall, `forgetNote`, Ereignis mit Funkvorschlag |
+| `tracker-companion-navigation.js` | `ziel_vorschlagen`, `ziel_setzen`, `direct_to`, `ziel_entfernen`, `ohne_ziel_weiter` | Zielauflösung inkl. gleichnamigem Flugplatz, Folgefrage Direct-To, Frage zu Flugbeginn mit zweitem Versuch |
+| `tracker-companion-undo.js` | `rueckgaengig` | `undoable`, `wrapOutcome`, `wrapEvent`, Profilwechsel löscht |
+
+Eigenständig wie bisher: `tracker-companion-trip-planning.js` (Ausflüge, hängt seine Deklarationen an), `-goals.js`, `-sights.js`, `-dining.js`, `-trip-scout.js`, `tracker-pax-lookups.js`. Einkehr und Ziel brauchen einander (Einkehr am Ziel, Ziel über `locate`); der Werkzeugkasten bindet das spät über zwei Funktionen.
+
+**Ein neuer Baustein** (etwa Bemerkungen aus §23.2a) bringt `tools` und `offers` mit, wird in die Teileliste und `ORDER` des Werkzeugkastens eingetragen und, falls er Ereignisse liefert, an seiner Stelle in `observeEvents`.
+
+**Prüfung:** Deklarationen in fünf Zuständen (minimal, voll, mit Ziel und Zurücknehmen, mit Profil) Byte für Byte gleich; Differenzlauf alte gegen neue Fassung über 155 Schritte (alle Werkzeuge, Vorschläge mit `apply`, Folgefrage, Zurücknehmen, Erinnerungsereignisse, Frage zu Flugbeginn, Reset, Profil) mit gleichen Rückgaben, Abhängigkeitsaufrufen und 54 Logzeilen. Bestehende Tests unverändert; neu `tracker-companion-toolbox-parts.test.js` (9, je Baustein). Keine Live-Abrufe.
 
 ### 23.6 Paket D: Bodentest v731 – Gedächtnis sichern, Auswertung, Funk aus Katalog (User-Entscheidung 18.12.2026)
 **Bodentest v731** (18.12.2026, EDTW, 19 Züge, alle Abrufe 200, Flash-Lite): Rückfrage zum Funkvorschlag hielt offen, Ja führte einmal aus (Paket A/C wirken); Ziel, Direct-To-Folgefrage, Zielwechsel, Ausflug anlegen/ergänzen/Sucher/Briefing, Erinnerung nach 60 s, Einkehr liefen. Antwortbereit 1,5–3 s.
