@@ -13,6 +13,9 @@ const TRACKER_MAP_TILE_CACHE_CLEAR_PATH = '/api/v1/tracker/map-tile-cache/clear'
 // The engine signs off (crew status offline, crew fleet aircraft left, logs) before it exits;
 // a hard kill skips that (Windows has no SIGTERM), so it is only the fallback.
 const GRACEFUL_STOP_MS = 4000;
+// Sichert der Tracker vor dem Beenden noch das Gedächtnis des Freiflug-Passagiers, nennt er eine Wartezeit
+// (graceMs, Umbauplan §23.6). Höchstens so lange wartet der Desktop, dann wird hart beendet.
+const MAX_GRACE_MS = 25000;
 
 function cleanLogLine(line) {
   return String(line || '')
@@ -207,16 +210,28 @@ class TrackerProcess extends EventEmitter {
       if (this.child !== child) return;
       try { child.kill(); } catch (error) { this.addLog(`Tracker konnte nicht beendet werden: ${error.message}`, 'error'); }
     };
-    const timer = setTimeout(kill, GRACEFUL_STOP_MS);
+    let timer = setTimeout(kill, GRACEFUL_STOP_MS);
     timer.unref?.();
     child.once('exit', () => clearTimeout(timer));
-    this.requestShutdown().then(accepted => { if (!accepted) kill(); });
+    this.requestShutdown().then(({ accepted, graceMs }) => {
+      if (!accepted) { kill(); return; }
+      if (!(graceMs > 0) || this.child !== child) return;
+      const wait = Math.min(MAX_GRACE_MS, Math.max(GRACEFUL_STOP_MS, graceMs));
+      clearTimeout(timer);
+      timer = setTimeout(kill, wait);
+      timer.unref?.();
+      this.status = { ...this.status, process: 'stopping', detail: 'Gedächtnis wird gesichert …' };
+      this.addLog('Gedächtnis wird gesichert …', 'info');
+      this.emit('grace', { ms: wait });
+      this.emitState();
+    });
     return { ok: true };
   }
 
+  // { accepted, graceMs }: graceMs > 0, wenn der Tracker vor dem Beenden noch sichert (ältere Tracker: 0).
   requestShutdown() {
     const token = String(this.desktopControlToken || '').trim();
-    if (!token) return Promise.resolve(false);
+    if (!token) return Promise.resolve({ accepted: false, graceMs: 0 });
     const body = JSON.stringify({ source: 'tracker-desktop' });
     return new Promise((resolve) => {
       const request = http.request({
@@ -227,11 +242,19 @@ class TrackerProcess extends EventEmitter {
         timeout: 1500,
         headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'X-GA-Tracker-Desktop-Control': token }
       }, (response) => {
-        response.resume();
-        resolve(response.statusCode >= 200 && response.statusCode < 300);
+        const accepted = response.statusCode >= 200 && response.statusCode < 300;
+        let raw = '';
+        response.setEncoding('utf8');
+        response.on('data', chunk => { if (raw.length < 16384) raw += chunk; });
+        response.on('end', () => {
+          let graceMs = 0;
+          try { graceMs = Math.max(0, Number(JSON.parse(raw)?.message?.payload?.graceMs) || 0); } catch (_) { graceMs = 0; }
+          resolve({ accepted, graceMs: accepted ? graceMs : 0 });
+        });
+        response.on('error', () => resolve({ accepted, graceMs: 0 }));
       });
       request.on('timeout', () => request.destroy());
-      request.on('error', () => resolve(false));
+      request.on('error', () => resolve({ accepted: false, graceMs: 0 }));
       request.end(body);
     });
   }

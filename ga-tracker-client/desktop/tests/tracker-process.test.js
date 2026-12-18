@@ -110,3 +110,35 @@ test('mission execution is always on, even with a stored debug opt-out or inheri
     else process.env.VFR_MULTITOOL_MISSION_EXECUTION_DEBUG_DISABLED = inherited.debug;
   }
 });
+
+test('stop waits for the grace time the tracker names before it kills (plan 23.6)', async () => {
+  const http = require('node:http');
+  const server = http.createServer((request, response) => {
+    response.writeHead(202, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ message: { type: 'tracker.shutdown', payload: { accepted: true, graceMs: 9000 } } }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const tracker = new TrackerProcess({
+    electronApp: { isPackaged: false },
+    dataDirectory: path.join(os.tmpdir(), 'vfr-tracker-process-test'),
+    getCredentials: () => ({ pilotId: 'Test', pin: '1234' })
+  });
+  tracker.desktopControlToken = 'token';
+  tracker.localControlPort = server.address().port;
+  const answer = await tracker.requestShutdown();
+  server.close();
+  assert.deepEqual(answer, { accepted: true, graceMs: 9000 });
+  const graces = [];
+  let killed = 0;
+  const child = new (require('node:events'))();
+  child.kill = () => { killed += 1; };
+  tracker.child = child;
+  tracker.requestShutdown = async () => ({ accepted: true, graceMs: 9000 });
+  tracker.on('grace', event => graces.push(event.ms));
+  tracker.stop();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(graces, [9000]);
+  assert.match(tracker.status.detail, /Gedächtnis .*wird gesichert …/);
+  assert.equal(killed, 0);
+  child.emit('exit');
+});

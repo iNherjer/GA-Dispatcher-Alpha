@@ -532,3 +532,81 @@ test('forgetNote drops exactly the flight note with that text (audit v728)', asy
     assert.doesNotMatch(lines, /Cappuccino/);
     assert.match(lines, /Tankstopp in Lahr/);
 });
+
+// ---- Paket D (Umbauplan §23.6) ---------------------------------------------------------------
+test('destination ask: a failed playback asks once more after 30 s, never a third time; a heard ask stays once', () => {
+    const flightGoal = {get: () => null, set: async () => ({ok: true}), clear: async () => ({ok: true}), directTo: async () => ({ok: true}), routeActive: () => false};
+    const goals = {observe() {}, reset() {}, suggest: async () => ({status: 'leer'}), get: () => null, offeredNamed: () => null};
+    const {box, sample, advance, logs} = setup({flightGoal, goals});
+    box.observe(sample(), {available: true});
+    advance(50000);
+    const first = box.observe(sample(), {available: true});
+    assert.equal(first.kind, 'destination');
+    box.failed({kind: 'destination', facts: {}});
+    assert.equal(box.observe(sample(), {available: true}), null, 'another event is no retry');
+    box.failed(first);
+    advance(20000);
+    assert.equal(box.observe(sample(), {available: true}), null, 'not before 30 s');
+    advance(11000);
+    const second = box.observe(sample(), {available: true});
+    assert.equal(second?.kind, 'destination');
+    assert.ok(logs.includes('COMPANION_TOOL destination_retry kind=destination'));
+    assert.ok(logs.includes('COMPANION_TOOL destination_ask try=2'));
+    box.failed(second);
+    advance(120000);
+    assert.equal(box.observe(sample(), {available: true}), null, 'at most two tries');
+    box.reset();
+    box.observe(sample(), {available: true});
+    advance(50000);
+    assert.equal(box.observe(sample(), {available: true})?.kind, 'destination', 'a new flight starts over');
+});
+
+test('standby for a station outside the radio list: from the nearest catalog by name or ICAO, with distance in the question', async () => {
+    const catalog = [{icao: 'EDTD', name: 'Donaueschingen-Villingen', distNm: 12.2, freqs: [{label: 'INFO', value: '124.330'}]},
+        {icao: 'EDTF', name: 'Freiburg', distNm: 27.6, freqs: [{label: 'TWR', value: '118.255'}, {label: 'ATIS', value: '129.075'}]}];
+    const empty = {schema: 'ga.radio-list.v1', generatedAt: 0, enroute: [], airports: [], navaids: [], waypoints: []};
+    const list = require('./tracker-pax-lookups').normalizeRadioList(empty, 1_000_000);
+    const {box, sample, tuned, logs} = setup({radioList: () => list, radioCatalog: () => catalog});
+    box.observe(sample());
+    const named = await box.run({name: 'standby_frequenz', args: {station: 'Freiburg Turm'}});
+    assert.equal(named.proposal.question, 'Laut Flugplatzverzeichnis, 28 Meilen entfernt: Soll ich dir Freiburg Turm auf 118,255 ins Standby drehen?');
+    assert.equal(tuned.length, 0, 'nothing before the yes');
+    assert.ok(logs.includes('COMPANION_TOOL standby_catalog icao=EDTF nm=28'));
+    const code = await box.run({name: 'standby_frequenz', args: {station: 'EDTD'}});
+    assert.match(code.proposal.question, /124,33 ins Standby drehen\?$/);
+    const atis = await box.run({name: 'standby_frequenz', args: {station: 'Freiburg', frequenz: '129,075'}});
+    assert.match(atis.proposal.question, /Freiburg ATIS auf 129,075/);
+    const wrong = await box.run({name: 'standby_frequenz', args: {station: 'Freiburg', frequenz: '122,500'}});
+    assert.ok(wrong.response.fehler);
+    const unknown = await box.run({name: 'standby_frequenz', args: {station: 'Mond Turm'}});
+    assert.ok(unknown.response.fehler, 'no guess');
+    // Steht die Station in der Funkliste, bleibt es bei der Liste.
+    const listed = setup({radioCatalog: () => catalog});
+    listed.box.observe(listed.sample());
+    assert.equal((await listed.box.run({name: 'standby_frequenz', args: {station: 'Freiburg Turm'}})).proposal.question,
+        'Soll ich dir Freiburg Turm auf 118,255 ins Standby drehen?');
+});
+
+test('a place with a same-named airfield nearby offers the airfield in the fixed question; without one it stays the place', async () => {
+    const field = {code: 'EDTF', label: 'Freiburg', name: 'freiburg', city: 'freiburg im breisgau', category: 'airfield', lat: 48.0225, lon: 7.8325, limited: false};
+    const heli = {code: 'EDHF', label: 'Freiburg Uniklinik', name: 'freiburg uniklinik', city: 'freiburg', category: 'heli', lat: 47.99, lon: 7.84, limited: false};
+    const airports = async () => ({byCode: () => null, nearby: (at, radius) => (radius >= 15000 && Math.abs(at.lat - 48) < 0.2 ? [heli, field] : [])});
+    const looked = [];
+    const placeKnowledge = {lookup: async q => { looked.push(q.name); return q.name === 'Freiburg'
+        ? {status: 'ok', title: 'Freiburg im Breisgau', at: {lat: 47.995, lon: 7.85}, description: 'Stadt in Baden-Württemberg'}
+        : {status: 'ok', title: 'Triberg im Schwarzwald', at: {lat: 48.13, lon: 8.23}}; }};
+    const flightGoal = {get: () => null, set: async () => ({ok: true}), clear: async () => ({ok: true}), directTo: async () => ({ok: true}), routeActive: () => false};
+    const {box, sample, logs} = setup({airports, placeKnowledge, flightGoal, goals: {observe() {}, reset() {}, get: () => null, offeredNamed: () => null}});
+    box.observe(sample({onGround: false, lat: 48.28, lon: 8.43, hdg: 0}));
+    const goal = await box.run({name: 'ziel_setzen', args: {ort: 'Freiburg'}});
+    assert.match(goal.proposal.question, /^Freiburg, Flugplatz EDTF, \d+ Meilen auf \d+ Uhr: Soll ich dir das als Ziel auf der Karte markieren\?$/);
+    assert.ok(logs.includes('COMPANION_TOOL goal_airfield icao=EDTF'));
+    const direct = await box.run({name: 'direct_to', args: {ort: 'Freiburg'}});
+    assert.equal(direct.proposal.question, 'Freiburg, Flugplatz EDTF: Soll ich dir von hier aus ein Direct-To auf die Karte legen?');
+    assert.equal(direct.proposal.label, 'Direktroute zu Freiburg');
+    const town = await box.run({name: 'direct_to', args: {ort: 'Freiburg', ortsmitte: true}});
+    assert.equal(town.proposal.question, 'Freiburg im Breisgau: Soll ich dir von hier aus ein Direct-To auf die Karte legen?');
+    const plain = await box.run({name: 'direct_to', args: {ort: 'Triberg'}});
+    assert.equal(plain.proposal.question, 'Triberg im Schwarzwald: Soll ich dir von hier aus ein Direct-To auf die Karte legen?', 'no airfield: the place');
+});
+

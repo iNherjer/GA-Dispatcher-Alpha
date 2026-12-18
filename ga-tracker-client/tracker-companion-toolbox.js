@@ -29,6 +29,11 @@ const PLACE_RADIUS_NM = 2;
 const LINE_KINDS = new Set(['river', 'road']);
 const LINE_CHECK_MS = 15000;
 const DESTINATION_DELAY_MS = 45000; // Frage „Wohin?“ frühestens so lange nach Sitzungsbeginn
+// Scheitert die Wiedergabe der Frage (Bodentest v731: Ausgabe am PC noch nicht bereit), ein zweiter Versuch so viel später.
+const DESTINATION_RETRY_MS = 30000;
+const DESTINATION_TRIES = 2;
+// Ort mit gleichnamigem Flugplatz (Umbauplan §23.6): Platz aus dem Katalog höchstens so weit vom Ort.
+const SAME_NAME_AIRFIELD_KM = 15;
 // Ein nur ähnlich benannter Artikel gilt für ein gesehenes Objekt nur, wenn er so nah an ihm liegt.
 const SEEN_NEAR_KM = 2;
 // Nachgeschlagenes bleibt für Rückfragen im Flug griffbereit, auch wenn das Flugzeug weiterfliegt.
@@ -73,6 +78,8 @@ const spokenFrequency = value => decimal(Number(value).toFixed(3).replace(/0+$/,
 function createCompanionToolbox(options = {}) {
     const now = typeof options.now === 'function' ? options.now : Date.now;
     const radioList = typeof options.radioList === 'function' ? options.radioList : () => null;
+    // Plätze mit Frequenzen im Nearest-Umkreis (tracker-radio-service airportCatalog), nächster zuerst.
+    const radioCatalog = typeof options.radioCatalog === 'function' ? options.radioCatalog : () => [];
     const tuneRadio = typeof options.tuneRadio === 'function' ? options.tuneRadio : null;
     const createSurroundings = typeof options.createSurroundings === 'function' ? options.createSurroundings : null;
     const log = typeof options.log === 'function' ? options.log : () => {};
@@ -241,18 +248,40 @@ function createCompanionToolbox(options = {}) {
         return {station: named ? hit.label : [hit.name, hit.label].filter(Boolean).join(' '), value: number.toFixed(3)};
     }
 
+    // Station, die nicht in der Funkliste steht (Bodentest v731: Freiburg ab Winzeln): im Flugplatzkatalog des
+    // Nearest-Umkreises über die Kennung oder ein Wort des Platznamens, der nächste zuerst. Datensuche, keine Absicht.
+    function catalogStation(station, value) {
+        let rows = [];
+        try { rows = radioCatalog() || []; } catch { rows = []; }
+        const said = String(station || '');
+        const codes = new Set((said.toUpperCase().match(/\b[A-Z0-9]{4}\b/g) || []));
+        const words = placeNorm(said).split(' ').filter(word => word.length > 3);
+        const apt = rows.find(row => row?.icao && codes.has(String(row.icao).toUpperCase()))
+            || (words.length ? rows.find(row => placeNorm(row?.name).split(' ').some(word => words.includes(word))) : null);
+        if (!apt) return null;
+        const pick = clean(value, 20) ? listedFrequency({airports: [apt]}, value, station)
+            : lookups.pickStandbyFrequency({dest: apt}, `ziel ${clean(station, 80)}`);
+        return pick ? {pick, icao: apt.icao || '', nm: Number.isFinite(apt.distNm) ? Math.max(1, Math.round(apt.distNm)) : null} : null;
+    }
+
     function standbyProposal(station, value = '') {
         const list = radioList();
-        if (!lookups.radioListUsable(list, now())) return {fehler: 'Funkliste gerade leer'};
-        if (clean(value, 20) && !listedFrequency(list, value, station)) return {fehler: 'diese Frequenz steht nicht in der Funkliste'};
-        const pick = clean(value, 20) ? listedFrequency(list, value, station) : lookups.pickStandbyFrequency(list, clean(station, 80));
-        if (!pick) return {fehler: 'keine passende Frequenz in der Funkliste'};
+        const usable = lookups.radioListUsable(list, now());
+        let pick = null;
+        if (usable) pick = clean(value, 20) ? listedFrequency(list, value, station) : lookups.pickStandbyFrequency(list, clean(station, 80));
+        const far = !pick && clean(station, 80) ? catalogStation(station, value) : null;
+        if (far) {
+            pick = far.pick;
+            log(`COMPANION_TOOL standby_catalog icao=${clean(far.icao, 8) || '-'} nm=${far.nm ?? '-'}`);
+        }
+        if (!pick) return {fehler: !usable ? 'Funkliste gerade leer' : clean(value, 20) ? 'diese Frequenz steht nicht in der Funkliste' : 'keine passende Frequenz in der Funkliste'};
         const spoken = spokenFrequency(pick.value);
         const name = spokenStation(pick.station);
+        const lead = far ? `Laut Flugplatzverzeichnis${far.nm ? `, ${far.nm === 1 ? 'eine Meile' : `${far.nm} Meilen`} entfernt` : ''}: ` : '';
         return {proposal: {
             key: pick.value,
             label: `${name} ${spoken} ins Standby von COM 1`,
-            question: `Soll ich dir ${name} auf ${spoken} ins Standby drehen?`,
+            question: `${lead}Soll ich dir ${name} auf ${spoken} ins Standby drehen?`,
             apply: async () => {
                 const tuned = await tuneRadio({index: 1, value: pick.value});
                 log(`COMPANION_TOOL standby ok=${tuned?.ok === true}${tuned?.ok ? '' : ` error=${clean(tuned?.error, 40) || 'failed'}`}`);
@@ -368,8 +397,35 @@ function createCompanionToolbox(options = {}) {
         // Kennung nicht mitsprechen („Freiburg EDTF“): sie steht getrennt im Ziel.
         const title = icao ? place.title.slice(0, -icao.length).trim() || place.title : place.title;
         // Klammerzusatz aus Wikipedia („Feldberg (Berg im Schwarzwald)“) wird nicht mitgesprochen.
-        return {name: title.replace(/\s*\([^)]*\)\s*$/, '') || title, lat: place.at.lat, lon: place.at.lon, art: place.description || a.art || '', ...(icao ? {icao} : {})};
+        const spoken = title.replace(/\s*\([^)]*\)\s*$/, '') || title;
+        // Ort mit gleichnamigem Flugplatz (Umbauplan §23.6, User-Entscheidung): die Rückfrage bietet den Platz an.
+        // Ohne Flugplatz bleibt es der Ort; der Pilot kann ausdrücklich die Ortsmitte wollen.
+        if (!icao && (!kind || kind === 'place') && a.ortsmitte !== true) {
+            const field = await sameNameAirfield([name, spoken], place.at);
+            if (field) {
+                log(`COMPANION_TOOL goal_airfield icao=${field.code}`);
+                return {name: field.label || field.code, lat: field.lat, lon: field.lon, art: 'flugplatz', icao: field.code, airfieldOf: field.label || field.code};
+            }
+        }
+        return {name: spoken, lat: place.at.lat, lon: place.at.lon, art: place.description || a.art || '', ...(icao ? {icao} : {})};
     }
+    // Flugplatz im Katalog, der wie der Ort heißt (Name oder Stadt gleich, oder einer beginnt mit dem anderen),
+    // höchstens SAME_NAME_AIRFIELD_KM vom Ort; ohne geschlossene, Hubschrauber-, Privat- und PPR-Plätze.
+    async function sameNameAirfield(names, at) {
+        if (typeof options.airports !== 'function' || !at) return null;
+        let index = null;
+        try { index = await options.airports(); } catch { index = null; }
+        if (typeof index?.nearby !== 'function') return null;
+        const wanted = [...new Set(names.map(catalogNorm).filter(Boolean))];
+        const same = value => !!value && wanted.some(want => value === want || value.startsWith(want + ' ') || want.startsWith(value + ' '));
+        return index.nearby(at, SAME_NAME_AIRFIELD_KM * 1000)
+            .find(row => !row.limited && !['closed', 'heli'].includes(row.category) && /^[A-Z]{4}$/.test(row.code) && (same(row.name) || same(row.city))) || null;
+    }
+    // Wie der Flugplatzkatalog normalisiert (tracker-companion-destinations): ohne Akzente, ß als ss.
+    const catalogNorm = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+        .replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
+    // Wie das Ziel in der Rückfrage heißt: ein angebotener Platz mit Kennung („Freiburg, Flugplatz EDTF“).
+    const spokenGoal = goal => goal.airfieldOf ? `${goal.airfieldOf}, Flugplatz ${goal.icao}` : goal.name;
     function goalWhere(goal) {
         const from = position();
         if (!from) return '';
@@ -389,7 +445,7 @@ function createCompanionToolbox(options = {}) {
             ? {fehler: 'Ziel nicht sicher gefunden', hinweis: 'sag ehrlich, dass du es nicht findest; er kann es genauer nennen'}
             : {fehler: 'noch kein Ziel gewählt'}};
         const where = goalWhere(goal);
-        const named = [goal.name, where].filter(Boolean).join(', ');
+        const named = [spokenGoal(goal), where].filter(Boolean).join(', ');
         if (!direct) return {proposal: {
             key: `goal|${goalKey(goal)}`,
             label: `Ziel auf der Karte: ${goal.name}`,
@@ -420,9 +476,9 @@ function createCompanionToolbox(options = {}) {
             // Name vorn statt „zu …“: kein Artikel zu raten (zum Rheinfall, zur Burg).
             question: today
                 ? (followUp ? `Sollen wir den Ausflug nach ${tripPlace} zurückstellen und gleich ein Direct-To dahin eintragen?`
-                    : `${goal.name}: Dann stellen wir den Ausflug nach ${tripPlace} zurück und fliegen von hier direkt dorthin?`)
+                    : `${spokenGoal(goal)}: Dann stellen wir den Ausflug nach ${tripPlace} zurück und fliegen von hier direkt dorthin?`)
                 : followUp ? `Soll ich dir gleich ein Direct-To dahin eintragen?${tail}`
-                    : `${goal.name}: Soll ich dir von hier aus ein Direct-To auf die Karte legen?${tail}`,
+                    : `${spokenGoal(goal)}: Soll ich dir von hier aus ein Direct-To auf die Karte legen?${tail}`,
             apply: async () => {
                 const done = await flightGoal.directTo(goal);
                 log(`COMPANION_TOOL direct_to ok=${done?.ok === true}${done?.ok ? '' : ` error=${clean(done?.error, 40) || 'failed'}`}`);
@@ -611,11 +667,13 @@ function createCompanionToolbox(options = {}) {
         {name: 'ziel_setzen', kind: 'act', description: 'Markiert ein Ziel für diesen Flug auf der Karte. Nur, wenn der Pilot es so will. Das Werkzeug sucht den Ort und fragt selbst nach.',
             parameters: S({nummer: {type: 'string', description: 'Nummer aus ziel_vorschlagen (z2)'},
                 ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
-                art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'}})},
+                art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'},
+                ortsmitte: {type: 'boolean', description: 'Nur true, wenn der Pilot ausdrücklich den Ort selbst statt seines Flugplatzes will'}})},
         {name: 'direct_to', kind: 'act', description: 'Legt eine Direktroute von hier zu einem Ziel auf die Karte. Nur auf Wunsch des Piloten. Ohne Angaben zum markierten Ziel.',
             parameters: S({nummer: {type: 'string', description: 'Nummer aus ziel_vorschlagen (z2)'},
                 ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
-                art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'}})},
+                art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'},
+                ortsmitte: {type: 'boolean', description: 'Nur true, wenn der Pilot ausdrücklich den Ort selbst statt seines Flugplatzes will'}})},
         {name: 'ziel_entfernen', kind: 'direct', description: 'Nimmt die Zielmarkierung von der Karte, wenn der Pilot das Ziel nicht mehr will.'},
         {name: 'rueckgaengig', kind: 'act', description: 'Nimmt deine letzte Änderung an Karte oder Ausflug zurück, wenn der Pilot das will. Das Werkzeug fragt selbst nach.'},
         {name: 'ohne_ziel_weiter', kind: 'act', description: 'Wenn der Pilot ohne Ziel einfach frei weiterfliegen will: nimmt Route und Zielmarkierung von der Karte; ein Ausflug, den ihr heute fliegt, wird dabei zurückgestellt. Das Werkzeug fragt selbst nach.'},
@@ -842,7 +900,7 @@ function createCompanionToolbox(options = {}) {
     // „Wohin soll's gehen?“ einmal je Flug, nur wenn nichts angelegt ist: keine Route, kein markiertes Ziel
     // (ein geplanter Ausflug wird im Kern geprüft). Erst nach einer Weile verfügbarer Sitzung, damit Laden und
     // Einsteigen vorbei sind; wer bis dahin schon ein Ziel gesetzt hat, wird nicht mehr gefragt (User 17.12.2026).
-    let destinationSince = null, destinationDone = false;
+    let destinationSince = null, destinationDone = false, destinationTries = 0, askedEvent = null;
     function destinationEvent(state) {
         if (destinationDone || !flightGoal || !state.available) { if (!state.available) destinationSince = null; return null; }
         let planned = !!currentGoal();
@@ -852,15 +910,24 @@ function createCompanionToolbox(options = {}) {
         if (now() - destinationSince < DESTINATION_DELAY_MS) return null;
         // Eigeninitiative 0: nicht nach dem Wohin fragen und keinen Ausflug vorschlagen (Umbauplan §23.2).
         if (state.reserved) return null;
-        // Nur ein Versuch je Flug: auch abgebrochen oder überlagert fragt sie nicht ein zweites Mal.
+        // Ein Versuch je Flug; nur wenn die Frage gar nicht zu hören war, ein zweiter (failed, Umbauplan §23.6).
         destinationDone = true;
         if (state.quiet) return null;
+        destinationTries++;
         // Geplante Ausflüge in der Liste: Maren schlägt einen vor; ein Nein führt zum Wohin (Umbauplan §22.3).
         let offer = null;
         try { offer = tripPlanning?.offerEvent?.() || null; } catch { offer = null; }
-        if (offer) return offer;
-        log('COMPANION_TOOL destination_ask');
-        return {kind: 'destination', facts: {}};
+        if (offer) return (askedEvent = offer);
+        log(`COMPANION_TOOL destination_ask${destinationTries > 1 ? ' try=2' : ''}`);
+        return (askedEvent = {kind: 'destination', facts: {}});
+    }
+    // Die Frage zu Flugbeginn kam nicht an (Wiedergabe gescheitert, Pax war beschäftigt): später noch einmal.
+    function failed(event) {
+        if (!event || event !== askedEvent || !destinationDone || destinationTries >= DESTINATION_TRIES) return;
+        askedEvent = null;
+        destinationDone = false;
+        destinationSince = now() - DESTINATION_DELAY_MS + DESTINATION_RETRY_MS;
+        log(`COMPANION_TOOL destination_retry kind=${event.kind}`);
     }
 
     // Eigeninitiative mit Aktion (Ausflug vorschlagen, zurückstellen): auch sie lässt sich zurücknehmen.
@@ -879,7 +946,7 @@ function createCompanionToolbox(options = {}) {
         // Ausflug: Startplatz, Landung, ruhende Planung, Vorschlag des Suchers (eigener Baustein).
         let tripEvent = null;
         try { tripEvent = tripPlanning?.observe(input, before, state) || null; } catch { tripEvent = null; }
-        if (input.completedFlight) { notes = []; reminders = []; looked = []; fuelRate = createFuelRate(); goals?.reset?.(); destinationDone = false; destinationSince = null; }
+        if (input.completedFlight) { notes = []; reminders = []; looked = []; fuelRate = createFuelRate(); goals?.reset?.(); destinationDone = false; destinationSince = null; destinationTries = 0; }
         // Verbrauch: eine Probe je 5 s genügt (Fenster 5 bis 10 min), am Boden setzt sie zurück.
         const lbs = finite(input.fuelWeightLbs);
         if (lbs != null && (input.onGround || t - lastFuelAt >= 5000)) { lastFuelAt = t; fuelRate.add(t / 1000, lbs, !input.onGround); }
@@ -977,7 +1044,7 @@ function createCompanionToolbox(options = {}) {
 
     function reset() {
         notes = []; reminders = []; fuelRate = createFuelRate(); seen = []; looked = []; goals?.reset?.();
-        destinationDone = false; destinationSince = null; undo = null;
+        destinationDone = false; destinationSince = null; destinationTries = 0; undo = null;
         tripPlanning?.reset();
         if (surroundings) { surroundings.abort.abort(); surroundings = null; }
     }
@@ -1004,9 +1071,16 @@ function createCompanionToolbox(options = {}) {
         return names.slice(0, max);
     }
 
-    function setProfile(value) { undo = null; tripPlanning?.setProfile(value); }
+    // Gleiches Profil mit anderem Reglerwert: das Zurücknehmen bleibt (Umbauplan §23.6).
+    let profileId = null;
+    function setProfile(value) {
+        const id = value?.id ?? null;
+        if (id !== profileId) undo = null;
+        profileId = id;
+        tripPlanning?.setProfile(value);
+    }
     function flush() { tripPlanning?.flush(); }
-    return Object.freeze({declarations, run, promptLines, observe, done, reset, transcriptionNames, setProfile, flush, forgetNote});
+    return Object.freeze({declarations, run, promptLines, observe, done, failed, reset, transcriptionNames, setProfile, flush, forgetNote});
 }
 
 module.exports = {createCompanionToolbox, spokenFrequency, spokenStation, GROUND_VIEW_NM};

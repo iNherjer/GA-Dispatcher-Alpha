@@ -758,3 +758,68 @@ Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kachel
    - Companion/Intercom ausgeschaltet → wie Sitzungsende.
    - `COMPANION_CALLS` zu jedem dieser Enden.
 7. **Nebenbefund Leistung:** Beim Direct-To hing die Hauptschleife 1,5–2,5 s, während der Navigationsspeicher bis 18,6 MB lud (`TRACKER_TELEMETRY_DELAY`). Außerhalb des Companions, eigener Befund.
+
+**Stand Paket D (18.12.2026, lokal gebaut, nicht ausgeliefert; nächste Tracker-Version Alpha, voraussichtlich v732, dazu ein Desktop-Release für die Wartezeit beim Beenden):**
+1. **Frage zu Flugbeginn noch einmal** (`tracker-companion-toolbox.js` `destinationEvent`/`failed`, `tracker-companion-core.js` `announce`):
+   - Kam die Frage nicht an (kein Ton, Wiedergabe abgebrochen, Zeitgrenze, Pax gerade beschäftigt), meldet der Kern `toolbox.failed(event)`.
+   - Gilt nur für das Ereignis, das die Frage zu Flugbeginn gestellt hat, also „Wohin?“ oder ein Ausflugsvorschlag.
+   - Höchstens ein zweiter Versuch, 30 s später. Log `destination_retry` und `destination_ask try=2`.
+   - Unterbricht der Pilot selbst, gibt es keinen neuen Versuch.
+2. **Standby aus dem Flugplatzverzeichnis** (`tracker-radio-service.js` `airportCatalog`, `standbyProposal`):
+   - Der Funkdienst behält alle Plätze des Nearest-Abrufs (50 NM, gleiche Quelle). Die Funkliste zeigt weiter die 16 nächsten.
+   - Findet die Funkliste die genannte Station nicht, sucht `standbyProposal` im Verzeichnis über die ICAO-Kennung oder ein Namenswort mit mindestens 4 Buchstaben. Das ist eine Datensuche, der nächste Platz zuerst.
+   - Die Frequenzwahl läuft wie bisher.
+   - Feste Frage: „Laut Flugplatzverzeichnis, 28 Meilen entfernt: Soll ich dir Freiburg Turm auf 118,255 ins Standby drehen?“ Log `standby_catalog`.
+3. **Verhörter Ortsname** (`tracker-place-knowledge.js` `spelling`):
+   - Findet `lookup` nichts, kommt ein einziger weiterer Abruf: `nearcoord:R,lat,lon intitle:<Name>~` mit `srinfo=suggestion`.
+   - Genommen wird der Vorschlag der Suche, sonst der ähnlichste Titel. Höchstens ein Viertel der Zeichen und höchstens 2 dürfen abweichen.
+   - Danach wird mit dem korrigierten Namen erneut gesucht. Bei gesehenen Objekten (`nearKm`) gibt es keine Korrektur.
+   - Die feste Rückfrage nennt den gefundenen Titel. Log `COMPANION_PLACE spelling`.
+4. **Flugplatz zum Ort** (`resolveGoal`/`sameNameAirfield`):
+   - Wikipedia findet den Ort. Liegt im Katalog ein Platz mit gleichem Namen bzw. gleicher Stadt (oder einer beginnt mit dem anderen) höchstens 15 km entfernt, wird der Platz das Ziel.
+   - Ausgeschlossen sind geschlossene Plätze, Hubschrauberplätze, Privatplätze und Plätze mit PPR.
+   - Frage: „Freiburg, Flugplatz EDTF, 28 Meilen auf 8 Uhr: Soll ich …?“
+   - `ziel_setzen` und `direct_to` haben den neuen Parameter `ortsmitte`, nur wenn der Pilot ausdrücklich den Ort selbst will.
+   - Ohne Platz bleibt es der Ort. Log `goal_airfield`.
+5. **Gedächtnis mit Belegen** (`afterTurn(user, model, facts)`):
+   - Der Kern sammelt je Zug die Ergebnisse:
+     - ausgeführte act-Werkzeuge mit ihrem Rückgabewert
+     - Ergebnisse von direct-Werkzeugen
+     - gefundene Namen beim Nachschlagen
+   - Hinweise, Folgefragen und Tipps werden nicht übergeben.
+   - Der Auszug bekommt diese Belege mit Datum und Uhrzeit, und die Regeln:
+     - Gleiches Thema ersetzen statt neu anlegen.
+     - Ausgeführtes ist erledigt, nicht offen.
+   - Der Rückblick sieht das Datum jeder Notiz. Angaben über den Piloten haben Vorrang. „offen“ steht nur für wirklich Ausstehendes.
+   - Keine Beispielsätze.
+6. **Sichern** (`tracker-companion-recall.js`):
+   - **Sicherungspunkte** (`checkpoint`):
+     - nach der Landung Motor aus (`engRpm` < 100, neu aus der Telemetrie) oder 10 min am Boden
+     - 30 min ohne gehörten Wechsel
+   - Die Notizen gehen in den Rückblick, bleiben aber im Gespräch, damit der Rückflug den Plan kennt. Sie werden nicht doppelt gesichert, und die Sitzung zählt nicht neu.
+   - Ein **Regler im selben Profil** übernimmt nur die Werte (`event=profile_values`). Gespräch, Sitzung und Zurücknehmen bleiben.
+   - **Anderes Profil oder Companion aus:** Die Sitzung des alten Profils wird über dessen Datei nachgeholt, wie beim nächsten Start (Grund `profile` bzw. `off`). Gleiches gilt für:
+     - Intercom in den Audioeinstellungen aus (`intercom_off`)
+     - Companion-Schalter aus (`companion_off`)
+   - **Trackerende** (`shutdownTracker`): Hat das Gedächtnis Ungesichertes, wartet der Tracker auf `close('tracker_quit')`, höchstens 15 s. Log `TRACKER_SHUTDOWN companion_memory=saved|timeout`.
+     - Die Abmelde-Antwort an den Desktop trägt `graceMs`.
+     - Desktop (`tracker-process.js`, `main.js`): Er wartet entsprechend länger, zeigt „Gedächtnis wird gesichert …“ und hat die Beendengrenze auf 28 s angehoben.
+     - Ältere Desktops beenden nach 4 s hart, dann holt der nächste Start nach.
+   - `COMPANION_CALLS` wird zu jedem Ende und Sicherungspunkt nach dem Rückblick geschrieben (`onEnd`).
+7. Der Leistungsbefund steht in `docs/Technische Befunde.md`, er ist nicht behoben.
+- **Tests:** Je Punkt neue Fälle in den Tests von toolbox, core, recall, place-knowledge, radio-service, efb-http-server und Desktop tracker-process.
+- **Grenzen:** Siehe Befunde. Die Notizen eines Sicherungspunkts können nach einem Profilwechsel noch einmal in den Rückblick des alten Profils gehen. Plätze, die anders heißen als ihr Ort, werden nicht angeboten.
+- **Live-Probe (18.12.2026, 25 Abrufe, `tools/companion-goal-live-probe.cjs` Sitzungen D1–D4 ab Winzeln):**
+  - **D1:** Funktioniert. Feste Frage „Laut Flugplatzverzeichnis, 28 Meilen entfernt: … Freiburg Turm auf 118,255 …“; Ja hat sie eingedreht.
+  - **D2:** Funktioniert.
+    - `nachschlagen` „Brantenkopf“ fand Brandenkopf; Maren sagte das selbst.
+    - Das Ziel lief über den korrigierten Namen: Direct-To „Brandenkopf: Soll ich …?“, Ja hat es ausgeführt.
+  - **D3:** Funktioniert.
+    - „nach Freiburg“ ergab „Freiburg i. Br., Flugplatz EDTF: Soll ich …?“. Der Name kommt aus dem Katalog-Label.
+    - „Nein, die Stadt selbst“: Das Modell nutzte `ortsmitte` nicht, nannte aber „Freiburg im Breisgau“ und landete so auf der Stadt. Ja hat sie gesetzt.
+    - Die Abschlussantwort fiel ins Budgetende.
+  - **D4:**
+    - Die Angabe über den Piloten ging über `merken` direkt in die Langzeit.
+    - „Lahr“ wurde als Flugplatz EDTL angeboten. Das Ja ersetzte den Auszugseintrag (`replaced=1`), statt einen neuen anzulegen.
+    - Der Ausflug Konstanz wurde angelegt (`COMPANION_TRIPS add`).
+    - Der Auszug nach dem Anlegen und der Rückblick (`#ende`) liefen nicht mehr: Budget aufgebraucht. Das ist durch die Unit-Tests belegt, live noch offen.

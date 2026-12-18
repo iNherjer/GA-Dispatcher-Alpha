@@ -278,3 +278,133 @@ test('forgetting a kept entry hands its text to onForget, so the flight note goe
     assert.deepEqual(forgotten, ['er trinkt gern Cappuccino']);
     assert.equal(readFile(directory).entries.length, 0);
 });
+
+// ---- Paket D (Umbauplan §23.6) ---------------------------------------------------------------
+test('proven turn results go to the extract with time; same topic replaces; recap sees dates and the pilot first', async () => {
+    const directory = tmp();
+    const {recall, calls, state} = setup({directory, answers: [add(['plan', 'Direct-To nach Freiburg gelegt']), add(['gemeinsam', 'Direct-To nach Freiburg'])]});
+    state.now = new Date(2026, 11, 18, 14, 5).getTime();
+    recall.observe({onGround: false});
+    await recall.afterTurn('Ja, mach das.', 'Erledigt.', [{werkzeug: 'direct_to', direktroute: 'Freiburg'}]);
+    const extract = promptOf(calls[0]);
+    assert.match(extract, /belegt ausgeführt/);
+    assert.match(extract, /"zeit":"18\.12\.2026 14:05"/);
+    assert.match(extract, /"direktroute":"Freiburg"/);
+    assert.match(extract, /zum selben Thema schon einen Eintrag, ersetze ihn/);
+    assert.match(extract, /nicht offen/);
+    await recall.afterTurn('Schönes Wetter heute.', 'Ja.');
+    assert.doesNotMatch(promptOf(calls[1]), /belegt ausgeführt/, 'no facts, no fact lines');
+    await recall.sessionEnd('sim');
+    const recap = promptOf(calls[calls.length - 1]);
+    assert.match(recap, /"datum":"18\.12\.2026"/);
+    assert.match(recap, /das hat Vorrang/);
+    assert.match(recap, /nur, was wirklich noch aussteht/);
+});
+
+test('free flight done: engine off after landing (or 10 min on the ground) saves the notes; the session and plan stay', async () => {
+    const directory = tmp();
+    const ends = [];
+    const state = {now: 1_000_000};
+    const answers = [add(['plan', 'wir in Freiburg Kaffee trinken']), add(['gemeinsam', 'Kaffee in Freiburg geplant'])];
+    state.answers = [...answers];
+    const calls = [], logs = [];
+    const recall = createCompanionRecall({pilotId: 'pilot', directory, apiKey: 'k', now: () => state.now, log: line => logs.push(line),
+        onEnd: reason => ends.push(reason),
+        fetchRemote: async (url, request) => {
+            calls.push({url, body: JSON.parse(request.body)});
+            const value = state.answers.shift() ?? add();
+            return {ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{text: JSON.stringify(value)}]}}]})};
+        }});
+    recall.setProfile(maren(allOn));
+    recall.observe({onGround: false});
+    await recall.afterTurn('Kaffee in Freiburg?', 'Gern.');
+    state.now += 20 * 60000;
+    recall.observe({onGround: true, engRpm: 2100, completedFlight: {runwayCode: 'EDTF'}});
+    await recall.idle();
+    assert.equal(calls.length, 1, 'engine running: not yet');
+    recall.observe({onGround: true, engRpm: 0});
+    await recall.idle();
+    assert.equal(calls.length, 2, 'engine off: recap');
+    assert.ok(logs.some(line => /event=checkpoint reason=flight notes=1/.test(line)));
+    assert.deepEqual(ends, ['flight']);
+    assert.ok(recall.promptLines().some(line => /Kaffee/.test(line)), 'the plan is still in the conversation');
+    assert.equal(readFile(directory).entries.length, 1);
+    recall.observe({onGround: true, engRpm: 0});
+    await recall.idle();
+    assert.equal(calls.length, 2, 'once per landing');
+    await recall.sessionEnd('sim');
+    assert.equal(calls.length, 2, 'already saved notes are not recapped again');
+    assert.equal(readFile(directory).relation.sessions, 1);
+});
+
+test('10 min on the ground after the landing or 30 min without a word save as well; airborne again cancels', async () => {
+    const directory = tmp();
+    const {recall, calls, state, logs} = setup({directory, answers: [add(['pilot', 'du gern Kaffee trinkst']), add(), add(['thema', 'wir über Wolken sprechen']), add()]});
+    recall.observe({onGround: false});
+    await recall.afterTurn('Ich trinke gern Kaffee.', 'Ich auch.');
+    recall.observe({onGround: true, completedFlight: {}});
+    state.now += 5 * 60000;
+    recall.observe({onGround: false});
+    state.now += 6 * 60000;
+    recall.observe({onGround: false});
+    await recall.idle();
+    assert.equal(calls.length, 1, 'took off again: no save');
+    recall.observe({onGround: true, completedFlight: {}});
+    state.now += 10 * 60000;
+    recall.observe({onGround: true});
+    await recall.idle();
+    assert.equal(calls.length, 2);
+    assert.ok(logs.some(line => /reason=flight/.test(line)));
+    await recall.afterTurn('Schau mal, die Wolken.', 'Schön.');
+    state.now += 31 * 60000;
+    recall.observe({onGround: true});
+    await recall.idle();
+    assert.equal(calls.length, 4);
+    assert.ok(logs.some(line => /event=checkpoint reason=pause/.test(line)));
+});
+
+test('a slider in the same profile keeps the session; another profile ends it and recaps for the old one', async () => {
+    const directory = tmp();
+    const ends = [];
+    const state = {now: 1_000_000, answers: [add(['pilot', 'du in Wolfach wohnst']), add(['pilot', 'du in Wolfach wohnst'])]};
+    const calls = [], logs = [];
+    const recall = createCompanionRecall({pilotId: 'pilot', directory, apiKey: 'k', now: () => state.now, log: line => logs.push(line),
+        onEnd: reason => ends.push(reason),
+        fetchRemote: async (url, request) => {
+            calls.push({url, body: JSON.parse(request.body)});
+            const value = state.answers.shift() ?? add();
+            return {ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{text: JSON.stringify(value)}]}}]})};
+        }});
+    const profile = maren(allOn);
+    recall.setProfile(profile);
+    await recall.loaded();
+    recall.observe({onGround: false});
+    await recall.afterTurn('Ich wohne in Wolfach.', 'Schön.');
+    recall.setProfile({...profile, traits: {...profile.traits, humor: profile.traits.humor === 1 ? 2 : 1}});
+    await recall.idle();
+    assert.equal(recall.snapshot().session.length, 2, 'slider: same session');
+    assert.ok(logs.includes('COMPANION_MEMORY event=profile_values'));
+    assert.deepEqual(ends, []);
+    recall.setProfile(null);
+    await recall.close('test');
+    assert.equal(calls.length, 2, 'recap for the old profile');
+    assert.match(promptOf(calls[1]), /Wolfach/);
+    const saved = JSON.parse(fs.readFileSync(path.join(directory, fs.readdirSync(directory).find(name => name.endsWith('.longterm.json'))), 'utf8'));
+    assert.deepEqual(saved.entries.map(row => row.text), ['du in Wolfach wohnst']);
+    assert.equal(saved.session, undefined);
+    assert.deepEqual(ends, ['off']);
+});
+
+test('close: saves the open session and reports whether anything is left', async () => {
+    const directory = tmp();
+    const {recall, calls} = setup({directory, answers: [add(['pilot', 'du Tierarzt bist']), add(['pilot', 'du Tierarzt bist'])]});
+    await recall.loaded();
+    assert.equal(recall.hasUnsaved(), false);
+    recall.observe({onGround: true});
+    await recall.afterTurn('Ich bin Tierarzt.', 'Spannend.');
+    assert.equal(recall.hasUnsaved(), true);
+    await recall.close('tracker_quit');
+    assert.equal(calls.length, 2);
+    assert.equal(recall.hasUnsaved(), false);
+    assert.deepEqual(readFile(directory).entries.map(row => row.text), ['du Tierarzt bist']);
+});

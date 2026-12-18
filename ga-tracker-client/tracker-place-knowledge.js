@@ -127,6 +127,20 @@ function pick(pages, name, kind, position = null, farKm = FAR_KM) {
     return best(generous);
 }
 
+// Abstand zweier Schreibweisen in Zeichen (Levenshtein), für die Korrektur eines verhörten Namens.
+function editDistance(a, b) {
+    const x = String(a), y = String(b);
+    let row = Array.from({length: y.length + 1}, (_, i) => i);
+    for (let i = 1; i <= x.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= y.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+        row = next;
+    }
+    return row[y.length];
+}
+// Höchstens so viele abweichende Zeichen gelten als Schreib- oder Erkennungsfehler (ein Viertel, höchstens zwei).
+const spellingLimit = name => Math.min(2, Math.max(1, Math.floor(norm(name).replace(/ /g, '').length / 4)));
+
 // Einleitung auf wenige Sätze kürzen, Aussprache- und Klammerangaben am Anfang raus.
 function shorten(extract) {
     let text = String(extract || '').replace(/\s+/g, ' ').trim();
@@ -228,18 +242,18 @@ function createPlaceKnowledge({fetchRemote, now = Date.now, log = () => {}} = {}
         const started = now();
         const pendingRow = {kind, lat, lon, far: farKm};
         const deadline = now() + timeoutMs;
-        const attempt = async (language, radius) => {
-            const found = await fetchPages(language, clean, lat, lon, radius, Math.max(300, deadline - now()));
+        const attempt = async (language, radius, query = clean) => {
+            const found = await fetchPages(language, query, lat, lon, radius, Math.max(300, deadline - now()));
             if (found.status !== 'ok') return {status: found.status};
-            const page = pick(found.pages, clean, kind, {lat, lon, nearKm}, farKm);
+            const page = pick(found.pages, query, kind, {lat, lon, nearKm}, farKm);
             const text = page ? shorten(page.extract) : '';
             if (!page || text.length < 40) return {status: 'none'};
             return pageResult(page, text, language);
         };
         // Genauer Titel: keine Begriffsklärung, mit Koordinaten in Reichweite (am gesehenen Objekt 15 km;
         // Flüsse ohne Grenze, ihre Koordinate liegt an Quelle oder Mündung).
-        const exactTitle = async language => {
-            const found = await queued(`${api(language)}?${new URLSearchParams({action: 'query', format: 'json', titles: clean, redirects: '1',
+        const exactTitle = async (language, query = clean) => {
+            const found = await queued(`${api(language)}?${new URLSearchParams({action: 'query', format: 'json', titles: query, redirects: '1',
                 prop: 'extracts|pageprops|coordinates|description', ppprop: 'disambiguation|wikibase_item', exintro: '1', explaintext: '1', exchars: '800'})}`,
             deadline - now());
             if (found.status !== 'ok') return {status: found.status === 'busy' ? 'busy' : 'none'};
@@ -250,6 +264,23 @@ function createPlaceKnowledge({fetchRemote, now = Date.now, log = () => {}} = {}
             if (kind !== 'river' && km > (nearKm ? EXACT_NEAR_KM : farKm)) return {status: 'none'};
             const text = shorten(page.extract);
             return text.length >= 40 ? pageResult(page, text, language) : {status: 'none'};
+        };
+        // Schreibweise korrigieren: Vorschlag der Suche („Meinten Sie“), sonst ein Titel im Umkreis, der
+        // höchstens spellingLimit Zeichen abweicht (unscharfe Titelsuche). Ein Abruf; null ohne Fund.
+        const spelling = async (language, radius) => {
+            const found = await queued(`${api(language)}?${new URLSearchParams({action: 'query', format: 'json', list: 'search',
+                srsearch: `nearcoord:${radius}km,${lat.toFixed(4)},${lon.toFixed(4)} intitle:${clean}~`, srinfo: 'suggestion', srprop: '', srlimit: '10'})}`,
+            deadline - now());
+            if (found.status !== 'ok') return null;
+            const want = norm(clean), limit = spellingLimit(clean);
+            const close = value => { const name = norm(value); return name && name !== want && editDistance(name, want) <= limit ? name : null; };
+            const suggestion = String(found.data?.query?.searchinfo?.suggestion || '')
+                .replace(/nearcoord:\S+/gi, '').replace(/intitle:/gi, '').replace(/~/g, '').trim();
+            // Die Suche schlägt klein geschrieben vor; Titel beginnen groß.
+            if (suggestion && close(suggestion)) return suggestion.charAt(0).toUpperCase() + suggestion.slice(1);
+            const titles = (found.data?.query?.search || []).map(row => base(row?.title)).filter(Boolean);
+            return titles.map((title, index) => ({title, index, d: close(title) ? editDistance(norm(title), want) : Infinity}))
+                .filter(row => Number.isFinite(row.d)).sort((a, b) => a.d - b.d || a.index - b.index)[0]?.title || null;
         };
         // Reihenfolge: deutsch im Umkreis, englisch im Umkreis, dann ohne Umkreis (Flüsse haben die
         // Artikel-Koordinate an Quelle oder Mündung, der Pilot fragt auch nach Fernerem wie „die Burg
@@ -273,6 +304,17 @@ function createPlaceKnowledge({fetchRemote, now = Date.now, log = () => {}} = {}
             for (const [index, [language, radius]] of steps.entries()) {
                 if (index && (result.status !== 'none' || deadline - now() <= 300)) break;
                 result = await attempt(language, radius);
+            }
+            // Verhörter Name (Bodentest v731: „Brantenkopf“ statt Brandenkopf): einmal die Schreibkorrektur der
+            // Wikipedia-Suche im Umkreis, sonst der ähnlichste Titel dort. Nicht bei gesehenen Objekten (nearKm).
+            if (result.status === 'none' && !nearKm && deadline - now() > 600) {
+                const corrected = await spelling('de', radiusKm || 60);
+                if (corrected) {
+                    result = await exactTitle('de', corrected);
+                    if (result.status === 'none' && deadline - now() > 300) result = await attempt('de', radiusKm || 60, corrected);
+                    report(`COMPANION_PLACE spelling status=${result.status}`);
+                    if (result.status === 'ok') result = {...result, corrected: true};
+                }
             }
             return result;
         })().then(result => {
@@ -410,4 +452,4 @@ function createPlaceKnowledge({fetchRemote, now = Date.now, log = () => {}} = {}
     return Object.freeze({lookup, known, details: detailsFor, section, entity, nearby});
 }
 
-module.exports = {createPlaceKnowledge, pick, shorten, norm, languageForIcao};
+module.exports = {createPlaceKnowledge, pick, shorten, norm, languageForIcao, editDistance};

@@ -21,7 +21,7 @@ function createTrackerRadioService(options = {}) {
   const state = { routeKey: '', wantedKey: '', list: null, routePending: null, routeFailedAt: 0, routeFailedKey: '',
     spaces: [], spacesAt: 0, spacesPoint: null, spacesPending: null,
     current: null, currentAt: 0, currentLogKey: '',
-    nearest: [], nearestAt: 0, nearestPoint: null, nearestPending: null, nearestLogKey: '' };
+    nearest: [], nearestAll: [], nearestAt: 0, nearestPoint: null, nearestPending: null, nearestLogKey: '' };
 
   // Nach reset (Sim getrennt) verworfene Antworten nicht mehr uebernehmen.
   let generation = 0;
@@ -92,7 +92,10 @@ function createTrackerRadioService(options = {}) {
     const gen = generation;
     state.nearestPending = data.aviation.getPopupSnapshot({ lat: point.lat, lon: point.lon, radiusNm: NEAREST_RADIUS_NM, bounds }).then(payload => {
       if (gen !== generation) return;
-      state.nearest = radioCore.nearestAirports(payload?.airports, point, { radiusNm: NEAREST_RADIUS_NM, limit: 16 });
+      // Alle Plaetze im Umkreis bleiben fuer das Nachschlagen einer genannten Station (Umbauplan §23.6):
+      // dieselbe Abfrage wie Nearest, die Liste selbst zeigt weiter die 16 naechsten.
+      state.nearestAll = radioCore.nearestAirports(payload?.airports, point, { radiusNm: NEAREST_RADIUS_NM, limit: 400 });
+      state.nearest = state.nearestAll.slice(0, 16);
       state.nearestPoint = { lat: point.lat, lon: point.lon };
       const first = state.nearest[0];
       const logKey = `${state.nearest.length}|${first?.icao || first?.name || ''}`;
@@ -186,13 +189,16 @@ function createTrackerRadioService(options = {}) {
     generation += 1;
     state.routeKey = ''; state.list = null; state.current = null; state.currentLogKey = '';
     state.spaces = []; state.spacesAt = 0; state.spacesPoint = null;
-    state.nearest = []; state.nearestAt = 0; state.nearestPoint = null; state.nearestLogKey = '';
+    state.nearest = []; state.nearestAll = []; state.nearestAt = 0; state.nearestPoint = null; state.nearestLogKey = '';
   }
 
   // Nur die Liste der aktuellen Route, fuer das Radio-Menue (v702).
   function routeList() { return state.list ? { ...state.list, current: wire()?.current || null } : null; }
 
-  return { observe, snapshot, wire, mapContext, routeList, reset };
+  // Plaetze mit Frequenzen im Nearest-Umkreis, der naechste zuerst (Standby einer Station ausserhalb der Funk-Liste).
+  function airportCatalog() { return state.nearestAll.filter(apt => Array.isArray(apt.freqs) && apt.freqs.length); }
+
+  return { observe, snapshot, wire, mapContext, routeList, reset, airportCatalog };
 }
 
 module.exports = { createTrackerRadioService };

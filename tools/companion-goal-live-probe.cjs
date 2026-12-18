@@ -73,11 +73,22 @@ const SESSIONS = {
     // Ja und gleichzeitig etwas anderes, dann den Ausflugsstart zurücknehmen.
     Z2: ['…', 'Ja, und erinner mich in einer Minute an den Motorcheck.', 'Nimm den Ausflug bitte wieder zurück.', 'Ja.'],
     // In der Luft: Direct-To, schlichtes Ja, zurücknehmen.
-    Z3: ['Lass uns direkt nach Lahr fliegen.', 'Ja.', 'Mach das bitte wieder rückgängig.', 'Ja.']
+    Z3: ['Lass uns direkt nach Lahr fliegen.', 'Ja.', 'Mach das bitte wieder rückgängig.', 'Ja.'],
+    // Paket D §23.6 ab Winzeln (EDTW): Standby einer Station außerhalb der Funkliste (aus dem Verzeichnis).
+    D1: ['Dreh mir mal Freiburg Turm ins Standby.', 'Ja.'],
+    // Verhörter Name (Erkennung „Brantenkopf“), nachschlagen und als Ziel.
+    D2: ['Was weißt du über den Brantenkopf?', 'Lass uns da mal hinfliegen.', 'Ja.'],
+    // Ort mit gleichnamigem Flugplatz: Angebot des Platzes, dann ausdrücklich die Stadt.
+    D3: ['Lass uns nach Freiburg fliegen.', 'Nein, ich meine die Stadt selbst, nicht den Flugplatz.', 'Ja.'],
+    // Gedächtnis mit Belegen: Direct-To und Ausflug anlegen, danach Auszug und Rückblick (#ende).
+    D4: ['Ich bin übrigens Tierarzt und fliege seit zwanzig Jahren.', 'Lass uns direkt nach Lahr fliegen.', 'Ja.',
+        'Irgendwann im Frühling sollten wir mal nach Konstanz fliegen, Kaffee trinken am See.', 'Ja, halt das fest.', '#ende']
 };
 const LAHR = {lat: 48.3693, lon: 7.8277, hdg: 30, ground: true};
 const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.36, hdg: 120}, I: LAHR, J: LAHR, K: LAHR, M: LAHR, N: LAHR, O: LAHR,
-    P: LAHR, Q: LAHR, R: LAHR, S: LAHR, X: LAHR, Y: LAHR, Z1: LAHR, Z2: LAHR, T: {lat: 48.36, lon: 7.95, hdg: 100}};
+    P: LAHR, Q: LAHR, R: LAHR, S: LAHR, X: LAHR, Y: LAHR, Z1: LAHR, Z2: LAHR, T: {lat: 48.36, lon: 7.95, hdg: 100},
+    D1: {lat: 48.2792, lon: 8.4283, hdg: 270, ground: true}, D2: {lat: 48.2792, lon: 8.4283, hdg: 330}, D3: {lat: 48.2792, lon: 8.4283, hdg: 250},
+    D4: {lat: 48.2792, lon: 8.4283, hdg: 270, ground: true}};
 // Start in Freiburg vor dem Flug (Sitzung L): ein Bodenpunkt, dann in der Luft.
 const TAKEOFF = {L: {lat: 48.0225, lon: 7.8325}};
 const TURNS = SESSIONS[session];
@@ -96,13 +107,14 @@ const counted = async (url, o) => { if (++calls > budget) throw Error('budget');
 const fake = () => ({ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{inlineData: {data: 'AQIDBA==', mimeType: 'audio/L16;rate=24000'}}]}}]})});
 const data = new Map([['ga_saved_id', 'probe']]);
 const library = store.open({getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)});
-const maren = session === 'W' ? {...library.state.profiles[0], fileMemory: true, personalPreferences: true, flightPreferences: true, sharedFlights: true}
+const withRecall = session === 'W' || session === 'D4';
+const maren = withRecall ? {...library.state.profiles[0], fileMemory: true, personalPreferences: true, flightPreferences: true, sharedFlights: true}
     : session === 'Y' ? {...library.state.profiles[0], traits: {...library.state.profiles[0].traits, initiative: 0}}
     : library.state.profiles[0];
 library.save(maren, {enabled: true});
 // Sitzung W: echtes Gedächtnis in einem Wegwerfordner, Auszüge zählen mit.
 let toolboxRef = null;
-const recall = session === 'W' ? require('../ga-tracker-client/tracker-companion-recall').createCompanionRecall({pilotId: 'probe',
+const recall = withRecall ? require('../ga-tracker-client/tracker-companion-recall').createCompanionRecall({pilotId: 'probe',
     directory: fs.mkdtempSync(path.join(require('os').tmpdir(), 'probe-recall-')), fetchRemote: (u, o) => counted(u, o), apiKey,
     log: l => lines.push(l), onForget: text => toolboxRef?.forgetNote(text)}) : null;
 const RADIO = {schema: 'ga.radio-list.v1', generatedAt: Date.now(), dep: null, dest: null, enroute: [], airports: [], navaids: [], waypoints: [],
@@ -129,8 +141,14 @@ const flightGoal = {
         goal = saved.goal ? {...saved.goal} : null; routeTo = saved.routeTo; return {ok: true}; }
 };
 const lines = [], spokenTexts = [];
+// Paket D: ab Winzeln steht Freiburg nicht in der Funkliste, nur im Flugplatzverzeichnis des Nearest-Umkreises.
+const WINZELN = session.startsWith('D');
+if (WINZELN) { RADIO.nearby.airports = []; RADIO.nearest.airports = [{icao: 'EDTW', name: 'Winzeln-Schramberg', kind: 'Sonderlandeplatz', lat: 48.2792, lon: 8.4283, runways: []}]; }
 const toolbox = createCompanionToolbox({
     radioList: () => normalizeRadioList(RADIO, Date.now()),
+    radioCatalog: () => (WINZELN ? [{icao: 'EDTW', name: 'Winzeln-Schramberg', distNm: 0.2, freqs: [{label: 'INFO', value: '122.505'}]},
+        {icao: 'EDTD', name: 'Donaueschingen-Villingen', distNm: 18, freqs: [{label: 'INFO', value: '124.330'}]},
+        {icao: 'EDTF', name: 'Freiburg', distNm: 27.6, freqs: [{label: 'TWR', value: '118.255'}, {label: 'ATIS', value: '129.075'}]}] : []),
     tuneRadio: async () => ({ok: true}),
     placeKnowledge: require('../ga-tracker-client/tracker-place-knowledge').createPlaceKnowledge({fetchRemote: globalThis.fetch, log: l => lines.push(l)}),
     fetchRemote: globalThis.fetch,
@@ -183,6 +201,13 @@ if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items:
             await new Promise(r => setTimeout(r, 1500));
             console.log(`\n(warten auf Marens Eigeninitiative) ${Date.now() - t0}ms state=${core.dialogState()}`);
             show(before, 'MAREN VON SICH AUS');
+            continue;
+        }
+        if (text === '#ende') {
+            console.log(`\nSitzungsnotizen: ${JSON.stringify(recall.snapshot().session.map(r => `${r.art}: ${r.text}`))}`);
+            const before = lines.length;
+            await recall.sessionEnd('sim');
+            for (const l of lines.slice(before).filter(l => /COMPANION_MEMORY/.test(l))) console.log('  ' + l);
             continue;
         }
         if (text === '#briefing') {

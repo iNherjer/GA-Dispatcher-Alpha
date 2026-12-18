@@ -330,6 +330,7 @@ function createTrackerEfbHttpServer(options = {}) {
   const setVoicePlan = typeof options.setVoicePlan === 'function' ? options.setVoicePlan : null;
   const setVoiceSttPin = typeof options.setVoiceSttPin === 'function' ? options.setVoiceSttPin : null;
   const shutdown = typeof options.shutdown === 'function' ? options.shutdown : null;
+  const shutdownGraceMs = typeof options.shutdownGraceMs === 'function' ? options.shutdownGraceMs : () => 0;
   const log = typeof options.log === 'function' ? options.log : () => {};
   let server = null;
   const loggedAssets = new Set();
@@ -557,7 +558,10 @@ function createTrackerEfbHttpServer(options = {}) {
         jsonResponse(response, shutdown ? 403 : 503, { error: shutdown ? 'tracker_desktop_control_rejected' : 'tracker_shutdown_unavailable' });
         return;
       }
-      jsonResponse(response, 202, { hello, message: createMessage('tracker.shutdown', { accepted: true }) });
+      // graceMs: der Tracker sichert vor dem Beenden noch etwas (Gedächtnis); ältere Desktops ignorieren es.
+      let graceMs = 0;
+      try { graceMs = Math.max(0, Math.min(30000, Math.round(Number(shutdownGraceMs()) || 0))); } catch (_) { graceMs = 0; }
+      jsonResponse(response, 202, { hello, message: createMessage('tracker.shutdown', { accepted: true, ...(graceMs ? { graceMs } : {}) }) });
       setImmediate(() => { void shutdown(); });
       return;
     }

@@ -29,7 +29,9 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
   const coreRecall = voice && useCore && typeof voice.fetchRemote==='function' ? require('./tracker-companion-recall').createCompanionRecall({pilotId,
     directory:tools?.recallDirectory || null, fetchRemote:voice.fetchRemote, apiKey:voice.apiKey, now, log:previewLog,
     // Vergessen nimmt auch die gleichlautende Flugnotiz aus merken mit (Codex-Audit v728).
-    onForget:text=>coreToolbox?.forgetNote?.(text)}) : undefined;
+    onForget:text=>coreToolbox?.forgetNote?.(text),
+    // Abrufzähler zu jedem Sitzungsende und Sicherungspunkt (Umbauplan §23.6).
+    onEnd:reason=>callMeter?.flush(reason==='sim' ? 'sim_end' : reason)}) : undefined;
   let coreToolbox=null;
   const runtime = voice && (useCore ? require('./tracker-companion-core').createCompanionCore({
     pilotId, voice, now, report:previewLog,
@@ -250,7 +252,10 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     },
     // Sim menu: keep a bound trip. Sim stop/close: end it.
     pause() { runtime?.pause(); refresh(); },
-    disconnect() { runtime?.disconnect(); callMeter?.flush('sim_end'); refresh(); }};
+    disconnect() { runtime?.disconnect(); callMeter?.flush('sim_end'); refresh(); },
+    // Trackerende (Umbauplan §23.6): Gibt es etwas zu sichern, meldet unsaved true; close sichert und wartet.
+    unsaved() { return !!runtime?.unsaved?.(); },
+    async close(reason='tracker_quit') { await runtime?.close?.(reason); callMeter?.flush(reason); }};
 }
 
 module.exports={createCompanionIntercom};

@@ -675,3 +675,33 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
   - `tracker-efb-http-server.test.js` („map tile disk cache reports its size …“) wartete fest 80 ms auf den Kachel-Schreibvorgang, der nach der Antwort läuft. Jetzt fragt der Test die Statistik ab, bis die Datei gezählt ist. Das ist keine Produktivänderung.
 - **Konsequenz:** Tests mit echten Timern nicht über feste Tick-Zahlen oder Millisekunden-Budgets prüfen. Stattdessen auf den belegbaren Endzustand bzw. das Ereignis warten, mit großzügiger Obergrenze nur für den Fehlerfall. Wackelt ein Test nur in der vollen Suite, ihn zuerst einzeln unter künstlicher CPU-Last laufen lassen (z. B. 12× `node -e "while(…){}"`).
 - **Gegenprobe:** Die reparierten Dateien liefen 5 Runden unter 14-facher Volllast, 30 von 30 grün. Die volle Suite lief mit allen Fixes dreimal grün (2372 bestanden / 0 Fehler / 2 übersprungen): zweimal unter 8-facher Volllast, einmal unbelastet.
+
+## 18.12.2026 – Freiflug-Passagier Paket D: Gedächtnis sichern, Auswertung mit Belegen, Funk aus dem Katalog
+
+- **Beobachtung (Bodentest v731, EDTW):** Ein paar Dinge gingen verloren oder waren falsch:
+  - Die Frage „Wohin?“ ging mit `reason=playback` verloren. Die Ausgabe am PC war noch nicht bereit, und es gab nur einen Versuch je Flug.
+  - Standby „Freiburg“ wurde nicht gefunden, weil die Funkliste nur die 16 nächsten Plätze enthält.
+  - „Brantenkopf“ (verhört für Brandenkopf) wurde nicht gefunden.
+  - Ein Direct-To „nach Freiburg“ landete in der Stadtmitte.
+  - Das Gedächtnis legte Dubletten an und führte erledigte Aktionen als „offen“.
+- **Ursache Gedächtnis:** Auszug und Rückblick sahen nur den Gesprächstext, nicht, was im Zug tatsächlich ausgeführt wurde.
+- **Ursache Regler:** Jede Profiländerung, auch ein Regler im selben Profil, lud das Gedächtnis neu und holte den Rückblick mitten im Flug.
+- **Konsequenz:**
+  - Der Kern gibt die Ergebnisse ausgeführter Werkzeuge als belegte Fakten an `afterTurn`.
+  - Erst eine gescheiterte Wiedergabe gibt die Frage zu Flugbeginn zurück (`toolbox.failed`). Danach folgt höchstens ein zweiter Versuch.
+  - Sicherungspunkte: Motor aus oder 10 min am Boden nach der Landung, und 30 min Gesprächspause. Gesicherte Notizen bleiben im Gespräch.
+  - Beim Trackerende sichert der Tracker zuerst, höchstens 15 s. Der Desktop wartet auf `graceMs` aus der Abmelde-Antwort; ältere Desktops brechen nach 4 s ab, dann holt der nächste Start den Rest nach.
+  - Ein Regler im selben Profil übernimmt nur die Werte.
+  - Ein Standby für eine Station außerhalb der Liste kommt aus dem vollen Nearest-Umkreis (gleiche Abfrage, 50 NM).
+  - Ortsnamen werden einmal über die unscharfe Titelsuche korrigiert, höchstens 2 Zeichen.
+  - Hat ein Ort einen gleichnamigen Flugplatz im Umkreis von 15 km, bietet die feste Frage den Platz an. Ausnahme: `ortsmitte`. Umbauplan §23.6.
+- **Leistung (nur festgehalten, nicht behoben):** Beim Direct-To hing die Hauptschleife 1,5–2,5 s (`TRACKER_TELEMETRY_DELAY`), während der Navigationsspeicher bis 18,6 MB lud.
+  - Das betrifft alle Navigationsaktionen, nicht nur den Passagier.
+  - Offene Gegenprobe: Ladezeit des Speichers messen, Ladevorgang aus der Hauptschleife lösen (zerlegen oder in einen Worker).
+- **Grenzen:**
+  - Nach einem Sicherungspunkt kann ein Profilwechsel dieselben Notizen beim alten Profil ein zweites Mal in den Rückblick geben. Der Rückblick ersetzt gleiche Themen.
+  - Der Flugplatz zum Ort wird über den Katalognamen oder die Stadt gefunden. Ein Platz, der anders heißt als sein Ort, wird nicht angeboten.
+- **Live-Probe 18.12.2026 (25 Gemini-Abrufe, D1–D4):**
+  - Bestätigt: Standby aus dem Verzeichnis, Namenskorrektur Brantenkopf → Brandenkopf, Flugplatzangebot für Freiburg und Lahr. Bei Lahr ersetzte der Auszug den Eintrag (`replaced=1`).
+  - Offen: Das Modell setzt `ortsmitte` nicht von sich aus. Es trifft die Stadt über den vollen Wikipedia-Namen; das nehmen wir als Modellschwäche hin.
+  - Live ungeprüft (Budget): Auszug nach dem Ausflug und Rückblick; das ist bisher nur durch Unit-Tests belegt.

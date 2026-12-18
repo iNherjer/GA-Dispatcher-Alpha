@@ -48,9 +48,9 @@ test('shorten keeps a few sentences and drops the first bracket', () => {
 
 // Die Abfrage des genauen Titels (vor der Suche) beantwortet der Aufbau selbst mit „gibt es nicht“,
 // außer titles liefert dazu Seiten; sie zählt nicht in calls.
-function setup(responses, titles = {}) {
+function setup(responses, titles = {}, spelling = {}) {
     let t = 0;
-    const calls = [], logs = [], titleCalls = [];
+    const calls = [], logs = [], titleCalls = [], spellCalls = [];
     const knowledge = createPlaceKnowledge({now: () => t, log: line => logs.push(line), fetchRemote: async (url, options) => {
         const parsed = new URL(url);
         if (parsed.searchParams.get('titles') && !parsed.searchParams.get('generator')) {
@@ -58,13 +58,20 @@ function setup(responses, titles = {}) {
             const hit = titles[`${parsed.host.split('.')[0]}:${parsed.searchParams.get('titles')}`];
             return {ok: true, status: 200, json: async () => ({query: {pages: hit ? {1: hit} : {'-1': {missing: ''}}}})};
         }
+        if (parsed.searchParams.get('list') === 'search') {
+            spellCalls.push(parsed);
+            const said = /intitle:(.+)~$/.exec(parsed.searchParams.get('srsearch'))?.[1] || '';
+            const hit = spelling[said] || {};
+            return {ok: true, status: 200, json: async () => ({query: {searchinfo: hit.suggestion ? {suggestion: hit.suggestion} : {},
+                search: (hit.titles || []).map(title => ({title}))}})};
+        }
         calls.push({url: parsed, options});
         const next = responses.shift();
         if (next === 'hang') return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(Error('abort'))));
         if (typeof next === 'number') return {ok: false, status: next};
         return {ok: true, status: 200, json: async () => ({query: {pages: Object.fromEntries((next || []).map((p, i) => [String(i), p]))}})};
     }});
-    return {knowledge, calls, logs, titleCalls, advance: ms => { t += ms; }};
+    return {knowledge, calls, logs, titleCalls, spellCalls, advance: ms => { t += ms; }};
 }
 
 test('one request near the own position; result cached for the name within 25 km, also while still loading', async () => {
@@ -222,4 +229,33 @@ test('looked up at the seen object: of two equally named articles the one at the
     assert.match(found.text, /St\. Martin/);
     assert.deepEqual(found.at, {lat: 48.045, lon: 8.002});
     assert.match(calls[0].url.searchParams.get('gsrsearch'), /48\.0460,8\.0000/);
+});
+
+// Paket D (Umbauplan §23.6): verhörter Name, Wikipedia kennt den richtigen im Umkreis.
+test('a misheard name is corrected once over the fuzzy title search nearby; the found title is returned', async () => {
+    const coords = [{lat: 48.3836, lon: 8.1225}];
+    const brandenkopf = {title: 'Brandenkopf', extract: 'Der Brandenkopf ist ein 945 m hoher Berg im Mittleren Schwarzwald mit einem Aussichtsturm.', coordinates: coords};
+    const {knowledge, spellCalls, logs} = setup([[], []], {'de:Brandenkopf': brandenkopf},
+        {Brantenkopf: {titles: ['Sender Brandenkopf', 'Brandenkopf', 'Brandenburg']}});
+    const found = await knowledge.lookup({name: 'Brantenkopf', lat: 48.28, lon: 8.43, radiusKm: 150, localLanguage: 'de', timeoutMs: 3000});
+    assert.equal(found.status, 'ok');
+    assert.equal(found.title, 'Brandenkopf');
+    assert.equal(found.corrected, true);
+    assert.equal(spellCalls.length, 1);
+    assert.match(spellCalls[0].searchParams.get('srsearch'), /^nearcoord:150km,48\.2800,8\.4300 intitle:Brantenkopf~$/);
+    assert.ok(logs.some(line => /COMPANION_PLACE spelling status=ok/.test(line)));
+    assert.ok(logs.every(line => !/Brandenkopf|Brantenkopf/.test(line)), 'no names in the log');
+});
+
+test('the spelling correction takes the search suggestion, but nothing too different and never at a seen object', async () => {
+    const coords = [{lat: 48.0, lon: 7.9}];
+    const klinik = {title: 'Schwarzwaldklinik', extract: 'Die Schwarzwaldklinik ist eine deutsche Fernsehserie, die im Glottertal gedreht wurde und spielt.', coordinates: coords};
+    let {knowledge} = setup([[], []], {'de:Schwarzwaldklinik': klinik}, {Schwarzwaltklinik: {suggestion: 'nearcoord:60km,48.0000,7.9000 schwarzwaldklinik'}});
+    assert.equal((await knowledge.lookup({name: 'Schwarzwaltklinik', lat: 48, lon: 7.9, localLanguage: 'de', timeoutMs: 3000})).title, 'Schwarzwaldklinik');
+    ({knowledge} = setup([[], []], {'de:Hornberg': klinik}, {Freudenstadt: {titles: ['Hornberg']}}));
+    assert.equal((await knowledge.lookup({name: 'Freudenstadt', lat: 48, lon: 7.9, localLanguage: 'de', timeoutMs: 3000})).status, 'none', 'too different');
+    let spell;
+    ({knowledge, spellCalls: spell} = setup([[]], {}, {Brantenkopf: {titles: ['Brandenkopf']}}));
+    await knowledge.lookup({name: 'Brantenkopf', kind: 'mountain', lat: 48, lon: 8, nearKm: 3, localLanguage: 'de', timeoutMs: 3000});
+    assert.equal(spell.length, 0, 'a seen object keeps its name');
 });

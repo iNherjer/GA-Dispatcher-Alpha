@@ -283,7 +283,14 @@ async function stopTrackerAndWait() {
       resolve(result);
     };
     const onExit = () => done({ ok: true, wasRunning: true });
-    const timeout = setTimeout(() => done({ ok: false, wasRunning: true, message: 'Der laufende Tracker konnte nicht rechtzeitig beendet werden.' }), 10000);
+    const fail = () => done({ ok: false, wasRunning: true, message: 'Der laufende Tracker konnte nicht rechtzeitig beendet werden.' });
+    let timeout = setTimeout(fail, 10000);
+    // Der Tracker sichert noch das Gedächtnis des Passagiers (Umbauplan §23.6): so lange plus Puffer warten.
+    trackerProcess.once('grace', ({ ms } = {}) => {
+      if (finished || !(ms > 0)) return;
+      clearTimeout(timeout);
+      timeout = setTimeout(fail, ms + 3000);
+    });
     trackerProcess.once('exit', onExit);
     const result = trackerProcess.stop();
     if (result?.ok === false) done({ ok: false, wasRunning: true, message: result.message || 'Tracker konnte nicht beendet werden.' });
@@ -1167,7 +1174,8 @@ async function startApplication() {
 }
 
 // Hoechstdauer fuers Aufraeumen beim Beenden; danach wird hart beendet.
-const QUIT_LIMIT_MS = 15000;
+// Sichert der Tracker noch das Gedächtnis des Passagiers, wartet er höchstens 15 s plus Abmelden (Umbauplan §23.6).
+const QUIT_LIMIT_MS = 28000;
 
 function forceExit(reason) {
   desktopLog.write(`QUIT_FORCE_EXIT reason=${reason}`);

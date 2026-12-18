@@ -110,3 +110,16 @@ test('free flight without a route: nearby airspaces and airports with all freque
   assert.deepEqual(lookups.pickStandbyFrequency(list, 'Freiburg Turm'), { station: 'EDTF Freiburg Turm', value: '118.255' });
   assert.equal(lookups.pickStandbyFrequency(list, 'Mond'), null);
 });
+
+test('the airport catalog keeps every airport with frequencies within the nearest radius, not only the 16 nearest (plan 23.6)', async () => {
+  let clock = 1000000;
+  const airports = Array.from({ length: 20 }, (_, i) => ({ icaoCode: `ED${String.fromCharCode(65 + i)}X`, name: `Platz ${i}`, type: 2,
+    geometry: { coordinates: [8.0 + i * 0.02, 48.1] }, frequencies: i === 19 ? [{ name: 'FREIBURG TOWER', value: '118.255' }] : [] }));
+  const data = { aviation: { getPopupSnapshot: async () => ({ airspaces: [], airports, navaids: [] }) }, airspaces: async () => [] };
+  const service = createTrackerRadioService({ data, getRoute: () => null, log: () => {}, now: () => clock });
+  service.observe({ lat: 48.1, lon: 8.0, alt: 3500, agl: 2500 });
+  for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve));
+  const catalog = service.airportCatalog();
+  assert.deepEqual(catalog.map(apt => apt.icao), ['EDTX']);
+  assert.ok(catalog[0].distNm > 10);
+});

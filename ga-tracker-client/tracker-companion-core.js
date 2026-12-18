@@ -175,6 +175,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         dropProposals();
         if (reason === 'mission' || reason === 'status_unavailable') { trip = null; toolbox?.reset?.(); }
         if (reason === 'mission') recall?.sessionEnd('mission');
+        // Intercom ausgeschaltet: wie ein Sitzungsende (Umbauplan §23.6). Ohne Inhalt tut das nichts.
+        if (reason === 'audio_disabled') { try { recall?.sessionEnd('intercom_off'); } catch { /* Gedächtnis darf nie stören. */ } }
         announcing?.abort();
         if (!session && !pending) return;
         session = null;
@@ -208,13 +210,20 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         let next = null;
         try { if (selection.enabled) next = profiles.restore(selection.profile); }
         catch { return failure('invalid_profile'); }
+        // Anderer Reglerwert im selben Profil (Umbauplan §23.6): Werte übernehmen, Gespräch und Sitzung laufen weiter.
+        if (next && profile && next.id === profile.id && JSON.stringify(next) !== JSON.stringify(profile)) {
+            profile = next;
+            recall?.setProfile(next);
+            toolbox?.setProfile?.(next);
+            return {ok: true};
+        }
         if (JSON.stringify(next) !== JSON.stringify(profile)) {
             trip = null;
             end();
             dialog.clear();
             toolbox?.reset?.();
             profile = next;
-            recall?.setProfile(next);
+            recall?.setProfile(next, next ? 'profile' : 'off');
             toolbox?.setProfile?.(next);
             muted = false;
         }
@@ -263,7 +272,21 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         try { toolbox?.flush?.(); } catch { /* Ausflug darf nie stören. */ }
         try { recall?.sessionEnd('sim'); } catch { /* Gedächtnis darf nie stören. */ }
     }
-    function mute(value, off = false) { if (off) dialog.clear(); muted = value !== false; refresh(); }
+    // Trackerende (Umbauplan §23.6): Ausflug abschließen, Gedächtnis sichern und den Rückblick anstoßen.
+    async function close(reason = 'tracker') {
+        try { toolbox?.flush?.(); } catch { /* Ausflug darf nie stören. */ }
+        try { await recall?.close?.(reason); } catch { /* Gedächtnis darf nie stören. */ }
+    }
+    const unsaved = () => { try { return recall?.hasUnsaved?.() === true; } catch { return false; } };
+    function mute(value, off = false) {
+        if (off) {
+            dialog.clear();
+            // Companion ausgeschaltet: wie ein Sitzungsende (Umbauplan §23.6).
+            try { recall?.sessionEnd('companion_off'); } catch { /* Gedächtnis darf nie stören. */ }
+        }
+        muted = value !== false;
+        refresh();
+    }
     function setTrip(value) {
         if (trip === value || (!trip && !value)) return;
         dropProposals();
@@ -363,7 +386,12 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 questions.set(proposal.id, question);
                 return {response: {status: 'vorschlag', id: proposal.id, inhalt: proposal.label, frage: question}, final: true, speak: question};
             }
-            return {response: outcome?.response || {}, final: outcome?.final === true};
+            // Belegte Ergebnisse folgenarmer Werkzeuge (merken, erinnern, Ausflug ergänzen) und gefundene Namen
+            // gehen als Fakten an die Gedächtnisauswertung (Umbauplan §23.6).
+            const response = outcome?.response || {};
+            if (kind === 'direct' && !response.fehler) effects.facts.push(fact(name, response));
+            else if (response.nachgeschlagen?.name) effects.facts.push({werkzeug: name, gefunden: String(response.nachgeschlagen.name).slice(0, 80)});
+            return {response, final: outcome?.final === true};
         }
         function stillOpen() {
             effects.resolved = true;
@@ -376,6 +404,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 const raw = await apply();
                 effects.executed.push(kind);
                 effects.done.push({kind, args, key});
+                effects.facts.push(fact(kind, raw));
                 // Folgefrage des Werkzeugs (Ziel markiert → „Direct-To gleich dazu?“, User 17.12.2026): wird ein neuer
                 // offener Vorschlag mit fester Rückfrage; erst ein weiteres Ja führt ihn aus.
                 const {folgefrage: next, ...result} = raw && typeof raw === 'object' ? raw : {};
@@ -396,6 +425,16 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             }
         }
         return {declarations: () => declarations, run};
+    }
+
+    // Ergebnis eines ausgeführten Werkzeugs, knapp und ohne Hinweise ans Modell.
+    function fact(name, raw) {
+        const out = {werkzeug: name};
+        for (const [key, value] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+            if (['hinweis', 'folgefrage', 'tipp'].includes(key) || value == null) continue;
+            out[key] = typeof value === 'string' ? value.slice(0, 120) : Array.isArray(value) ? value.slice(0, 6) : value;
+        }
+        return out;
     }
 
     // ---- Eigeninitiative: der Pax meldet sich von selbst (Erinnerung fällig, Verkehr gesehen) ----
@@ -430,7 +469,10 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     };
     async function announce(event) {
         const kind = INITIATIVE[event?.kind];
-        if (!kind || pending || announcing || !session || blockedNow()) return;
+        if (!kind) return;
+        // Konnte die Frage nicht gestellt werden, darf der Werkzeugkasten es später noch einmal versuchen (§23.6).
+        const failed = () => { try { toolbox?.failed?.(event); } catch { /* ignore */ } };
+        if (pending || announcing || !session || blockedNow()) { failed(); return; }
         const token = new AbortController();
         const {signal} = token;
         const sessionId = session;
@@ -457,15 +499,15 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 const generated = await service.generateText({prompt});
                 text = String(generated?.text || '').replace(/\s+/g, ' ').trim().slice(0, 400);
             } catch { text = ''; }
-            if (!current()) return note('aborted');
+            if (!current()) { if (!token.byPilot) failed(); return note('aborted'); }
             if (!text) { text = kind.fixed(event.facts); note('fixed'); }
             // Spätere Aktion (Variante 1): feste Rückfrage vom Werkzeug, erst sein Ja führt sie aus.
             if (event.action?.question) text = `${text} ${event.action.question}`;
             const made = await synthesize(service, text, signal);
             effectId = made.effectId;
-            if (!current() || !made.audio) return note('aborted', ' reason=audio');
+            if (!current() || !made.audio) { if (!token.byPilot) failed(); return note('aborted', ' reason=audio'); }
             const completed = await playParts(made, signal, null);
-            if (completed !== true || signal.aborted) return note('aborted', ' reason=playback');
+            if (completed !== true || signal.aborted) { if (!token.byPilot) failed(); return note('aborted', ' reason=playback'); }
             if (interrupted?.event === event) interrupted = null;
             toolbox?.done?.(event);
             if (event.action && typeof event.action.apply === 'function') {
@@ -547,7 +589,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const aborted = new Promise(resolve => signal.addEventListener('abort', () => resolve(null), {once: true}));
         const untilStopped = operation => Promise.race([operation, aborted]);
         const effects = {quiet: undefined, proposal: '', executed: [], done: [], resolved: false, looked: false, other: false,
-            foreign: false, confirmed: '', held: ''};
+            foreign: false, confirmed: '', held: '', facts: []};
         let service, effectId;
         try {
             service = voiceFor(signal, current);
@@ -631,7 +673,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             else if (heldQuestion) dialog.extend(held.id); // Frage eben neu gestellt: die Frist läuft von vorn
             dialog.remember(question, reply);
             // Gedächtnis erst nach vollständig gehörter Antwort, still im Hintergrund.
-            try { recall?.afterTurn(question, reply); } catch { /* Gedächtnis darf die Antwort nie stören. */ }
+            try { recall?.afterTurn(question, reply, effects.facts); } catch { /* Gedächtnis darf die Antwort nie stören. */ }
             trace('completed', ` state=${dialog.state()}${effects.executed.length ? ' executed=' + effects.executed.join('+') : ''}`);
             return withTranscript({ok: true});
         } catch {
@@ -646,7 +688,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         }
     }
 
-    return Object.freeze({configure, observe, pause, disconnect, mute, state, ask, setTrip, removeIdea() {},
+    return Object.freeze({configure, observe, pause, disconnect, mute, state, ask, setTrip, close, unsaved, removeIdea() {},
         activeTrip: () => trip, dialogState: () => dialog.state()});
 }
 

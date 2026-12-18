@@ -15,10 +15,10 @@ function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren',
     const data = new Map([['ga_saved_id', 'pilot']]);
     const library = store.open({getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value)});
     const maren = library.state.profiles[0];
-    const state = {now: 10000, mission: false, heard, turnFail: 0};
+    const state = {now: 10000, mission: false, heard, turnFail: 0, audio: {enabled: true, paxEnabled: true}};
     const calls = [], plays = [];
     const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox, recall, streamSpeech,
-        voice: {provider: 'gemini', apiKey: 'mock', audioControl: {snapshot: () => ({settings: {enabled: true, paxEnabled: true}, target: {deviceId: 'pc'}})},
+        voice: {provider: 'gemini', apiKey: 'mock', audioControl: {snapshot: () => ({settings: state.audio, target: {deviceId: 'pc'}})},
             fetchRemote: async (url, request) => {
                 const body = JSON.parse(request.body);
                 const stage = body.generationConfig?.speechConfig ? 'tts' : body.tools ? 'turn'
@@ -669,4 +669,83 @@ test('looking something up beside the yes confirms; a change after the yes waits
     await turn('Ausflug?');
     await turn('Ja, und erinner mich an den Motorcheck.');
     assert.deepEqual(applied, ['trip', 'trip'], 'yes ran, the reminder waits');
+});
+
+// ---- Paket D (Umbauplan §23.6) ---------------------------------------------------------------
+const recallSpy = seen => ({
+    setProfile: (profile, reason) => seen.push(['profile', profile?.name || null, reason]),
+    observe() {}, sessionEnd: reason => seen.push(['end', reason]),
+    promptLines: () => [], declarations: () => [],
+    afterTurn: (user, reply, facts) => seen.push(['learn', user, facts]),
+    close: async reason => seen.push(['close', reason]), hasUnsaved: () => true
+});
+
+test('executed results reach the memory as proven facts of the turn, without hints', async () => {
+    const seen = [];
+    const applied = [];
+    const {turn} = setup({recall: recallSpy(seen), toolbox: standbyToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '119.155'}), say('Gern.')],
+        () => [fn('bestaetigen', {id: 'v1'}), say('Steht im Standby.')]
+    ]});
+    await turn('Dreh mir Langen ins Standby');
+    await turn('Ja');
+    const learned = seen.filter(row => row[0] === 'learn');
+    assert.deepEqual(learned[0][2], [], 'a question alone is no fact');
+    assert.deepEqual(learned[1][2], [{werkzeug: 'set_standby', standby: '119.155'}]);
+});
+
+test('a direct tool result and a found name are facts too; hints stay out', async () => {
+    const seen = [];
+    const box = {
+        declarations: () => [{name: 'merken', kind: 'direct', description: 'Merken', parameters: {type: 'object', properties: {text: {type: 'string'}}, required: ['text']}},
+            {name: 'nachschlagen', kind: 'read', description: 'Nachschlagen', parameters: {type: 'object', properties: {name: {type: 'string'}}, required: ['name']}}],
+        run: async ({name}) => (name === 'merken' ? {response: {gemerkt: 'Kaffee schwarz', hinweis: 'sag kurz Bescheid'}, final: false}
+            : {response: {nachgeschlagen: {name: 'Brandenkopf'}, text: 'Ein Berg.'}})
+    };
+    const {turn} = setup({recall: recallSpy(seen), toolbox: box, turns: [
+        () => [fn('merken', {text: 'Kaffee schwarz'}), fn('nachschlagen', {name: 'Brantenkopf'})],
+        () => [say('Gemerkt, und der Brandenkopf ist ein Berg.')]
+    ]});
+    await turn('Merk dir Kaffee schwarz, und was ist der Brantenkopf?');
+    assert.deepEqual(seen.find(row => row[0] === 'learn')[2], [{werkzeug: 'merken', gemerkt: 'Kaffee schwarz'}, {werkzeug: 'nachschlagen', gefunden: 'Brandenkopf'}]);
+});
+
+test('an unheard flight-start question is handed back to the toolbox for one later try; a pilot interruption is not', async () => {
+    const events = [{kind: 'destination', facts: {}}];
+    const failed = [];
+    const {seen, box} = eventToolbox(events, {failed: event => failed.push(event.kind)});
+    const {core, state} = setup({toolbox: box, playOk: false, plain: 'Wohin geht es heute?'});
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: true, gsKts: 0, aglFt: 0, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 20 && !failed.length; i++) await settle();
+    assert.deepEqual(failed, ['destination']);
+    assert.deepEqual(seen.done, []);
+});
+
+test('a slider change in the same profile keeps the conversation; another profile or off ends the memory session', async () => {
+    const seen = [];
+    const {core, maren, turn} = setup({recall: recallSpy(seen), turns: [() => [say('Hallo.')], () => [say('Noch da.')]]});
+    await turn('Hallo');
+    const session = core.state().sessionId;
+    const selection = profile => ({schema: 'ga.companion-selection.v1', enabled: true, profile});
+    assert.ok(core.configure('pilot', selection({...maren, traits: {...maren.traits, humor: maren.traits.humor === 1 ? 2 : 1}})).ok);
+    assert.equal(core.state().sessionId, session, 'same session');
+    assert.deepEqual(seen.filter(row => row[0] === 'profile').map(row => row[2]), ['profile', undefined], 'the slider passes only the values');
+    core.configure('pilot', {schema: 'ga.companion-selection.v1', enabled: false});
+    assert.deepEqual(seen.filter(row => row[0] === 'profile').at(-1), ['profile', null, 'off']);
+    core.mute(true, true);
+    assert.deepEqual(seen.at(-1), ['end', 'companion_off']);
+    assert.equal(core.unsaved(), true);
+    await core.close('tracker_quit');
+    assert.deepEqual(seen.at(-1), ['close', 'tracker_quit']);
+});
+
+
+test('intercom switched off in the audio settings ends the memory session like a session end', async () => {
+    const seen = [];
+    const {core, state} = setup({recall: recallSpy(seen)});
+    assert.ok(!seen.some(row => row[0] === 'end'));
+    state.audio = {enabled: true, paxEnabled: false};
+    core.state();
+    assert.deepEqual(seen.filter(row => row[0] === 'end'), [['end', 'intercom_off']]);
 });

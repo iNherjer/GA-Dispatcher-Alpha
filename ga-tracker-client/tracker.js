@@ -116,10 +116,23 @@ function ownCrewIconKind() {
   return kind;
 }
 
+const TRACKER_COMPANION_CLOSE_MS = 15000;
 function shutdownTracker(reason) {
   if (trackerShuttingDown) return trackerShuttingDown;
   trackerShuttingDown = (async () => {
     try { debugLog(`TRACKER_SHUTDOWN reason=${reason}`); } catch (_) {}
+    // Gedächtnis des Freiflug-Passagiers zuerst sichern (Umbauplan §23.6), höchstens TRACKER_COMPANION_CLOSE_MS.
+    // Bleibt etwas liegen, holt es der nächste Start nach.
+    try {
+      if (trackerCompanion?.unsaved?.()) {
+        const started = Date.now();
+        const outcome = await Promise.race([
+          Promise.resolve(trackerCompanion.close('tracker_quit')).then(() => 'saved', () => 'error'),
+          new Promise(resolve => setTimeout(() => resolve('timeout'), TRACKER_COMPANION_CLOSE_MS))
+        ]);
+        debugLog(`TRACKER_SHUTDOWN companion_memory=${outcome} ms=${Date.now() - started}`);
+      }
+    } catch (_) {}
     trackerCrewFleetWatch?.stop();
     try { trackerCrewLive?.stop(); } catch (_) {}
     await Promise.race([trackerCrewPresence?.stop(), new Promise(resolve => setTimeout(resolve, 2500))]).catch(() => {});
@@ -215,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v731';
-const TRACKER_VERSION_CODE = 731;
+const TRACKER_VERSION = 'v732';
+const TRACKER_VERSION_CODE = 732;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -6134,6 +6147,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
         // Werkzeugkasten des neuen Kerns: nur Abruffunktionen, gerechnet wird erst bei Bedarf.
         tools: TRACKER_COMPANION_SUPPORTED && voiceCredentials ? {
           radioList: () => readPaxRadioList(),
+          // Plätze mit Frequenzen im Nearest-Umkreis: Standby einer Station, die nicht in der Funkliste steht (§23.6).
+          radioCatalog: () => trackerRadioService?.airportCatalog?.() || [],
           tuneRadio: payload => tunePaxRadio(payload),
           createSurroundings: options => require('./tracker-surroundings.js').createSurroundings({ ...options, log: debugLog }),
           recallDirectory: path.join(TRACKER_DATA_DIR, 'companion-memory'),
@@ -6304,6 +6319,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       paxSpeech: paxSpeechHandler,
       companion: trackerCompanion,
       shutdown: () => shutdownTracker('desktop-stop'),
+      // Wartezeit, die der Desktop vor dem harten Beenden lässt: Gedächtnis sichern (Umbauplan §23.6).
+      shutdownGraceMs: () => (trackerCompanion?.unsaved?.() ? TRACKER_COMPANION_CLOSE_MS + 5000 : 0),
       log: debugLog
     });
     _efbHttpServer.start().then((address) => {
@@ -8090,6 +8107,8 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                 });
                 const completed = freeFlightResult?.status === 'recorded' ? freeFlightResult.entry : null;
                 trackerCompanion?.observe({ observedAt: now, lat, lon, hdg, onGround: Boolean(onGround), slewActive: slew.active,
+                  // Motor aus nach der Landung: Freiflug abgeschlossen, Gedächtnis sichern (Umbauplan §23.6).
+                  engRpm: Number.isFinite(raw.engRpm) ? Math.round(raw.engRpm) : null,
                   aglFt: (onGround === 0 || onGround === false) ? agl : null,
                   bankDeg: bank, vsFpm, gsKts: groundSpeedKts,
                   // Werkzeugkasten des Freiflug-Passagiers (Umbauplan Etappe 3): Tank, Wetter, Verkehr auf Abruf.

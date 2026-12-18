@@ -1092,3 +1092,21 @@ test('colored Terrain Avoid tiles: integer altitude parameters only, rendered by
   }
   assert.equal(calls.length,1);
 });
+
+test('desktop shutdown names a grace time while the tracker still saves the companion memory (plan 23.6)', async (t) => {
+  const hello = createTrackerEfbHttpHello({ trackerVersion: 'v732', trackerVersionCode: 732 });
+  let grace = 20000;
+  const server = createTrackerEfbHttpServer({
+    host: '127.0.0.1', port: 0, hello, desktopControlToken: 'desktop-control-test-token',
+    shutdown: async () => {}, shutdownGraceMs: () => grace
+  });
+  t.after(() => server.stop());
+  const address = await server.start();
+  const ask = () => request(address, '/api/v1/tracker/shutdown', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-GA-Tracker-Desktop-Control': 'desktop-control-test-token' }, body: '{}' });
+  const saving = await ask();
+  assert.equal(saving.statusCode, 202);
+  assert.equal(JSON.parse(saving.body).message.payload.graceMs, 20000);
+  grace = 0;
+  assert.equal(JSON.parse((await ask()).body).message.payload.graceMs, undefined);
+});
