@@ -739,3 +739,22 @@ Gesprächskern bleibt bewusst fest auf Flash-Lite mit 3 Flash als Rückfall (`tr
 
 ### 23.4 Backlog (kein Fehler)
 Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kacheln plus Wikidata im Zielvorrat, gebündelte Hintergrundauswertung mehrerer Züge, Werkzeugkasten (rund 900 Zeilen) beim nächsten größeren Anbau nach Fachbausteinen aufteilen.
+
+### 23.6 Paket D: Bodentest v731 – Gedächtnis sichern, Auswertung, Funk aus Katalog (User-Entscheidung 18.12.2026)
+**Bodentest v731** (18.12.2026, EDTW, 19 Züge, alle Abrufe 200, Flash-Lite): Rückfrage zum Funkvorschlag hielt offen, Ja führte einmal aus (Paket A/C wirken); Ziel, Direct-To-Folgefrage, Zielwechsel, Ausflug anlegen/ergänzen/Sucher/Briefing, Erinnerung nach 60 s, Einkehr liefen. Antwortbereit 1,5–3 s.
+
+**Befunde und Entscheidungen:**
+1. **„Wohin?“ ging verloren:** Initiative `destination` 30 s nach Start, Wiedergabe brach ab (`reason=playback`, Ausgabe am PC noch nicht bereit), danach kein Versuch mehr (einer je Flug). → Scheitert die Wiedergabe, gilt der Versuch nicht als verbraucht; später erneut (höchstens ein zweiter Versuch).
+2. **Standby „Freiburg“ nicht gefunden:** Die Funkliste enthält nur die 16 nächsten Plätze plus Route; EDTF fehlte ab EDTW. → Fehlt eine genannte Station, Nachschlagen im Flugplatzkatalog über Name/ICAO im Umkreis (Datensuche, keine Semantik), feste Rückfrage wie bisher.
+3. **„Brantenkopf“ (Erkennungsfehler) nicht gefunden:** → Als zweiter Versuch den Korrekturvorschlag der Wikipedia-Suche nutzen; die feste Rückfrage nennt den gefundenen Namen.
+4. **Direct-To „nach Freiburg“ ging auf die Stadtmitte:** → Hat ein Ort einen gleichnamigen Flugplatz (Katalog: Stadt/Name, Nähe), bietet die feste Frage den Flugplatz an („nach Freiburg, Flugplatz EDTF?“); ohne Flugplatz bleibt es der Ort. (User: übernehmen.)
+5. **Gedächtnisauswertung schwach:** Sitzungsnotizen mit Dubletten (Freiburg 4×), erledigte Aktionen als „offen“, Ausflug ohne Ziel/Zeit, Brandenkopf fehlt; Rückblick vom 17.12. übernahm den Cappuccino (v725, damals nur Flugnotiz) nicht und legte schiefe „offen“-Punkte an. Ursache: Auszug und Rückblick sehen nur den Gesprächstext. → Ergebnisse des Zugs (ausgeführte Aktionen, angelegte Ausflüge mit Ziel/Zeitpunkt, gesetzte Ziele) als belegte Fakten an den Auszug; gleiches Thema ersetzen statt neu anlegen; im Rückblick haben Angaben über den Piloten Vorrang, „offen“ nur für tatsächlich Offenes. Modellwahl für Auszug/Rückblick nach `COMPANION_CALLS`/`COMPANION_API` prüfen.
+6. **Wann gesichert wird (User: „so machen wir's“):**
+   - Mission startet (wie bisher), Sim beendet (wie bisher).
+   - **Neu:** Freiflug abgeschlossen (gelandet und Motor aus oder ~10 min am Boden) → Rückblick, damit jeder Flug einer langen Sim-Sitzung gesichert ist.
+   - **Neu:** lange Gesprächspause (~30 min) → Rückblick.
+   - **Neu:** Tracker beenden über Button/Tray: erst sichern und Rückblick anstoßen (Hinweis „Gedächtnis wird gesichert …“), dann beenden, höchstens ~15 s warten; sonst Nachholen beim nächsten Start wie heute.
+   - Profilwechsel (anderer Pax) → Rückblick fürs alte Profil; **Reglerwert im selben Profil ändern beendet die Sitzung nicht mehr** (heute ungewollter Nebeneffekt: jede Profiländerung lädt neu und holt den Rückblick mitten im Flug).
+   - Companion/Intercom ausgeschaltet → wie Sitzungsende.
+   - `COMPANION_CALLS` zu jedem dieser Enden.
+7. **Nebenbefund Leistung:** Beim Direct-To hing die Hauptschleife 1,5–2,5 s, während der Navigationsspeicher bis 18,6 MB lud (`TRACKER_TELEMETRY_DELAY`). Außerhalb des Companions, eigener Befund.
