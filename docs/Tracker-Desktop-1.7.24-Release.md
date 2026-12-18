@@ -9,3 +9,12 @@
 ## Tests
 
 - `npm test` (Desktop) grün, neuer Fall in `tests/pax-talk.test.js`. Kein Windows-Test.
+
+## Artefakt
+
+- `VFR-Multitool-Tracker-Setup-1.7.24.exe` aus Commit `d9609b816` (Tag `tracker-desktop-v1.7.24`), 100612703 Bytes,
+  SHA-512 `ggTYznvHFaugUZ8v0s/mBhLyrZK+3etAppTGDQtBkayxyLMMFwri3oqg5ybhb/CZjXFpi19JN5sapJBDKhTSnA==`,
+  SHA-256 `04359890062f6f9e073bb1bbe4534c43d776660ecb612a921e3258dd6f8ddfa7`;
+  Build-Prüfung „packed runtime dependencies verified count=16“.
+- Öffentlicher Download bytegenau geprüft; `alpha.yml` und Download-Knopf der Web-App seit Web v2723.
+  `latest.yml` (regulärer Updater) bleibt auf 1.7.23. Kein Windows-Test.

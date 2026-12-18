@@ -860,7 +860,7 @@ Eigenständig wie bisher: `tracker-companion-trip-planning.js` (Ausflüge, häng
 
 **Nur festhalten:** EFB meldet beim Start `TypeError` (Paket 0.4.28, core-error); Hauptschleife bis 2,6 s (`TRACKER_TELEMETRY_DELAY`); Relay-Handshake-Timeout etwa alle 15 min. Speichern beim Beenden über den Button mit Desktop 1.7.23 noch ungeprüft (im Test lief noch 1.7.22/v731).
 
-**Stand Paket E (18.12.2026, lokal gebaut, Release Tracker v733 Alpha + Web v2722 + Desktop 1.7.24 nur nach OK):**
+**Stand Paket E (18.12.2026, live als Tracker v733 Alpha + Desktop 1.7.24 Alpha, Web v2722/v2723, Release-Commit `d9609b816`):**
 1. `tracker-companion-navigation.js`: `direct_to` ohne markiertes Ziel läuft als Ziel setzen; nach dem Ja kommt die feste Direct-To-Folgefrage. Code, kein Prompt.
 2. Direct-To zum Ziel des angenommenen Ausflugs (Kennung gleich `to` oder Punkt ≤ 3 km vom Platz) stellt den Ausflug nicht zurück und fragt nicht danach.
 3. `ziel_entfernen` wird nicht angeboten, solange `rueckgaengig` offen ist (5 min nach der letzten Kartenänderung).

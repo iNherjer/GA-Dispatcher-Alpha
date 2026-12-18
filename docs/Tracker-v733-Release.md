@@ -40,3 +40,4 @@ Das EFB-Community-Paket, die Mindestversion und Stable bleiben unverändert.
 
 - Tracker-Suite und Desktop-Tests grün, Browser-Selbsttest Ausflüge grün.
 - Gemini-Live: Probe E1–E5 und E7 mit 30 Abrufen, Ergebnisse im Plan §23.7.
+- EXE: 201.253.405 Bytes, SHA-256 `417070054af01b15b7233644acabb9f3e2bc788781cf19ea90a3fb81e8098c30`; öffentlicher Download bytegenau geprüft. Release-Commit `d9609b816`. Im MSFS-EFB noch nicht geprüft.
