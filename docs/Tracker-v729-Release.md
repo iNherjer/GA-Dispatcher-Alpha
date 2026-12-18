@@ -26,3 +26,4 @@ Desktop-Installer, EFB-Community-Paket, Mindestversion und Stable bleiben unver�
 
 - Gesamte Suite: 2365 Tests, 2363 bestanden, 0 fehlgeschlagen, 2 übersprungen (im Lauf davor fiel einmal `intercom v699` der Missions-Runtime aus: lädt keine geänderte Datei, Logprüfung `/118|Freiburg/` trifft gelegentlich).
 - Gemini-Live: Probe U erneut nach „Nachschau hält offen“ (5 Abrufe): Ja nach Rückfrage bestätigt einmal. Probe U–W (21 Abrufe): Rückfrage zum Funkvorschlag, Ja ohne Bezug, Ja nach Zielfrage, Vergessen nach Merken.
+- EXE: 201.181.240 Bytes, SHA-256 `695492154474488067b4fed2d295df935aca079aca51f07837954bdb02e0c528`; öffentlicher Download geprüft. Release-Commit `f4059bbe8`.
