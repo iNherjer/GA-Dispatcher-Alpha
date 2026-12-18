@@ -843,3 +843,19 @@ Eigenständig wie bisher: `tracker-companion-trip-planning.js` (Ausflüge, häng
     - „Lahr“ wurde als Flugplatz EDTL angeboten. Das Ja ersetzte den Auszugseintrag (`replaced=1`), statt einen neuen anzulegen.
     - Der Ausflug Konstanz wurde angelegt (`COMPANION_TRIPS add`).
     - Der Auszug nach dem Anlegen und der Rückblick (`#ende`) liefen nicht mehr: Budget aufgebraucht. Das ist durch die Unit-Tests belegt, live noch offen.
+
+### 23.7 Paket E: Feldtest v732 (User-Entscheidung 18.12.2026)
+**Feldtest v732** (EDTW, 29 Züge, alle 200; `COMPANION_CALLS` 106 Flash-Lite + 29 TTS, Rückblick 1 × 3 Flash): Flugplatzangebot (EDTF, EDNY), Schreibweisen-Korrektur (Brandtenkopf), dauerhaftes Merken/Vergessen und der Cappuccino im Langzeitgedächtnis funktionieren. Pilotentexte der Züge 1–9 fehlen (Aufnahmeordner hält nur 60 Dateien).
+
+**Umsetzen:**
+1. **Erst Ziel, dann Direct-To:** Ohne markiertes Ziel wird `direct_to` als Ziel setzen mit Direct-To-Folgefrage behandelt (Code, nicht Prompt). Im Test kam 5 × sofort `direct_to`.
+2. **Direct-To zum Ziel des angenommenen Ausflugs stellt ihn nicht zurück** (Test: Direct-To EDNY bei angenommenem Ausflug EDNY → `trip_postponed`).
+3. **Zurücknehmen statt Entfernen:** Solange `rueckgaengig` verfügbar ist, wird `ziel_entfernen` nicht angeboten („nimm das zurück“ löschte das Ziel ohne Rückfrage).
+4. **Ruhe:** offene Vorschläge bleiben im Ruhezustand bestehen (Rhein-Vorschlag ging verloren); auf `ruhe` ein fester hörbarer Satz; Ruhe endet pauschal nach 10 Minuten (User). Anlass: „Hören“ (verhörtes „Hörst du mich?“) → `ruhe`, danach bis Ende stumm.
+5. **Flüsse/Grenzen als Linie:** Erinnerung nach Ort für Linienobjekte aus den Kartenkacheln (Wasserwege, Grenzen) mit Auslösung beim Überflug bzw. ~1 NM; beim Bestätigen gilt der gefundene Ort, keine neue Suche (Rhein: Vorschlag gefunden, Bestätigung „Ort nicht sicher gefunden“).
+6. **Gedächtnisregeln (User: so umsetzen):** Ein Zug, der etwas vergisst, wird nicht ausgewertet (aus „vergiss die Hafermilch“ wurde „du trinkst ihn wieder ganz normal“); der Rückblick ersetzt keine dauerhafte Vorliebe durch einen einmaligen Plan („spontan der Nase nach“ → „heute nach Freiburg“); offene Punkte verfallen nach etwa 3 Sitzungen ohne Bezug.
+7. **Banner auf der Karte:** Ausflüge nicht mehr im schwebenden Banner „Missionsanfragen“ (`followupRequestBanner`), sondern im Missionsmenü im Seitenmenü der Kartenansicht. Folgeaufträge von Missionen bleiben wie sie sind (User: später anschauen).
+8. **Aufnahmeordner:** Intercom-Aufnahmen des Tages behalten statt nur 60 Dateien.
+9. **Zielvorschläge mischen (einfach):** eine Sehenswürdigkeit, ein Flugplatz (bevorzugt mit Einkehr in der Nähe), dazu ein geplanter Ausflug oder ein weiterer Ort. Gewichtung nach Persona und Gedächtnis kommt mit §23.2a.
+
+**Nur festhalten:** EFB meldet beim Start `TypeError` (Paket 0.4.28, core-error); Hauptschleife bis 2,6 s (`TRACKER_TELEMETRY_DELAY`); Relay-Handshake-Timeout etwa alle 15 min. Speichern beim Beenden über den Button mit Desktop 1.7.23 noch ungeprüft (im Test lief noch 1.7.22/v731).
