@@ -190,6 +190,32 @@
         return true;
     };
 
+    // CLEAR (Mission löschen, app.js resetApp): Ein heute angenommener Ausflug wird zurückgestellt wie „Ausflug
+    // verschieben“, nicht gelöscht. Vorhaben, Orte und Briefing bleiben, er steht wieder geplant hier. Der Tracker
+    // übernimmt das beim nächsten Companion-Abgleich (90 s), danach fliegt Maren ohne Ausflug.
+    const acceptedNow = (doc, at) => doc.items.filter(row => row.startedAt && at - row.startedAt >= -60000 && at - row.startedAt < core.ACTIVE_MS);
+    window.gaCompanionTripAcceptedToday = () => acceptedNow(read(), Date.now()).length > 0;
+    window.gaCompanionTripShelveAccepted = async function () {
+        // Ohne Cloud kennt auch der Tracker keinen Ausflug; nur ein lokal sichtbarer gilt dann als nicht zurückgestellt.
+        if (!window._syncProfileClient?.()) return window.gaCompanionTripAcceptedToday() ? {ok: false, error: 'no_sync'} : {ok: true, changed: false};
+        try {
+            // Gegen den Cloud-Stand, nicht die lokale Kopie: Maren kann den Ausflug im Tracker gestartet haben.
+            const changed = await patch(doc => {
+                const at = Date.now();
+                let next = core.validate(doc), write = false;
+                for (const row of acceptedNow(next, at)) {
+                    const result = core.update(next, row.id, draft => core.postpone(draft, at));
+                    next = result.doc;
+                    if (result.status === 'updated') write = true;
+                }
+                return {doc: next, write};
+            });
+            return {ok: true, changed};
+        } catch (error) {
+            return {ok: false, error: String(error?.message || error)};
+        } finally { redraw(); }
+    };
+
     // Abschnitt fürs Missionsmenü: Überschrift und je Ausflug eine Karte; ohne Ausflug nichts.
     function renderSection() {
         const list = items();

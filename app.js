@@ -11379,11 +11379,17 @@ function clearAppMissionState(options = {}) {
 window.clearAppMissionState = clearAppMissionState;
 
 async function resetApp() {
-    if (!confirm(_appUiPhrase('Aktuelle Mission wirklich löschen?\n\nDer Tracker-Lauf und seine Szenen werden beendet, der Cloud-Missionsslot und ein lokaler Entwurf werden geleert. Andere Profildaten bleiben erhalten.'))) return false;
+    const tripToday = window.gaCompanionTripAcceptedToday?.() === true;
+    const question = _appUiPhrase('Aktuelle Mission wirklich löschen?\n\nDer Tracker-Lauf und seine Szenen werden beendet, der Cloud-Missionsslot und ein lokaler Entwurf werden geleert. Andere Profildaten bleiben erhalten.')
+        + (tripToday ? '\n\n' + _appUiPhrase('Der heute angenommene Ausflug wird zurückgestellt und bleibt im Seitenmenü geplant.') : '');
+    if (!confirm(question)) return false;
     _abortDispatchRun('Mission löschen');
     _dispatchRunId++;
     const result = await window.gaClearSharedMission?.();
     if (!result?.ok) { alert(_appUiText('dialog.app.missionKonnteNichtVollstandig', { v: result?.error || _appUiPhrase('Keine Bestätigung.') }, 'Mission konnte nicht vollständig gelöscht werden: {v}')); return false; }
+    // Angenommenen Ausflug zurückstellen (companion-trip-offers.js), damit der Passagier danach ohne ihn fliegt.
+    const trip = await window.gaCompanionTripShelveAccepted?.();
+    if (trip && !trip.ok) alert(_appUiPhrase('Der angenommene Ausflug konnte nicht zurückgestellt werden (Cloud nicht erreichbar). Der Passagier kennt ihn weiterhin.'));
     return true;
 }
 /* =========================================================

@@ -97,6 +97,31 @@ const nav=extract(app,'function calcNav(','function getDestinationPoint(');
     assert.ok(Number.isSafeInteger(mark.startedAt));
     assert.equal(started.fields.companionTrips.items.length,2);
     await page.waitForFunction(()=>document.querySelector('.companion-trip-offer')?.textContent.includes('heute angenommen'));
+    // CLEAR (echtes resetApp): Dialog nennt den Ausflug, nach dem Löschen wird er zurückgestellt, nicht gelöscht.
+    // Vorhaben, Orte und Briefing bleiben; ein zweites CLEAR schreibt nichts mehr.
+    await page.addScriptTag({content:extract(app,'async function resetApp()','/* =====')});
+    const cleared=await page.evaluate(async()=>{
+      const asked=[];
+      Object.assign(window,{_abortDispatchRun:()=>{},_dispatchRunId:0,_appUiPhrase:t=>t,_appUiText:(k,v,t)=>t,
+        confirm:q=>{asked.push(q);return true;},gaClearSharedMission:async()=>({ok:true})});
+      const before=gaCompanionTripAcceptedToday();
+      const ok=await resetApp();
+      return {before,ok,asked,after:gaCompanionTripAcceptedToday(),again:await gaCompanionTripShelveAccepted()};
+    });
+    assert.deepEqual([cleared.before,cleared.ok,cleared.after,cleared.again],[true,true,false,{ok:true,changed:false}]);
+    assert.match(cleared.asked[0],/Aktuelle Mission wirklich löschen\?[\s\S]*Ausflug wird zurückgestellt und bleibt im Seitenmenü geplant/);
+    assert.equal(await page.evaluate(()=>cloud.writes.length),2);
+    const shelved=await page.evaluate(()=>cloud.writes[1]);
+    assert.deepEqual([shelved.options.fieldPatch,shelved.options.expectedRevision],[true,8]);
+    const back=shelved.fields.companionTrips.items.find(row=>row.id==='trip-0001-aaaa');
+    assert.equal(back.startedAt,undefined);
+    assert.ok(Number.isSafeInteger(back.postponedAt));
+    assert.equal(back.postponements,1);
+    assert.deepEqual([back.status,back.activities,back.places.map(p=>p.name),back.briefing.includes('Mundenhof')],['ready',['Kaffee trinken'],['Mundenhof'],true]);
+    assert.equal(shelved.fields.companionTrips.items.length,2);
+    await page.waitForFunction(()=>document.querySelector('.companion-trip-offer')?.textContent.includes('zurückgestellt am'));
+    // Ohne angenommenen Ausflug fragt der Dialog wie bisher.
+    assert.doesNotMatch(await page.evaluate(async()=>{ let q=''; window.confirm=t=>{q=t;return false;}; await resetApp(); window.confirm=()=>true; return q; }),/Ausflug/);
     // Tracker setzt die Route (Maren hat gestartet): Briefing ins Fenster. Abräumen nur für genau dieses Ziel.
     assert.equal(await page.evaluate(()=>{
       gaCompanionTripRouteApplied({id:'r1',points:[{lat:48.37,lng:7.83,icao:'EDTL',name:'Lahr'},{lat:48.02,lng:7.83,icao:'EDTF',name:'Freiburg'}],
@@ -112,10 +137,10 @@ const nav=extract(app,'function calcNav(','function getDestinationPoint(');
     }),['EDTF',false,true,false,'companion-route-cleared',true]);
     // ✗ schreibt nur das Feld gegen die gelesene Revision; der Eintrag in Planung bleibt in der Cloud.
     await box.locator('.companion-trip-offer .dismiss').click();
-    await page.waitForFunction(()=>cloud.writes.length===2);
-    const write=await page.evaluate(()=>cloud.writes[1]);
+    await page.waitForFunction(()=>cloud.writes.length===3);
+    const write=await page.evaluate(()=>cloud.writes[2]);
     assert.deepEqual(Object.keys(write.fields),['companionTrips']);
-    assert.deepEqual([write.options.fieldPatch,write.options.expectedRevision],[true,8]);
+    assert.deepEqual([write.options.fieldPatch,write.options.expectedRevision],[true,9]);
     assert.deepEqual(write.fields.companionTrips.items.map(row=>row.id),['trip-0002-bbbb']);
     await page.waitForFunction(()=>!document.querySelector('#drawer .companion-trip-section'));
     assert.deepEqual(errors,[]);
