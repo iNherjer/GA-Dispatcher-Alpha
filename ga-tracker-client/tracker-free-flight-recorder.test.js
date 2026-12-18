@@ -14,7 +14,9 @@ function tempStore() {
 function storeOptions(store) {
   return { journal: store.journal, checkpoint: store.checkpoint, load: store.pending.load, save: store.pending.save };
 }
-const settle = () => new Promise(resolve => setTimeout(resolve, 30));
+// Waits until the asynchronous journal appends reached the file. A fixed 30 ms
+// wait was too short under CPU load and let the restart tests read a short journal.
+const settle = store => store.journal.idle();
 
 // 2 Hz telemetry along a heading; phases describe ground speed, climb and ground state.
 function flight(phases, { t0 = Date.UTC(2026, 9, 27, 8, 0, 0), lat = 48.2, lon = 9.1 } = {}) {
@@ -144,7 +146,7 @@ test('tracker killed mid-flight: next start closes the flight from the journal',
   const store = tempStore();
   const first = createFreeFlightRecorder(storeOptions(store));
   run(first, flight([taxi, roll, climb, cruise]));
-  await settle(); // journal written asynchronously; no flush, like a killed process
+  await settle(store); // journal written asynchronously; no flush, like a killed process
   const second = createFreeFlightRecorder(storeOptions(store));
   assert.equal(second.recover().status, 'suspended');
   const far = flight([taxi], { lat: 52, lon: 13 });
@@ -161,7 +163,7 @@ test('tracker restarted in flight: the same flight continues to the landing', as
   const cut = 2000;
   const first = createFreeFlightRecorder(storeOptions(store));
   run(first, samples.slice(0, cut));
-  await settle();
+  await settle(store);
   const second = createFreeFlightRecorder(storeOptions(store));
   second.recover();
   const entries = run(second, samples.slice(cut + 20));
@@ -174,7 +176,7 @@ test('tracker restarted in flight: the same flight continues to the landing', as
 test('restart without telemetry: the old flight can be closed on its own', async () => {
   const store = tempStore();
   run(createFreeFlightRecorder(storeOptions(store)), flight([taxi, roll, climb]));
-  await settle();
+  await settle(store);
   const second = createFreeFlightRecorder(storeOptions(store));
   second.recover();
   assert.equal(second.finishSuspended().endReason, 'tracker-restart');
@@ -184,7 +186,7 @@ test('restart without telemetry: the old flight can be closed on its own', async
 test('killed while still taxiing: nothing is recovered', async () => {
   const store = tempStore();
   run(createFreeFlightRecorder(storeOptions(store)), flight([taxi]));
-  await settle();
+  await settle(store);
   const second = createFreeFlightRecorder(storeOptions(store));
   assert.equal(second.recover().status, 'suspended');
   assert.equal(second.finishSuspended(), null);
@@ -211,7 +213,7 @@ test('a recovered checkpoint retains contacts, without carrying forward a pendin
   first.observeLanding({ ...last, touchdownLat: 0, touchdownLon: 0, touchdownFps: 0 });
   first.observeLanding(ground);
   first.observe(ground);
-  await settle();
+  await settle(store);
   const second = createFreeFlightRecorder(storeOptions(store));
   second.recover();
   second.observe({ ...ground, observedAt: ground.observedAt + 500 });

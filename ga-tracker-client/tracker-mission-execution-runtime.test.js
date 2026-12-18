@@ -2678,7 +2678,10 @@ test('intercom v699: route line from the EFB route, radio list and mission statu
   assert.match(lastFree().payload.prompt, /NAECHSTE PLAETZE \(du hast eben draufgeschaut\):\nNaechste Plaetze \(Karte, von eurer Position aus, der naechste zuerst\):\n- EDTF Freiburg \(Flugplatz\): [\d,]+ NM, [a-z ]+ \(etwa \d+ Uhr\), Piste 16\/34 1680 m Asphalt/);
   assert.ok(logs.some(line => /^PAX_LOOKUP id=check_radio ok=1/.test(line)) && logs.some(line => /^PAX_LOOKUP id=check_mission_status ok=1/.test(line))
     && logs.some(line => /^PAX_LOOKUP id=check_nearest ok=1/.test(line)));
-  assert.ok(!logs.some(line => /118|Freiburg/.test(line)), 'no radio or airport content in the log');
+  // Match the radio/airport content itself: a bare /118/ also hit random digits in
+  // state hashes and timings and failed the test now and then.
+  const leaked = logs.filter(line => /118[.,]255|128[.,]950|Freiburg|LANGEN/i.test(line));
+  assert.deepEqual(leaked, [], 'no radio or airport content in the log');
 });
 
 test('lost intercom question (field test 11.12.2026): free questions ignore a stale revision; pax_not_understood speaks a stored line, at most every 15 s', async t => {

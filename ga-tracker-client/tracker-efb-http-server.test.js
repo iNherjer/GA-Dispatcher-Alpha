@@ -371,8 +371,11 @@ test('map tile disk cache reports its size and clears only with the desktop cont
   const tile = await request(address, '/api/v1/map-tile/topo/8/133/88.png');
   assert.equal(tile.statusCode, 200);
   assert.equal(tile.headers['x-efb-tile-cache'], 'miss');
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  const stats = JSON.parse((await request(address, TRACKER_MAP_TILE_CACHE_PATH)).body).message.payload;
+  // The disk write runs after the response. Poll the stats until it is counted
+  // instead of a fixed 80 ms (too short under CPU load).
+  const readStats = async () => JSON.parse((await request(address, TRACKER_MAP_TILE_CACHE_PATH)).body).message.payload;
+  let stats = await readStats();
+  for (let i = 0; i < 300 && stats.files < 1; i++) { await new Promise((resolve) => setTimeout(resolve, 10)); stats = await readStats(); }
   assert.equal(stats.enabled, true);
   assert.equal(stats.files, 1);
   assert.equal(stats.bytes, 8);

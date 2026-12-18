@@ -58,7 +58,19 @@ async function harness(t, value = bundle()) {
     for (let i = 0; i < 5; i++) await tick();
     await runtime.flush();
   }
-  return { b, manager, runtime, commands, farewells, prewarms, intent, sample, directory };
+  // Unloading removes the cargo object through the shared cargo visual debounce
+  // (MISSION_CARGO_OBJECT_ACTION_DEBOUNCE_MS, a real 180 ms timer). Only its ACK
+  // lets the closed run finalize. Wait for that terminal state instead of counting
+  // ticks: a fixed tick count raced the timer and failed under CPU load.
+  async function finalized() {
+    for (let i = 0; i < 500 && manager.getActiveRun(); i++) await delay(10);
+    assert.equal(manager.getActiveRun(), null, 'closed run is finalized after the cargo ACK');
+    const last = manager.getPublicSnapshot().lastRun;
+    assert.equal(last.state, 'completed');
+    assert.equal(last.phase, 'closed');
+    return last;
+  }
+  return { b, manager, runtime, commands, farewells, prewarms, intent, sample, directory, finalized };
 }
 
 async function start(h) {
@@ -218,8 +230,7 @@ test('SAR V2 tracker authority alone finds, reports, returns and closes with tru
  await h.sample({lat:48,lon:8,onGround:true,aglFt:0,gsKts:0,observedAt:base+200000});
  assert.equal(h.manager.getExecutionSnapshot().state.phase,'end_unloading');
  for(const [name,payload]of [['set_manifest_item',{itemId:'camera',action:'unload'}],['sign_manifest',{}],['confirm_unload',{}]])assert.equal((await h.intent(name,payload)).ok,true);
- for(let i=0;i<20;i++)await tick();
- snapshot=h.manager.getExecutionSnapshot();assert.equal(snapshot.state.phase,'closed');
+ await h.finalized();
  assert.equal(h.farewells.at(-1).farewellDynamicContext.record.sarSearchSummary.outcome,'contact_reported');
  assert.match(h.farewells.at(-1).farewellDynamicContext.record.sarSearchSummary.text,/Identität, Zustand/);
  assert.ok(h.prewarms.length>=1,'touchdown still reaches the prewarm hook');
@@ -234,7 +245,7 @@ test('SAR V2 no contact waits through search time, returns and closes without in
  let snapshot=h.manager.getExecutionSnapshot();assert.equal(snapshot.state.poiTask.sarSearchState.complete,true);assert.equal(snapshot.state.poiTask.sarSearchState.found,null);assert.equal(snapshot.state.phase,'return_leg');
  await h.sample({lat:48,lon:8,onGround:true,aglFt:0,gsKts:20,observedAt:base+615000});await h.sample({lat:48,lon:8,onGround:true,aglFt:0,gsKts:0,observedAt:base+620000});
  for(const [name,payload]of [['set_manifest_item',{itemId:'camera',action:'unload'}],['sign_manifest',{}],['confirm_unload',{}]])assert.equal((await h.intent(name,payload)).ok,true);
- for(let i=0;i<20;i++)await tick();assert.equal(h.manager.getExecutionSnapshot().state.phase,'closed');assert.equal(h.farewells.at(-1).farewellDynamicContext.record.sarSearchSummary.outcome,'no_contact');assert.match(h.farewells.at(-1).farewellDynamicContext.record.sarSearchSummary.text,/keinen belastbaren Sichtkontakt/);
+ await h.finalized();assert.equal(h.farewells.at(-1).farewellDynamicContext.record.sarSearchSummary.outcome,'no_contact');assert.match(h.farewells.at(-1).farewellDynamicContext.record.sarSearchSummary.text,/keinen belastbaren Sichtkontakt/);
 });
 
 test('SAR with passenger: intercom answer gets cargo and wellbeing but no search anchor (field test 10.12.2026)',async t=>{

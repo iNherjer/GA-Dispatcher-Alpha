@@ -96,7 +96,19 @@ async function harness(t, truth = 'fire', configure = null) {
     for (let i = 0; i < 5; i++) await tick();
     await runtime.flush();
   }
-  return { b, manager, runtime, commands, intent, sample, directory, farewells };
+  // Unloading removes the cargo object through the shared cargo visual debounce
+  // (MISSION_CARGO_OBJECT_ACTION_DEBOUNCE_MS, a real 180 ms timer). Only its ACK
+  // lets the closed run finalize. Wait for that terminal state instead of counting
+  // ticks: a fixed tick count raced the timer and failed under CPU load.
+  async function finalized() {
+    for (let i = 0; i < 500 && manager.getActiveRun(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(manager.getActiveRun(), null, 'closed run is finalized after the cargo ACK');
+    const { lastRun, lastExecution } = manager.getPublicSnapshot();
+    assert.equal(lastRun.state, 'completed');
+    assert.equal(lastExecution.phase, 'closed');
+    return lastExecution;
+  }
+  return { b, manager, runtime, commands, intent, sample, directory, farewells, finalized };
 }
 
 async function start(h) {
@@ -219,14 +231,17 @@ test('confirmed fire reports use fresh in-range telemetry, serialize across relo
   assert.equal((await h.intent('set_manifest_item', { itemId: 'camera', action: 'unload' })).ok, true);
   assert.equal((await h.intent('sign_manifest')).ok, true);
   assert.equal((await h.intent('confirm_unload')).ok, true);
-  for (let index = 0; index < 20; index++) await tick();
-  assert.equal(h.manager.getExecutionSnapshot().state.phase, 'closed');
+  await h.finalized();
   assert.equal(h.commands.filter(command => command.type === 'mission_smoke_clear').length, 1);
   assert.equal(beforeReplay.ok, true);
   const restored = createMissionAuthorityManager({ storageFile: path.join(h.directory, 'authority.json'), executionAuthorityEnabled: true,
     poiExecutionEnabled: true, poiLifecycleRequired: true });
-  assert.equal(restored.getExecutionSnapshot().state.poiTask.fireState.satisfied, true);
-  assert.equal(restored.getExecutionSnapshot().state.phase, 'closed');
+  const reloaded = restored.getPublicSnapshot();
+  assert.equal(reloaded.activeRun, null);
+  // The finalized run is reloaded as lastRun; its public projection carries the fire result.
+  assert.equal(reloaded.lastExecution.poiTask.satisfied, true);
+  assert.equal(reloaded.lastExecution.poiTask.fireWatch.assessmentComplete, true);
+  assert.equal(reloaded.lastExecution.phase, 'closed');
 });
 
 test('false-alarm completion accepts no-smoke, but never creates a smoke scene', async t => {
@@ -300,8 +315,7 @@ test('V2 partial search reaches home closure through authority and reveals missi
  await h.sample({lat:48,lon:8,onGround:true,aglFt:0,gsKts:0});
  assert.equal((await h.intent('set_manifest_item',{itemId:'camera',action:'unload'})).ok,true);
  assert.equal((await h.intent('sign_manifest')).ok,true);assert.equal((await h.intent('confirm_unload')).ok,true);
- for(let n=0;n<20;n++) await tick();
- assert.equal(h.manager.getExecutionSnapshot().state.phase,'closed');
+ await h.finalized();
  assert.equal(h.farewells.length,1);
  const summary=h.farewells[0].farewellDynamicContext.record.fireWatchSummary;
  assert.equal(summary.outcome,'partial');assert.equal(summary.groundAdditional,1);assert.equal(summary.found,1);

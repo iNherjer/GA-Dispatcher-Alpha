@@ -64,6 +64,8 @@ function createFlightTrackStore(options = {}) {
       journalQueue = [];
     },
     end: () => { journalQueue = []; remove(files.journal); },
+    // Resolves once every queued append reached the file (tests, orderly waits).
+    idle: () => journalWriting || Promise.resolve(),
     read: () => {
       try {
         return io.readFileSync(files.journal, 'utf8').split('\n').filter(Boolean)

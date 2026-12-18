@@ -653,3 +653,25 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Grenze:** Ruft das Modell auf einen fremden Satz nur `bestaetigen`, greift die Regel nicht; das fängt nur das Zurücknehmen auf.
 - **Nebenbefund Tests:** `tracker-mission-sar-integration.test.js` hat auch auf HEAD a6e4b35af einen roten Fall (zweimal wiederholt); Brand-, Warnungs- und Flugjournal-Tests schwankten nur in der vollen Suite.
 
+## 18.12.2026 – Tracker-Suite: SAR-, Brand-, Warnungs-, Flugjournal- und v699-Tests wackelten unter Last
+
+- **Beobachtung:** Bei fast jedem Tracker-Release wurden `tracker-mission-sar-integration.test.js` (beide „SAR V2“-Fälle) und einige andere Tests in der vollen Suite rot. Einzeln liefen sie meist grün. Auf diesem Mac lief die volle Suite unbelastet zweimal grün (2372/0, ~2 min). Mit 12–14 parallelen Volllast-Prozessen fielen die Tests reproduzierbar, auch einzeln. Die Fehler hängen also an der Rechenlast: Build, andere Suiten, Desktop. Es ging nicht um die Reihenfolge oder gemeinsame Dateien.
+- **SAR + Brand (`tracker-mission-fire-integration.test.js`, 2 Fälle):** Die Meldung war `Cannot read properties of null (reading 'state')` nach `confirm_unload`.
+  - Beleg: Das Entladen der Kamera erzeugt `scene.cargo_item_transition`. Die Cargo-Visual-Queue entprellt den Effekt mit einem echten Timer (`MISSION_CARGO_OBJECT_ACTION_DEBOUNCE_MS` = 180 ms). Erst dessen ACK lässt den geschlossenen Lauf finalisieren (`finalizeIfClosed`, `activeRun = null`, Lauf wird `lastRun`). Die Tests zählten danach 8 + 20 `setImmediate`-Ticks und erwarteten den Zwischenstand „closed, noch aktiv“. Unbelastet dauerten die Ticks weniger als 180 ms. Gemessen wurde die Freigabe nach ~150 ms bzw. ~1130 Ticks. Unter Last lief der Timer vorher ab, der Lauf war schon ordnungsgemäß freigegeben, und `getExecutionSnapshot()` lieferte `null`.
+  - Missionscode ist korrekt, betroffen war nur der Test.
+  - Fix: Beide Harnesses warten mit `finalized()` auf den Endzustand, höchstens 5 s. Danach prüfen sie `lastRun.state = completed` und `phase = closed`. Der Brand-Reload prüft den freigegebenen Lauf über `lastExecution` (`poiTask.satisfied`, `fireWatch.assessmentComplete`).
+- **Warnungen (`tracker-navigation-audio.test.js`, „warning sequence …“):** Die Meldung war, dass nach der Passagierstimme die Fortsetzung der Warnung fehlte.
+  - Beleg: Der Test arbeitete mit festen Wanduhr-Budgets: 30 ms bis zum ersten Clip und 700 ms für den Rest. Die Folge braucht unbelastet schon ~570–600 ms.
+  - Zusätzlich konnte der erste 120-ms-Fake-Clip unter Last natürlich enden, bevor die Stimme ihn unterbrach.
+  - Fix: Der Test wartet jetzt auf Ereignisse: Clip gestartet, dann Warnung `completed` und nichts spielt mehr. Der erste Fake-Clip endet nur noch durch Unterbrechung.
+- **Flugjournal (`tracker-free-flight-recorder.test.js`, Neustart-Fälle):** Ein fester Wartewert `settle()` von 30 ms auf asynchrone `appendFile`-Schreibvorgänge war unter Last zu kurz.
+  - Fix: Neu ist `journal.idle()` in `tracker-flight-track-store.js` (additiv, löst auf, sobald die Warteschlange geschrieben ist). Der Test wartet darauf.
+  - Laufzeitverhalten unverändert. `tracker.js` ist nicht geändert, die Änderung reist mit dem nächsten EXE-Build mit.
+- **Intercom v699 (`tracker-mission-execution-runtime.test.js`):** Die Logprüfung `/118|Freiburg/` traf auch zufällige Ziffern.
+  - Beleg: In den 24 Logzeilen stehen 17 aus Zeitstempeln abgeleitete Hex-Zustandshashes (`stateHash=mex1-xxxxxxxx-…`). „118“ darin trifft pro Lauf mit einigen Prozent.
+  - Fix: Geprüft werden die geheimen Inhalte selbst: `118[.,]255`, `128[.,]950`, `Freiburg`, `LANGEN`.
+- **Zwei weitere Fälle derselben Art** zeigten sich erst bei einem vollen Lauf unter künstlicher Last:
+  - `tracker-free-flight-runtime.test.js` („recovered flight without telemetry …“) wartete fest 30 ms auf das Journal. Jetzt wartet er auf `rt.store.journal.idle()`.
+  - `tracker-efb-http-server.test.js` („map tile disk cache reports its size …“) wartete fest 80 ms auf den Kachel-Schreibvorgang, der nach der Antwort läuft. Jetzt fragt der Test die Statistik ab, bis die Datei gezählt ist. Das ist keine Produktivänderung.
+- **Konsequenz:** Tests mit echten Timern nicht über feste Tick-Zahlen oder Millisekunden-Budgets prüfen. Stattdessen auf den belegbaren Endzustand bzw. das Ereignis warten, mit großzügiger Obergrenze nur für den Fehlerfall. Wackelt ein Test nur in der vollen Suite, ihn zuerst einzeln unter künstlicher CPU-Last laufen lassen (z. B. 12× `node -e "while(…){}"`).
+- **Gegenprobe:** Die reparierten Dateien liefen 5 Runden unter 14-facher Volllast, 30 von 30 grün. Die volle Suite lief mit allen Fixes dreimal grün (2372 bestanden / 0 Fehler / 2 übersprungen): zweimal unter 8-facher Volllast, einmal unbelastet.

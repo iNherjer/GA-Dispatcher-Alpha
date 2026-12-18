@@ -71,7 +71,8 @@ test('no free flight while a mission run is active', () => {
 test('recovered flight without telemetry is closed after the timeout', async () => {
   const { rt, directory } = runtime();
   flown.forEach(s => rt.observe(s));
-  await new Promise(r => setTimeout(r, 30));
+  // Wait for the asynchronous journal appends, not a fixed 30 ms (too short under CPU load).
+  await rt.store.journal.idle();
   const timers = fakeTimers();
   const next = createFreeFlightRuntime({ directory, timers, backfill: false });
   assert.equal(next.start().status, 'suspended');

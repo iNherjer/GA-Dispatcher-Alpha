@@ -5,6 +5,12 @@ const { createAudioControl } = require('./tracker-audio-control-core');
 const { createTrackerVoiceService } = require('./tracker-voice-service');
 const { handleVoiceRelay } = require('./tracker-voice-relay-core');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Waits for a playback event instead of a fixed wall-clock budget (the sequence
+// needs about 600 ms unloaded; a fixed 700 ms failed under CPU load).
+async function until(predicate, label) {
+  for (let i = 0; i < 500 && !predicate(); i++) await sleep(10);
+  assert.ok(predicate(), label);
+}
 function audio() {
   const starts = [], live = new Set();
   class Context {
@@ -17,7 +23,10 @@ function audio() {
       const ctx = this; let timer, lease;
       const source = { connect() {}, disconnect() {}, start(_when, offset) {
         assert.equal(live.size, 0, 'warning must never overlap voice/another device'); live.add(source);
-        starts.push({ label: source.buffer.label, offset }); timer = setTimeout(() => source.stop(), Math.max(0, 120 - offset * 1000));
+        starts.push({ label: source.buffer.label, offset });
+        // The very first clip only ends when it is interrupted: otherwise a slow
+        // machine let its 120 ms run out before the passenger voice arrived.
+        if (starts.length > 1) timer = setTimeout(() => source.stop(), Math.max(0, 120 - offset * 1000));
       }, stop(at) {
         clearTimeout(lease);
         if (at != null) { lease = setTimeout(() => source.stop(), (at - ctx.currentTime) * 1000); return; }
@@ -38,9 +47,9 @@ test('warning sequence is local, queued, interrupted by passenger voice, and the
     fetchClip: async (job, stage) => { const bytes = new ArrayBuffer(1); bytes.label = job.effectId + ':' + stage; return bytes; } });
   t.after(async () => { await player.stop(); control.close(); });
   const update = () => player.update({ ...control.snapshot(), settings: { ...control.snapshot().settings, audioStyle: 'clear' }, playback: service.publicState() });
-  update(); await sleep(30); assert.equal(fake.starts.length, 1);
+  update(); await until(() => fake.starts.length > 0, 'warning starts'); assert.equal(fake.starts.length, 1);
   service.request({ effectId: 'voice-1', text: 'Hallo' }); await service.wait('voice-1');
-  update(); await sleep(700);
+  update(); await until(() => service.get('warning-1').playback.status === 'completed' && !fake.live.size, 'warning resumed and completed');
   const labels = fake.starts.map(s => s.label);
   assert.deepEqual(labels, ['warning-1:warning:0','voice-1:audio','warning-1:warning:0','warning-1:warning:1','warning-1:warning:2']);
   assert.ok(fake.starts[2].offset > 0, 'interrupted warning resumes at saved position');
