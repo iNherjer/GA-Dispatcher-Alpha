@@ -45,7 +45,7 @@ function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS} = {
         if (proposal && (id === undefined || proposal.id === id)) proposal = null;
     }
 
-    // Resolves a confirmation tool or an identical repeated action against the open proposal.
+    // Resolves the confirmation tool against the open proposal (a repeated action never confirms, §23.1).
     // Returns the proposal only if it was armed and still valid; it is removed in the same step.
     function take(id) {
         const open = pending();

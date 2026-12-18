@@ -122,6 +122,14 @@ function createCockpitTools(options) {
   function clearCompanionRoute(info = {}) {
     if (options.getRun()) return { ok: false, error: 'mission_active' };
     const to = /^[A-Z0-9-]{2,12}$/.test(String(info.to || '')) ? String(info.to) : '';
+    // Für einen Ausflug nur die eigene Route abräumen (Codex-Audit v728): Sie trägt seine ID im Briefing oder führt
+    // ohne fremde Ausflugs-ID zu seinem Ziel. Eine andere Route (App, Direct-To) bleibt samt Zielmarke liegen.
+    const trip = String(info.trip || '').slice(0, 64);
+    if (trip && route) {
+      const owner = String(route.briefing?.companionTrip || '');
+      const owned = owner ? owner === trip : !!to && route.destinationIcao === to;
+      if (!owned) return { ok: true, kept: true, navigation: navigation() };
+    }
     companionGoal = null;
     if (cloudSource) commit({ schema: 'ga.navigation-route.v1', points: [], cloudSource });
     else { if (options.filename) fs.rmSync(options.filename, { force: true }); route = null; }

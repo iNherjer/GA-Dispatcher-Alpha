@@ -21,15 +21,21 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
   let profileId='', name='', mode='on', quietUntil=0, version=0, status=null;
   // Testschalter Umbau (Etappe 2a): neuer Gesprächskern nur für Gemini, sonst der bisherige Weg.
   const useCore=core==='v2' && voice?.provider==='gemini';
+  // Abrufzähler je Flug und Modell (Codex-Audit v728): nur der neue Kern, Logzeile zum Flug- bzw. Sim-Ende.
+  const callMeter = voice && useCore && typeof voice.fetchRemote==='function' ? require('./tracker-companion-call-meter').createCallMeter({log:previewLog}) : null;
+  if (callMeter) voice={...voice, fetchRemote:callMeter.wrap(voice.fetchRemote)};
   if (core) previewLog?.(`COMPANION_CORE selected=${useCore?'v2':'legacy'}${useCore?'':core==='v2'?' reason=provider':' reason=switch'}`);
   // Gedächtnis (Etappe 4): eigene Langzeitdatei je Pilot und Profil, nur mit fileMemory des Profils.
   const coreRecall = voice && useCore && typeof voice.fetchRemote==='function' ? require('./tracker-companion-recall').createCompanionRecall({pilotId,
-    directory:tools?.recallDirectory || null, fetchRemote:voice.fetchRemote, apiKey:voice.apiKey, now, log:previewLog}) : undefined;
+    directory:tools?.recallDirectory || null, fetchRemote:voice.fetchRemote, apiKey:voice.apiKey, now, log:previewLog,
+    // Vergessen nimmt auch die gleichlautende Flugnotiz aus merken mit (Codex-Audit v728).
+    onForget:text=>coreToolbox?.forgetNote?.(text)}) : undefined;
+  let coreToolbox=null;
   const runtime = voice && (useCore ? require('./tracker-companion-core').createCompanionCore({
     pilotId, voice, now, report:previewLog,
     // Werkzeugkasten (Etappe 3): Datenquellen kommen vom Tracker, ohne sie bleibt der Kern beim Gespräch.
     // keep: ausdrückliches Merken über den Piloten geht direkt ins Langzeitgedächtnis (Feldtest v725).
-    toolbox:tools ? require('./tracker-companion-toolbox').createCompanionToolbox({...tools, keep:coreRecall ? text=>coreRecall.keep(text) : null,
+    toolbox:tools ? coreToolbox=require('./tracker-companion-toolbox').createCompanionToolbox({...tools, keep:coreRecall ? text=>coreRecall.keep(text) : null,
       // Späterer Ausflug (Etappe 7): Platzarten und Tempo aus der Ausflugseinstellung der App, geflogener Ausflug ins Gedächtnis.
       outing:()=>savedCommand?.outing || null,
       onTripFlown:row=>coreRecall?.note(`Gemeinsam geplanten Ausflug von ${row.from} nach ${row.to} geflogen${row.activities.length ? `, vorgehabt: ${row.activities.join(', ')}` : ''}`.slice(0,200)),
@@ -235,6 +241,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
   }
   return {configure,configureCloud,handle,refresh,snapshot,publicStatus,control,activity,flightIdeas,
     observe(sample) {
+      if (sample?.completedFlight) callMeter?.flush('flight_end');
       if (!expires && !retryAt) return;
       const active=refresh();
       if (active.mission || !expires) return;
@@ -243,7 +250,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     },
     // Sim menu: keep a bound trip. Sim stop/close: end it.
     pause() { runtime?.pause(); refresh(); },
-    disconnect() { runtime?.disconnect(); refresh(); }};
+    disconnect() { runtime?.disconnect(); callMeter?.flush('sim_end'); refresh(); }};
 }
 
 module.exports={createCompanionIntercom};

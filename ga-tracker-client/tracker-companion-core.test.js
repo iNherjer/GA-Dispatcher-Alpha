@@ -112,13 +112,17 @@ test('an action becomes a proposal, is asked first and runs only on confirmation
     assert.equal(turnBodies(calls).length, 2);
 });
 
-test('repeating the identical action confirms; another value makes a new proposal; a wrong id does nothing', async () => {
+test('repeating the identical action never confirms: the proposal stays open until bestaetigen (audit v728)', async () => {
     const applied = [];
-    const {core, turn} = setup({toolbox: standbyToolbox(applied), turns: [
+    const {core, turn, calls} = setup({toolbox: standbyToolbox(applied), turns: [
         () => [fn('set_standby', {frequenz: '119.155'})],
         () => [fn('bestaetigen', {id: 'v7'})], () => [say('Welchen Vorschlag meinst du?')],
         () => [fn('set_standby', {frequenz: '118.505'})],
-        () => [fn('set_standby', {frequenz: '118.505'}), say('Mach ich.')]
+        () => [fn('set_standby', {frequenz: '118.505'}), say('Mach ich.')],
+        body => {
+            assert.match(JSON.stringify(body.contents), /vorschlag offen, nicht ausgeführt/);
+            return [fn('bestaetigen', {id: 'v2'}), say('Ist drin.')];
+        }
     ]});
     await turn('Langen ins Standby');
     await turn('Ja');
@@ -126,8 +130,26 @@ test('repeating the identical action confirms; another value makes a new proposa
     assert.equal(core.dialogState(), 'awaiting');
     await turn('Nee, lieber den Turm');
     assert.deepEqual(applied, []);
+    const ttsBefore = calls.filter(c => c.stage === 'tts').length;
     await turn('Genau den');
-    assert.deepEqual(applied, ['118.505']);
+    assert.deepEqual(applied, ['118.505'], 'executed only through bestaetigen');
+    assert.equal(calls.filter(c => c.stage === 'tts').length, ttsBefore + 1, 'the question is not read out twice');
+    assert.doesNotMatch(JSON.stringify(calls.filter(c => c.stage === 'tts').at(-1).body), /Soll ich/);
+});
+
+test('a question about the open proposal repeats the call: nothing runs, the proposal stays open for a later yes', async () => {
+    const applied = [];
+    const {core, turn} = setup({toolbox: standbyToolbox(applied), turns: [
+        () => [fn('set_standby', {frequenz: '119.155'})],
+        () => [fn('set_standby', {frequenz: '119.155'})], () => [say('Ja, das ist die Frequenz von Langen.')],
+        () => [fn('bestaetigen', {id: 'v1'}), say('Ist drin.')]
+    ]});
+    await turn('Langen ins Standby');
+    await turn('War das wirklich die Frequenz von Langen?');
+    assert.deepEqual(applied, []);
+    assert.equal(core.dialogState(), 'awaiting');
+    await turn('Ja, dann rein damit');
+    assert.deepEqual(applied, ['119.155']);
 });
 
 test('a proposal whose question was not played is never armed', async () => {
@@ -301,7 +323,7 @@ test('initiative waits while blocked (mission) and the toolbox is reset on missi
     assert.ok(seen.reset >= 1);
 });
 
-test('same effect under another name: confirms the open proposal, and is not proposed again after execution', async () => {
+test('same effect under another name: never confirms by itself, and is not proposed again after execution', async () => {
     const applied = [];
     const box = {
         declarations: () => [{name: 'standby_frequenz', kind: 'act', description: 'Standby',
@@ -314,7 +336,8 @@ test('same effect under another name: confirms the open proposal, and is not pro
         () => [fn('bestaetigen', {id: 'v1'}), fn('standby_frequenz', {station: 'den Turm'})],
         () => [say('Ist drin.')],
         () => [fn('standby_frequenz', {station: 'Turm'})],
-        () => [fn('standby_frequenz', {station: 'Tower'}), say('Mach ich.')]
+        () => [fn('standby_frequenz', {station: 'Tower'}), say('Mach ich.')],
+        () => [say('Ist drin.')]
     ]});
     await turn('Dreh mir den Turm rein');
     await turn('Ja, mach');
@@ -324,8 +347,9 @@ test('same effect under another name: confirms the open proposal, and is not pro
     await turn('Dreh mir den Turm rein');
     assert.equal(core.dialogState(), 'awaiting');
     await turn('Ja, den Tower');
-    assert.equal(applied.length, 2, 'same key under another name confirms');
-    assert.equal(core.dialogState(), 'free');
+    assert.equal(applied.length, 1, 'same key under another name does not confirm');
+    assert.equal(core.dialogState(), 'awaiting', 'the proposal stays open');
+    assert.match(JSON.stringify(turnBodies(calls).at(-1).contents), /vorschlag offen, nicht ausgeführt.*"id":"v2"/);
 });
 
 test('memory: prompt lines and tools of recall reach the turn; it learns only after the answer was fully heard', async () => {

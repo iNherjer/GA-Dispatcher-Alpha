@@ -311,28 +311,16 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (kind === 'act' && effects.done.some(row => row.kind === name && same(row.args, args))) {
                 return {response: {status: 'bereits ausgeführt'}, final: true};
             }
-            if (kind === 'act' && dialog.matches(name, args)) {
-                const taken = dialog.take(open.id);
-                const apply = appliers.get(taken.id);
-                const takenKey = effectKeys.get(taken.id) || '';
-                appliers.delete(taken.id);
-                effectKeys.delete(taken.id);
-                effects.resolved = true;
-                return execute(name, apply, taken.args, takenKey);
-            }
+            // Derselbe Vorschlag noch einmal (gleiche Argumente oder gleiche Wirkung): nie ausführen, nie neu vorlesen.
+            // Zustimmung gibt es nur über bestaetigen mit der ID (Codex-Audit v728, Umbauplan §23.1); eine
+            // Rückfrage zum Vorschlag („War das wirklich …?“) bleibt so folgenlos, der Vorschlag bleibt offen.
+            if (kind === 'act' && dialog.matches(name, args)) return stillOpen();
             const outcome = recallNames.has(name) ? await recall.run({name, args}) : await toolbox.run({name, args}, ctx);
             const key = kind === 'act' && typeof outcome?.proposal?.key === 'string' ? `${name}:${outcome.proposal.key}` : '';
             // Gleiche Wirkung wie eben ausgeführt oder wie der offene Vorschlag, nur anders benannt
             // („den Turm“ statt „Freiburg Turm“): kein zweiter Vorschlag.
             if (key && effects.done.some(row => row.key === key)) return {response: {status: 'bereits ausgeführt'}, final: true};
-            if (key && open && effectKeys.get(open.id) === key) {
-                const taken = dialog.take(open.id);
-                const apply = appliers.get(taken.id);
-                appliers.delete(taken.id);
-                effectKeys.delete(taken.id);
-                effects.resolved = true;
-                return execute(name, apply, taken.args, key);
-            }
+            if (key && open && effectKeys.get(open.id) === key) return stillOpen();
             if (kind === 'act' && outcome?.proposal) {
                 // Neue Aktion: erst vorlesen, erst die Zustimmung zu genau diesem Vorschlag führt sie aus.
                 appliers.clear();
@@ -348,6 +336,11 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 return {response: {status: 'vorschlag', id: proposal.id, inhalt: proposal.label, frage: question}, final: true, speak: question};
             }
             return {response: outcome?.response || {}, final: outcome?.final === true};
+        }
+        function stillOpen() {
+            effects.resolved = true;
+            return {response: {status: 'vorschlag offen, nicht ausgeführt', id: open.id, inhalt: open.label,
+                hinweis: 'Stimmt der Pilot zu, rufe bestaetigen mit dieser ID auf. Die Frage nicht noch einmal stellen.'}, final: false};
         }
         async function execute(kind, apply, args, key = '') {
             if (typeof apply !== 'function') return {response: {fehler: 'nicht mehr verfügbar'}, final: false};

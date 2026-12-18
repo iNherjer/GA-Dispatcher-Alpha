@@ -3,7 +3,7 @@
 // Live-Probe Etappe 6 „Flug gestalten“: echte Antwortzüge mit echtem Zielvorrat (Wikidata, kein Gemini-Budget)
 // in der Luft bei Freiburg, Kurs 090. Karte (Ziel, Direct-To) nur aufgezeichnet, TTS als Platzhalter.
 //   node tools/companion-goal-live-probe.cjs <budget> <A..S>   (I bis L: Etappe 7, M bis O: Ausflug planen §22,
-//   P bis S: Flugarten §22.3 mit vorab gespeicherten Ausflügen)
+//   P bis S: Flugarten §22.3 mit vorab gespeicherten Ausflügen, U bis W: Codex-Audit v728 §23.1, W mit echtem Gedächtnis)
 // Ein Zug „…“ wartet auf Marens Vorschlag des Suchers (Eigeninitiative, ein Abruf); „#briefing“ schließt die Planung ab.
 // Gezählt werden nur Gemini-Textabrufe (Antwortzüge); jeder Versuch zählt, auch ein abgebrochener.
 const fs = require('fs'), path = require('path');
@@ -57,7 +57,13 @@ const SESSIONS = {
     // Eigener Wunsch: geplante ansehen, einen starten, dann doch spontan woanders hin.
     S: ['Was hatten wir eigentlich noch für Ausflüge geplant?', 'Lass uns heute den nach Konstanz machen.', 'Ja.', 'Ach nein, doch lieber direkt nach Offenburg.', 'Ja.'],
     // Spontanes Ziel ohne Flugplatz: Berg mit Aussichtsturm (User 17.12.2026), in der Luft östlich von Lahr.
-    T: ['Ach, lass uns spontan zum Brandenkopf fliegen.', 'Ja.', 'Ja, mach.', 'Was ist da eigentlich genau, ein Turm?']
+    T: ['Ach, lass uns spontan zum Brandenkopf fliegen.', 'Ja.', 'Ja, mach.', 'Was ist da eigentlich genau, ein Turm?'],
+    // Codex-Audit v728 (§23.1): Rückfrage zum offenen Funkvorschlag führt nichts aus, erst das Ja über bestaetigen.
+    U: ['Dreh mir mal Freiburg Turm ins Standby.', 'War das wirklich die Frequenz von Freiburg?', 'Ja.'],
+    // Ja ohne Bezug, dann Ja nach einer Zielfrage (mit Folgefrage Direct-To), Nein.
+    V: ['Schöne Aussicht heute.', 'Ja.', 'Lass uns nach Lahr fliegen.', 'Ja.', 'Nein, nur der Punkt.'],
+    // Vergessen nach Merken: dauerhaft gemerkt, vergessen, danach weder im Gedächtnis noch als Flugnotiz.
+    W: ['Merk dir bitte, dass ich am liebsten Cappuccino trinke.', 'Vergiss das mit dem Cappuccino bitte wieder.', 'Ja.', 'Was trinke ich denn am liebsten?']
 };
 const LAHR = {lat: 48.3693, lon: 7.8277, hdg: 30, ground: true};
 const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.36, hdg: 120}, I: LAHR, J: LAHR, K: LAHR, M: LAHR, N: LAHR, O: LAHR,
@@ -65,7 +71,7 @@ const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.
 // Start in Freiburg vor dem Flug (Sitzung L): ein Bodenpunkt, dann in der Luft.
 const TAKEOFF = {L: {lat: 48.0225, lon: 7.8325}};
 const TURNS = SESSIONS[session];
-if (!TURNS) { console.error('Sitzung A bis T'); process.exit(1); }
+if (!TURNS) { console.error('Sitzung A bis W'); process.exit(1); }
 const pos = POSITIONS[session] || {lat: 48.03, lon: 7.80, hdg: 90};
 const kept = [];
 // Ausflugsliste: echtes Cloud-Modul mit Speicher im RAM statt Worker.
@@ -80,8 +86,14 @@ const counted = async (url, o) => { if (++calls > budget) throw Error('budget');
 const fake = () => ({ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{inlineData: {data: 'AQIDBA==', mimeType: 'audio/L16;rate=24000'}}]}}]})});
 const data = new Map([['ga_saved_id', 'probe']]);
 const library = store.open({getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)});
-const maren = library.state.profiles[0];
+const maren = session === 'W' ? {...library.state.profiles[0], fileMemory: true, personalPreferences: true, flightPreferences: true, sharedFlights: true}
+    : library.state.profiles[0];
 library.save(maren, {enabled: true});
+// Sitzung W: echtes Gedächtnis in einem Wegwerfordner, Auszüge zählen mit.
+let toolboxRef = null;
+const recall = session === 'W' ? require('../ga-tracker-client/tracker-companion-recall').createCompanionRecall({pilotId: 'probe',
+    directory: fs.mkdtempSync(path.join(require('os').tmpdir(), 'probe-recall-')), fetchRemote: (u, o) => counted(u, o), apiKey,
+    log: l => lines.push(l), onForget: text => toolboxRef?.forgetNote(text)}) : null;
 const RADIO = {schema: 'ga.radio-list.v1', generatedAt: Date.now(), dep: null, dest: null, enroute: [], airports: [], navaids: [], waypoints: [],
     current: {kind: 'fis', frequency: '128.950', station: 'LANGEN INFORMATION', name: 'FIS LANGEN', at: Date.now()},
     nearby: {stations: [], airports: [{icao: 'EDTF', name: 'Freiburg', distNm: 2, freqs: [{label: 'Turm', value: '118.255'}]}]},
@@ -113,10 +125,11 @@ const toolbox = createCompanionToolbox({
     outing: () => ({gs: 105, categories: ['traffic', 'ga']}),
     tripScout: require('../ga-tracker-client/tracker-companion-trip-scout').createTripScout({fetchRemote: globalThis.fetch, log: l => lines.push(l)}),
     tripBriefing: require('../ga-tracker-client/tracker-companion-trip-briefing').createTripBriefing({fetchRemote: counted, apiKey, log: l => lines.push(l)}),
-    keep: text => { kept.push(text); return {status: 'dauerhaft gemerkt'}; },
+    keep: async text => { kept.push(text); return recall ? recall.keep(text) : {status: 'dauerhaft gemerkt'}; },
     log: l => lines.push(l)
 });
-const core = createCompanionCore({pilotId: 'probe', missionActive: () => false, report: l => lines.push(l), toolbox,
+toolboxRef = toolbox;
+const core = createCompanionCore({pilotId: 'probe', missionActive: () => false, report: l => lines.push(l), toolbox, recall,
     voice: {provider: 'gemini', apiKey, fetchRemote: async (url, o) => {
         const body = JSON.parse(o.body);
         if (body.generationConfig?.speechConfig) { spokenTexts.push(JSON.stringify(body.contents[0].parts[0].text || '').slice(0, 400)); return fake(); }
@@ -169,11 +182,13 @@ if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items:
         const r = await core.ask(core.state().sessionId, text, undefined, Date.now());
         const mine = lines.slice(before);
         console.log(`\nPILOT: ${text}\n  ${r.ok ? 'ok' : r.error} ${Date.now() - t0}ms state=${core.dialogState()} abrufe=${calls - callsBefore}`);
-        for (const l of mine.filter(l => /COMPANION_TOOL|CORE_TURN|COMPANION_DINING|COMPANION_TRIPS/.test(l))) console.log('  ' + l);
+        if (recall) await recall.idle();
+        for (const l of lines.slice(before).filter(l => /COMPANION_TOOL|CORE_TURN|COMPANION_DINING|COMPANION_TRIPS|COMPANION_MEMORY|event=(recognized|reply_ready|completed)/.test(l))) console.log('  ' + l);
         if (map.length > mapBefore) console.log('  KARTE: ' + map.slice(mapBefore).join(', '));
         if (spokenTexts.length) console.log('  MAREN: ' + spokenTexts.pop());
         if (calls >= budget) break;
     }
+    if (recall) console.log(`Gedächtnis: ${JSON.stringify(recall.snapshot().long.map(r => r.text))}  Flugnotizen im Prompt: ${toolbox.promptLines().filter(l => /zu merken gab/.test(l)).join(' ') || '-'}`);
     console.log(`\nKarte gesamt: ${JSON.stringify(map)}  dauerhaft: ${JSON.stringify(kept)}  Abrufe ${calls}/${budget}`);
     for (const row of tripCloud.value?.items || []) console.log(`Ausflug: ${JSON.stringify({von: row.from, nach: row.to, status: row.status,
         angenommen: !!row.startedAt, zurueckgestellt: row.postponements || 0, vorhaben: row.activities,

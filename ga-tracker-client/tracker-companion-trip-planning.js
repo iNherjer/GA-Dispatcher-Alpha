@@ -51,6 +51,9 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
     sample = () => null, now = Date.now, log = () => {}} = {}) {
     const usable = !!(trips && typeof trips.add === 'function' && typeof airports === 'function');
     let profile = null, takeoff = null, planningId = null, scanAt = -Infinity;
+    // Nach jedem await neu prüfen (Codex-Audit v728, Vorbild Gedächtnis): profileGen wechselt mit dem Profil,
+    // sessionGen zusätzlich mit Mission und Sim-Ende. Späte Antworten schreiben dann nichts mehr in den neuen Stand.
+    let profileGen = 0, sessionGen = 0;
     let idea = null; // {tripId, item, readyAt}
     let acceptedId = null; // zuletzt gesehener angenommener Ausflug (nur für Log und Namen)
     let ixCache = null;    // Katalog, sobald geladen (Vorschlag zu Flugbeginn braucht ihn synchron)
@@ -140,12 +143,12 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
             label: `Ausflug ${route}`,
             question: `Ein Ausflug ${route}, etwa ${duration(minutes)} Flug: Soll ich uns das für später festhalten?`,
             apply: async () => {
-                const at = now();
+                const at = now(), gen = sessionGen;
                 const result = await trips.add({...draft, id: randomUUID(), at, updatedAt: at, status: 'planning'});
-                if (result?.status === 'duplicate' && result.row) { planningId = result.row.id; return {status: 'stand schon auf der Liste'}; }
+                const same = gen === sessionGen;
+                if (result?.status === 'duplicate' && result.row) { if (same) planningId = result.row.id; return {status: 'stand schon auf der Liste'}; }
                 if (result?.status !== 'added') throw new Error(`trip_${result?.status || 'failed'}`);
-                planningId = result.row.id;
-                startScout(result.row, to);
+                if (same) { planningId = result.row.id; startScout(result.row, to); }
                 return {festgehalten: `Ausflug ${route}`, hinweis: 'hat er schon gesagt, was ihr dort vorhabt, schreib es mit ausflug_ergaenzen dazu; sonst frag ihn danach'};
             }
         }};
@@ -163,11 +166,13 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
         return rows.find(other => other.id === planningId) || (rows.length === 1 ? rows[0] : null);
     }
     async function extend(a) {
+        const gen = sessionGen;
         const row = await targetTrip(a.ausflug);
+        if (gen !== sessionGen) return {response: {fehler: 'gerade nicht möglich'}};
         if (!row) return {response: {fehler: a.ausflug ? 'diesen Ausflug finde ich nicht' : 'welcher Ausflug?', hinweis: 'frag ihn, welchen Ausflug er meint'}, final: false};
         const result = await trips.update(row.id, draft => tripsCore.addActivity(draft, clean(a.vorhaben, 80), a.ersetzen === true, now()), 'extend');
         if (result.status === 'missing') return {response: {fehler: 'diesen Ausflug gibt es nicht mehr'}};
-        planningId = row.id;
+        if (gen === sessionGen) planningId = row.id;
         if (result.status !== 'updated') return {response: {status: 'stand schon so drin', vorhaben: row.activities || []}, final: true};
         return {response: {status: 'dazugeschrieben', vorhaben: result.row.activities || []}, final: true};
     }
@@ -184,8 +189,8 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
         const result = await trips.update(row.id, draft => tripsCore.postpone(draft, now()), 'postpone');
         if (result.status === 'missing') throw new Error('trip_missing');
         if (clear && typeof route?.clearRoute === 'function') {
-            const done = await route.clearRoute({reason: 'companion_trip', to: row.to});
-            report(`COMPANION_TOOL trip_route_cleared ok=${done?.ok === true}`);
+            const done = await route.clearRoute({reason: 'companion_trip', to: row.to, trip: row.id});
+            report(`COMPANION_TOOL trip_route_cleared ok=${done?.ok === true}${done?.kept ? ' kept=foreign' : ''}`);
         }
         if (result.status !== 'updated') return false;
         report(`COMPANION_TOOL trip_postponed to=${row.to}`);
@@ -216,7 +221,9 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
     }
     // Route mit Briefing über die Navigation des Trackers. key: id:startedAt dieser Annahme.
     async function launch(row, at) {
+        const gen = profileGen;
         const ix = await index();
+        if (gen !== profileGen) throw new Error('profile_changed');
         const from = fieldOf(ix, row.from), to = fieldOf(ix, row.to);
         if (!from || !to) throw new Error('trip_fields');
         const data = {von: from.name, nach: to.name, ...(row.minutes ? {minuten: row.minutes} : {}), vorhaben: row.activities || [],
@@ -238,12 +245,17 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
             : `Sollen wir heute den Ausflug von ${label(row.from)} nach ${place} fliegen?${replaces ? ' Deine bisherige Route wird dabei ersetzt.' : ''}`;
         return {key: `start|${row.id}`, label: `Ausflug nach ${place} heute fliegen`, question, apply: async () => {
             const at = now();
-            await launch(row, at);
+            // Erst der Cloud-Eintrag, dann die Route (Codex-Audit v728): Scheitert das Schreiben, liegt keine
+            // Ausflugsroute ohne angenommenen Ausflug auf der Karte.
             const result = await trips.update(row.id, draft => tripsCore.start(draft, at), 'start');
             if (result.status === 'missing') throw new Error('trip_missing');
+            if (result.status !== 'updated') throw new Error(`trip_${result.status || 'failed'}`);
             if (today && today.id !== row.id) await shelve(today, {reason: 'anderer Ausflug'});
             if (offered?.id === row.id) offered = null;
             report(`COMPANION_TOOL trip_started to=${row.to}`);
+            tried.add(`${row.id}:${at}`); // die Übernahme im Abgleich versucht es nicht noch einmal
+            try { await launch(row, at); }
+            catch { return {gestartet: `Ausflug nach ${place}`, karte: 'Route konnte ich nicht auf die Karte legen', hinweis: 'sag es ehrlich; er kann den Ausflug in der App öffnen'}; }
             return {gestartet: `Ausflug nach ${place}`, karte: 'Route und Briefing liegen auf der Karte'};
         }};
     }
@@ -335,20 +347,23 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
     async function summarize(row) {
         if (!row || writing.has(row.id) || !briefing) return;
         writing.add(row.id);
+        const gen = profileGen, persona = profile;
         try {
             const ix = await index();
+            if (gen !== profileGen) return;
             const data = {von: nameOf(ix, row.from), nach: nameOf(ix, row.to), ...(row.minutes ? {minuten: row.minutes} : {}),
                 vorhaben: row.activities || [], bodenziele: (row.places || []).map(p => ({name: p.name, art: p.art})),
                 ...(row.story ? {gedanke: row.story} : {})};
             let text;
-            try { text = (await briefing.write(data, profile)).briefing; } catch { text = fallback(data); }
+            try { text = (await briefing.write(data, persona)).briefing; } catch { text = fallback(data); }
+            if (gen !== profileGen) return; // anderes Profil inzwischen: Briefing in dessen nächster Runde
             const result = await trips.update(row.id, draft => {
                 if (draft.updatedAt !== row.updatedAt) return false; // inzwischen ergänzt: nächste Runde
                 draft.briefing = text;
                 draft.status = 'ready';
                 return true;
             }, 'ready');
-            if (result.status === 'updated' && planningId === row.id) planningId = null;
+            if (result.status === 'updated' && gen === profileGen && planningId === row.id) planningId = null;
         } catch { report('COMPANION_TRIPS ready failed'); }
         finally { writing.delete(row.id); }
     }
@@ -365,16 +380,19 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
         const flight = input.completedFlight;
         if (!usable || !profileId() || !start || flight?.kind !== 'free' || flight.endReason !== 'landed'
             || typeof flight.runwayCode !== 'string' || !Number.isSafeInteger(flight.lastContactAt)) return;
-        const owner = profileId();
+        const owner = profileId(), gen = profileGen;
         void (async () => {
             const ix = await index();
+            if (gen !== profileGen || owner !== profileId()) return;
             const from = ix?.fieldAt?.(start);
             const accepted = current();
-            const row = owner !== profileId() ? null : accepted?.to === flight.runwayCode ? accepted
+            const row = accepted?.to === flight.runwayCode ? accepted
                 : from ? trips.match(owner, from, flight.runwayCode) : null;
-            if (!row) return;
+            if (!row || row.profileId !== owner) return;
             const result = await trips.remove(row.id, 'flown');
             if (result?.status !== 'removed') return;
+            // Profil inzwischen gewechselt: Der Eintrag ist zu Recht weg, aber die Notiz gehört nicht ins neue Gedächtnis.
+            if (gen !== profileGen) { report('COMPANION_TOOL trip_flown stale=profile'); return; }
             if (planningId === row.id) planningId = null;
             report(`COMPANION_TOOL trip_flown from=${row.from} to=${row.to}`);
             try { onFlown({from: nameOf(ix, row.from), to: nameOf(ix, row.to), activities: row.activities || [], places: (row.places || []).map(p => p.name)}); }
@@ -463,13 +481,13 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
     }
     function setProfile(value) {
         const next = typeof value?.id === 'string' ? value.id : '';
-        if (next !== profileId()) { takeoff = null; planningId = null; idea = null; ideasMade.clear(); offered = null; changeEvent = null; }
+        if (next !== profileId()) { profileGen++; sessionGen++; takeoff = null; planningId = null; idea = null; ideasMade.clear(); offered = null; changeEvent = null; }
         profile = value || null;
     }
     // Mission, Profilwechsel: offene Planung der Sitzung endet (ihr Briefing folgt über den Prüftakt).
-    function reset() { settle(true); planningId = null; idea = null; takeoff = null; offered = null; changeEvent = null; }
+    function reset() { settle(true); sessionGen++; planningId = null; idea = null; takeoff = null; offered = null; changeEvent = null; }
     // Sim-Ende: Planung abschließen.
-    function flush() { settle(true); planningId = null; idea = null; }
+    function flush() { settle(true); sessionGen++; planningId = null; idea = null; }
     return {declarations, run, observe, done, promptLines, transcriptionNames, setProfile, reset, flush, names,
         active: () => (usable && profileId() ? current() : null), shelve, offerEvent, label};
 }

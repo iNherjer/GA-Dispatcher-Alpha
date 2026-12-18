@@ -19,10 +19,10 @@ const fileOf = directory => path.join(directory, fs.readdirSync(directory).find(
 const readFile = directory => JSON.parse(fs.readFileSync(fileOf(directory), 'utf8'));
 
 // answers: queue of model results in call order; a number answers with that HTTP status.
-function setup({answers = [], flags = allOn, directory, profile, state = {now: 1_000_000}} = {}) {
+function setup({answers = [], flags = allOn, directory, profile, state = {now: 1_000_000}, onForget = null} = {}) {
     state.answers = [...answers];
     const calls = [], logs = [];
-    const recall = createCompanionRecall({pilotId: 'pilot', directory, apiKey: 'k', now: () => state.now, log: line => logs.push(line),
+    const recall = createCompanionRecall({pilotId: 'pilot', directory, apiKey: 'k', now: () => state.now, log: line => logs.push(line), onForget,
         fetchRemote: async (url, request) => {
             calls.push({url, body: JSON.parse(request.body)});
             const value = state.answers.shift() ?? add();
@@ -237,19 +237,44 @@ test('an explicit "remember" about the pilot goes straight to long-term memory; 
     const directory = tmp();
     const {recall, calls, logs} = setup({directory});
     await recall.loaded();
-    assert.deepEqual(recall.keep('du trinkst gern Cappuccino'), {status: 'dauerhaft gemerkt'});
-    await recall.idle();
+    assert.deepEqual(await recall.keep('du trinkst gern Cappuccino'), {status: 'dauerhaft gemerkt'});
     assert.equal(calls.length, 0, 'no model call needed');
     assert.deepEqual(readFile(directory).entries.map(row => [row.art, row.text]), [['pilot', 'du trinkst gern Cappuccino']]);
     assert.match(recall.promptLines().join('\n'), /Cappuccino/);
     assert.ok(logs.some(line => /event=keep added=1/.test(line)));
-    recall.keep('du trinkst gern Cappuccino');
-    await recall.idle();
+    await recall.keep('du trinkst gern Cappuccino');
     assert.equal(readFile(directory).entries.length, 1, 'no duplicate');
     const off = setup({directory: tmp(), flags: {...allOn, personalPreferences: false, flightPreferences: false}});
     await off.recall.loaded();
-    assert.match(off.recall.keep('du trinkst gern Tee').fehler, /ausgeschaltet/);
+    assert.match((await off.recall.keep('du trinkst gern Tee')).fehler, /ausgeschaltet/);
     const noFile = setup({directory: null});
     await noFile.recall.loaded();
-    assert.match(noFile.recall.keep('x y').fehler, /ausgeschaltet/);
+    assert.match((await noFile.recall.keep('x y')).fehler, /ausgeschaltet/);
+});
+
+test('keep says "dauerhaft" only after the file was written; a failed write drops the entry again (audit v728)', async () => {
+    const directory = tmp();
+    const {recall} = setup({directory});
+    await recall.loaded();
+    const original = fs.promises.rename;
+    fs.promises.rename = async () => { throw Object.assign(new Error('disk full'), {code: 'ENOSPC'}); };
+    let result;
+    try { result = await recall.keep('du trinkst gern Cappuccino'); } finally { fs.promises.rename = original; }
+    assert.match(result.fehler, /nicht dauerhaft/);
+    assert.equal(recall.snapshot().long.length, 0, 'nothing claimed that is not on disk');
+    assert.deepEqual(await recall.keep('du trinkst gern Cappuccino'), {status: 'dauerhaft gemerkt'});
+    assert.equal(readFile(directory).entries.length, 1);
+});
+
+test('forgetting a kept entry hands its text to onForget, so the flight note goes too (audit v728)', async () => {
+    const directory = tmp();
+    const forgotten = [];
+    const {recall} = setup({directory, onForget: text => forgotten.push(text)});
+    await recall.loaded();
+    await recall.keep('er trinkt gern Cappuccino');
+    const id = recall.snapshot().long[0].id;
+    const out = await recall.run({name: 'vergessen', args: {id}});
+    await out.proposal.apply();
+    assert.deepEqual(forgotten, ['er trinkt gern Cappuccino']);
+    assert.equal(readFile(directory).entries.length, 0);
 });

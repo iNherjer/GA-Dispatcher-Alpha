@@ -102,7 +102,7 @@ const emptyRelation = () => ({flights: 0, flightMinutes: 0, sessions: 0, firstAt
 const count = value => Math.max(0, Math.floor(Number(value) || 0));
 const strip = rows => rows.map(({id, art, text}) => ({id, art, text}));
 
-function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = Date.now, log = () => {}}) {
+function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = Date.now, log = () => {}, onForget = null}) {
     if (typeof pilotId !== 'string' || !pilotId || typeof fetchRemote !== 'function') throw new TypeError('Invalid recall dependencies');
     let profile = null, file = null, owner = '', generation = 0, broken = false, loaded = Promise.resolve(), written = null;
     let long = [], relation = emptyRelation(), pending = [], session = [], sessionFlight = false;
@@ -161,6 +161,7 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
             if (gen !== generation) return;
             await fs.promises.rename(tmp, file);
             written = payload;
+            return true;
         } catch { report('COMPANION_MEMORY event=save status=error'); }
         finally { fs.promises.unlink(tmp).catch(() => {}); }
     }
@@ -259,7 +260,9 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
 
     // ---- Auszug nach jedem gehörten Zug ----------------------------------------------------
     function afterTurn(user, model) {
-        if (!profile || !clean(user) || queued >= 3) return chain;
+        if (!profile || !clean(user)) return chain;
+        // Messung (Codex-Audit v728): ausgelassene Auswertungen sichtbar machen, ohne Inhalt.
+        if (queued >= 3) { report(`COMPANION_MEMORY event=extract_skipped queued=${queued}`); return chain; }
         const gen = generation, name = profile.name;
         queued++;
         chain = chain.then(async () => {
@@ -355,6 +358,7 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
             apply: async () => {
                 let done = false;
                 await queue(gen, async () => {
+                    const gone = [...long, ...pending, ...session].find(row => row.id === id && row.art !== 'ereignis');
                     const before = long.length + pending.length + session.length;
                     long = long.filter(row => row.id !== id);
                     pending = pending.filter(row => row.id !== id);
@@ -362,6 +366,8 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
                     done = long.length + pending.length + session.length < before;
                     report(`COMPANION_MEMORY event=forget status=${done ? 'ok' : 'gone'}`);
                     if (done) await save(gen);
+                    // Auch die Flugnotiz aus merken mit genau diesem Text (Codex-Audit v728): sonst steht sie weiter im Prompt.
+                    if (done && gone && typeof onForget === 'function') { try { onForget(gone.text); } catch { /* darf nie stören */ } }
                 });
                 if (!done) throw Error('gone');
                 return {status: 'vergessen'};
@@ -370,19 +376,24 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
     // Ausdrückliches „merk dir“ über den Piloten (Feldtest v725: Cappuccino ging verloren, weil merken nur für den
     // Flug galt und der Auszug Bitten an Maren absichtlich weglässt). Die Bitte selbst ist die Freigabe: direkt ins
     // Langzeitgedächtnis, ohne Rückblick dazwischen. Nur mit Datei und erlaubten Vorlieben im Profil.
-    function keep(text) {
+    // „dauerhaft gemerkt“ erst nach erfolgreichem Schreiben (Codex-Audit v728); scheitert es, fällt der neue Eintrag
+    // wieder heraus, damit die Antwort „nur für diesen Flug“ stimmt.
+    async function keep(text) {
         const value = clean(text);
         if (!profile || !value) return {fehler: 'nichts zum Merken'};
         if (!file || broken) return {fehler: 'dein dauerhaftes Gedächtnis ist ausgeschaltet', hinweis: 'du merkst es dir nur für diesen Flug'};
         if (!(profile.personalPreferences || profile.flightPreferences)) return {fehler: 'Vorlieben merken ist im Profil ausgeschaltet', hinweis: 'du merkst es dir nur für diesen Flug'};
         const gen = generation;
-        queue(gen, async () => {
+        let saved = false;
+        await queue(gen, async () => {
+            const before = long;
             const applied = applyChanges(long, {neu: [{art: 'pilot', text: value}]}, {kinds: ['pilot'], max: MAX_LONG, prefix: 'L', at: now(), next});
             long = applied.list;
-            report(`COMPANION_MEMORY event=keep added=${applied.counts.added} entries=${long.length}`);
-            await save(gen);
+            saved = (await save(gen)) === true;
+            if (!saved && gen === generation) long = before;
+            report(`COMPANION_MEMORY event=keep added=${applied.counts.added} entries=${long.length} saved=${saved}`);
         });
-        return {status: 'dauerhaft gemerkt'};
+        return saved ? {status: 'dauerhaft gemerkt'} : {fehler: 'konnte es gerade nicht dauerhaft speichern', hinweis: 'du merkst es dir nur für diesen Flug'};
     }
     // Belegtes Ereignis von außen (geflogener Ausflug, Etappe 7): Sitzungsnotiz, der Rückblick übernimmt es.
     function note(text) {

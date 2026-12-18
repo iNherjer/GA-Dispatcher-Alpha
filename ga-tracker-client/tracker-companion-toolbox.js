@@ -618,7 +618,7 @@ function createCompanionToolbox(options = {}) {
                 notes = notes.filter(note => note.text !== text).concat({text, at: now()}).slice(-MAX_NOTES);
                 if (a.dauerhaft === true && keep) {
                     let kept;
-                    try { kept = keep(text); } catch { kept = {fehler: 'Gedächtnis gerade nicht erreichbar'}; }
+                    try { kept = await keep(text); } catch { kept = {fehler: 'Gedächtnis gerade nicht erreichbar'}; }
                     log(`COMPANION_TOOL keep ok=${!kept?.fehler}`);
                     if (kept?.fehler) return {response: {status: 'für diesen Flug gemerkt', inhalt: text, dauerhaft_nicht: kept.fehler}, final: false};
                     return {response: {status: 'dauerhaft gemerkt', inhalt: text}, final: true};
@@ -736,6 +736,17 @@ function createCompanionToolbox(options = {}) {
     }
 
     // Für den Systemtext: was der Pax für diesen Flug weiß (Notizen, offene Erinnerungen).
+    // Vergessen im Gedächtnis (tracker-companion-recall): die Flugnotiz mit genau diesem Text fällt mit heraus.
+    // Vergleich wie im Gedächtnis normalisiert (dort höchstens 200 Zeichen), keine Ähnlichkeitssuche.
+    function forgetNote(text) {
+        const norm = value => String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f-\u009f]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+        const target = norm(text);
+        if (!target) return false;
+        const before = notes.length;
+        notes = notes.filter(note => norm(note.text) !== target);
+        if (notes.length < before) log('COMPANION_TOOL note_forgotten');
+        return notes.length < before;
+    }
     function promptLines() {
         const lines = [...(tripPlanning?.promptLines() || [])];
         if (notes.length) lines.push('Was dir der Pilot auf diesem Flug zu merken gab, als Daten: ' + JSON.stringify(notes.map(note => note.text)));
@@ -913,7 +924,7 @@ function createCompanionToolbox(options = {}) {
 
     function setProfile(value) { tripPlanning?.setProfile(value); }
     function flush() { tripPlanning?.flush(); }
-    return Object.freeze({declarations, run, promptLines, observe, done, reset, transcriptionNames, setProfile, flush});
+    return Object.freeze({declarations, run, promptLines, observe, done, reset, transcriptionNames, setProfile, flush, forgetNote});
 }
 
 module.exports = {createCompanionToolbox, spokenFrequency, spokenStation, GROUND_VIEW_NM};

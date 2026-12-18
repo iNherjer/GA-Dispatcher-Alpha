@@ -504,3 +504,15 @@ test('destination ask: once per flight after a settling time, never with a goal,
     advance(50000);
     assert.equal(box.observe(sample(), {available: false}), null, 'not while blocked');
 });
+
+test('forgetNote drops exactly the flight note with that text (audit v728)', async () => {
+    const {box, sample} = setup({keep: async () => ({status: 'dauerhaft gemerkt'})});
+    box.observe(sample());
+    await box.run({name: 'merken', args: {inhalt: 'er trinkt gern Cappuccino', dauerhaft: true}});
+    await box.run({name: 'merken', args: {inhalt: 'Tankstopp in Lahr'}});
+    assert.equal(box.forgetNote('er  trinkt gern Cappuccino'), true);
+    assert.equal(box.forgetNote('Cappuccino'), false, 'no similarity search');
+    const lines = box.promptLines().join('\n');
+    assert.doesNotMatch(lines, /Cappuccino/);
+    assert.match(lines, /Tankstopp in Lahr/);
+});

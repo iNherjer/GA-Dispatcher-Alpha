@@ -435,7 +435,7 @@ test('postponing clears the map; a direct-to postpones in the same question and 
     await warm(env);
     const out = await env.box.run({name: 'ausflug_verschieben', args: {}});
     await out.proposal.apply();
-    assert.deepEqual(route.cleared, [{reason: 'companion_trip', to: 'EDTZ'}]);
+    assert.deepEqual(route.cleared, [{reason: 'companion_trip', to: 'EDTZ', trip: 'trip-0001-aaaa'}]);
     // Neu angenommen, dann „lieber zum Rheinfall“: eine Frage, Direct-To, Ausflug zurückgestellt, nichts abgeräumt.
     await env.trips.update('trip-0001-aaaa', d => core.start(d, env.at()));
     await warm(env);
@@ -459,7 +459,7 @@ test('ohne_ziel_weiter: with a trip it postpones and clears, without one it clea
     const withTrip = await env.box.run({name: 'ohne_ziel_weiter', args: {}});
     assert.equal(withTrip.proposal.question, 'Dann stellen wir den Ausflug nach Konstanz zurück und fliegen ohne Ziel weiter?');
     await withTrip.proposal.apply();
-    assert.deepEqual(route.cleared.at(-1), {reason: 'companion_trip', to: 'EDTZ'});
+    assert.deepEqual(route.cleared.at(-1), {reason: 'companion_trip', to: 'EDTZ', trip: 'trip-0001-aaaa'});
     assert.equal(env.trips.get('trip-0001-aaaa').postponements, 1);
     route.active = true; route.dest = 'EDTL';
     const plain = await env.box.run({name: 'ohne_ziel_weiter', args: {}});
@@ -499,4 +499,60 @@ test('scout parses Wikidata rows: best class per item, sitelinks first, labels r
     const list = parse({results: {bindings: [row('Q1', 'Mundenhof', 5, 'Q22698'), row('Q2', 'Freiburger Münster', 28, 'Q2977'), row('Q3', 'Q3', 9, 'Q33506')]}}, {lat: 48, lon: 7.8});
     assert.deepEqual(list.map(i => [i.name, i.art]), [['Freiburger Münster', 'Kathedrale'], ['Mundenhof', 'Park']]);
     assert.equal(pick(list, {taken: ['freiburger münster']}).name, 'Mundenhof');
+});
+
+// ---- Codex-Audit v728 (Umbauplan §23.1) ---------------------------------------------------------
+test('audit: a late yes after a mission reset still writes the trip, but does not reopen the planning of the old session', async () => {
+    const env = setup();
+    env.box.observe(env.sample());
+    const out = await env.box.run({name: 'ausflug_planen', args: {nach: 'Konstanz'}});
+    const pending = out.proposal.apply();
+    env.box.reset();
+    await pending;
+    assert.equal(env.trips.list('p1').length, 1, 'the yes was given: the entry exists');
+    assert.doesNotMatch(env.box.promptLines().join('\n'), /gerade plant/);
+});
+
+test('audit: a profile switch during the landing check keeps the trip and writes no memory of the old passenger', async () => {
+    const env = setup();
+    await env.trips.add(draft({status: 'ready'}));
+    const {box, sample, advance} = env;
+    box.observe(sample({lat: FIELDS[0].lat, lon: FIELDS[0].lon, onGround: true}));
+    advance(1000);
+    box.observe(sample({lat: FIELDS[0].lat + 0.01, lon: FIELDS[0].lon, onGround: false}));
+    advance(60000);
+    box.observe(sample({lat: 47.6813, lon: 9.1374, onGround: true, completedFlight: {kind: 'free', endReason: 'landed', runwayCode: 'EDTZ', lastContactAt: 1_050_000}}));
+    box.setProfile({id: 'p2', name: 'Jonas'});
+    await tick(); await env.trips.idle(); await tick();
+    assert.equal(env.trips.list('p1').length, 1);
+    assert.equal(env.flown.length, 0);
+});
+
+test('audit: a profile switch while the briefing is written leaves the trip in planning, no foreign persona', async () => {
+    const env = setup();
+    env.box.observe(env.sample());
+    const out = await env.box.run({name: 'ausflug_planen', args: {nach: 'Konstanz'}});
+    await out.proposal.apply();
+    env.box.flush();
+    env.box.setProfile({id: 'p2', name: 'Jonas'});
+    await tick(); await env.trips.idle(); await tick();
+    assert.equal(env.trips.list('p1')[0].status, 'planning');
+    assert.ok(env.briefed.every(row => row.profile?.id !== 'p2'));
+});
+
+test('audit: starting a trip writes the cloud entry first; no route when that fails, honest note when the route fails', async () => {
+    const route = fakeRoute();
+    const env = setup({flightGoal: route});
+    await env.trips.add(draft({status: 'ready', briefing: BRIEF}));
+    await warm(env);
+    const out = await env.box.run({name: 'ausflug_starten', args: {ausflug: 'Konstanz'}});
+    await env.trips.remove('trip-0001-aaaa', 'test');
+    await assert.rejects(out.proposal.apply());
+    assert.equal(route.started.length, 0, 'no trip route without the accepted entry');
+    await env.trips.add(draft({status: 'ready', briefing: BRIEF}));
+    route.startTrip = async () => ({ok: false, error: 'mission_active'});
+    const again = await env.box.run({name: 'ausflug_starten', args: {ausflug: 'Konstanz'}});
+    const done = await again.proposal.apply();
+    assert.match(done.karte, /nicht auf die Karte/);
+    assert.ok(env.trips.get('trip-0001-aaaa').startedAt, 'accepted stays: he can open it in the app');
 });

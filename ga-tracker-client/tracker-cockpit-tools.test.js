@@ -149,3 +149,28 @@ test('companion trip route: from the start field with briefing, from the live po
   assert.equal(f.tools.companionRoute(trip).error, 'mission_active');
   assert.equal(f.tools.clearCompanionRoute({}).error, 'mission_active');
 });
+
+test('companion trip clear removes only its own route; a foreign route and its goal stay (audit v728)', () => {
+  const f = fixture();
+  const lahr = { icao:'EDTL', name:'Lahr', lat:48.3693, lon:7.8277 }, freiburg = { icao:'EDTF', name:'Freiburg', lat:48.0225, lon:7.8325 };
+  f.tools.companionRoute({ id:'trip-1', from:lahr, to:freiburg, briefing:{ title:'Ausflug', story:'Kaffee.' } });
+  const kept = f.tools.clearCompanionRoute({ reason:'companion_trip', to:'EDTF', trip:'trip-2' });
+  assert.equal(kept.kept, true, 'route of another trip stays');
+  assert.equal(f.tools.navigation().points.length, 2);
+  assert.equal(f.tools.clearCompanionRoute({ reason:'companion_trip', to:'EDTF', trip:'trip-1' }).kept, undefined);
+  assert.equal(f.tools.navigation().points.length, 0);
+  // Direct-To des Piloten zu einem anderen Ziel: bleibt samt Zielmarke.
+  f.tools.setCompanionGoal({ name:'Offenburg', lat:48.45, lon:7.92, icao:'EDTO' });
+  assert.equal(f.tools.directToPoint({ name:'Offenburg', lat:48.45, lon:7.92, icao:'EDTO' }).ok, true);
+  assert.equal(f.tools.clearCompanionRoute({ reason:'companion_trip', to:'EDTF', trip:'trip-1' }).kept, true);
+  assert.equal(f.tools.navigation().points.length, 2);
+  assert.equal(f.tools.navigation().companionGoal.name, 'Offenburg');
+  // Route ohne Ausflugs-ID zum Ausflugsziel (App hat sie gelegt): gehört dazu.
+  f.tools.directToPoint({ name:'Freiburg', lat:48.0225, lon:7.8325, icao:'EDTF' });
+  assert.equal(f.tools.clearCompanionRoute({ reason:'companion_trip', to:'EDTF', trip:'trip-1' }).kept, undefined);
+  assert.equal(f.tools.navigation().points.length, 0);
+  // Ohne Ausflug (ohne Ziel weiter, Pilot hat Ja gesagt): wie bisher alles.
+  f.tools.directToPoint({ name:'Offenburg', lat:48.45, lon:7.92, icao:'EDTO' });
+  assert.equal(f.tools.clearCompanionRoute({ reason:'companion_free', to:'EDTO' }).ok, true);
+  assert.equal(f.tools.navigation().points.length, 0);
+});
