@@ -60,7 +60,6 @@ body.theme-retro .container.gs-on .glareshield {
     border: 0;
     box-shadow: none;
     border-radius: 24px 24px 0 0;
-    filter: drop-shadow(0 7px 7px rgba(0, 0, 0, .55));
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -114,6 +113,10 @@ body.theme-retro .container.gs-on .glareshield:focus-visible .gs-mat.on { box-sh
 }
 .glareshield .gs-wild::before { border-top-color: rgba(222, 206, 182, .42); }
 .glareshield .gs-velours::before { border-top-color: rgba(230, 190, 140, .5); }
+
+/* Schatten: Kontur aus glareshield.js, 7 px tiefer und weich (ersetzt filter: drop-shadow, flackerte auf iOS) */
+.glareshield .gs-shadow { display: none; }
+body.theme-retro .container.gs-on .glareshield .gs-shadow { display: block; position: absolute; left: 0; top: 0; width: 100%; height: 130px; z-index: -1; overflow: visible; pointer-events: none; }
 
 /* Bogen: Kontur, Naht und Klickfläche rechnet glareshield.js in echter Breite */
 .glareshield .gs-fx { display: block; position: absolute; left: 0; top: 0; width: 100%; height: 130px; z-index: 2; overflow: visible; pointer-events: none; }

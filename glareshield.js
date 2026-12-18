@@ -53,7 +53,11 @@
         rs.setProperty('--gs-grain-coarse', noise(0.9, 3, 0.55, 4));
         rs.setProperty('--gs-grain-fine', noise(1.6, 2, 0.45, 9));
 
-        glare.innerHTML = '<div class="gs-mats">' + MATS.map(function (m, i) { return '<div class="gs-mat ' + m[0] + (i === 0 ? ' on' : '') + '"></div>'; }).join('') + '</div>' +
+        // Schatten als eigene SVG-Form hinter dem Material statt CSS-filter: drop-shadow am Glareshield;
+        // den Filter-Schatten ließ Safari auf dem iPhone bei offenem Missionsanfragen-Feld ständig fallen.
+        glare.innerHTML = '<svg class="gs-shadow" aria-hidden="true"><defs><filter id="gsShadowBlur" filterUnits="userSpaceOnUse" x="-40" y="-40" width="4000" height="260">' +
+            '<feGaussianBlur stdDeviation="3.5"/></filter></defs><path class="gs-shadow-path" fill="#000" fill-opacity=".55" transform="translate(0 7)" filter="url(#gsShadowBlur)"/></svg>' +
+            '<div class="gs-mats">' + MATS.map(function (m, i) { return '<div class="gs-mat ' + m[0] + (i === 0 ? ' on' : '') + '"></div>'; }).join('') + '</div>' +
             '<svg class="gs-fx" aria-hidden="true"><defs><clipPath id="gsClip"><path class="gs-clip-path"/></clipPath>' +
             // Zu den Seiten wird der breite Lichtverlauf fließend schwächer: dort wirkt die Kante wie ein kleinerer Radius
             '<linearGradient id="gsRollGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="480" y2="0">' +
@@ -192,6 +196,7 @@
         var fx = glare.querySelector('.gs-fx');
         fx.setAttribute('viewBox', '0 0 ' + W + ' ' + FXH);
         fx.querySelector('.gs-clip-path').setAttribute('d', outline);
+        glare.querySelector('.gs-shadow-path').setAttribute('d', outline);
         var edge = line(pts);
         fx.querySelector('.gs-edge-wide').setAttribute('d', edge);
         fx.querySelector('.gs-edge').setAttribute('d', edge);
