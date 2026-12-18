@@ -25,4 +25,5 @@
 
 ## Verifikation
 
-- Tracker-Suite grün, Browser-Selbsttest Ausflüge grün, `mission-draft-sync`-Test grün.
+- Tracker-Suite grün, Desktop-Tests grün, Browser-Selbsttest Ausflüge grün, `mission-draft-sync`-Test grün.
+- EXE: 201.257.088 Bytes, SHA-256 `18c6ec490e63330a9bc7aa2ad60f3aeb7258640bc3ef2375450e79f69b1aa9cd`; öffentlicher Download bytegenau geprüft. Release-Commit `0e2f0c841`. Im MSFS-EFB noch nicht geprüft.
