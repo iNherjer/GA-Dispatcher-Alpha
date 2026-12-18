@@ -644,3 +644,12 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Nebenbefund Bestätigung:** Auf einen offenen Ausflugsvorschlag antwortete der Pilot mit einem anderen Anliegen („Erinner mich in einer Minute an den Motorcheck.“). Das Modell rief im selben Zug `bestaetigen` und `erinnern`. Der Ausflug wurde gestartet und die Route gelegt, ohne Ja. Seit v729 führt nur `bestaetigen` aus, aber ob ein Beitrag zustimmt, entscheidet weiter das Modell.
 - **Offene Gegenprobe:** Wie oft passiert das mit anderen Fremdbeiträgen auf eine offene Frage? Mögliche Ursachen: Werkzeugbeschreibung von `bestaetigen`, die feste Rückfrage im Verlauf oder fehlender Hinweis, dass ein anderes Anliegen den Vorschlag offen lässt. Eine Lösung braucht die Freigabe des Users. Eine Wortliste für „Ja“ widerspräche der Regel vom 14.12.2026.
 
+## 18.12.2026 – Freiflug-Passagier Paket C: fremder Beitrag kein Ja, Zurücknehmen
+
+- **Beobachtung:** Bestätigt aus Paket B Sitzung X: `bestaetigen` und `erinnern` liefen im selben Schritt; der Ausflug startete ohne Ja.
+- **Beleg:** Die Sperre in `turnTools().run` hielt nur `direct` neben `act` zurück; `bestaetigen` ist kein act-Werkzeug des Werkzeugkastens.
+- **Konsequenz:** `bestaetigen` führt nicht aus, wenn derselbe Zug etwas anderes ändert (act/direct anderen Namens, `ablehnen`, `ruhe`, `wieder_reden`); der Vorschlag bleibt offen, seine feste Frage kommt am Ende der Antwort (`event=held`). Dazu `rueckgaengig` für die letzte Karten-/Ausflugsaktion, 5 min, mit fester Rückfrage. Umbauplan §23.5.
+- **Live** (15 Abrufe): Der Fall „Ja, und erinner mich …“ lief als `bestaetigen+erinnern` und wurde zurückgehalten. Auf den Motorcheck-Satz allein rief das Modell diesmal kein `bestaetigen`. Zurücknehmen nach Direct-To funktionierte.
+- **Grenze:** Ruft das Modell auf einen fremden Satz nur `bestaetigen`, greift die Regel nicht; das fängt nur das Zurücknehmen auf.
+- **Nebenbefund Tests:** `tracker-mission-sar-integration.test.js` hat auch auf HEAD a6e4b35af einen roten Fall (zweimal wiederholt); Brand-, Warnungs- und Flugjournal-Tests schwankten nur in der vollen Suite.
+

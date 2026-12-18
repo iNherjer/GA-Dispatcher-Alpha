@@ -136,6 +136,32 @@ function createCockpitTools(options) {
     companionCleared = { id: randomUUID(), reason: String(info.reason || 'companion').slice(0, 40), ...(to ? { to } : {}), at: now() };
     return { ok: true, navigation: navigation() };
   }
+  // Zurücknehmen einer Passagier-Aktion (Umbauplan §23.5): Stand von Freiflug-Route, Zielmarke und Abräum-Signal.
+  // stamp erkennt, ob jemand anderes (App, Gerät) seitdem etwas geändert hat.
+  function companionState() {
+    const copy = value => (value ? JSON.parse(JSON.stringify(value)) : null);
+    return { route: copy(route), goal: goalView(), cleared: copy(companionCleared),
+      // Nach Inhalt statt id/revision: eine Cloud-Übernahme desselben Plans gilt nicht als Änderung.
+      stamp: [(route?.points || []).map(p => `${Number(p.lat).toFixed(4)},${Number(p.lon).toFixed(4)}`).join(' '),
+        companionGoal ? `${Number(companionGoal.lat).toFixed(4)},${Number(companionGoal.lon).toFixed(4)}` : ''].join('|') };
+  }
+  function restoreCompanionState(saved) {
+    if (options.getRun()) return { ok: false, error: 'mission_active' };
+    if (!saved || typeof saved !== 'object') return { ok: false, error: 'invalid_state' };
+    const before = saved.route && saved.route.points?.length >= 2 && saved.route.points.every(validPoint) ? saved.route : null;
+    const hadRoute = !!route;
+    // Neue Revision, damit App und andere Geräte den alten Stand als Änderung übernehmen.
+    if (before) commit({ ...before, revision: Math.max(Number(route?.revision || 0), Number(before.revision || 0)) + 1, updatedAt: now() });
+    else if (hadRoute) {
+      if (cloudSource) commit({ schema: 'ga.navigation-route.v1', points: [], cloudSource });
+      else { if (options.filename) fs.rmSync(options.filename, { force: true }); route = null; }
+    }
+    companionGoal = saved.goal && validPoint(saved.goal) ? { ...saved.goal } : null;
+    // Lag vorher keine Route, räumt die App die eben gelegte ausdrücklich ab.
+    if (!before) companionCleared = hadRoute ? { id: randomUUID(), reason: 'companion_undo', at: now() }
+      : (saved.cleared ? { ...saved.cleared } : companionCleared);
+    return { ok: true, navigation: navigation() };
+  }
   function navigation(run = options.getRun(), projectedMap = null) {
     const nav = navigationCore(run, projectedMap);
     nav.companionGoal = currentGoal();
@@ -354,7 +380,8 @@ function createCockpitTools(options) {
     else { if (options.filename) fs.rmSync(options.filename, { force: true }); route = null; }
   }
   return { execute, snapshot, navigation, version, clear, adoptCloud,
-    companionGoal: currentGoal, setCompanionGoal, clearCompanionGoal, directToPoint, companionRoute, clearCompanionRoute };
+    companionGoal: currentGoal, setCompanionGoal, clearCompanionGoal, directToPoint, companionRoute, clearCompanionRoute,
+    companionState, restoreCompanionState };
 }
 function createNavigationRelay(cockpitTools, broadcastNavigation = () => {}) {
   const navigationRequests = new Map();

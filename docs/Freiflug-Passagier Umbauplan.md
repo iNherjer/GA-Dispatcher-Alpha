@@ -706,6 +706,28 @@ Statisches Audit von Codex auf v728 (`528388ad2`), alle sieben Funde im Code bes
 - **Editor:** Danach Name und Hinweis auf das neue Verhalten bringen (de/en). Stufe 0 bleibt wie in §23.2.
 - **Prüfung:** Live-Probe mit Budget nach User-OK, dazu Feldtest mit Abrufzähler.
 
+### 23.5 Paket C: Fremder Beitrag ist kein Ja, Kartenaktionen zurücknehmen (User-Freigabe 18.12.2026, Tracker v731 Alpha)
+**Anlass:** Live-Probe Paket B, Sitzung X: Auf einen offenen Ausflugsvorschlag sagte der Pilot „Erinner mich in einer Minute an den Motorcheck.“ Das Modell rief `bestaetigen` und `erinnern` **im selben Schritt** auf (Schritt 1, danach nur der Satz). Der Ausflug startete samt Route ohne Ja. Die bisherige Sperre hielt nur `direct`-Werkzeuge neben einem `act`-Werkzeug zurück; `bestaetigen` zählte dort nicht.
+
+**(a) Strukturregel im Kern, ohne Wortliste** (`turnTools().run` in `tracker-companion-core.js`):
+- `bestaetigen` führt nur aus, wenn der Zug sonst nichts anderes ändert, im selben Schritt und in früheren Schritten. „Anderes“ heißt: ein act- oder direct-Werkzeug mit anderem Namen als der offene Vorschlag, `ablehnen`, `ruhe`, `wieder_reden`. Nachschauen (read) zählt nicht, „Ja, und wie ist das Wetter?“ geht weiter. Eine Wiederholung derselben Aktion neben dem Ja zählt nicht (Sitzung V bleibt).
+- Sonst „nicht ausgeführt“, der Vorschlag bleibt offen. Der Code hängt dessen feste Rückfrage an Marens Antwort an, die Frist läuft neu (`dialog.extend`). Log: `COMPANION_TURN … event=held proposal=…`.
+- Nach einer ausgeführten Zustimmung bekommt ein späterer Schritt mit anderem ändernden Werkzeug „erst im nächsten Beitrag“.
+- Die schärfere Fassung (nur `sprechen` neben `bestaetigen`) wurde verworfen. **Bleibt:** Ruft das Modell auf einen fremden Satz *nur* `bestaetigen` auf, greift die Regel nicht (Modellschwäche, hingenommen); dafür gibt es (b).
+
+**(b) Zurücknehmen** (`tracker-companion-toolbox.js`, `tracker-companion-trip-planning.js`, `tracker-cockpit-tools.js`, `tracker.js`):
+- Vor `ziel_setzen`, `direct_to`, `ziel_entfernen`, `ohne_ziel_weiter`, `ausflug_starten`, `ausflug_verschieben` (auch als Folgefrage und als Aktion der Eigeninitiative) legt der Werkzeugkasten den vorigen Stand ab: Freiflug-Route samt Briefing, Zielmarke, Abräum-Signal (`companionState`) und Annahme-Stand der Ausflüge (`startedAt`, `postponedAt`, `postponements`).
+- Neues act-Werkzeug `rueckgaengig`, nur angeboten, solange etwas zurückzunehmen ist. Feste Rückfrage „Soll ich das zurücknehmen: …?“, erst `bestaetigen` stellt wieder her; die Route kommt mit neuer Revision, eine vorher leere Karte bekommt das Abräum-Signal `companion_undo`.
+- Nur die letzte Aktion, 5 Minuten, einmal. Hat jemand anderes (App, anderes Gerät) Karte oder Ausflug seitdem geändert (Inhaltsstempel), geht es nicht mehr. Mission, Reset und Profilwechsel löschen den Stand. Ein Gedächtnisvermerk zum Zurückstellen bleibt stehen.
+
+**Live (18.12.2026, Flash-Lite, 15 Abrufe):**
+- Z1 Motorcheck-Satz auf offenen Ausflug: diesmal nur `erinnern`, kein `bestaetigen`; Vorschlag verfiel wie bisher, nichts gestartet.
+- Z2 „Ja, und erinner mich …“: `bestaetigen+erinnern` im selben Schritt → `held`, Erinnerung gestellt, Ausflug nicht gestartet, Frage am Ende erneut. „Nimm den Ausflug zurück“ wurde dann passend `ablehnen`.
+- Z3 in der Luft: Direct-To, schlichtes Ja (`bestaetigen+direct_to` derselben Aktion → einmal ausgeführt), „Mach das rückgängig“ → feste Rückfrage, Ja → Karte wie vorher. Das Ja brauchte einen Schritt mehr (erst `rueckgaengig` erneut, dann `bestaetigen`).
+- Zurücknehmen nach Ausflugsstart nur im Test (`tracker-companion-trips.test.js`), nicht live.
+
+**Offen:** Feldtest (ausgeliefert mit Tracker v731 Alpha, `docs/Tracker-v731-Release.md`).
+
 ### 23.3 Modellwahl
 Gesprächskern bleibt bewusst fest auf Flash-Lite mit 3 Flash als Rückfall (`tracker-companion-turn.js`); die Tarifwahl gilt für Erkennung und Sprachausgabe. Neu entscheiden nach der Messung aus Paket A.
 

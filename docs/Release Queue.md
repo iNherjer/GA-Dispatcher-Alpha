@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- 18.12.2026 · [Tracker v731 Alpha](Tracker-v731-Release.md), Web v2717, EFB-Webassets 73101. Fremder Beitrag auf einen offenen Vorschlag gilt nicht als Ja, Kartenaktionen des Passagiers lassen sich 5 Minuten lang zurücknehmen.
 - 18.12.2026 · [Tracker v730 Alpha](Tracker-v730-Release.md), Web v2716, EFB-Webassets 73001. Eigeninitiative 0 wirkt im neuen Passagier-Kern (nur bestellte Erinnerungen und Verkehr), Editor blendet wirkungslose Gedächtnisschalter aus, Gedächtnistexte auf den neuen Kern.
 - 18.12.2026 · [Tracker v729 Alpha](Tracker-v729-Release.md), Web v2715, EFB-Webassets 72901. Absicherung des Freiflug-Passagiers nach dem Audit: Bestätigung nur über `bestaetigen`, späte Antworten verworfen, nur eigene Route abräumen, Vergessen vollständig, ehrliches Merken, Abrufzähler.
 - 17.12.2026 · [Tracker v728 Alpha](Tracker-v728-Release.md), Web v2714, EFB-Webassets 72801. Ausflüge mit dem Passagier planen (Cloud-Feld companionTrips, Banner unter Missionsanfragen) und drei Flugarten: Ausflug starten, zurückstellen mit Abräumen, Direct-To.

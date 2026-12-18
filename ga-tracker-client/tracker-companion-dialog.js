@@ -41,6 +41,14 @@ function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS} = {
         return true;
     }
 
+    // The question of a still open proposal was asked again (§23.5): its time runs from now.
+    function extend(id) {
+        const open = pending();
+        if (!open || open.id !== id) return false;
+        open.expires = now() + proposalTtlMs;
+        return true;
+    }
+
     function drop(id) {
         if (proposal && (id === undefined || proposal.id === id)) proposal = null;
     }
@@ -78,7 +86,7 @@ function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS} = {
     }
 
     return {
-        pending, propose, arm, drop, take, matches, remember, recent, clear,
+        pending, propose, arm, extend, drop, take, matches, remember, recent, clear,
         quiet: () => quiet,
         setQuiet(value) { quiet = value === true; },
         state: () => (quiet ? 'quiet' : pending() ? 'awaiting' : 'free')

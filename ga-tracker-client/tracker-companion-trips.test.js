@@ -580,3 +580,68 @@ test('audit: starting a trip writes the cloud entry first; no route when that fa
     assert.match(done.karte, /nicht auf die Karte/);
     assert.ok(env.trips.get('trip-0001-aaaa').startedAt, 'accepted stays: he can open it in the app');
 });
+
+// Zurücknehmen (Umbauplan §23.5): Attrappe mit Sichern/Wiederherstellen wie die Cockpit-Werkzeuge.
+function undoRoute() {
+    const r = fakeRoute();
+    r.restored = [];
+    r.save = () => ({dest: r.dest, active: r.active, goal: r.goal, stamp: `${r.dest}|${r.active}|${r.goal?.name || ''}`});
+    r.restore = saved => { r.restored.push(saved); r.dest = saved.dest; r.active = saved.active; r.goal = saved.goal; return {ok: true}; };
+    return r;
+}
+const undoTool = env => env.box.declarations().some(tool => tool.name === 'rueckgaengig');
+
+test('undo after a trip start: fixed question, then trip no longer accepted and the old map is back (plan §23.5)', async () => {
+    const route = undoRoute();
+    const env = setup({flightGoal: route});
+    await env.trips.add(draft({status: 'ready', briefing: BRIEF}));
+    await warm(env);
+    assert.equal(undoTool(env), false, 'nothing to undo yet');
+    env.advance(50000);
+    const event = env.box.observe(env.sample(), free);
+    await event.action.apply();
+    assert.ok(env.trips.get('trip-0001-aaaa').startedAt);
+    assert.equal(route.dest, 'EDTZ');
+    assert.ok(undoTool(env));
+    const out = await env.box.run({name: 'rueckgaengig', args: {}});
+    assert.equal(out.proposal.question, 'Soll ich das zurücknehmen: Ausflug nach Konstanz heute fliegen?');
+    assert.equal(route.restored.length, 0, 'nothing before the yes');
+    const done = await out.proposal.apply();
+    assert.equal(done.zurueckgenommen, 'Ausflug nach Konstanz heute fliegen');
+    assert.equal(env.trips.get('trip-0001-aaaa').startedAt, undefined, 'no longer accepted');
+    assert.deepEqual([route.dest, route.active], ['', false], 'map empty again as before');
+    assert.equal(undoTool(env), false, 'only once');
+    assert.ok(env.logs.includes('COMPANION_TOOL undo ok=true'));
+});
+
+test('undo after a direct-to brings back the postponed trip and its route; a foreign change or 5 minutes end it', async () => {
+    const route = undoRoute();
+    const env = setup({flightGoal: route});
+    await env.trips.add(draft({status: 'ready', briefing: BRIEF, startedAt: env.at() - 1000}));
+    route.dest = 'EDTZ'; route.active = true;
+    await warm(env);
+    const launched = route.started.length;
+    const out = await env.box.run({name: 'direct_to', args: {ort: 'EDTL'}});
+    assert.ok(out.proposal, JSON.stringify(out));
+    await out.proposal.apply();
+    assert.equal(env.trips.get('trip-0001-aaaa').startedAt, undefined, 'trip shelved by the direct-to');
+    const undo = await env.box.run({name: 'rueckgaengig', args: {}});
+    await undo.proposal.apply();
+    assert.ok(env.trips.get('trip-0001-aaaa').startedAt, 'trip accepted again');
+    assert.deepEqual([route.dest, route.active], ['EDTZ', true]);
+    assert.equal(env.box.observe(env.sample(), free), null, 'no route-changed question, no second route');
+    assert.equal(route.started.length, launched);
+    // Fremde Änderung nach der Aktion: nicht mehr zurücknehmen.
+    const again = await env.box.run({name: 'direct_to', args: {ort: 'EDTL'}});
+    await again.proposal.apply();
+    route.dest = 'EDTF';
+    const refused = await env.box.run({name: 'rueckgaengig', args: {}});
+    assert.match(refused.response.fehler, /inzwischen anders geändert/);
+    assert.equal(undoTool(env), false);
+    // Frist: nach 5 Minuten nichts mehr.
+    const third = await env.box.run({name: 'direct_to', args: {ort: 'EDTL'}});
+    await third.proposal.apply();
+    assert.ok(undoTool(env));
+    env.advance(5 * 60 * 1000 + 1);
+    assert.equal(undoTool(env), false);
+});

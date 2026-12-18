@@ -490,8 +490,35 @@ function createTripPlanning({trips, airports, route = null, outing = () => null,
     function reset() { settle(true); sessionGen++; planningId = null; idea = null; takeoff = null; offered = null; changeEvent = null; }
     // Sim-Ende: Planung abschließen.
     function flush() { settle(true); sessionGen++; planningId = null; idea = null; }
+    // Zurücknehmen (Umbauplan §23.5): Annahme-Stand der Ausflüge dieses Profils sichern und wiederherstellen.
+    // Nur startedAt/postponedAt/postponements; Vorhaben, Orte und ein Gedächtnisvermerk bleiben, wie sie sind.
+    const FIELDS = ['startedAt', 'postponedAt', 'postponements'];
+    function saveState() {
+        if (!usable || !profileId()) return null;
+        const rows = trips.list(profileId()).map(row => ({id: row.id, ...Object.fromEntries(FIELDS.filter(f => row[f] !== undefined).map(f => [f, row[f]]))}));
+        return {profile: profileId(), active: current()?.id || '', rows,
+            stamp: rows.map(row => FIELDS.map(f => row[f] || '').join(',')).join(';')};
+    }
+    async function restoreState(saved) {
+        if (!usable || !saved || saved.profile !== profileId()) return {ok: false, error: 'profile_changed'};
+        let changed = 0;
+        for (const before of saved.rows || []) {
+            const row = trips.get(before.id);
+            if (!row || FIELDS.every(f => row[f] === before[f])) continue;
+            const result = await trips.update(before.id, draft => {
+                for (const f of FIELDS) { if (before[f] === undefined) delete draft[f]; else draft[f] = before[f]; }
+            }, 'undo');
+            if (result.status === 'updated') changed++;
+            // Der wieder angenommene Ausflug liegt schon samt Route vor: kein zweites Legen, keine Nachfrage.
+            if (before.startedAt) { routed.add(`${before.id}:${before.startedAt}`); tried.add(`${before.id}:${before.startedAt}`); }
+        }
+        if (offered && !saved.active) offered = null;
+        changeEvent = null;
+        report(`COMPANION_TOOL trip_undo changed=${changed}`);
+        return {ok: true, changed};
+    }
     return {declarations, run, observe, done, promptLines, transcriptionNames, setProfile, reset, flush, names,
-        active: () => (usable && profileId() ? current() : null), shelve, offerEvent, label};
+        active: () => (usable && profileId() ? current() : null), shelve, offerEvent, label, saveState, restoreState};
 }
 
 module.exports = {createTripPlanning, SETTLE_MS};

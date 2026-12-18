@@ -174,3 +174,30 @@ test('companion trip clear removes only its own route; a foreign route and its g
   assert.equal(f.tools.clearCompanionRoute({ reason:'companion_free', to:'EDTO' }).ok, true);
   assert.equal(f.tools.navigation().points.length, 0);
 });
+
+test('companion undo (plan §23.5): the saved route, goal and trip briefing come back as a new revision; an empty map is cleared explicitly', () => {
+  const f = fixture();
+  const lahr = { icao:'EDTL', name:'Lahr', lat:48.3693, lon:7.8277 }, freiburg = { icao:'EDTF', name:'Freiburg', lat:48.0225, lon:7.8325 };
+  const empty = f.tools.companionState();
+  assert.equal(empty.route, null);
+  f.tools.companionRoute({ id:'trip-1', from:lahr, to:freiburg, briefing:{ title:'Ausflug', story:'Kaffee.' } });
+  const withTrip = f.tools.companionState();
+  assert.notEqual(withTrip.stamp, empty.stamp);
+  const revision = f.tools.navigation().revision;
+  // Direct-To ersetzt die Ausflugsroute; zurück kommt sie samt Briefing, mit höherer Revision.
+  f.tools.setCompanionGoal({ name:'Offenburg', lat:48.45, lon:7.92, icao:'EDTO' });
+  f.tools.directToPoint({ name:'Offenburg', lat:48.45, lon:7.92, icao:'EDTO' });
+  assert.equal(f.tools.restoreCompanionState(withTrip).ok, true);
+  const nav = f.tools.navigation();
+  assert.equal(nav.briefing.companionTrip, 'trip-1');
+  assert.equal(nav.context.destinationIcao, 'EDTF');
+  assert.ok(nav.revision > revision);
+  assert.equal(f.tools.companionGoal(), null);
+  assert.equal(f.tools.companionState().stamp, withTrip.stamp);
+  // Vorher war die Karte leer: die Route geht, die App bekommt das Abräum-Signal.
+  assert.equal(f.tools.restoreCompanionState(empty).ok, true);
+  assert.equal(f.tools.navigation().points.length, 0);
+  assert.equal(f.tools.navigation().companionCleared.reason, 'companion_undo');
+  f.setRun({ missionId:'m1' });
+  assert.equal(f.tools.restoreCompanionState(withTrip).error, 'mission_active');
+});

@@ -604,3 +604,69 @@ test('initiative 0 reaches the toolbox as reserved; the middle does not (plan §
     core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: true, gsKts: 0, aglFt: 0, simPaused: false, inMenuOrMap: false});
     assert.equal(seen.state.reserved, true);
 });
+
+// Umbauplan §23.5 (Live-Probe X: „Erinner mich in einer Minute an den Motorcheck.“ → bestaetigen+erinnern im selben Schritt).
+function tripToolbox(applied) {
+    return {
+        declarations: () => [{name: 'ausflug_starten', kind: 'act', description: 'Ausflug'}, {name: 'erinnern', kind: 'direct', description: 'Erinnerung'},
+            {name: 'wetter_ansehen', kind: 'read', description: 'Wetter'}],
+        promptLines: () => [],
+        run: async ({name}) => {
+            if (name === 'ausflug_starten') return {proposal: {key: 'start|1', label: 'Ausflug nach Freiburg heute fliegen',
+                question: 'Sollen wir heute den Ausflug nach Freiburg fliegen?', apply: async () => { applied.push('trip'); return {gestartet: 'Freiburg'}; }}};
+            if (name === 'erinnern') { applied.push('reminder'); return {response: {status: 'gestellt'}, final: true}; }
+            return {response: {daten: 'Wind 250/7'}};
+        }
+    };
+}
+
+test('another change beside bestaetigen in the same step: nothing confirmed, the question comes again (plan §23.5)', async () => {
+    const applied = [];
+    const {core, turn, calls} = setup({toolbox: tripToolbox(applied), turns: [
+        () => [fn('ausflug_starten', {})],
+        () => [fn('bestaetigen', {id: 'v1'}), fn('erinnern', {minuten: 1, worum: 'Motorcheck'})], () => [say('Mach ich.')],
+        () => [fn('bestaetigen', {id: 'v1'})], () => [say('Los gehts.')]
+    ]});
+    await turn('Ausflug?');
+    await turn('Erinner mich in einer Minute an den Motorcheck.');
+    assert.deepEqual(applied, ['reminder'], 'trip not started');
+    assert.equal(core.dialogState(), 'awaiting', 'proposal still open');
+    const tts = calls.filter(c => c.stage === 'tts').map(c => JSON.stringify(c.body));
+    assert.match(tts[1], /Mach ich\. Sollen wir heute den Ausflug nach Freiburg fliegen\?/);
+    await turn('Ja.');
+    assert.deepEqual(applied, ['reminder', 'trip']);
+    assert.equal(core.dialogState(), 'free');
+});
+
+test('the other change in an earlier step blocks a later bestaetigen too; order in the step does not matter', async () => {
+    const applied = [];
+    const {core, turn} = setup({toolbox: tripToolbox(applied), turns: [
+        () => [fn('ausflug_starten', {})],
+        () => [fn('erinnern', {minuten: 1, worum: 'Motorcheck'})], () => [fn('bestaetigen', {id: 'v1'})], () => [say('Ok.')],
+        () => [fn('erinnern', {minuten: 2, worum: 'Tank'}), fn('bestaetigen', {id: 'v1'})], () => [say('Ok.')]
+    ]});
+    await turn('Ausflug?');
+    await turn('Erinner mich an den Motorcheck.');
+    assert.deepEqual(applied, ['reminder']);
+    assert.equal(core.dialogState(), 'awaiting');
+    await turn('Und an den Tank.');
+    assert.deepEqual(applied, ['reminder', 'reminder']);
+    assert.equal(core.dialogState(), 'awaiting');
+});
+
+test('looking something up beside the yes confirms; a change after the yes waits for the next turn', async () => {
+    const applied = [];
+    const {core, turn} = setup({toolbox: tripToolbox(applied), turns: [
+        () => [fn('ausflug_starten', {})],
+        () => [fn('bestaetigen', {id: 'v1'}), fn('wetter_ansehen', {})], () => [say('Los, Wind 250/7.')],
+        () => [fn('ausflug_starten', {})],
+        () => [fn('bestaetigen', {id: 'v2'})], () => [fn('erinnern', {minuten: 1, worum: 'Motorcheck'})], () => [say('Ausflug läuft.')]
+    ]});
+    await turn('Ausflug?');
+    await turn('Ja, und wie ist das Wetter?');
+    assert.deepEqual(applied, ['trip']);
+    assert.equal(core.dialogState(), 'free');
+    await turn('Ausflug?');
+    await turn('Ja, und erinner mich an den Motorcheck.');
+    assert.deepEqual(applied, ['trip', 'trip'], 'yes ran, the reminder waits');
+});

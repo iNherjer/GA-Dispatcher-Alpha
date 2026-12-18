@@ -215,8 +215,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v730';
-const TRACKER_VERSION_CODE = 730;
+const TRACKER_VERSION = 'v731';
+const TRACKER_VERSION_CODE = 731;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -6156,6 +6156,9 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
             // Ausflug (Umbauplan §22.3): Route mit Briefing setzen, ausdrücklich abräumen, Ziel der Route lesen.
             startTrip: trip => { const result = cockpitTools.companionRoute(trip); if (result.ok) broadcastNavigation(); return result; },
             clearRoute: info => { const result = cockpitTools.clearCompanionRoute(info); if (result.ok) broadcastNavigation(); return result; },
+            // Zurücknehmen (Umbauplan §23.5): Stand vor einer Kartenaktion sichern und wiederherstellen.
+            save: () => cockpitTools.companionState(),
+            restore: saved => { const result = cockpitTools.restoreCompanionState(saved); if (result.ok) broadcastNavigation(); return result; },
             destination: () => {
               const nav = cockpitTools.navigation();
               return nav.runId || (nav.points || []).length < 2 ? '' : String(nav.context?.destinationIcao || '');

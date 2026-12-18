@@ -78,6 +78,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     const guard = createPaxGuard({now});
     const appliers = new Map(); // proposal id -> apply()
     const effectKeys = new Map(); // proposal id -> Wirkungsschlüssel des Werkzeugs (z. B. die Frequenz)
+    const questions = new Map(); // proposal id -> feste Rückfrage (für „Vorschlag bleibt offen“, Umbauplan §23.5)
 
     const pcAudio = () => !voice.audioControl || voice.audioControl.snapshot().target?.deviceId === 'pc';
     const apiLine = /^(?:PAX_STT|PAX_TEXT|VOICE_MODEL_FALLBACK|VOICE_TTS_ATTEMPT|VOICE_TTS_READY|VOICE_TTS_ERROR)(?: [A-Za-z]+=[\w.:-]{0,80})*$/;
@@ -165,6 +166,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         dialog.drop();
         appliers.clear();
         effectKeys.clear();
+        questions.clear();
     }
 
     function end(reason) {
@@ -286,14 +288,34 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             ] : []),
             ...external.map(({name, description, parameters}) => ({name, description, ...(parameters ? {parameters} : {})}))
         ];
+        // Ein anderes Anliegen im selben Zug (Umbauplan §23.5, Live-Probe X: „Erinner mich …“ → bestaetigen+erinnern):
+        // ändernde Werkzeuge außer einer Wiederholung des offenen Vorschlags, ablehnen, ruhe, wieder_reden. Nachschauen zählt nicht.
+        const foreign = (call, kind = open?.kind) => {
+            const other = String(call?.name || '');
+            if (['ablehnen', 'ruhe', 'wieder_reden'].includes(other)) return true;
+            const otherKind = kinds.get(other);
+            return (otherKind === 'act' || otherKind === 'direct') && other !== kind;
+        };
         async function run({name, args}, batch = []) {
             // Nur Nachschauen hält einen offenen Vorschlag offen (User 18.12.2026); alles andere zählt als Antwort darauf.
             if (kinds.get(name) === 'read') effects.looked = true; else effects.other = true;
+            if (name !== 'bestaetigen' && foreign({name})) effects.foreign = true;
+            // Nach einer Zustimmung in diesem Zug wartet ein weiteres Anliegen auf den nächsten Beitrag (§23.5).
+            if (effects.confirmed && name !== 'bestaetigen' && foreign({name}, effects.confirmed)) {
+                return {response: {status: 'nicht ausgeführt', grund: 'erst im nächsten Beitrag'}, final: true};
+            }
             if (name === 'ruhe' && !quiet) { effects.quiet = true; return {response: {status: 'ok'}, final: true}; }
             if (name === 'wieder_reden' && quiet) { effects.quiet = false; return {response: {status: 'ok'}, final: true}; }
             if (open && ['bestaetigen', 'ablehnen'].includes(name)) {
                 // Auch ein Versuch mit falscher ID ist eine Antwort auf die Frage: offen halten, nichts ausführen.
                 effects.resolved = true;
+                // Zustimmung zählt nur, wenn der Zug sonst nichts anderes ändert (§23.5): Der Vorschlag bleibt offen,
+                // die feste Rückfrage kommt am Ende der Antwort noch einmal.
+                if (name === 'bestaetigen' && (effects.foreign || (Array.isArray(batch) && batch.some(other => other !== undefined
+                    && other?.name !== 'bestaetigen' && foreign(other))))) {
+                    effects.held = open.id;
+                    return {response: {status: 'nicht ausgeführt', grund: 'anderes Anliegen im selben Beitrag', vorschlag: 'bleibt offen, die Frage kommt am Ende noch einmal'}, final: true};
+                }
                 const taken = dialog.take(String(args?.id || ''));
                 if (!taken) return {response: {fehler: 'kein offener Vorschlag mit dieser ID'}, final: false};
                 const apply = appliers.get(taken.id);
@@ -301,6 +323,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 appliers.delete(taken.id);
                 effectKeys.delete(taken.id);
                 if (name === 'ablehnen') return {response: {status: 'verworfen'}, final: true};
+                effects.confirmed = taken.kind;
                 return execute(taken.kind, apply, taken.args, takenKey);
             }
             const kind = kinds.get(name);
@@ -337,6 +360,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 // Die Rückfrage kommt fest vom Werkzeug, nicht vom Modell: keine verfrühte Zusage, ein Abruf weniger.
                 const question = typeof outcome.proposal.question === 'string' && outcome.proposal.question.trim()
                     ? outcome.proposal.question : `Soll ich das machen: ${proposal.label}?`;
+                questions.set(proposal.id, question);
                 return {response: {status: 'vorschlag', id: proposal.id, inhalt: proposal.label, frage: question}, final: true, speak: question};
             }
             return {response: outcome?.response || {}, final: outcome?.final === true};
@@ -363,6 +387,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                     if (typeof next.key === 'string') effectKeys.set(proposal.id, `${next.name}:${next.key}`);
                     effects.proposal = proposal.id;
                     const question = [next.lead, next.question].filter(Boolean).join(' ');
+                    if (next.question) questions.set(proposal.id, next.question);
                     return {response: {status: 'ausgeführt', ...result, folgefrage: {id: proposal.id, frage: question}}, final: true, speak: question};
                 }
                 return {response: {status: 'ausgeführt', ...result}, final: true};
@@ -449,6 +474,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 const proposal = dialog.propose(event.action.name, event.action.args, event.action.label);
                 appliers.set(proposal.id, event.action.apply);
                 if (event.action.key) effectKeys.set(proposal.id, `${event.action.name}:${event.action.key}`);
+                if (event.action.question) questions.set(proposal.id, event.action.question);
                 dialog.arm(proposal.id);
                 note('proposal');
             }
@@ -520,7 +546,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const watchdog = setInterval(() => { if (!current()) token.abort(); }, 500);
         const aborted = new Promise(resolve => signal.addEventListener('abort', () => resolve(null), {once: true}));
         const untilStopped = operation => Promise.race([operation, aborted]);
-        const effects = {quiet: undefined, proposal: '', executed: [], done: [], resolved: false, looked: false, other: false};
+        const effects = {quiet: undefined, proposal: '', executed: [], done: [], resolved: false, looked: false, other: false,
+            foreign: false, confirmed: '', held: ''};
         let service, effectId;
         try {
             service = voiceFor(signal, current);
@@ -565,6 +592,12 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 reply = String(plain?.text || '').replace(/\s+/g, ' ').trim().slice(0, 700);
             }
             if (!reply) return fail('invalid_reply');
+            // Zustimmung zurückgehalten (§23.5): Steht der Vorschlag noch, kommt seine feste Frage hinter die Antwort,
+            // damit der Pilot nicht glaubt, es sei schon erledigt.
+            const held = effects.held && !effects.proposal ? dialog.pending() : null;
+            const heldQuestion = held && held.id === effects.held ? questions.get(held.id) || `Soll ich das machen: ${held.label}?` : '';
+            if (heldQuestion && !reply.includes(heldQuestion)) reply = `${reply} ${heldQuestion}`.slice(0, 900);
+            if (heldQuestion) trace('held', ` proposal=${held.id}`);
             const tools_ = (answer?.calls || []).map(c => c.name).join('+') || '-';
             trace('reply_ready', ` route=${answer?.fixed ? 'fixed' : route} steps=${answer?.steps || 0} tools=${tools_} model=${answer?.model || '-'}`);
             const made = await untilStopped(synthesize(service, reply, signal));
@@ -595,6 +628,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             const lookedOnly = effects.looked && !effects.other;
             if (stale && !effects.resolved && !lookedOnly) { dialog.drop(stale.id); appliers.delete(stale.id); }
             if (effects.proposal) dialog.arm(effects.proposal);
+            else if (heldQuestion) dialog.extend(held.id); // Frage eben neu gestellt: die Frist läuft von vorn
             dialog.remember(question, reply);
             // Gedächtnis erst nach vollständig gehörter Antwort, still im Hintergrund.
             try { recall?.afterTurn(question, reply); } catch { /* Gedächtnis darf die Antwort nie stören. */ }

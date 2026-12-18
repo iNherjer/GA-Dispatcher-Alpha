@@ -501,6 +501,72 @@ function createCompanionToolbox(options = {}) {
             hinweis: 'Was du nicht siehst, kann trotzdem da sein.'};
     }
 
+    // ---- Zurücknehmen (Umbauplan §23.5) ------------------------------------------------------------
+    // Vor jeder Aktion, die Karte oder Ausflug ändert, liegt der vorige Stand bereit: nur die letzte Aktion, nur kurz,
+    // und nur solange niemand sonst (App, anderes Gerät) seitdem etwas geändert hat.
+    const UNDO_MS = 5 * 60 * 1000;
+    const UNDOABLE = new Set(['ziel_setzen', 'direct_to', 'ziel_entfernen', 'ohne_ziel_weiter', 'ausflug_starten', 'ausflug_verschieben']);
+    const WRAPPED = Symbol('undoable');
+    let undo = null; // {label, at, saved, stamp}
+    const undoSupported = () => !!flightGoal && typeof flightGoal.save === 'function' && typeof flightGoal.restore === 'function';
+    function captureState() {
+        try { return {map: flightGoal.save(), trips: tripPlanning?.saveState?.() || null}; } catch { return null; }
+    }
+    const stampOf = state => (state ? `${state.map?.stamp || ''}#${state.trips?.stamp || ''}` : '');
+    function undoable(label, apply) {
+        if (!undoSupported() || typeof apply !== 'function' || apply[WRAPPED]) return apply;
+        const wrapped = async (...rest) => {
+            const saved = captureState();
+            const raw = await apply(...rest);
+            if (saved && raw?.ok !== false) {
+                undo = {label: String(label || '').slice(0, 120), at: now(), saved, stamp: stampOf(captureState())};
+                log('COMPANION_TOOL undo_saved');
+            }
+            // Folgefrage (Ziel markiert → Direct-To): auch sie lässt sich danach zurücknehmen.
+            const next = raw && typeof raw === 'object' ? raw.folgefrage : null;
+            if (next && UNDOABLE.has(next.name) && typeof next.apply === 'function') {
+                return {...raw, folgefrage: {...next, apply: undoable(next.label || next.name, next.apply)}};
+            }
+            return raw;
+        };
+        wrapped[WRAPPED] = true;
+        return wrapped;
+    }
+    function undoOpen() {
+        if (!undo || !undoSupported()) return null;
+        if (now() - undo.at > UNDO_MS) { undo = null; return null; }
+        return undo;
+    }
+    function undoProposal() {
+        const row = undoOpen();
+        if (!row) return {response: {fehler: 'es gibt nichts mehr zurückzunehmen'}};
+        if (stampOf(captureState()) !== row.stamp) {
+            undo = null;
+            log('COMPANION_TOOL undo status=changed');
+            return {response: {fehler: 'Karte oder Ausflug wurden inzwischen anders geändert', hinweis: 'zurücknehmen geht nicht mehr; sag das ehrlich'}};
+        }
+        return {proposal: {
+            key: `undo|${row.at}`,
+            label: `Zurücknehmen: ${row.label}`,
+            question: `Soll ich das zurücknehmen: ${row.label}?`,
+            apply: async () => {
+                if (undo !== row) throw new Error('undo_gone');
+                if (stampOf(captureState()) !== row.stamp) { undo = null; throw new Error('undo_changed'); }
+                undo = null;
+                // Wird ein Ausflug wieder abgegeben, erst die Liste, dann die Karte; wird einer wieder angenommen,
+                // erst die Karte: kein Takt dazwischen sieht einen Ausflug mit fremder Route.
+                const trips = row.saved.trips;
+                const tripsFirst = !!trips && !trips.active;
+                if (tripsFirst) await tripPlanning.restoreState(trips);
+                const done = await flightGoal.restore(row.saved.map);
+                if (!tripsFirst && trips) await tripPlanning.restoreState(trips);
+                log(`COMPANION_TOOL undo ok=${done?.ok === true}${done?.ok ? '' : ` error=${clean(done?.error, 40) || 'failed'}`}`);
+                if (done?.ok !== true) throw new Error(done?.error || 'undo_failed');
+                return {zurueckgenommen: row.label, karte: 'wie vorher'};
+            }
+        }};
+    }
+
     // ---- Werkzeugliste ---------------------------------------------------------------------
     const kindList = Object.keys(KIND_WORDS);
     const TOOLS = [
@@ -551,6 +617,7 @@ function createCompanionToolbox(options = {}) {
                 ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
                 art: {type: 'string', enum: kindList, description: 'Art, falls bekannt'}})},
         {name: 'ziel_entfernen', kind: 'direct', description: 'Nimmt die Zielmarkierung von der Karte, wenn der Pilot das Ziel nicht mehr will.'},
+        {name: 'rueckgaengig', kind: 'act', description: 'Nimmt deine letzte Änderung an Karte oder Ausflug zurück, wenn der Pilot das will. Das Werkzeug fragt selbst nach.'},
         {name: 'ohne_ziel_weiter', kind: 'act', description: 'Wenn der Pilot ohne Ziel einfach frei weiterfliegen will: nimmt Route und Zielmarkierung von der Karte; ein Ausflug, den ihr heute fliegt, wird dabei zurückgestellt. Das Werkzeug fragt selbst nach.'},
         {name: 'einkehr_suchen', kind: 'read', description: 'Sucht in den Kartendaten, wo man an einem Ort oder Flugplatz essen oder einkehren kann (Restaurant, Café, Biergarten, Imbiss). Ohne Angaben: am markierten Ziel, sonst hier.',
             parameters: S({nummer: {type: 'string', description: 'Nummer eines gesehenen Objekts (o3) oder Ziels (z2)'},
@@ -566,6 +633,7 @@ function createCompanionToolbox(options = {}) {
             .filter(tool => !['ziel_setzen', 'direct_to'].includes(tool.name) || flightGoal)
             .filter(tool => tool.name !== 'ziel_entfernen' || currentGoal())
             .filter(tool => tool.name !== 'ohne_ziel_weiter' || freeAvailable())
+            .filter(tool => tool.name !== 'rueckgaengig' || undoOpen())
             .filter(tool => tool.name !== 'einkehr_suchen' || dining)
             .concat(tripPlanning ? tripPlanning.declarations() : []);
     }
@@ -588,6 +656,9 @@ function createCompanionToolbox(options = {}) {
 
     async function run(call = {}) {
         const outcome = await runTool(call);
+        if (UNDOABLE.has(call?.name) && outcome?.proposal && typeof outcome.proposal.apply === 'function') {
+            outcome.proposal = {...outcome.proposal, apply: undoable(outcome.proposal.label, outcome.proposal.apply)};
+        }
         try { logCall(call?.name, call?.args && typeof call.args === 'object' ? call.args : {}, outcome); } catch { /* Diagnose darf nie stören. */ }
         return outcome;
     }
@@ -705,10 +776,11 @@ function createCompanionToolbox(options = {}) {
             case 'ziel_setzen': return goalProposal(a, false);
             case 'direct_to': return goalProposal(a, true);
             case 'ohne_ziel_weiter': return freeProposal();
+            case 'rueckgaengig': return undoProposal();
             case 'ziel_entfernen': {
                 const goal = currentGoal();
                 if (!goal) return {response: {fehler: 'kein Ziel markiert'}};
-                const done = await flightGoal.clear();
+                const done = await undoable(`Markierung ${goal.name} entfernt`, () => flightGoal.clear())();
                 log(`COMPANION_TOOL goal_clear ok=${done?.ok === true}`);
                 return done?.ok === true ? {response: {status: 'Markierung entfernt', ziel: goal.name}, final: true} : {response: {fehler: 'ging gerade nicht'}};
             }
@@ -791,7 +863,15 @@ function createCompanionToolbox(options = {}) {
         return {kind: 'destination', facts: {}};
     }
 
+    // Eigeninitiative mit Aktion (Ausflug vorschlagen, zurückstellen): auch sie lässt sich zurücknehmen.
+    // Das Ereignis bleibt dasselbe Objekt (done vergleicht es), nur die Aktion wird einmal eingewickelt.
     function observe(input, state = {}) {
+        const event = observeEvents(input, state);
+        const action = event?.action;
+        if (action && UNDOABLE.has(action.name) && typeof action.apply === 'function') action.apply = undoable(action.label, action.apply);
+        return event;
+    }
+    function observeEvents(input, state = {}) {
         if (!input || typeof input !== 'object') return null;
         const before = last;
         last = input;
@@ -897,7 +977,7 @@ function createCompanionToolbox(options = {}) {
 
     function reset() {
         notes = []; reminders = []; fuelRate = createFuelRate(); seen = []; looked = []; goals?.reset?.();
-        destinationDone = false; destinationSince = null;
+        destinationDone = false; destinationSince = null; undo = null;
         tripPlanning?.reset();
         if (surroundings) { surroundings.abort.abort(); surroundings = null; }
     }
@@ -924,7 +1004,7 @@ function createCompanionToolbox(options = {}) {
         return names.slice(0, max);
     }
 
-    function setProfile(value) { tripPlanning?.setProfile(value); }
+    function setProfile(value) { undo = null; tripPlanning?.setProfile(value); }
     function flush() { tripPlanning?.flush(); }
     return Object.freeze({declarations, run, promptLines, observe, done, reset, transcriptionNames, setProfile, flush, forgetNote});
 }
