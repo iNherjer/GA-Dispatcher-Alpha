@@ -39,3 +39,4 @@ Das EFB-Community-Paket, die Mindestversion und Stable bleiben unverändert.
 
 - Gesamte Suite einzeln je Datei (265 Dateien inklusive Desktop): keine Fehler.
 - Gemini-Live: Probe D1–D4 mit 25 Abrufen, Ergebnisse im Plan §23.6. Auszug nach Ausflug und Rückblick sind live noch offen.
+- EXE: 201.214.030 Bytes, SHA-256 `455b3daadb904df5e7f3070d6a1aee4cb9f7262e2b7648dd0a150f89aff206ad`; öffentlicher Download geprüft. Release-Commit `4231025e2`.

@@ -18,3 +18,12 @@ auf 1.7.22. Erscheint zusammen mit [Tracker v732 Alpha](Tracker-v732-Release.md)
 ## Tests
 
 - `npm test` (Desktop) 204 bestanden, 3 übersprungen, mit neuem Fall in `tests/tracker-process.test.js`. Kein Windows-Test.
+
+## Artefakt
+
+- `VFR-Multitool-Tracker-Setup-1.7.23.exe` aus Commit `4231025e2` (Tag `tracker-desktop-v1.7.23`), 100612303 Bytes,
+  SHA-512 `Q9cluMGDLyus3t+dXOb9INr4ocpOnswBC1bZZ4SuI9qXUA6wSa4VsyntliLRuAP0bcXkG6dK5w6rD2HmgwKPww==`,
+  SHA-256 `29803fab86970dad73ecf71bca55d189130aa5335be8c7b9bef5bb2f8848769c`;
+  Build-Prüfung „packed runtime dependencies verified count=16“.
+- Öffentlicher Download bytegenau geprüft; `alpha.yml` und Download-Knopf der Web-App seit Web v2719.
+  `latest.yml` bleibt auf 1.7.22. Rückfall: `alpha.yml` auf 1.7.22. Kein Windows-Test.
