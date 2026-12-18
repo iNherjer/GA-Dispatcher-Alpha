@@ -379,7 +379,16 @@ function createCockpitTools(options) {
     if (cloudSource) commit({ schema: 'ga.navigation-route.v1', points: [], cloudSource });
     else { if (options.filename) fs.rmSync(options.filename, { force: true }); route = null; }
   }
-  return { execute, snapshot, navigation, version, clear, adoptCloud,
+  // CLEAR in der App (Cloud-Löschung, auch Stunden später beim nächsten Start): Freiflug-Route samt Zielmarke abräumen,
+  // egal von wem sie stammt (App, Direct-To, Passagier). Nie während eines Missionslaufs.
+  function clearFreeflight() {
+    if (options.getRun()) return { ok: false, error: 'mission_active' };
+    const changed = !!route || !!companionGoal;
+    companionGoal = null;
+    clear();
+    return { ok: true, changed };
+  }
+  return { execute, snapshot, navigation, version, clear, clearFreeflight, adoptCloud,
     companionGoal: currentGoal, setCompanionGoal, clearCompanionGoal, directToPoint, companionRoute, clearCompanionRoute,
     companionState, restoreCompanionState };
 }

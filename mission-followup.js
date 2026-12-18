@@ -2475,9 +2475,10 @@
         const root = document.getElementById('followupRequestBanner');
         if (!root) return;
         const due = duePendingRequests();
-        // Geplante Ausflüge mit dem Companion stehen im Missionsmenü des Seitenmenüs (companion-trip-offers.js,
-        // Feldtest v732), nicht mehr hier.
-        const total = due.length;
+        // Fertig geplante Ausflüge mit dem Companion (companion-trip-offers.js) stehen mit in der Liste.
+        let trips = [];
+        try { trips = window.gaCompanionTripOffers?.items?.() || []; } catch (_) { trips = []; }
+        const total = due.length + trips.length;
         if (!total) {
             root.hidden = true;
             root.innerHTML = '';
@@ -2488,7 +2489,7 @@
         // After this render pass (saving the attempt re-renders the list).
         scheduleCharterRecaps(due);
         const seen = readSeenIds();
-        const unseen = due.filter(req => !seen.has(req.id));
+        const unseen = [...due, ...trips].filter(req => !seen.has(req.id));
         const isOpen = readBannerOpen();
         if (isOpen && unseen.length) {
             unseen.forEach(req => seen.add(req.id));
@@ -2528,11 +2529,12 @@
             const list = document.createElement('div');
             list.className = 'followup-request-list';
             due.forEach(req => list.appendChild(renderRequestItem(req)));
+            trips.forEach(trip => { try { list.appendChild(window.gaCompanionTripOffers.renderItem(trip)); } catch (_) {} });
             next.appendChild(list);
         }
         // Data as well as markup: the buttons' handlers hold the request objects.
         let signature = next.innerHTML;
-        try { signature += JSON.stringify(due); } catch (_) { signature = ''; }
+        try { signature += JSON.stringify([due, trips]); } catch (_) { signature = ''; }
         if (signature && signature === lastBannerSignature && root.firstChild) return;
         lastBannerSignature = signature;
         root.replaceChildren(...next.childNodes);
@@ -2545,7 +2547,9 @@
     }
     function writeSeenIds(set) {
         try {
-            const live = new Set(getRequests().map(req => req.id));
+            let trips = [];
+            try { trips = window.gaCompanionTripOffers?.items?.() || []; } catch (_) { trips = []; }
+            const live = new Set([...getRequests(), ...trips].map(req => req.id));
             localStorage.setItem(SEEN_KEY, JSON.stringify([...set].filter(id => live.has(id))));
         } catch (_) {}
     }

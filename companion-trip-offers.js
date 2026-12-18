@@ -1,6 +1,6 @@
 // Spätere Ausflüge mit dem Companion bei den Missionsanfragen (Freiflug-Passagier Etappe 7, Umbauplan §22).
 // Der Tracker plant und schreibt das Cloud-Feld companionTrips; fertig geplante Ausflüge (Status „ready“) erscheinen
-// im Missionsmenü des Seitenmenüs der Kartenansicht (checklists.js; bis Feldtest v732 im Banner der Folgemissionen). ✓ öffnet den Ausflug als Freiflug mit Ziel und Briefing und markiert ihn als
+// im Banner der Folgemissionen (mission-followup.js) und zusätzlich im Missionsmenü des Seitenmenüs (checklists.js). ✓ öffnet den Ausflug als Freiflug mit Ziel und Briefing und markiert ihn als
 // angenommen (startedAt): Daran erkennt der Tracker den heutigen Ausflug, Maren kennt dann Ziel und Vorhaben.
 // ✗ verwirft ihn (feldweise, gegen die gelesene Revision). Nach dem Flug löscht ihn der Tracker; stellt Maren ihn im
 // Flug zurück, steht er wieder ohne Markierung hier.
@@ -12,8 +12,9 @@
     const busy = new Set();
     const text = (de, en) => (window.MissionOutputLanguage ? window.MissionOutputLanguage.text(de, en) : de);
     const pilot = () => (typeof getSyncId === 'function' ? String(getSyncId() || '').toUpperCase() : '');
-    // Seitenmenü neu zeichnen, wenn dort gerade Mission (oder die Übersicht mit dem Zähler) offen ist.
+    // Banner der Folgemissionen und Seitenmenü (wenn dort gerade Mission oder die Übersicht mit dem Zähler offen ist) neu zeichnen.
     const redraw = () => {
+        try { window.missionFollowupRender?.(); } catch (_) { /* Banner zeichnet beim nächsten Mal. */ }
         try {
             const view = window.gaChecklistCurrentView?.();
             if (view === 'mission' || view === 'home') window.gaChecklistRefresh?.();
@@ -46,7 +47,9 @@
         } catch (_) { return ''; }
     }
     function items() {
-        return read().items.filter(row => row.status === 'ready' || row.startedAt).map(row => ({id: 'trip:' + row.id, row}));
+        // Auch zurückgestellte in Planung (Maren hat sie vor dem Briefing gestartet, dann CLEAR oder Verschieben):
+        // sonst wären sie unsichtbar, bis der Tracker das Briefing nachschreibt.
+        return read().items.filter(row => row.status === 'ready' || row.startedAt || row.postponedAt).map(row => ({id: 'trip:' + row.id, row}));
     }
 
     // Feldweise Änderung gegen die gelesene Revision (bis 3 Versuche). change(doc) → {doc, write}.

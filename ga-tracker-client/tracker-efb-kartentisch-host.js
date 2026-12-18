@@ -57,7 +57,7 @@
   };
   var flight = null;
   var mapSnapshot = null;
-  var freeflightBriefingCard = null;
+  var freeflightBriefingCard = null, freeflightBriefingDismissed = '';
   var missionSnapshot = null;
   var missionSignature = '';
   // Semantically unchanged mission polls must not reset banner/toolbar/cargo
@@ -3772,7 +3772,9 @@
       ? snapshot.briefing : null;
     var title = briefing ? String(briefing.title || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 1024) : '';
     var story = briefing ? String(briefing.story || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 32768) : '';
-    if (!title && !story) {
+    // Weggeklickt (Schließknopf): bleibt zu, bis ein anderes Briefing kommt (Feldtest v733: Karte störte beim Ausflug).
+    var signature = title + '|' + story;
+    if ((!title && !story) || signature === freeflightBriefingDismissed) {
       if (freeflightBriefingCard) freeflightBriefingCard.style.display = 'none';
       return;
     }
@@ -3783,12 +3785,24 @@
       freeflightBriefingCard.style.cssText = 'display:none; margin:8px 12px; padding:10px 14px; border:1px solid rgba(110,190,230,.42); border-radius:8px; background:rgba(5,18,28,.9); color:#e7f5ff; font:13px/1.45 Arial,sans-serif; max-height:150px; overflow:auto;';
       var heading = document.createElement('div');
       heading.setAttribute('data-role', 'freeflight-briefing-title');
-      heading.style.cssText = 'font-weight:700; font-size:14px; margin-bottom:4px; color:#9edcff;';
+      heading.style.cssText = 'font-weight:700; font-size:14px; margin-bottom:4px; padding-right:34px; color:#9edcff;';
+      var close = document.createElement('button');
+      close.type = 'button';
+      close.setAttribute('data-role', 'freeflight-briefing-close');
+      close.setAttribute('aria-label', _hT('Briefing schließen'));
+      close.textContent = '\u00d7';
+      close.style.cssText = 'position:absolute; top:4px; right:6px; width:30px; height:30px; border:0; border-radius:6px; background:rgba(110,190,230,.18); color:#e7f5ff; font:bold 18px/30px Arial,sans-serif; cursor:pointer; padding:0;';
+      close.addEventListener('click', function () {
+        freeflightBriefingDismissed = freeflightBriefingCard.getAttribute('data-signature') || '';
+        freeflightBriefingCard.style.display = 'none';
+      });
+      freeflightBriefingCard.style.position = 'relative';
       var body = document.createElement('div');
       body.setAttribute('data-role', 'freeflight-briefing-story');
       body.style.whiteSpace = 'pre-wrap';
       freeflightBriefingCard.appendChild(heading);
       freeflightBriefingCard.appendChild(body);
+      freeflightBriefingCard.appendChild(close);
       var container = document.querySelector('.maptable-content');
       var progress = byId('routeProgressBar');
       if (container && progress && progress.parentNode === container) container.insertBefore(freeflightBriefingCard, progress);
@@ -3796,6 +3810,7 @@
     }
     freeflightBriefingCard.querySelector('[data-role="freeflight-briefing-title"]').textContent = title;
     freeflightBriefingCard.querySelector('[data-role="freeflight-briefing-story"]').textContent = story;
+    freeflightBriefingCard.setAttribute('data-signature', signature);
     freeflightBriefingCard.style.display = 'block';
   }
   // Kein eigenes Band: Route Reset führt während eines Umwegs zurück zur Missionsroute.

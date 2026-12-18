@@ -890,6 +890,7 @@
     "Die laufende Behoerdenkontrolle muss zuerst abgeschlossen werden.": "The ongoing authority inspection must be completed first.",
     "Die laufende Behördenkontrolle muss zuerst abgeschlossen werden.": "The ongoing authority inspection must be completed first.",
     "Gerade wird eine Mission erstellt oder übernommen. Bitte kurz warten und dann erneut laden.": "A mission is being created or taken over right now. Please wait a moment and load again.",
+    "Briefing schließen": "Close briefing",
     "Der heute angenommene Ausflug wird zurückgestellt und bleibt im Seitenmenü geplant.": "The trip accepted today is postponed and stays planned in the side menu.",
     "Der angenommene Ausflug konnte nicht zurückgestellt werden (Cloud nicht erreichbar). Der Passagier kennt ihn weiterhin.": "The accepted trip could not be postponed (cloud not reachable). The passenger still knows about it.",
     "Aktuelle Mission wirklich löschen?\n\nDer Tracker-Lauf und seine Szenen werden beendet, der Cloud-Missionsslot und ein lokaler Entwurf werden geleert. Andere Profildaten bleiben erhalten.": "Really delete the current mission?\n\nThe tracker run and its scenes are ended, the cloud mission slot and any local draft are cleared. Other profile data is kept.",

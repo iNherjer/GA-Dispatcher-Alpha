@@ -1,6 +1,6 @@
 'use strict';
 // Etappe 7 (Umbauplan §22): fertig geplante Ausflüge aus dem Cloud-Feld companionTrips im Missionsmenü des Seitenmenüs
-// (seit Feldtest v732; das Banner der Missionsanfragen bleibt dabei leer). Echte Direct-To-Übernahme; das Seitenmenü
+// und im Banner der Folgemissionen (wieder seit 18.12.2026). Echte Direct-To-Übernahme; das Seitenmenü
 // (checklists.js) als schlanke Attrappe mit derselben Anbindung, Cloud-Client und Flugplatzdaten als Attrappen. Nur Chromium.
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
@@ -12,7 +12,7 @@ const map=read('map.js'),app=read('app.js'),checklists=read('checklists.js');
 // Anbindung im echten Seitenmenü: Mission Control plus Abschnitt, auch im Sekundentakt.
 assert.match(checklists,/function renderMissionView\(\) \{\s*renderMissionTool\(\);[\s\S]{0,200}gaCompanionTripOffers\.renderSection\(\)/);
 assert.match(checklists,/else if \(state\.view === 'mission'\) renderMissionView\(\);/);
-assert.doesNotMatch(read('mission-followup.js'),/gaCompanionTripOffers/,'the banner no longer lists trips');
+assert.match(read('mission-followup.js'),/gaCompanionTripOffers\?\.items/,'the banner lists trips again (user 18.12.2026)');
 function extract(source,start,end) {
   const a=source.indexOf(start),b=source.indexOf(end,a);
   assert.ok(a>=0 && b>a);
@@ -71,14 +71,15 @@ const nav=extract(app,'function calcNav(','function getDestinationPoint(');
     await page.addScriptTag({content:read('mission-followup.js')});
     const banner=page.locator('#followupRequestBanner');
     const box=page.locator('#drawer');
-    // Erst der Cloud-Abgleich bringt die Ausflüge; nur fertig geplante erscheinen, im Seitenmenü, nicht im Banner.
+    // Erst der Cloud-Abgleich bringt die Ausflüge; nur fertig geplante erscheinen, im Seitenmenü und im Banner.
     await page.evaluate(()=>{ missionFollowupRender(); gaApplyCloudCompanionTrips(undefined); });
     assert.equal(await box.locator('.companion-trip-offer').count(),0);
     await page.evaluate(()=>gaApplyCloudCompanionTrips(cloud.value));
     await box.locator('.companion-trip-offer').waitFor({state:'visible'});
     assert.equal(await box.locator('.companion-trip-offer').count(),1);
     await page.evaluate(()=>missionFollowupRender());
-    assert.equal(await banner.isHidden(),true,'no floating banner for trips');
+    assert.equal(await banner.isHidden(),false,'trips are offered in the follow-up banner too');
+    assert.match(await banner.innerText(),/EDTL → EDTF/);
     const text=await box.innerText();
     assert.match(text,/Geplante Ausflüge \(1\)/);
     assert.match(text,/Ausflug mit Maren: EDTL → EDTF/);
@@ -120,6 +121,17 @@ const nav=extract(app,'function calcNav(','function getDestinationPoint(');
     assert.deepEqual([back.status,back.activities,back.places.map(p=>p.name),back.briefing.includes('Mundenhof')],['ready',['Kaffee trinken'],['Mundenhof'],true]);
     assert.equal(shelved.fields.companionTrips.items.length,2);
     await page.waitForFunction(()=>document.querySelector('.companion-trip-offer')?.textContent.includes('zurückgestellt am'));
+    // Ein in Planung gestarteter Ausflug (ohne Briefing) bleibt nach CLEAR sichtbar.
+    await page.evaluate(async()=>{
+      const doc=JSON.parse(JSON.stringify(cloud.value));
+      doc.items.find(row=>row.id==='trip-0002-bbbb').startedAt=Date.now();
+      cloud.value=doc; gaApplyCloudCompanionTrips(doc);
+      await gaCompanionTripShelveAccepted();
+    });
+    await page.waitForFunction(()=>document.querySelectorAll('#drawer .companion-trip-offer').length===2);
+    assert.match(await box.innerText(),/EDTL → EDNY/);
+    assert.match(await banner.innerText(),/EDTL → EDNY/,'also in the follow-up banner');
+    assert.equal(await page.evaluate(()=>cloud.value.items.find(row=>row.id==='trip-0002-bbbb').status),'planning');
     // Ohne angenommenen Ausflug fragt der Dialog wie bisher.
     assert.doesNotMatch(await page.evaluate(async()=>{ let q=''; window.confirm=t=>{q=t;return false;}; await resetApp(); window.confirm=()=>true; return q; }),/Ausflug/);
     // Tracker setzt die Route (Maren hat gestartet): Briefing ins Fenster. Abräumen nur für genau dieses Ziel.
@@ -136,13 +148,13 @@ const nav=extract(app,'function calcNav(','function getDestinationPoint(');
         window.clearedWith.reason,window.clearedWith.skipRuntimeReset];
     }),['EDTF',false,true,false,'companion-route-cleared',true]);
     // ✗ schreibt nur das Feld gegen die gelesene Revision; der Eintrag in Planung bleibt in der Cloud.
-    await box.locator('.companion-trip-offer .dismiss').click();
-    await page.waitForFunction(()=>cloud.writes.length===3);
-    const write=await page.evaluate(()=>cloud.writes[2]);
+    await box.locator('.companion-trip-offer .dismiss').first().click();
+    await page.waitForFunction(()=>cloud.writes.length===4);
+    const write=await page.evaluate(()=>cloud.writes[3]);
     assert.deepEqual(Object.keys(write.fields),['companionTrips']);
-    assert.deepEqual([write.options.fieldPatch,write.options.expectedRevision],[true,9]);
+    assert.deepEqual([write.options.fieldPatch,write.options.expectedRevision],[true,10]);
     assert.deepEqual(write.fields.companionTrips.items.map(row=>row.id),['trip-0002-bbbb']);
-    await page.waitForFunction(()=>!document.querySelector('#drawer .companion-trip-section'));
+    await page.waitForFunction(()=>document.querySelectorAll('#drawer .companion-trip-offer').length===1);
     assert.deepEqual(errors,[]);
     console.log('chromium companion trips passed');
   } finally { await browser.close(); }

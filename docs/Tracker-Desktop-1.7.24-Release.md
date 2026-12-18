@@ -17,4 +17,4 @@
   SHA-256 `04359890062f6f9e073bb1bbe4534c43d776660ecb612a921e3258dd6f8ddfa7`;
   Build-Prüfung „packed runtime dependencies verified count=16“.
 - Öffentlicher Download bytegenau geprüft; `alpha.yml` und Download-Knopf der Web-App seit Web v2723.
-  `latest.yml` (regulärer Updater) bleibt auf 1.7.23. Kein Windows-Test.
+  Seit 18.12.2026 auch in `latest.yml` (regulärer Updater, für alle, User-OK; erscheint mit Tracker v734). Kein Windows-Test.

@@ -201,3 +201,22 @@ test('companion undo (plan §23.5): the saved route, goal and trip briefing come
   f.setRun({ missionId:'m1' });
   assert.equal(f.tools.restoreCompanionState(withTrip).error, 'mission_active');
 });
+
+test('cloud CLEAR removes any free-flight route with its goal, also from the saved file, never during a mission', t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cockpit-tools-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const filename=path.join(dir,'route.json'), f=fixture({filename});
+  const lahr = { icao:'EDTL', name:'Lahr', lat:48.3693, lon:7.8277 }, fdh = { icao:'EDNY', name:'Friedrichshafen', lat:47.6713, lon:9.5115 };
+  f.tools.companionRoute({ id:'trip-1', from:lahr, to:fdh, briefing:{ title:'Ausflug', story:'Zeppelin.' } });
+  f.tools.setCompanionGoal({ name:'Friedrichshafen', lat:47.6713, lon:9.5115, icao:'EDNY' });
+  assert.equal(f.tools.navigation().points.length, 2);
+  f.setRun({ missionId:'m1' });
+  assert.equal(f.tools.clearFreeflight().error, 'mission_active');
+  f.setRun(null);
+  assert.deepEqual(f.tools.clearFreeflight(), { ok:true, changed:true });
+  assert.equal(f.tools.navigation().points.length, 0);
+  assert.equal(f.tools.companionGoal(), null);
+  // Neustart am Abend: Die gespeicherte Route kommt nicht zurück.
+  const restarted = fixture({filename});
+  assert.equal(restarted.tools.navigation().points.length, 0);
+  assert.deepEqual(f.tools.clearFreeflight(), { ok:true, changed:false });
+});

@@ -17904,7 +17904,8 @@ async function _publishSharedMissionReplacement(state, basis) {
     if (state && typeof _missionAttachManifestForPublish === 'function') _missionAttachManifestForPublish(state);
     const seed = state ? _syncTrackerMissionSeedPayload(state) : null;
     const lastModified = Date.now();
-    const payload = { ...basis.profile, activeMission: state, activeMissionTrackerSeed: seed, lastModified };
+    // CLEAR leert auch die Freiflug-Route; der Tracker räumt seine eigene über die Löschung (operationId clear:…) ab.
+    const payload = { ...basis.profile, activeMission: state, activeMissionTrackerSeed: seed, ...(state ? {} : { freeflightNavigation: null }), lastModified };
     const transfer = await basis.client.write(payload, { expectedRevision: basis.revision, force: false, missionChange: {
         action: state ? 'activate' : 'clear', expectedMissionRevision: basis.missionControl?.revision || 0,
         operationId: state ? 'activate:' + (seed?.missionId || _syncMissionIdentityValues(state)[0]) : 'clear:' + basis.revision

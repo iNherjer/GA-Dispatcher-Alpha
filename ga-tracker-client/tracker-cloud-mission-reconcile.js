@@ -143,4 +143,10 @@ function createCloudMissionReconciler({ filename, pilotId, getRun, readLatest, a
   }
   return { reconcile, reconcileLegacy, requestReload, busy: () => inProgress, applied: () => applied && { ...applied } };
 }
-module.exports = { createCloudMissionReconciler };
+// Löschung per CLEAR in der App (sync.js gaClearSharedMission schreibt operationId „clear:<Revision>“). Der Abschluss
+// einer Mission löscht den Slot mit „completed:<runId>“; dabei bleibt eine Freiflug-Route stehen.
+function cloudControlClearsFreeflight(control) {
+  return control?.status === 'deleted' && typeof control.operationId === 'string' && control.operationId.startsWith('clear:');
+}
+
+module.exports = { createCloudMissionReconciler, cloudControlClearsFreeflight };

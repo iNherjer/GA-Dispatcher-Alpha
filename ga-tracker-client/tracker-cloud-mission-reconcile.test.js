@@ -93,3 +93,17 @@ test('legacy same-mission scene-plan change during cleanup invalidates the selec
  f.agent=createCloudMissionReconciler(f.opts);
  assert.equal((await f.agent.reconcileLegacy(first)).status,'cloud_changed');assert.ok(!f.state.calls.includes('load'));
 });
+
+test('only an app CLEAR (operationId clear:) clears the free-flight route, a completed mission does not', () => {
+  const {cloudControlClearsFreeflight}=require('./tracker-cloud-mission-reconcile');
+  const deleted=op=>({...result(2,'deleted').missionControl,operationId:op});
+  assert.equal(cloudControlClearsFreeflight(deleted('clear:41')),true);
+  assert.equal(cloudControlClearsFreeflight(deleted('completed:run-1')),false);
+  assert.equal(cloudControlClearsFreeflight(deleted('manual:4:abc')),false);
+  assert.equal(cloudControlClearsFreeflight(deleted(undefined)),false);
+  assert.equal(cloudControlClearsFreeflight({...result(2).missionControl,operationId:'clear:41'}),false);
+  assert.equal(cloudControlClearsFreeflight(null),false);
+  // Verdrahtung: nach bestätigter Löschung, einmal je angewandter Revision (clear-Callback des Abgleichs).
+  const src=fs.readFileSync(path.join(__dirname,'tracker.js'),'utf8');
+  assert.match(src,/if \(recovery\?\.ok && cloudControlClearsFreeflight\(control\)\) \{[\s\S]{0,120}cockpitTools\.clearFreeflight\(\)/);
+});

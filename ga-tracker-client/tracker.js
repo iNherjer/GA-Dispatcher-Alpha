@@ -177,7 +177,7 @@ const {
   pendingCloudMission,
   validateCloudMissionActivation
 } = require('./tracker-mission-cloud.js');
-const { createCloudMissionReconciler } = require('./tracker-cloud-mission-reconcile.js');
+const { createCloudMissionReconciler, cloudControlClearsFreeflight } = require('./tracker-cloud-mission-reconcile.js');
 const groundComposerLog = require('./tracker-ground-composer-log.js');
 const { createRotatingDebugLog } = require('./tracker-debug-log.js');
 const { createTrackerVoiceService } = require('./tracker-voice-service.js');
@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v733';
-const TRACKER_VERSION_CODE = 733;
+const TRACKER_VERSION = 'v734';
+const TRACKER_VERSION_CODE = 734;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -5771,6 +5771,16 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
         commandId: `cloud-control:${control.epoch}:${control.revision}:clear`, reason: 'cloud-mission-control', clientId: 'tracker-cloud-control'
       });
       if (recovery?.ok) { trackerMissionShadow.clear(); updateEfbState({ missionSnapshot: null, payloadSnapshot: null }); }
+      // CLEAR in der App (operationId clear:…, sync.js gaClearSharedMission) räumt auch die Freiflug-Route ab, einmal je
+      // Löschung (der Abgleich merkt sich die angewandte Revision dauerhaft). Der Abschluss einer Mission (completed:…)
+      // lässt eine danach gelegte Route stehen.
+      if (recovery?.ok && cloudControlClearsFreeflight(control)) {
+        try {
+          const cleared = cockpitTools.clearFreeflight();
+          debugLog(`FREEFLIGHT_CLOUD_CLEARED revision=${control.revision} changed=${cleared.changed === true} status=${cleared.ok ? 'ok' : cleared.error}`);
+          if (cleared.changed) broadcastNavigation();
+        } catch (error) { debugLog(`FREEFLIGHT_CLOUD_CLEAR_ERROR error=${String(error?.message || error).slice(0, 120)}`); }
+      }
       return recovery;
     },
     load: (candidate, control) => activateCloudMissionInternal({
