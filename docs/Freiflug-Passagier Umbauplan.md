@@ -934,3 +934,14 @@ Tests: Werkzeugkasten (Höhe unter/halten/AGL, Fehlerfälle), Kern (Bestätigung
 - **Zielvorschläge wiederholen sich:** Burg Hohenzollern kam erneut. Die Auswahl ist bei gleichem Standort deterministisch (bekannteste Orte zuerst). Beobachten; mögliche Lösung im Code: kürzlich vorgeschlagene Ziele für einige Sitzungen zurückstellen (Verlauf je Profil), Gewichtung nach Persona/Gedächtnis mit §23.2a.
 - **„Ja“ wird oft nicht verstanden:** Spracherkennung bei sehr kurzen Antworten. Mit eingeschalteten Intercom-Aufnahmen prüfen, ob die Aufnahme das Wort abschneidet (Pegel/Stille) oder die Transkription es verliert. Möglicher Hebel ohne Semantik: Bei offener fester Rückfrage die Frage als Kontext in die Transkriptionshinweise (`transcribePrompt` hints) geben.
 - **Transkript nur annähernd (User 19.12.2026, für später auf die Agenda):** Die Spracherkennung (`gemini-3.5-flash-lite`, `PAX_STT`) liefert oft nur ungefähr das Gesagte; das Gesprächsmodell biegt es gerade. Geplant: Vergleich mit echten Intercom-Aufnahmen vom Sim-PC über mehrere Modelle (Flash-Lite, Gemini Flash, OpenAI `gpt-4o-mini-transcribe` über vorhandenes `transcribeOpenAi`, Whisper lokal). Gemessen werden Wortgenauigkeit bei Namen, Zahlen und Ja/Nein, Latenz und Kosten. Dabei prüfen, ob die Aufnahme selbst die Ursache ist (ohne Rauschfilter seit Desktop 1.7.14, Virtual-Desktop-Audio, abgeschnittene Wortanfänge).
+
+### 23.10 Paket G: Position bestimmen (User 19.12.2026, vorab)
+**Anlass:** Tester fragte „wo sind wir gerade?“, Maren konnte es nicht sagen. Sie hat kein Standort-Werkzeug: Der Lagesatz nennt nur Höhe, `rausschauen` braucht eine Richtung, `naechste_plaetze` gibt Richtungen aus Cockpitsicht („rechts vorne“), keine Peilung vom Platz aus.
+
+**Umsetzen:** neues Lesewerkzeug `position_bestimmen`, reine Daten:
+- nächster Flugplatz mit Entfernung und Himmelsrichtung **vom Platz zum Flugzeug** (funkübliche Positionsmeldung, z. B. „4 NM südwestlich EDTW“), 16-teilige Windrose;
+- nächster Ort aus den Kartendaten (Umgebungsspeicher/Kacheln), falls nah;
+- VFR-Meldepunkt in der Nähe, falls der Tracker die Meldepunkte hat (sonst weglassen, nicht neu bauen);
+- Höhe nach Höhenmesser (seit v735, Rückfall wahre Höhe), Kurs und Geschwindigkeit über Grund;
+- zuständige FIS-Stelle aus der Funkliste.
+Maren formuliert frei; Kennung im NATO-Alphabet buchstabieren kann das Modell selbst (User: Grundwissen), kein Code dafür. Keine Wortlisten.
