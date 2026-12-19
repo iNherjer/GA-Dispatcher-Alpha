@@ -27,9 +27,21 @@ function createAsyncDebugLog(options) {
       return bytes > read.length && newline >= 0 ? read.subarray(newline + 1) : read;
     } finally { await handle.close(); }
   }
+  // Archiv: die ganze Datei weiterreichen (umbenennen), nur eine übergroße Altdatei auf ihr Ende kürzen.
+  // Vorher behielt .1 nur die letzten 512 KB der 8-MB-Datei; der Rest (beim Sim-PC-Flug 18.12.2026
+  // gut 35 min) ging bei jeder Rotation verloren (Umbauplan §23.8 Punkt 5).
+  async function archive(from, to) {
+    const bytes = await statSize(from);
+    if (!bytes) return;
+    if (bytes <= maxBytes * 2) {
+      try { await io.rename(from, to); return; } catch (_) { /* geöffnet (Windows): kopieren */ }
+      try { await io.copyFile(from, to); return; } catch (_) { /* weiter mit dem Ende */ }
+    }
+    await io.writeFile(to, await tail(from));
+  }
   async function rotate() {
-    if (await statSize(filename + '.1')) await io.writeFile(filename + '.2', await tail(filename + '.1'));
-    if (size) await io.writeFile(filename + '.1', await tail(filename));
+    await archive(filename + '.1', filename + '.2');
+    if (size) await archive(filename, filename + '.1');
     await io.writeFile(filename, '');
     size = 0;
   }

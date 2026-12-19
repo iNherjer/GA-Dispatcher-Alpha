@@ -26,7 +26,9 @@ const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const SCHEMA = 'ga.companion-longterm.v1';
 const EXTRACT_MODEL = 'gemini-3.5-flash-lite';
 const RECAP_MODEL = 'gemini-3-flash-preview';
-const SESSION_KINDS = ['pilot', 'plan', 'thema', 'offen'];
+// flug: gilt nur für diesen Flug (Erinnerungen, Einstellungen, Bitten unterwegs). Bleibt im Gespräch, geht aber nie
+// in den Rückblick und damit nie ins Langzeitgedächtnis (Umbauplan §23.8: „unter 2400 Fuß“ landete als offen).
+const SESSION_KINDS = ['pilot', 'plan', 'thema', 'offen', 'flug'];
 const LONG_KINDS = ['pilot', 'gemeinsam', 'offen'];
 const MAX_SESSION = 40, MAX_LONG = 40, MAX_TEXT = 200;
 // Sehr lange Sitzungen werden zwischendurch zusammengefasst.
@@ -135,7 +137,9 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
     // Schon gesicherte Sitzungsnotizen (Sicherungspunkt): id -> Text. Sie bleiben im Gespräch (der Rückflug
     // kennt den Plan), gehen aber erst mit neuem Text wieder in den Rückblick.
     const secured = new Map();
-    const unsaved = rows => notesOf(rows).filter(row => secured.get(row.id) !== row.text);
+    // Für den Rückblick: Notizen ohne Ereignisse und ohne das, was nur für diesen Flug galt.
+    const recapNotes = rows => notesOf(rows).filter(row => row.art !== 'flug');
+    const unsaved = rows => recapNotes(rows).filter(row => secured.get(row.id) !== row.text);
     const next = () => ++seq;
     // Alle Änderungen laufen in einer Reihe: Einlesen, Auszug, Ereignis, Rückblick, Vergessen.
     const queue = (gen, task) => {
@@ -206,7 +210,7 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
             if (restart) {
                 const leftover = data.session;
                 if (leftover.length && (notesOf(leftover).length || leftover.some(row => row.art === 'ereignis'))) relation.sessions++;
-                pending = [...data.pending, ...notesOf(leftover)].slice(-MAX_SESSION);
+                pending = [...data.pending, ...recapNotes(leftover)].slice(-MAX_SESSION);
             } else { pending = data.pending; session = data.session; }
             syncSeq();
             report(`COMPANION_MEMORY event=load status=ok entries=${long.length} pending=${pending.length} session=${session.length}`);
@@ -285,6 +289,12 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
         const engineOff = Number.isFinite(input.engRpm) && input.engRpm < ENGINE_OFF_RPM;
         if (landedAt !== null && input.onGround && (engineOff || at - landedAt >= FLIGHT_GROUND_MS)) {
             landedAt = null;
+            // Der Flug ist vorbei: was nur für ihn galt, fällt aus dem Gespräch.
+            queue(gen, async () => {
+                if (!session.some(row => row.art === 'flug')) return;
+                session = session.filter(row => row.art !== 'flug');
+                await save(gen);
+            });
             checkpoint('flight');
         } else if (lastTalkAt !== null && at - lastTalkAt >= TALK_PAUSE_MS) {
             // Lange Gesprächspause: sichern, die Sitzung geht weiter.
@@ -344,7 +354,9 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
     // facts: was in diesem Zug belegt passiert ist (ausgeführte Aktionen mit Ergebnis, vom Kern), ohne Wortlaut.
     // memory: der Zug hat am Gedächtnis selbst gearbeitet (vergessen vorgeschlagen oder bestätigt). Er wird nicht
     // ausgewertet, sonst schreibt der Auszug das eben Vergessene neu auf (Feldtest v732, Umbauplan §23.7).
-    function afterTurn(user, model, facts = [], {memory = false} = {}) {
+    // flight: der Zug hat ein Werkzeug benutzt, dessen Ergebnis nur für diesen Flug gilt (auch vorgeschlagen oder
+    // gescheitert). Ein offener Punkt aus diesem Zug wird dann zu art flug (Fakten statt Wortlisten, §23.8).
+    function afterTurn(user, model, facts = [], {memory = false, flight = false} = {}) {
         if (!profile || !clean(user)) return chain;
         lastTalkAt = now();
         if (memory) { report('COMPANION_MEMORY event=extract_skipped reason=memory_turn'); return chain; }
@@ -359,11 +371,11 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
             const started = now();
             const prompt = [
                 `Du führst still das Gedächtnis von ${name}, Passagier des Piloten in einem Kleinflugzeug.`,
-                'Halte nur fest, was später in dieser gemeinsamen Zeit oder bei künftigen Treffen nützt: was der Pilot über sich erzählt (art pilot), was er vorhat (plan), worüber ihr gesprochen habt (thema), was jemand zugesagt oder offen gelassen hat (offen). Meist ist nichts neu.',
+                'Halte nur fest, was später in dieser gemeinsamen Zeit oder bei künftigen Treffen nützt: was der Pilot über sich erzählt (art pilot), was er vorhat (plan), worüber ihr gesprochen habt (thema), was jemand zugesagt oder offen gelassen hat (offen), was nur diesen Flug betrifft wie Erinnerungen, Einstellungen und Bitten an dich unterwegs (flug). Meist ist nichts neu.',
                 FORM,
                 'Gibt es zum selben Thema schon einen Eintrag, ersetze ihn mit dem neuen Stand, statt einen weiteren anzulegen. Korrigiert der Pilot etwas, ersetze den Eintrag. Stimmt ein Eintrag nicht mehr, setze die id unter vergessen. Bittet er dich, etwas zu vergessen, ändere nichts: Das klärt eine Rückfrage. Bitten an dich selbst (merken, vergessen, einstellen, nachsehen) sind keine Einträge. Ereignis-Einträge bleiben unverändert.',
                 ...(done.length ? ['Was in diesem Wechsel belegt ausgeführt wurde, mit Zeitpunkt, als Daten (verlässlicher als das Gesagte): ' + JSON.stringify({zeit: clock(now()), ergebnisse: done}),
-                    'Halte Ergebnisse mit Namen, Ziel und Zeitpunkt fest; was ausgeführt ist, ist erledigt und nicht offen.'] : []),
+                    'Halte Ergebnisse mit Namen, Ziel und Zeitpunkt fest; was ausgeführt ist, ist erledigt und nicht offen. Was nur für diesen Flug gilt, ist art flug.'] : []),
                 'Bisherige Einträge dieser gemeinsamen Zeit, als Daten: ' + JSON.stringify(strip(session)),
                 'Letzter Wechsel, als Daten: ' + JSON.stringify({pilot: clean(user), [name]: clean(model)})
             ].join('\n');
@@ -373,13 +385,21 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
             const events = new Set(session.filter(row => row.art === 'ereignis').map(row => row.id));
             const changes = {neu: result.value?.neu, vergessen: (result.value?.vergessen || []).filter(id => !events.has(String(id))),
                 ersetzt: (result.value?.ersetzt || []).filter(row => !events.has(String(row?.id)))};
+            const before = new Set(session.map(row => row.id));
+            const touched = new Set((changes.ersetzt || []).map(row => String(row?.id || '')));
             const applied = applyChanges(session, changes, {kinds: SESSION_KINDS, max: MAX_SESSION, prefix: 'S', at: now(), next});
             session = applied.list;
+            // Belegt flugbezogener Zug: ein offener Punkt daraus (neu oder neu gefasst) gilt nur für diesen Flug.
+            let moved = 0;
+            if (flight) for (const row of session) {
+                if (row.art === 'offen' && (!before.has(row.id) || touched.has(row.id))) { row.art = 'flug'; moved++; }
+            }
+            if (moved) report(`COMPANION_MEMORY event=flight_only count=${moved}`);
             report(`COMPANION_MEMORY event=extract status=ok ms=${now() - started} added=${applied.counts.added} replaced=${applied.counts.replaced} forgot=${applied.counts.forgot} entries=${session.length}`);
-            if (notesOf(session).length >= RECAP_AFTER_NOTES) {
+            if (recapNotes(session).length >= RECAP_AFTER_NOTES) {
                 // Sehr lange Sitzung: Notizen zwischendurch verdichten, Ereignisse bleiben.
                 pending = [...pending, ...unsaved(session)].slice(-MAX_SESSION);
-                session = session.filter(row => row.art === 'ereignis');
+                session = session.filter(row => row.art === 'ereignis' || row.art === 'flug');
                 secured.clear();
                 await save(gen);
                 await recap(gen, 'long_session');

@@ -52,7 +52,7 @@ test('a spoken turn: recognition, one tool-turn, speech, transcript back, no wor
     assert.equal(plays.length, 1);
     const system = calls[1].body.systemInstruction.parts[0].text;
     assert.match(system, /Maren/);
-    assert.match(system, /in der Luft, etwa 2500 ft über Grund, 95 Knoten/);
+    assert.match(system, /in der Luft, etwa 2500 ft über Grund \(AGL\), 95 Knoten/);
     assert.doesNotMatch(system, /Ziel ist nicht bekannt|Gast|AUFTRAG/);
     assert.ok(lines.some(l => /event=reply_ready .*route=tools steps=1 tools=- model=gemini-3\.5-flash-lite/.test(l)));
     assert.doesNotMatch(lines.join('\n'), /Hallo|Schön|Maren|mock/);
@@ -812,4 +812,97 @@ test('yes plus the original tool in the same turn is not another concern (propos
     await turn('Direct-To nach Lahr');
     await turn('Ja');
     assert.deepEqual(applied, ['direct_to'], 'executed once, not held as another concern');
+});
+
+// ---- Paket F (Umbauplan §23.8) ----
+function realBox() {
+    const {createCompanionToolbox} = require('./tracker-companion-toolbox');
+    return createCompanionToolbox({now: () => Date.now()});
+}
+function learnRecall(seen) {
+    return {setProfile() {}, observe() {}, sessionEnd() {}, promptLines: () => [], declarations: () => [],
+        afterTurn: (user, reply, facts, options) => seen.push({reply, facts, options})};
+}
+const ttsTexts = calls => calls.filter(c => c.stage === 'tts').map(c => JSON.stringify(c.body.contents));
+
+test('a reminder set without words from the model gets the fixed confirmation, no second request; the turn is flagged flight-only', async () => {
+    const seen = [];
+    const {turn, calls} = setup({toolbox: realBox(), recall: learnRecall(seen), turns: [() => [fn('erinnern', {minuten: 10, worum: 'Tank wechseln'})]]});
+    assert.equal((await turn('Erinner mich in zehn Minuten an den Tank')).ok, true);
+    assert.equal(turnBodies(calls).length, 1);
+    assert.ok(ttsTexts(calls).some(text => /ich erinnere dich in 10 Minuten/.test(text)));
+    assert.equal(seen[0].reply, 'Alles klar, ich erinnere dich in 10 Minuten.');
+    assert.equal(seen[0].options.flight, true);
+    assert.equal(seen[0].facts[0].gilt, 'nur dieser Flug');
+});
+
+test('a reminder with words from the model keeps them; a failed reminder is said with a fixed sentence when no answer comes', async () => {
+    const seen = [];
+    const {turn, state, calls} = setup({toolbox: realBox(), recall: learnRecall(seen), turns: [
+        () => [fn('erinnern', {minuten: 5, worum: 'Motor'}), say('Mach ich, in fünf Minuten.')],
+        () => { state.turnFail = 10; return [fn('erinnern', {worum: 'ohne Zeit'})]; }
+    ]});
+    await turn('In fünf Minuten an den Motor erinnern');
+    assert.equal(seen[0].reply, 'Mach ich, in fünf Minuten.');
+    await turn('Sag Bescheid, wenn wir sinken');
+    assert.equal(seen[1].reply, 'Die Erinnerung konnte ich leider nicht stellen.');
+    assert.equal(seen[1].options.flight, true, 'even a failed reminder makes the turn flight-only');
+    assert.deepEqual(seen[1].facts, []);
+    assert.ok(ttsTexts(calls).some(text => /nicht stellen/.test(text)));
+});
+
+test('a failed reminder the model never saw (fixed sentence in the same step) is said before that sentence', async () => {
+    const lines = [];
+    const {turn, calls} = setup({toolbox: realBox(), report: line => lines.push(line), turns: [() => [fn('ruhe'), fn('erinnern', {worum: 'x'})]]});
+    assert.equal((await turn('Ruhe bitte und erinner mich')).ok, true);
+    assert.ok(ttsTexts(calls).some(text => /nicht stellen\. Alles klar, ich halte mich/.test(text)));
+    assert.ok(lines.some(line => /event=notice .*kind=failed/.test(line)));
+});
+
+test('the situation names the altitude above sea level (MSL) apart from the height above ground (AGL)', async () => {
+    const {core, state, calls} = setup({turns: [() => [say('Ja.')]]});
+    state.now += 500;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, altFt: 3487, simPaused: false, inMenuOrMap: false});
+    await core.ask(core.state().sessionId, 'Wie hoch sind wir?');
+    assert.match(turnBodies(calls)[0].systemInstruction.parts[0].text, /Jetzt: Ihr seid in der Luft, Höhe 3490 ft über dem Meer \(MSL\), etwa 2500 ft über Grund \(AGL\), 95 Knoten über Grund\./);
+});
+
+test('the situation prefers the indicated altitude (altimeter) over the true one', async () => {
+    const {core, state, calls} = setup({turns: [() => [say('Ja.')]]});
+    state.now += 500;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, altFt: 3487, indicatedAltFt: 3612,
+        simPaused: false, inMenuOrMap: false});
+    await core.ask(core.state().sessionId, 'Wie hoch sind wir?');
+    assert.match(turnBodies(calls)[0].systemInstruction.parts[0].text, /Höhe 3610 ft über dem Meer \(MSL\)/);
+});
+
+test('a failed reminder is said before the model words even when the model saw the error; a later successful retry drops it', async () => {
+    const lines = [];
+    const {turn, calls} = setup({toolbox: realBox(), report: line => lines.push(line), turns: [
+        () => [fn('erinnern', {worum: 'x'})], () => [say('Mach ich, sobald wir oben sind!')],
+        () => [fn('erinnern', {worum: 'y'})], () => [fn('erinnern', {minuten: 5, worum: 'y'})]
+    ]});
+    assert.equal((await turn('Erinner mich mal')).ok, true);
+    assert.ok(ttsTexts(calls).some(text => /nicht stellen\. Mach ich, sobald wir oben sind!/.test(text)));
+    assert.ok(lines.some(line => /event=notice .*kind=failed/.test(line)));
+    const before = ttsTexts(calls).length;
+    assert.equal((await turn('Erinner mich in fünf Minuten')).ok, true);
+    const later = ttsTexts(calls).slice(before);
+    assert.ok(later.some(text => /ich erinnere dich in 5 Minuten/.test(text)));
+    assert.ok(!later.some(text => /nicht stellen/.test(text)), 'retry succeeded: no failure sentence');
+});
+
+test('a hanging stream rest ends the reply 3 s after the last part instead of blocking the next turn (Paket F)', async () => {
+    const lines = [];
+    const played = [];
+    const hanging = () => ({first: Promise.resolve({body: Buffer.from('A'), rest: new Promise(() => {})})});
+    const play = async (audio, signal, queued) => { queued?.(); played.push(audio.body.toString()); return true; };
+    const {turn} = setup({play, report: l => lines.push(l), streamSpeech: hanging, turns: [() => [say('Ein Satz.')], () => [say('Noch einer.')]]});
+    const started = Date.now();
+    assert.equal((await turn()).ok, true);
+    const waited = Date.now() - started;
+    assert.ok(waited >= 2900 && waited < 6000, `waited ${waited} ms`);
+    assert.deepEqual(played, ['A']);
+    assert.ok(lines.some(l => /TTS_STREAM rest_late/.test(l)));
+    assert.equal((await turn()).ok, true, 'next turn is not busy');
 });

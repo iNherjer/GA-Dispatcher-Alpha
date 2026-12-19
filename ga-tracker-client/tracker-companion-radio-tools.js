@@ -24,7 +24,7 @@ const spokenFrequency = value => decimal(Number(value).toFixed(3).replace(/0+$/,
 const TOOLS = [
     {name: 'funkliste_ansehen', kind: 'read', description: 'Schaut in die Funkliste: zuständige Stelle und Frequenzen in der Umgebung und entlang der Route.'},
     {name: 'naechste_plaetze', kind: 'read', description: 'Schaut nach den nächsten Flugplätzen: Richtung, Entfernung, Piste, Frequenz.'},
-    {name: 'standby_frequenz', kind: 'act', description: 'Dreht eine Frequenz aus der Funkliste ins Standby von COM 1. Nur auf Bitte des Piloten.',
+    {name: 'standby_frequenz', kind: 'act', flight: true, description: 'Dreht eine Frequenz aus der Funkliste ins Standby von COM 1. Nur auf Bitte des Piloten.',
         parameters: S({station: {type: 'string', description: 'Welche Stelle, z. B. Ziel, Start, zuständig, Langen Information, Freiburg Turm'},
             frequenz: {type: 'string', description: 'Die Frequenz aus der Funkliste, wenn du sie kennst, z. B. 129,780. Nötig, wenn ein Platz mehrere hat.'}}, ['station'])}
 ];

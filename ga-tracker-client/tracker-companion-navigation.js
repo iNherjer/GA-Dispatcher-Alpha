@@ -25,17 +25,17 @@ const TOOLS = [
     {name: 'ziel_vorschlagen', kind: 'read', description: 'Sucht Ausflugsziele in der Umgebung bis 60 Meilen, wenn der Pilot eine Idee will, wohin es gehen könnte. Gibt höchstens drei mit Nummer; erneut gefragt kommen andere. Gemischt kommen eine Sehenswürdigkeit, ein Flugplatz und ein geplanter Ausflug oder ein weiterer Ort.',
         parameters: S({art: {type: 'string', enum: goalStore.ARTS, description: 'Nur diese Art, leer für gemischt'},
             richtung: {type: 'string', enum: ['voraus', 'links', 'rechts', 'hinten', 'egal'], description: 'Wo das Ziel liegen soll'}})},
-    {name: 'ziel_setzen', kind: 'act', description: 'Markiert ein Ziel für diesen Flug auf der Karte. Nur, wenn der Pilot es so will. Das Werkzeug sucht den Ort und fragt selbst nach.',
+    {name: 'ziel_setzen', kind: 'act', flight: true, description: 'Markiert ein Ziel für diesen Flug auf der Karte. Nur, wenn der Pilot es so will. Das Werkzeug sucht den Ort und fragt selbst nach.',
         parameters: S({nummer: {type: 'string', description: 'Nummer aus ziel_vorschlagen (z2)'},
             ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
             art: {type: 'string', enum: KIND_LIST, description: 'Art, falls bekannt'},
             ortsmitte: {type: 'boolean', description: 'Nur true, wenn der Pilot ausdrücklich den Ort selbst statt seines Flugplatzes will'}})},
-    {name: 'direct_to', kind: 'act', description: 'Legt eine Direktroute von hier zu einem Ziel auf die Karte. Nur auf Wunsch des Piloten. Ohne Angaben zum markierten Ziel. Ist noch kein Ziel markiert, markiert das Werkzeug erst das Ziel und fragt danach nach dem Direct-To.',
+    {name: 'direct_to', kind: 'act', flight: true, description: 'Legt eine Direktroute von hier zu einem Ziel auf die Karte. Nur auf Wunsch des Piloten. Ohne Angaben zum markierten Ziel. Ist noch kein Ziel markiert, markiert das Werkzeug erst das Ziel und fragt danach nach dem Direct-To.',
         parameters: S({nummer: {type: 'string', description: 'Nummer aus ziel_vorschlagen (z2)'},
             ort: {type: 'string', description: 'Sonst der genannte Ort oder Flugplatz (Name oder Kennung)'},
             art: {type: 'string', enum: KIND_LIST, description: 'Art, falls bekannt'},
             ortsmitte: {type: 'boolean', description: 'Nur true, wenn der Pilot ausdrücklich den Ort selbst statt seines Flugplatzes will'}})},
-    {name: 'ziel_entfernen', kind: 'direct', description: 'Nimmt die Zielmarkierung von der Karte, wenn der Pilot das Ziel nicht mehr will.'},
+    {name: 'ziel_entfernen', kind: 'direct', flight: true, description: 'Nimmt die Zielmarkierung von der Karte, wenn der Pilot das Ziel nicht mehr will.'},
     {name: 'ohne_ziel_weiter', kind: 'act', description: 'Wenn der Pilot ohne Ziel einfach frei weiterfliegen will: nimmt Route und Zielmarkierung von der Karte; ein Ausflug, den ihr heute fliegt, wird dabei zurückgestellt. Das Werkzeug fragt selbst nach.'}
 ];
 

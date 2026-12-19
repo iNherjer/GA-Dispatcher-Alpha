@@ -693,3 +693,118 @@ test('a place with a same-named airfield nearby offers the airfield in the fixed
     assert.equal(plain.proposal.question, 'Triberg im Schwarzwald: Soll ich dir von hier aus ein Direct-To auf die Karte legen?', 'no airfield: the place');
 });
 
+
+// ---- Paket F (Umbauplan §23.8): Höhe, Bestätigung, Fehler im Log ----
+function fly(env, altFt, aglFt = altFt - 800, seconds = 1) {
+    let event = null;
+    for (let i = 0; i < seconds; i++) {
+        env.advance(1000);
+        event = env.box.observe(env.sample({onGround: false, altFt, aglFt, gsKts: 100}), {available: true}) || event;
+    }
+    return event;
+}
+
+test('erinnern_hoehe unter: MSL by default, debounced, fires once, again only after a return above the limit', async () => {
+    const env = setup();
+    fly(env, 3000);
+    const set = await env.box.run({name: 'erinnern_hoehe', args: {art: 'unter', hoehe_ft: 2400}});
+    assert.equal(set.final, true);
+    assert.match(set.confirm, /unter 2400 Fuß/);
+    assert.match(set.response.hoehe, /unter 2400 ft über dem Meer \(MSL\)/);
+    assert.match(env.box.promptLines().join('\n'), /unter 2400 ft über dem Meer/);
+    assert.ok(env.logs.some(line => /reminder kind=altitude mode=unter ref=msl/.test(line)));
+    assert.ok(env.logs.some(line => /call name=erinnern_hoehe art="unter" hoehe_ft="2400" status=/.test(line)));
+    // AGL unter 2400 (3000 MSL, 2200 AGL) löst nichts aus: Standard ist MSL.
+    assert.equal(fly(env, 3000, 2200, 5), null);
+    assert.equal(fly(env, 2380, 1600, 2), null, 'only 2 s below: debounced');
+    const event = fly(env, 2380, 1600, 2);
+    assert.equal(event.kind, 'reminder');
+    assert.match(event.facts.hoehe_jetzt, /2380 ft MSL/);
+    assert.match(event.facts.hoehe_meldung, /unter 2400 Fuß, bei 2380 Fuß/);
+    env.box.done(event);
+    assert.equal(fly(env, 2300, 1500, 10), null, 'still below: not again');
+    assert.equal(fly(env, 2450, 1650, 4), null, 'back above re-arms');
+    assert.equal(fly(env, 2350, 1550, 4).kind, 'reminder', 'below again: fires again');
+});
+
+test('erinnern_hoehe halten: holds the altitude at creation ±100 ft, reports climbing and sinking, re-arms in the band', async () => {
+    const env = setup();
+    fly(env, 3487);
+    const set = await env.box.run({name: 'erinnern_hoehe', args: {art: 'halten'}});
+    assert.match(set.response.hoehe, /3490 ft halten, ±100 ft/);
+    assert.match(set.confirm, /mehr als 100 Fuß von 3490 Fuß/);
+    assert.equal(fly(env, 3570, 2770, 6), null, 'inside the band');
+    const up = fly(env, 3610, 2810, 4);
+    assert.match(up.facts.abweichung, /\+120 ft, gestiegen/);
+    assert.match(up.facts.hoehe_meldung, /120 Fuß über 3490 Fuß/);
+    env.box.done(up);
+    assert.equal(fly(env, 3620, 2820, 5), null);
+    assert.equal(fly(env, 3500, 2700, 4), null, 'back in the band');
+    const down = fly(env, 3370, 2570, 4);
+    assert.match(down.facts.abweichung, /-120 ft, gesunken/);
+    // Genannte Höhe, eigenes Band, über Grund nur auf ausdrücklichen Wunsch.
+    const agl = await env.box.run({name: 'erinnern_hoehe', args: {art: 'halten', hoehe_ft: 1500, band_ft: 200, bezug: 'agl'}});
+    assert.match(agl.response.hoehe, /1500 ft halten, ±200 ft, über Grund \(AGL\)/);
+});
+
+test('erinnern_hoehe: a condition already true waits for a return; on the ground or without height it fails audibly and is logged', async () => {
+    const env = setup();
+    fly(env, 2000);
+    const set = await env.box.run({name: 'erinnern_hoehe', args: {art: 'unter', hoehe_ft: 2400}});
+    assert.match(set.response.jetzt, /2000 ft MSL, Bedingung liegt schon an/);
+    assert.equal(fly(env, 2000, 1200, 10), null);
+    env.box.observe(env.sample({onGround: true}));
+    const ground = await env.box.run({name: 'erinnern_hoehe', args: {art: 'halten'}});
+    assert.match(ground.response.fehler, /nicht gestellt: ohne Zahl erst in der Luft/);
+    assert.match(ground.failSpeak, /nicht stellen/);
+    const missing = await env.box.run({name: 'erinnern_hoehe', args: {art: 'ueber'}});
+    assert.match(missing.response.fehler, /Höhe in Fuß/);
+    assert.ok(env.logs.some(line => /reminder_failed reason="nicht gestellt: ohne Zahl/.test(line)));
+    assert.ok(env.logs.some(line => /call name=erinnern_hoehe art="ueber" fehler="Höhe in Fuß nötig"/.test(line)));
+});
+
+test('erinnern_hoehe MSL uses the indicated altitude when present, the true one otherwise', async () => {
+    const env = setup();
+    fly(env, 2600);
+    await env.box.run({name: 'erinnern_hoehe', args: {art: 'unter', hoehe_ft: 2400}});
+    let event = null;
+    // Wahre Höhe 2600, Höhenmesser 2380 (anderes QNH): zählt der Höhenmesser.
+    for (let i = 0; i < 5; i++) {
+        env.advance(1000);
+        event = env.box.observe(env.sample({onGround: false, altFt: 2600, indicatedAltFt: 2380, aglFt: 1800, gsKts: 100}), {available: true}) || event;
+    }
+    assert.match(event?.facts?.hoehe_meldung || '', /unter 2400 Fuß, bei 2380 Fuß/);
+});
+
+test('erinnern_hoehe set on the ground: "unter" waits until we were above once, "ueber" counts right away', async () => {
+    const env = setup();
+    env.box.observe(env.sample({onGround: true}));
+    const below = await env.box.run({name: 'erinnern_hoehe', args: {art: 'unter', hoehe_ft: 2000}});
+    assert.match(below.response.jetzt, /am Boden: Meldung erst/);
+    await env.box.run({name: 'erinnern_hoehe', args: {art: 'ueber', hoehe_ft: 3000}});
+    // Abheben bei 600 ft MSL: „unter 2000“ bleibt still, „über 3000“ auch.
+    assert.equal(fly(env, 600, 100, 6), null);
+    // Steigen über 2000: „unter“ wird scharf; über 3000 meldet „über“.
+    assert.equal(fly(env, 2500, 2000, 5), null);
+    const above = fly(env, 3100, 2600, 5);
+    assert.match(above?.facts?.hoehe_meldung || '', /über 3000 Fuß/);
+});
+
+test('erinnern: a failed call leaves a log line without the topic; success carries a fixed confirmation', async () => {
+    const env = setup();
+    env.box.observe(env.sample());
+    const bad = await env.box.run({name: 'erinnern', args: {worum: 'Geheimes Thema'}});
+    assert.ok(bad.response.fehler);
+    assert.ok(env.logs.some(line => /call name=erinnern fehler="Zeit 1 bis 180/.test(line)));
+    assert.ok(env.logs.some(line => /COMPANION_TOOL reminder_failed/.test(line)));
+    assert.ok(!env.logs.some(line => /Geheimes/.test(line)));
+    const ok = await env.box.run({name: 'erinnern', args: {minuten: 10, worum: 'Geheimes Thema'}});
+    assert.equal(ok.confirm, 'Alles klar, ich erinnere dich in 10 Minuten.');
+    assert.ok(env.logs.some(line => /call name=erinnern minuten="10" status="Erinnerung gestellt"/.test(line)));
+    assert.equal(env.box.flightScoped('erinnern'), true);
+    assert.equal(env.box.flightScoped('erinnern_hoehe'), true);
+    assert.equal(env.box.flightScoped('standby_frequenz'), true);
+    assert.equal(env.box.flightScoped('nachschlagen'), false);
+    assert.equal(env.box.flightScoped('merken'), false, 'merken decides per result');
+    assert.equal((await env.box.run({name: 'merken', args: {inhalt: 'x'}})).flight, true);
+});

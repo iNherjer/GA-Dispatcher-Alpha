@@ -70,3 +70,15 @@ test('rotating debug log truncates individual pathological lines', (t) => {
   assert.ok(Buffer.byteLength(output) < 256);
   assert.match(output, /\[truncated\]/);
 });
+
+test('rotating debug log archives whole files without a gap (Umbauplan §23.8)', (t) => {
+  const target = temporaryLog();
+  t.after(() => fs.rmSync(target.directory, { recursive: true, force: true }));
+  let clock = Date.parse('2026-12-18T21:00:00.000Z');
+  const logger = createRotatingDebugLog({ filename: target.filename, maxBytes: 2048, retainedTailBytes: 128, now: () => (clock += 2000) });
+  for (let n = 0; n < 120; n++) logger(`line-${String(n).padStart(3, '0')}`);
+  const all = [`${target.filename}.2`, `${target.filename}.1`, target.filename].map(file => fs.readFileSync(file, 'utf8')).join('');
+  const numbers = [...all.matchAll(/line-(\d{3})/g)].map(m => Number(m[1]));
+  assert.deepEqual(numbers, Array.from({ length: 120 - numbers[0] }, (_, i) => numbers[0] + i));
+  assert.ok(fs.statSync(`${target.filename}.1`).size > 1024);
+});

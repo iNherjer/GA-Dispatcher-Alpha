@@ -57,3 +57,18 @@ test('failed async writes are counted and subsequent log writes can recover', as
   await logger.flush();
   assert.match(fs.readFileSync(filename, 'utf8'), /recovered/);
 });
+
+// Umbauplan §23.8 Punkt 5: Beim Rotieren ging alles außer den letzten 512 KB verloren (Lücke 21:23–21:59Z).
+test('async rotation keeps the whole previous file in .1 and moves .1 to .2', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-async-log-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const filename = path.join(dir, 'debug.txt');
+  const logger = createRotatingDebugLog({ async: true, filename, maxBytes: 2048, retainedTailBytes: 128 });
+  for (let n = 0; n < 120; n++) { logger(`line-${String(n).padStart(3, '0')}`); await logger.flush(); }
+  const all = [filename + '.2', filename + '.1', filename].map(file => fs.readFileSync(file, 'utf8')).join('');
+  const numbers = [...all.matchAll(/line-(\d{3})/g)].map(m => Number(m[1]));
+  const first = numbers[0];
+  assert.deepEqual(numbers, Array.from({ length: 120 - first }, (_, i) => first + i), 'no gap between the archives');
+  assert.ok(fs.statSync(filename + '.1').size > 128, 'whole file archived, not only its tail');
+  assert.ok(fs.statSync(filename + '.1').size <= 2048);
+});

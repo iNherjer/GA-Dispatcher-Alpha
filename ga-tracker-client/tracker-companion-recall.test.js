@@ -461,3 +461,42 @@ test('a done open point becomes what came of it (offen → gemeinsam), no duplic
     assert.ok(!long.some(row => row.art === 'offen'), 'the open point is resolved');
     assert.ok(long.some(row => row.id === id && row.art === 'gemeinsam' && /Konstanz/.test(row.text)), 'replaced in place with the new kind');
 });
+
+// Umbauplan §23.8: Erinnerungen und ausgeführte Aktionen landeten als „offen“ im Langzeitgedächtnis.
+test('an open point from a flight-only turn becomes art flug: it stays in the talk, never reaches the recap', async () => {
+    const directory = tmp();
+    const {recall, calls, logs} = setup({directory, answers: [
+        add(['offen', 'ich dich unter 2400 Fuß erinnere']),
+        add(['pilot', 'du gern tief über dem Schwarzwald fliegst'], ['offen', 'ob wir nächste Woche nach Konstanz fliegen']),
+        {neu: [], ersetzt: [{id: 'S1', text: 'ich dich unter 2400 Fuß MSL erinnere'}], vergessen: []},
+        add(['pilot', 'du gern tief über dem Schwarzwald fliegst'])]});
+    await recall.loaded();
+    await recall.afterTurn('Sag Bescheid unter 2400 Fuß', 'Mach ich.', [{werkzeug: 'erinnern_hoehe', gilt: 'nur dieser Flug'}], {flight: true});
+    assert.match(promptOf(calls[0]), /\(flug\)/);
+    assert.match(promptOf(calls[0]), /art flug/);
+    await recall.afterTurn('Ich flieg gern tief über dem Schwarzwald. Konstanz nächste Woche?', 'Klingt gut.');
+    assert.deepEqual(recall.snapshot().session.map(row => [row.art, row.text]), [
+        ['flug', 'ich dich unter 2400 Fuß erinnere'], ['pilot', 'du gern tief über dem Schwarzwald fliegst'],
+        ['offen', 'ob wir nächste Woche nach Konstanz fliegen']], 'without flight evidence an open point stays open');
+    // Rückfrage MSL oder AGL: Neu gefasst in einem flugbezogenen Zug bleibt sie flug.
+    await recall.afterTurn('Über dem Meer', 'Gut.', [], {flight: true});
+    assert.equal(recall.snapshot().session[0].art, 'flug');
+    assert.ok(logs.some(line => /event=flight_only count=1/.test(line)));
+    await recall.sessionEnd('sim');
+    const recapPrompt = promptOf(calls.at(-1));
+    assert.match(recapPrompt, /Konstanz/);
+    assert.doesNotMatch(recapPrompt, /2400/);
+    assert.ok(!readFile(directory).entries.some(row => /2400/.test(row.text)));
+});
+
+test('flight-only notes leave the talk when the free flight is done', async () => {
+    const {recall} = setup({answers: [add(['flug', 'ich dich alle 30 Minuten an den Tank erinnere'])]});
+    await recall.loaded();
+    recall.observe({onGround: false});
+    await recall.afterTurn('Alle 30 Minuten Tank', 'Mach ich.', [], {flight: true});
+    assert.ok(recall.snapshot().session.some(row => row.art === 'flug'));
+    recall.observe({onGround: true, engRpm: 2100, completedFlight: {runwayCode: 'EDTF'}});
+    recall.observe({onGround: true, engRpm: 0});
+    await recall.idle();
+    assert.ok(!recall.snapshot().session.some(row => row.art === 'flug'));
+});

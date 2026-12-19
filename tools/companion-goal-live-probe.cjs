@@ -5,7 +5,8 @@
 //   node tools/companion-goal-live-probe.cjs <budget> <A..S>   (I bis L: Etappe 7, M bis O: Ausflug planen §22,
 //   P bis S: Flugarten §22.3 mit vorab gespeicherten Ausflügen, U bis W: Codex-Audit v728 §23.1, W mit echtem Gedächtnis,
 //   X/Y: Eigeninitiative Mitte gegen 0 §23.2, Z1 bis Z3: fremder Beitrag auf offenen Vorschlag und Zurücknehmen §23.5,
-//   D1 bis D4: Paket D §23.6, E1 bis E8: Paket E §23.7)
+//   D1 bis D4: Paket D §23.6, E1 bis E8: Paket E §23.7, F1 bis F5: Paket F §23.8)
+// „#alt N“ setzt die Höhe MSL (Gelände 500 ft) und beobachtet 6 s im Sekundentakt.
 // Ein Zug „…“ wartet auf Marens Vorschlag des Suchers (Eigeninitiative, ein Abruf); „#briefing“ schließt die Planung ab.
 // Gezählt werden nur Gemini-Textabrufe (Antwortzüge); jeder Versuch zählt, auch ein abgebrochener.
 const fs = require('fs'), path = require('path');
@@ -100,7 +101,18 @@ const SESSIONS = {
     // E7: Zielvorschläge gemischt, mit einem geplanten Ausflug in der Liste.
     E7: ['Hast du eine Idee, wohin wir heute fliegen könnten?'],
     // E8: kurz Funk, Ziel und Erinnerung im Gespräch (erster Release nach der Werkzeugkasten-Aufteilung).
-    E8: ['Dreh mir mal Freiburg Turm ins Standby.', 'Ja.', 'Erinner mich in zehn Minuten an den Benzinhahn.', 'Lass uns nach Lahr fliegen.', 'Ja.']
+    E8: ['Dreh mir mal Freiburg Turm ins Standby.', 'Ja.', 'Erinner mich in zehn Minuten an den Benzinhahn.', 'Lass uns nach Lahr fliegen.', 'Ja.'],
+    // Paket F §23.8 (Sim-PC-Flug 18.12.2026). F1: Unterschreiten einer Höhe, Sinken simuliert, Marens Meldung.
+    F1: ['Sag Bescheid, wenn wir unter 2400 Fuß sinken.', '#alt 2350', '…'],
+    // F2: Höhe halten, Steigen und Sinken simuliert, dazwischen zurück ins Band.
+    F2: ['Pass mal auf, dass ich die Höhe halte.', '#alt 3640', '…', '#alt 3500', '#alt 3370', '…'],
+    // F3: Erinnerung und Flugnotiz, bei denen das Modell oft nichts sagt: fester Bestätigungssatz.
+    F3: ['Erinner mich in zehn Minuten an den Benzinhahn.', 'Merk dir für diesen Flug, dass wir in Lahr tanken wollen.'],
+    // F4: Fehlerfall am Boden: Höhe halten ohne Zahl geht erst in der Luft, Fehler muss hörbar sein.
+    F4: ['Pass mal auf, dass ich die Höhe halte.', 'Wie ist das Wetter?'],
+    // F5: Rückblick nach Höhenerinnerung und Direct-To: Flugbezogenes wird nicht „offen“ im Gedächtnis.
+    F5: ['Sag Bescheid, wenn wir unter 3000 Fuß kommen.',
+        'Lass uns direkt nach Lahr fliegen.', 'Ja.', '#ende']
 };
 const LAHR = {lat: 48.3693, lon: 7.8277, hdg: 30, ground: true};
 const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.36, hdg: 120}, I: LAHR, J: LAHR, K: LAHR, M: LAHR, N: LAHR, O: LAHR,
@@ -108,12 +120,15 @@ const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.
     D1: {lat: 48.2792, lon: 8.4283, hdg: 270, ground: true}, D2: {lat: 48.2792, lon: 8.4283, hdg: 330}, D3: {lat: 48.2792, lon: 8.4283, hdg: 250},
     D4: {lat: 48.2792, lon: 8.4283, hdg: 270, ground: true},
     // E2: in der Luft bei Lahr Richtung Freiburg; E5: östlich des Rheins bei Lahr, Kurs West; E6: am Boden in Lahr.
-    E2: {lat: 48.30, lon: 7.85, hdg: 190}, E5: {lat: 48.37, lon: 7.80, hdg: 270}, E6: LAHR};
+    E2: {lat: 48.30, lon: 7.85, hdg: 190}, E5: {lat: 48.37, lon: 7.80, hdg: 270}, E6: LAHR, F4: LAHR};
+// Paket F: Ausgangshöhe MSL je Sitzung (sonst 4000 ft).
+const ALTITUDES = {F1: 2600, F2: 3500, F5: 3400};
 // Start in Freiburg vor dem Flug (Sitzung L): ein Bodenpunkt, dann in der Luft.
 const TAKEOFF = {L: {lat: 48.0225, lon: 7.8325}};
 const TURNS = SESSIONS[session];
-if (!TURNS) { console.error('Sitzung A bis Y, Z1 bis Z3, D1 bis D4, E1 bis E8'); process.exit(1); }
+if (!TURNS) { console.error('Sitzung A bis Y, Z1 bis Z3, D1 bis D4, E1 bis E8, F1 bis F5'); process.exit(1); }
 let pos = POSITIONS[session] || {lat: 48.03, lon: 7.80, hdg: 90};
+let altNow = ALTITUDES[session] || 4000;
 const kept = [];
 // Ausflugsliste: echtes Cloud-Modul mit Speicher im RAM statt Worker.
 const tripCloud = {revision: 1, value: null};
@@ -127,7 +142,7 @@ const counted = async (url, o) => { if (++calls > budget) throw Error('budget');
 const fake = () => ({ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{inlineData: {data: 'AQIDBA==', mimeType: 'audio/L16;rate=24000'}}]}}]})});
 const data = new Map([['ga_saved_id', 'probe']]);
 const library = store.open({getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)});
-const withRecall = session === 'W' || session === 'D4' || session === 'E6';
+const withRecall = session === 'W' || session === 'D4' || session === 'E6' || session === 'F5';
 const maren = withRecall ? {...library.state.profiles[0], fileMemory: true, personalPreferences: true, flightPreferences: true, sharedFlights: true}
     : session === 'Y' ? {...library.state.profiles[0], traits: {...library.state.profiles[0].traits, initiative: 0}}
     : library.state.profiles[0];
@@ -193,7 +208,7 @@ const core = createCompanionCore({pilotId: 'probe', missionActive: () => false, 
     play: async () => true});
 core.configure('probe', JSON.parse(JSON.stringify(library.selection())));
 const sample = (at = pos, ground = pos.ground === true) => ({observedAt: Date.now(), lat: at.lat, lon: at.lon, hdg: pos.hdg, onGround: ground,
-    gsKts: ground ? 0 : 100, aglFt: ground ? 0 : 3000, altFt: ground ? 500 : 4000,
+    gsKts: ground ? 0 : 100, aglFt: ground ? 0 : altNow - 500, altFt: ground ? 500 : altNow,
     simPaused: false, inMenuOrMap: false, fuelWeightLbs: 228, fuelCapacityGal: 53, fuelLeftGal: 19, fuelRightGal: 19,
     fuelLeftCapacityGal: 26.5, fuelRightCapacityGal: 26.5, windKts: 7, windDeg: 252, tempC: 9.6, visKm: 30, precipLabel: 'kein Niederschlag'});
 // Vorab gespeicherte Ausflüge (§22.3), Profil Maren.
@@ -233,6 +248,14 @@ if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items:
             console.log(`\n(Position ${lat}, ${lon})`);
             continue;
         }
+        if (text.startsWith('#alt ')) {
+            altNow = Number(text.slice(5));
+            const before = lines.length;
+            for (let i = 0; i < 6; i++) { core.observe(sample()); await new Promise(r => setTimeout(r, 1000)); }
+            console.log(`\n(Höhe ${altNow} ft MSL)`);
+            show(before, 'MAREN VON SICH AUS');
+            continue;
+        }
         if (text === '#ende') {
             console.log(`\nSitzungsnotizen: ${JSON.stringify(recall.snapshot().session.map(r => `${r.art}: ${r.text}`))}`);
             const before = lines.length;
@@ -254,7 +277,7 @@ if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items:
         const mine = lines.slice(before);
         console.log(`\nPILOT: ${text}\n  ${r.ok ? 'ok' : r.error} ${Date.now() - t0}ms state=${core.dialogState()} abrufe=${calls - callsBefore}`);
         if (recall) await recall.idle();
-        for (const l of lines.slice(before).filter(l => /COMPANION_TOOL|CORE_TURN|COMPANION_DINING|COMPANION_TRIPS|COMPANION_MEMORY|event=(recognized|reply_ready|held|completed)/.test(l))) console.log('  ' + l);
+        for (const l of lines.slice(before).filter(l => /COMPANION_TOOL|CORE_TURN|COMPANION_DINING|COMPANION_TRIPS|COMPANION_MEMORY|event=(recognized|reply_ready|held|completed|notice|fallback)/.test(l))) console.log('  ' + l);
         if (map.length > mapBefore) console.log('  KARTE: ' + map.slice(mapBefore).join(', '));
         if (spokenTexts.length) console.log('  MAREN: ' + spokenTexts.pop());
         if (calls >= budget) break;

@@ -1286,3 +1286,34 @@ test('intercom TTS (field test 11.12.2026, v706): a silent attempt is retried wi
   assert.equal(models[1], models[0], 'same model again');
   assert.ok(logs.some(line => line === `VOICE_TTS_ATTEMPT model=${models[0]} status=timeout ms=60 intercom=1`), logs.join('\n'));
 });
+
+test('wavDurationMs reads the playing time of a PCM WAV and ignores other audio', () => {
+  const { pcmToWav, wavDurationMs } = require('./tracker-voice-service');
+  assert.equal(wavDurationMs(pcmToWav(Buffer.alloc(48000))), 1000);
+  assert.equal(wavDurationMs(pcmToWav(Buffer.alloc(4800))), 100);
+  assert.equal(wavDurationMs(Buffer.from('mp3-audio-without-header-0123456789-0123456789')), 0);
+  assert.equal(wavDurationMs(null), 0);
+});
+
+test('companion playback counts as finished after the expected WAV time once claimed, even without a completion (Paket F)', async () => {
+  const { pcmToWav } = require('./tracker-voice-service');
+  const logs = [];
+  const service = createTrackerVoiceService({ companionPlaybackGraceMs: 30, log: line => logs.push(String(line)) });
+  const controller = new AbortController();
+  const body = pcmToWav(Buffer.alloc(4800)); // 100 ms
+  let claimedAt = 0;
+  const playing = service.playCompanion({ effectId: 'companion:lost-end', body, contentType: 'audio/wav' }, controller.signal);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(service.claimPlayback({ effectId: 'companion:lost-end', clientId: 'efb' }).claimed, true);
+  claimedAt = Date.now();
+  assert.equal(await playing, true);
+  const waited = Date.now() - claimedAt;
+  assert.ok(waited >= 100 && waited < 2000, `waited ${waited} ms`);
+  assert.ok(logs.some(line => /VOICE_PLAYBACK_END_ASSUMED effectId=companion:lost-end expectedMs=100/.test(line)));
+  // Ein unabgeholter Beitrag wird nicht vorzeitig als gespielt gewertet.
+  const waiting = service.playCompanion({ effectId: 'companion:unclaimed', body, contentType: 'audio/wav' }, controller.signal);
+  const early = await Promise.race([waiting, new Promise(resolve => setTimeout(() => resolve('open'), 300))]);
+  assert.equal(early, 'open');
+  controller.abort();
+  assert.equal(await waiting, false);
+});

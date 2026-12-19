@@ -29,12 +29,13 @@ const {createUndo} = require('./tracker-companion-undo');
 
 // Reihenfolge der Deklarationen (fest, wie seit Etappe 3 gewachsen); Ausflüge hängt der Baustein selbst an.
 const ORDER = ['tank_ansehen', 'wetter_ansehen', 'funkliste_ansehen', 'naechste_plaetze', 'rausschauen', 'nachschlagen',
-    'verkehr_ansehen', 'verkehr_beobachten', 'merken', 'erinnern', 'erinnern_ort', 'erinnerung_beenden', 'standby_frequenz',
+    'verkehr_ansehen', 'verkehr_beobachten', 'merken', 'erinnern', 'erinnern_ort', 'erinnern_hoehe', 'erinnerung_beenden', 'standby_frequenz',
     'ziel_vorschlagen', 'ziel_setzen', 'direct_to', 'ziel_entfernen', 'rueckgaengig', 'ohne_ziel_weiter', 'einkehr_suchen'];
 const TRIP_TOOLS = new Set(['ausflug_planen', 'ausflug_ergaenzen', 'ausfluege_ansehen', 'ausflug_verschieben', 'ausflug_starten']);
 
 // Argumente der Orts-, Funk- und Blickwerkzeuge ins Log (Feldtest-Auswertung); keine Gesprächsinhalte wie merken.
-const LOGGED_ARGS = {rausschauen: ['richtung', 'uhr', 'arten'], nachschlagen: ['ziel', 'name', 'art', 'abschnitt'], erinnern_ort: ['ort', 'art', 'minuten_vorher', 'funk'],
+// Erinnern ohne Wortlaut (worum bleibt draußen), damit gescheiterte Aufrufe eine Spur haben (Umbauplan §23.8).
+const LOGGED_ARGS = {merken: ['dauerhaft'], erinnern: ['minuten', 'alle_minuten', 'funk'], erinnern_hoehe: ['art', 'hoehe_ft', 'band_ft', 'bezug'], erinnerung_beenden: ['id'], rausschauen: ['richtung', 'uhr', 'arten'], nachschlagen: ['ziel', 'name', 'art', 'abschnitt'], erinnern_ort: ['ort', 'art', 'minuten_vorher', 'funk'],
     standby_frequenz: ['station', 'frequenz'], ziel_vorschlagen: ['art', 'richtung'], ziel_setzen: ['nummer', 'ort', 'art'], direct_to: ['nummer', 'ort', 'art'], einkehr_suchen: ['nummer', 'ort', 'art'], ausflug_planen: ['von', 'nach'], ausflug_starten: ['ausflug']};
 
 function createCompanionToolbox(options = {}) {
@@ -84,6 +85,11 @@ function createCompanionToolbox(options = {}) {
         for (const tool of part.tools) { owners.set(tool.name, part); definitions.set(tool.name, tool); }
     }
     const TOOLS = ORDER.map(name => definitions.get(name));
+
+    // Werkzeuge, deren Ergebnis nur für diesen Flug gilt (flight in der Deklaration; ein Ergebnis kann es mit
+    // outcome.flight überstimmen, etwa merken dauerhaft). Für das Gedächtnis: kein offener Punkt fürs Langzeit (§23.8).
+    const flightTools = new Set([...definitions.values()].filter(tool => tool.flight === true).map(tool => tool.name));
+    const flightScoped = name => flightTools.has(name);
 
     function declarations() {
         return TOOLS.filter(tool => owners.get(tool.name).offers(tool.name))
@@ -181,7 +187,7 @@ function createCompanionToolbox(options = {}) {
         tripPlanning?.setProfile(value);
     }
     function flush() { tripPlanning?.flush(); }
-    return Object.freeze({declarations, run, promptLines, observe, done, failed: navigation.failed, reset, transcriptionNames, setProfile, flush,
+    return Object.freeze({declarations, run, flightScoped, promptLines, observe, done, failed: navigation.failed, reset, transcriptionNames, setProfile, flush,
         forgetNote: reminders.forgetNote});
 }
 

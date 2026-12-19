@@ -39,11 +39,23 @@ function rotateLog(filename, maxBytes, retainedTailBytes) {
   if (!previousBytes) return null;
   const firstArchive = `${filename}.1`;
   const secondArchive = `${filename}.2`;
-  if (existingSize(firstArchive)) fs.writeFileSync(secondArchive, readTail(firstArchive, retainedTailBytes));
-  const tail = readTail(filename, retainedTailBytes);
-  fs.writeFileSync(firstArchive, tail);
-  fs.truncateSync(filename, 0);
-  return { previousBytes, retainedBytes: tail.length, maxBytes };
+  archiveLog(firstArchive, secondArchive, maxBytes, retainedTailBytes);
+  const retainedBytes = archiveLog(filename, firstArchive, maxBytes, retainedTailBytes);
+  fs.writeFileSync(filename, '');
+  return { previousBytes, retainedBytes, maxBytes };
+}
+
+// Ganze Datei weiterreichen (umbenennen); nur eine übergroße Altdatei wird auf ihr Ende gekürzt (Umbauplan §23.8).
+function archiveLog(from, to, maxBytes, retainedTailBytes) {
+  const bytes = existingSize(from);
+  if (!bytes) return 0;
+  if (bytes <= maxBytes * 2) {
+    try { fs.renameSync(from, to); return bytes; } catch (_) { /* geöffnet (Windows): kopieren */ }
+    try { fs.copyFileSync(from, to); return bytes; } catch (_) { /* weiter mit dem Ende */ }
+  }
+  const tail = readTail(from, retainedTailBytes);
+  fs.writeFileSync(to, tail);
+  return tail.length;
 }
 
 function truncateUtf8Line(value, maxBytes) {

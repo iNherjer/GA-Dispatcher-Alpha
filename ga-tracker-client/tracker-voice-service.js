@@ -20,6 +20,8 @@ const EFFECT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
 const DEFAULT_MAX_ENTRIES = 64;
 const DEFAULT_MAX_AUDIO_BYTES = 48 * 1024 * 1024;
 const DEFAULT_PLAYBACK_LEASE_MS = 30000;
+// Spielraum über die erwartete Dauer einer Companion-Antwort hinaus (Start, Netz, Gerät), plus 25 % der Dauer.
+const COMPANION_PLAYBACK_GRACE_MS = 4000;
 const DEFAULT_PLAYBACK_JOB_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_MAX_PENDING_JOBS = 16;
 const DEFAULT_MAX_PROVIDER_CONCURRENCY = 2;
@@ -163,6 +165,19 @@ function normalizeVoiceRequest(value = {}) {
 
 function writeAscii(buffer, offset, value) {
   buffer.write(String(value), offset, 'ascii');
+}
+
+// Spieldauer einer PCM-WAV-Datei in ms (fmt-/data-Kapitel), sonst 0. Für die Absicherung des Wiedergabe-Endes.
+function wavDurationMs(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 44 || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') return 0;
+  let offset = 12, byteRate = 0;
+  while (offset + 8 <= buffer.length) {
+    const id = buffer.toString('ascii', offset, offset + 4), size = buffer.readUInt32LE(offset + 4);
+    if (id === 'fmt ' && offset + 16 <= buffer.length) byteRate = buffer.readUInt32LE(offset + 16);
+    else if (id === 'data') return byteRate > 0 ? Math.round(Math.min(size, buffer.length - offset - 8) / byteRate * 1000) : 0;
+    offset += 8 + size + (size % 2);
+  }
+  return 0;
 }
 
 function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitDepth = 16) {
@@ -790,6 +805,7 @@ function createTrackerVoiceService(options = {}) {
   const fetchRemote = typeof options.fetchRemote === 'function' ? options.fetchRemote : globalThis.fetch;
   const log = typeof options.log === 'function' ? options.log : () => {};
   const now = typeof options.now === 'function' ? options.now : Date.now;
+  const companionGraceMs = Number.isFinite(options.companionPlaybackGraceMs) ? Math.max(0, options.companionPlaybackGraceMs) : COMPANION_PLAYBACK_GRACE_MS;
   // Nur fuer Tests kuerzer; im Betrieb gelten TRANSCRIBE_ATTEMPT_MS / TRANSCRIBE_BUDGET_MS.
   const transcribeLimits = { attemptMs: Number(options.transcribeAttemptMs) || 0, budgetMs: Number(options.transcribeBudgetMs) || 0 };
   // Tarif (Desktop: Gemini-Tarif) und fuer den Rest der Sitzung gemerkte Ausfaelle je Modell.
@@ -1652,7 +1668,24 @@ function createTrackerVoiceService(options = {}) {
       notifyCompetingAudio(records.get(effectId));
       if (signal.aborted) return false;
       onQueued?.();
-      return (await waitForPlayback(effectId,{timeoutMs:60000})).completed;
+      const finished=waitForPlayback(effectId,{timeoutMs:60000});
+      // Absicherung des Wiedergabe-Endes (Umbauplan §23.8, Sim-PC 18.12.2026 Zug 63: Ton nach 2,8 s bereit,
+      // Ende erst nach 28 s gemeldet, der nächste Beitrag fiel als busy weg): Ab dem Abholen durch das
+      // Abspielgerät gilt die Wiedergabe spätestens nach erwarteter Dauer plus Spielraum als beendet.
+      const expectedMs=wavDurationMs(body);
+      if (!expectedMs) return (await finished).completed;
+      const claimed=await Promise.race([waitForPlaybackClaim(effectId,{timeoutMs:30000}),finished.then(()=>null)]);
+      if (!claimed?.claimed || claimed.status!=='claimed' || signal.aborted) return (await finished).completed;
+      const claimedAt=now();
+      const graceMs=companionGraceMs+Math.round(expectedMs*0.25);
+      let timer=null;
+      const assumed=new Promise(resolve=>{timer=setTimeout(()=>resolve('assumed'),expectedMs+graceMs);});
+      try {
+        const outcome=await Promise.race([finished,assumed]);
+        if (outcome!=='assumed') return outcome.completed;
+        log(`VOICE_PLAYBACK_END_ASSUMED effectId=${effectId} expectedMs=${expectedMs} waitedMs=${now()-claimedAt}`);
+        return true;
+      } finally { clearTimeout(timer); }
     } finally {
       signal.removeEventListener('abort',stop);
       stop();
@@ -2065,6 +2098,7 @@ module.exports = {
   normalizeVoiceProvider,
   normalizeVoiceRequest,
   pcmToWav,
+  wavDurationMs,
   geminiCandidateText,
   completeSentences,
   settleGeminiText,

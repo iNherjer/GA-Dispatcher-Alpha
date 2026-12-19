@@ -18,6 +18,7 @@ const {runTurn} = require('./tracker-companion-turn');
 
 const failure = error => ({ok: false, error});
 const maxGap = 5000;
+const REST_WAIT_MS = 3000;
 const S = (properties = {}, required = []) => ({type: 'object', properties, required});
 const QUIET_SENTENCE = 'Alles klar, ich halte mich die nächsten zehn Minuten zurück. Wenn du mich was fragst, antworte ich natürlich.';
 const idParam = S({id: {type: 'string', description: 'ID des offenen Vorschlags'}}, ['id']);
@@ -54,9 +55,12 @@ function persona(profile) {
 function situation(sample) {
     if (!sample) return '';
     if (sample.onGround) return Number.isFinite(sample.gsKts) && sample.gsKts > 3 ? 'Jetzt: Ihr rollt am Boden.' : 'Jetzt: Ihr steht mit dem Flugzeug am Boden.';
-    const agl = Number.isFinite(sample.aglFt) ? `, etwa ${Math.max(100, Math.round(sample.aglFt / 100) * 100)} ft über Grund` : '';
+    // Höhe über dem Meer (MSL, wie der Höhenmesser) und über Grund (AGL) getrennt benannt (Umbauplan §23.8:
+    // Maren verglich „unter 2400 ft“ mit der Höhe über Grund, der Pilot meinte den Höhenmesser).
+    const msl = Number.isFinite(sample.altFt) ? `, Höhe ${Math.round(sample.altFt / 10) * 10} ft über dem Meer (MSL)` : '';
+    const agl = Number.isFinite(sample.aglFt) ? `, etwa ${Math.max(100, Math.round(sample.aglFt / 100) * 100)} ft über Grund (AGL)` : '';
     const gs = Number.isFinite(sample.gsKts) ? `, ${Math.round(sample.gsKts)} Knoten über Grund` : '';
-    return `Jetzt: Ihr seid in der Luft${agl}${gs}.`;
+    return `Jetzt: Ihr seid in der Luft${msl}${agl}${gs}.`;
 }
 
 function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox, recall, streamSpeech}) {
@@ -132,25 +136,39 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
 
     // Ersten Teil spielen; jeder weitere wird eingereiht, sobald er da ist, und läuft direkt danach.
     // Scheitert ein Teil, fallen die folgenden weg.
+    // Kommt der nächste Teil nach dem Ende des vorigen nicht binnen REST_WAIT_MS (Stream hängt), endet die Antwort
+    // dort, statt den Zug bis zum Ablauf zu blockieren (Umbauplan §23.8, Zug 63).
     async function playParts({audio, rest}, signal, queued) {
         const later = new AbortController();
         const stop = () => later.abort();
         signal.addEventListener('abort', stop, {once: true});
-        const chain = async promise => {
-            const next = await promise;
+        const timers = new Set();
+        const stopped = new Promise(resolve => later.signal.addEventListener('abort', () => resolve(null), {once: true}));
+        const late = previous => previous.then(() => new Promise(resolve => {
+            const timer = setTimeout(() => { timers.delete(timer); resolve('late'); }, REST_WAIT_MS);
+            timers.add(timer);
+        }));
+        const chain = async (promise, previous) => {
+            const next = await Promise.race([promise, late(previous), stopped]);
+            if (next === 'late') { try { report?.('COMPANION_API TTS_STREAM rest_late'); } catch { /* ignore */ } later.abort(); return true; }
             if (!next || later.signal.aborted) return true;
             const playing = play(next.audio, later.signal, null);
-            const following = chain(next.rest);
+            const following = chain(next.rest, playing);
             const ok = await playing;
             if (ok !== true) later.abort();
             return (await following) === true && ok === true;
         };
         try {
-            const tail = chain(rest);
-            const head = await play(audio, signal, queued);
+            let headDone;
+            const headPlayed = new Promise(resolve => { headDone = resolve; });
+            const tail = chain(rest, headPlayed);
+            const head = await Promise.resolve(play(audio, signal, queued)).finally(() => headDone());
             if (head !== true) { later.abort(); await tail; return head; }
             return await tail;
-        } finally { signal.removeEventListener('abort', stop); }
+        } finally {
+            for (const timer of timers) clearTimeout(timer);
+            signal.removeEventListener('abort', stop);
+        }
     }
 
     function blocked() {
@@ -245,7 +263,9 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         }
         if (sample && at - sample.observedAt > maxGap) end('no_flight');
         sample = {observedAt: at, onGround: input.onGround, simPaused: input.simPaused, slewActive: input.slewActive === true,
-            gsKts: Number.isFinite(input.gsKts) ? input.gsKts : null, aglFt: Number.isFinite(input.aglFt) ? input.aglFt : null};
+            gsKts: Number.isFinite(input.gsKts) ? input.gsKts : null, aglFt: Number.isFinite(input.aglFt) ? input.aglFt : null,
+            // Höhe wie der Pilot sie abliest (Höhenmesser); ohne die Variable die wahre Höhe (Umbauplan §23.8).
+            altFt: Number.isFinite(input.indicatedAltFt) ? input.indicatedAltFt : Number.isFinite(input.altFt) ? input.altFt : null};
         refresh();
         try { recall?.observe(input); } catch { /* Gedächtnis darf die Telemetrie nie stören. */ }
         if (input.completedFlight || input.slewActive || input.freeFlightReset) dropProposals();
@@ -403,6 +423,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 if (as !== name) origins.set(proposal.id, name);
                 effects.proposal = proposal.id;
                 effects.resolved = true;
+                if (flightScoped(as) || flightScoped(name)) effects.flight = true;
                 // Die Rückfrage kommt fest vom Werkzeug, nicht vom Modell: keine verfrühte Zusage, ein Abruf weniger.
                 const question = typeof outcome.proposal.question === 'string' && outcome.proposal.question.trim()
                     ? outcome.proposal.question : `Soll ich das machen: ${proposal.label}?`;
@@ -412,9 +433,17 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             // Belegte Ergebnisse folgenarmer Werkzeuge (merken, erinnern, Ausflug ergänzen) und gefundene Namen
             // gehen als Fakten an die Gedächtnisauswertung (Umbauplan §23.6).
             const response = outcome?.response || {};
-            if (kind === 'direct' && !response.fehler) effects.facts.push(fact(name, response));
+            // Nur für diesen Flug (Erinnerung, Einstellung): auch ein gescheiterter Versuch, damit daraus kein
+            // offener Punkt fürs Langzeitgedächtnis wird (Umbauplan §23.8).
+            const flight = typeof outcome?.flight === 'boolean' ? outcome.flight : flightScoped(name);
+            if (kind === 'direct' && flight) effects.flight = true;
+            if (kind === 'direct' && !response.fehler) effects.facts.push(fact(name, response, flight));
             else if (response.nachgeschlagen?.name) effects.facts.push({werkzeug: name, gefunden: String(response.nachgeschlagen.name).slice(0, 80)});
-            return {response, final: outcome?.final === true};
+            // Fester Satz für Bestätigung oder Fehler, falls das Modell nichts dazu sagt (§23.8).
+            const notice = response.fehler ? outcome?.failSpeak : outcome?.confirm;
+            if (typeof notice === 'string' && notice.trim()) effects.notices.push({name, text: notice.trim(), failed: !!response.fehler});
+            return {response, final: outcome?.final === true,
+                ...(!response.fehler && typeof outcome?.confirm === 'string' ? {confirm: outcome.confirm} : {})};
         }
         function stillOpen() {
             effects.resolved = true;
@@ -427,7 +456,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 const raw = await apply();
                 effects.executed.push(kind);
                 effects.done.push({kind, args, key});
-                effects.facts.push(fact(kind, raw));
+                if (flightScoped(kind)) effects.flight = true;
+                effects.facts.push(fact(kind, raw, flightScoped(kind)));
                 // Folgefrage des Werkzeugs (Ziel markiert → „Direct-To gleich dazu?“, User 17.12.2026): wird ein neuer
                 // offener Vorschlag mit fester Rückfrage; erst ein weiteres Ja führt ihn aus.
                 const {folgefrage: next, ...result} = raw && typeof raw === 'object' ? raw : {};
@@ -451,21 +481,24 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         return {declarations: () => declarations, run};
     }
 
-    // Ergebnis eines ausgeführten Werkzeugs, knapp und ohne Hinweise ans Modell.
-    function fact(name, raw) {
-        const out = {werkzeug: name};
+    // Ergebnis eines ausgeführten Werkzeugs, knapp und ohne Hinweise ans Modell. flight: gilt nur für diesen Flug.
+    function fact(name, raw, flight = false) {
+        const out = {werkzeug: name, ...(flight ? {gilt: 'nur dieser Flug'} : {})};
         for (const [key, value] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
             if (['hinweis', 'folgefrage', 'tipp'].includes(key) || value == null) continue;
             out[key] = typeof value === 'string' ? value.slice(0, 120) : Array.isArray(value) ? value.slice(0, 6) : value;
         }
         return out;
     }
+    function flightScoped(name) {
+        try { return toolbox?.flightScoped?.(name) === true; } catch { return false; }
+    }
 
     // ---- Eigeninitiative: der Pax meldet sich von selbst (Erinnerung fällig, Verkehr gesehen) ----
     const INITIATIVE = {
         reminder: {
             task: 'Der Pilot hatte dich gebeten, ihn jetzt zu erinnern. Erinnere ihn kurz und natürlich daran, als Daten:',
-            fixed: facts => `Du wolltest, dass ich dich erinnere: ${facts.worum}.`
+            fixed: facts => facts.hoehe_meldung || `Du wolltest, dass ich dich erinnere: ${facts.worum}.`
         },
         destination: {
             task: 'Ihr seid am Anfang eures Fluges und es ist noch kein Ziel ausgemacht. Frag den Piloten kurz und natürlich, wohin es heute gehen soll. Schlag selbst noch nichts vor. Als Daten:',
@@ -614,7 +647,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const aborted = new Promise(resolve => signal.addEventListener('abort', () => resolve(null), {once: true}));
         const untilStopped = operation => Promise.race([operation, aborted]);
         const effects = {quiet: undefined, proposal: '', executed: [], done: [], resolved: false, looked: false, other: false,
-            foreign: false, confirmed: '', held: '', calm: false, memory: false, facts: []};
+            foreign: false, confirmed: '', held: '', calm: false, memory: false, facts: [], flight: false, notices: []};
         let service, effectId;
         try {
             service = voiceFor(signal, current);
@@ -640,6 +673,20 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (!current()) return fail('stale_turn');
             let reply = answer?.ok ? answer.text : '';
             const route = answer?.ok ? 'tools' : 'plain';
+            // Fehlgeschlagenes Werkzeug mit festem Fehlersatz: Der Satz steht immer vor der Antwort, auch wenn das
+            // Modell den Fehler gesehen hat und ihn überspielt (Probe F4: „mach ich“). Hat ein späterer Aufruf
+            // desselben Werkzeugs im Zug geklappt, entfällt er (Umbauplan §23.8).
+            const lastCall = name => (answer?.calls || []).filter(call => call.name === name).pop();
+            const failedNow = effects.notices.filter(row => row.failed && lastCall(row.name)?.outcome?.response?.fehler);
+            if (reply && !answer?.confirmed && failedNow.length) {
+                reply = `${[...new Set(failedNow.map(row => row.text))].join(' ')} ${reply}`.slice(0, 900);
+                trace('notice', ` kind=failed`);
+            }
+            if (!reply && effects.notices.length && answer?.error !== 'aborted') {
+                if (effects.proposal) { dialog.drop(effects.proposal); appliers.delete(effects.proposal); effects.proposal = ''; }
+                reply = [...new Set(effects.notices.map(row => row.text))].join(' ');
+                trace('fallback', ` reason=${answer?.error || 'none'} kind=notice`);
+            }
             if (!reply && answer?.calls?.length && answer.error !== 'unavailable' && answer.error !== 'deadline') {
                 // Werkzeuge liefen, aber ohne Schlusssatz: keine frei erfundene Antwort, die etwas zusagen könnte.
                 if (effects.proposal) { dialog.drop(effects.proposal); appliers.delete(effects.proposal); effects.proposal = ''; }
@@ -698,7 +745,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             else if (heldQuestion) dialog.extend(held.id); // Frage eben neu gestellt: die Frist läuft von vorn
             dialog.remember(question, reply);
             // Gedächtnis erst nach vollständig gehörter Antwort, still im Hintergrund.
-            try { recall?.afterTurn(question, reply, effects.facts, {memory: effects.memory}); } catch { /* Gedächtnis darf die Antwort nie stören. */ }
+            try { recall?.afterTurn(question, reply, effects.facts, {memory: effects.memory, flight: effects.flight}); } catch { /* Gedächtnis darf die Antwort nie stören. */ }
             trace('completed', ` state=${dialog.state()}${effects.executed.length ? ' executed=' + effects.executed.join('+') : ''}`);
             return withTranscript({ok: true});
         } catch {

@@ -4,7 +4,12 @@
 // - erinnern (direct): Zeitgeber 1 bis 180 min, einmal oder wiederkehrend.
 // - erinnern_ort (act): Ort über locate (feste Rückfrage mit dem gefundenen Ort), Fluss und Straße beim Überfliegen
 //   laut Kartenkacheln unter dem Flugzeug.
+// - erinnern_hoehe (direct): unter/über einer Höhe oder Höhe halten (±Band, Standard 100 ft) aus der Telemetrie,
+//   Standard über dem Meer (MSL), über Grund (AGL) nur auf ausdrücklichen Wunsch (Umbauplan §23.8). Bleibt bis zum
+//   Beenden oder zur Landung; nach einer Meldung erst wieder, wenn die Höhe zurück im erlaubten Bereich war.
 // - erinnerung_beenden (direct).
+// Ergebnisse tragen einen festen Bestätigungssatz (confirm) bzw. einen hörbaren Fehlersatz (failSpeak); der Kern
+// nimmt ihn, wenn das Modell selbst nichts dazu sagt (§23.8).
 // Fällige Erinnerungen werden Ereignisse der Eigeninitiative; mit Funk erst dann als Standby-Vorschlag (Variante 1).
 // Notizen und Erinnerungen enthalten Worte des Piloten: nie in Logs.
 
@@ -25,24 +30,36 @@ const BORDER_RADIUS_M = 1852;
 const REMINDER_KINDS = {...KIND_WORDS, grenze: 'border'};
 // Ein eben gefundener Ort gilt beim erneuten Aufruf mit demselben Namen weiter, ohne neue Suche (Feldtest v732, Rhein).
 const FOUND_KEEP_MS = 10 * 60 * 1000;
+// Höhenerinnerung: Bedingung muss so lange anliegen (Entprellung), erneut erst nach so langer Rückkehr.
+const ALTITUDE_HOLD_MS = 3000;
+const ALTITUDE_REARM_FT = 20; // Rückkehr zählt erst so weit innerhalb des erlaubten Bereichs
+const ALTITUDE_BAND_FT = 100;
+const ft = value => `${Math.round(value)} ft`;
+const feet = value => `${Math.round(value)} Fuß`;
 
 const TOOLS = [
     {name: 'merken', kind: 'direct', description: 'Merkt sich etwas, um das der Pilot ausdrücklich bittet.',
         parameters: S({inhalt: {type: 'string', description: 'Was du dir merken sollst, knapp mit Zusammenhang, über ihn in der dritten Person'},
             dauerhaft: {type: 'boolean', description: 'true, wenn es um ihn selbst geht und über diesen Flug hinaus gilt (Vorliebe, Gewohnheit)'}}, ['inhalt'])},
-    {name: 'erinnern', kind: 'direct', description: 'Stellt eine Erinnerung nach Zeit, einmal oder wiederkehrend. Mit funk bietest du beim Erinnern an, diese Frequenz einzustellen.',
+    {name: 'erinnern', kind: 'direct', flight: true, description: 'Stellt eine Erinnerung nach Zeit, einmal oder wiederkehrend. Mit funk bietest du beim Erinnern an, diese Frequenz einzustellen.',
         parameters: S({minuten: {type: 'integer', description: 'In wie vielen Minuten, 1 bis 180'},
             alle_minuten: {type: 'integer', description: 'Wiederkehrend alle so viele Minuten, 1 bis 120, bis er es beendet oder ihr landet'},
             worum: {type: 'string', description: 'Woran du erinnern sollst'},
             funk: {type: 'string', description: 'Welche Stelle du dann ins Standby drehen sollst, falls er das möchte'}}, ['worum'])},
-    {name: 'erinnern_ort', kind: 'act', description: 'Stellt eine Erinnerung für einen Ort: über dem Ort oder einige Minuten davor. Mit funk bietest du dort an, diese Frequenz einzustellen. Das Werkzeug sucht den Ort und fragt selbst nach, welcher gemeint ist. Nimm es für jeden genannten Ort, auch einen, den du nicht kennst.',
+    {name: 'erinnern_ort', kind: 'act', flight: true, description: 'Stellt eine Erinnerung für einen Ort: über dem Ort oder einige Minuten davor. Mit funk bietest du dort an, diese Frequenz einzustellen. Das Werkzeug sucht den Ort und fragt selbst nach, welcher gemeint ist. Nimm es für jeden genannten Ort, auch einen, den du nicht kennst.',
         parameters: S({ort: {type: 'string', description: 'Ort, Flugplatz (Name oder Kennung), Berg, See, Fluss, Grenze …'},
             art: {type: 'string', enum: [...KIND_LIST, 'grenze'], description: 'Art, falls bekannt; bei fluss, strasse und grenze erinnert es beim Überfliegen (Straßen mit Nummer, z. B. A81)'},
             land: {type: 'string', description: 'Bei grenze: ISO-3-Code des Nachbarlands (FRA, CHE, AUT …), leer für jede Landesgrenze'},
             minuten_vorher: {type: 'integer', description: 'So viele Minuten vor Erreichen des Orts, 1 bis 60; leer heißt beim Überfliegen'},
             worum: {type: 'string', description: 'Woran du erinnern sollst'},
             funk: {type: 'string', description: 'Welche Stelle du dort ins Standby drehen sollst, falls er das möchte'}}, ['ort', 'worum'])},
-    {name: 'erinnerung_beenden', kind: 'direct', description: 'Beendet eine offene Erinnerung, auch eine wiederkehrende.',
+    {name: 'erinnern_hoehe', kind: 'direct', flight: true, description: 'Passt auf die Höhe auf und meldet sich: wenn ihr unter oder über eine Höhe kommt, oder wenn der Pilot die Höhe nicht hält (mehr als band_ft darüber oder darunter). Bleibt bis zum Beenden oder zur Landung.',
+        parameters: S({art: {type: 'string', enum: ['unter', 'ueber', 'halten'], description: 'unter oder über einer Höhe, oder Höhe halten'},
+            hoehe_ft: {type: 'integer', description: 'Höhe in Fuß; bei halten leer für die jetzige Höhe'},
+            band_ft: {type: 'integer', description: 'Bei halten: erlaubte Abweichung nach oben und unten, Standard 100'},
+            bezug: {type: 'string', enum: ['msl', 'agl'], description: 'msl (über dem Meer, Höhenmesser) ist Standard; agl nur, wenn er ausdrücklich über Grund sagt'},
+            worum: {type: 'string', description: 'Woran du dann erinnern sollst, falls er etwas dazu sagt'}}, ['art'])},
+    {name: 'erinnerung_beenden', kind: 'direct', flight: true, description: 'Beendet eine offene Erinnerung, auch eine wiederkehrende.',
         parameters: S({id: {type: 'integer', description: 'Nummer der Erinnerung aus den offenen Erinnerungen'}}, ['id'])}
 ];
 
@@ -61,12 +78,14 @@ function createReminders({sample, surroundings, locate = async () => null, radio
 
     function addReminder(row) {
         reminders.push({id: ++reminderId, ...row});
-        log(`COMPANION_TOOL reminder kind=${row.line ? 'line' : row.place ? 'place' : row.every ? 'repeat' : 'time'}${row.radio ? ' radio=1' : ''} open=${reminders.length}`);
+        const kind = row.altitude ? `altitude mode=${row.altitude.mode} ref=${row.altitude.ref}` : row.line ? 'line' : row.place ? 'place' : row.every ? 'repeat' : 'time';
+        log(`COMPANION_TOOL reminder kind=${kind}${row.radio ? ' radio=1' : ''} open=${reminders.length}`);
     }
 
     function reminderView(row) {
         const view = {id: row.id, worum: row.topic};
-        if (row.line) view.ort = row.line.name;
+        if (row.altitude) view.hoehe = altitudeLabel(row.altitude);
+        else if (row.line) view.ort = row.line.name;
         else if (row.place) {
             view.ort = row.place.title;
             if (row.place.minutesBefore) view.minuten_vorher = row.place.minutesBefore;
@@ -86,10 +105,11 @@ function createReminders({sample, surroundings, locate = async () => null, radio
                     let kept;
                     try { kept = await keep(text); } catch { kept = {fehler: 'Gedächtnis gerade nicht erreichbar'}; }
                     log(`COMPANION_TOOL keep ok=${!kept?.fehler}`);
-                    if (kept?.fehler) return {response: {status: 'für diesen Flug gemerkt', inhalt: text, dauerhaft_nicht: kept.fehler}, final: false};
-                    return {response: {status: 'dauerhaft gemerkt', inhalt: text}, final: true};
+                    if (kept?.fehler) return {response: {status: 'für diesen Flug gemerkt', inhalt: text, dauerhaft_nicht: kept.fehler}, final: false,
+                        flight: true, failSpeak: 'Für diesen Flug hab ich es mir gemerkt, dauerhaft gerade leider nicht.'};
+                    return {response: {status: 'dauerhaft gemerkt', inhalt: text}, final: true, confirm: 'Alles klar, das merke ich mir.'};
                 }
-                return {response: {status: 'für diesen Flug gemerkt', inhalt: text}, final: true};
+                return {response: {status: 'für diesen Flug gemerkt', inhalt: text}, final: true, flight: true, confirm: 'Alles klar, hab ich mir gemerkt.'};
             }
             case 'erinnern': {
                 const whole = value => (value == null || value === '' ? null : Math.round(Number(value)));
@@ -97,13 +117,21 @@ function createReminders({sample, surroundings, locate = async () => null, radio
                 const minutes = whole(a.minuten) ?? every;
                 const topic = clean(a.worum, 160);
                 if (!(minutes >= 1 && minutes <= 180) || (every != null && !(every >= 1 && every <= 120)) || !topic) {
-                    return {response: {fehler: 'Zeit 1 bis 180 Minuten (wiederkehrend 1 bis 120) und Anlass nötig'}};
+                    return failed('Zeit 1 bis 180 Minuten (wiederkehrend 1 bis 120) und Anlass nötig');
                 }
-                if (reminders.length >= MAX_REMINDERS) return {response: {fehler: 'schon zu viele Erinnerungen offen'}};
+                if (reminders.length >= MAX_REMINDERS) return failed('schon zu viele Erinnerungen offen');
                 const radioWanted = clean(a.funk, 80);
-                if (radioWanted && !radio.canTune()) return {response: {fehler: 'Funk einstellen geht gerade nicht'}};
+                if (radioWanted && !radio.canTune()) return failed('Funk einstellen geht gerade nicht');
                 addReminder({topic, due: now() + minutes * 60000, every: every ? every * 60000 : 0, radio: radioWanted});
-                return {response: {status: 'Erinnerung gestellt', in_minuten: minutes, ...(every ? {alle_minuten: every} : {}), worum: topic}, final: true};
+                return {response: {status: 'Erinnerung gestellt', in_minuten: minutes, ...(every ? {alle_minuten: every} : {}), worum: topic}, final: true,
+                    confirm: every ? `Alles klar, ich erinnere dich alle ${every} Minuten.` : `Alles klar, ich erinnere dich in ${minutes} ${minutes === 1 ? 'Minute' : 'Minuten'}.`};
+            }
+            case 'erinnern_hoehe': {
+                const made = altitudeReminder(a);
+                if (made.fehler) return failed(made.fehler);
+                addReminder(made.row);
+                return {response: {status: 'Erinnerung gestellt', hoehe: altitudeLabel(made.row.altitude), worum: made.row.topic,
+                    ...(made.now ? {jetzt: made.now} : {})}, final: true, confirm: made.confirm};
             }
             case 'erinnern_ort': {
                 const topic = clean(a.worum, 160);
@@ -127,12 +155,88 @@ function createReminders({sample, surroundings, locate = async () => null, radio
             case 'erinnerung_beenden': {
                 const id = Math.round(Number(a.id));
                 const row = reminders.find(item => item.id === id);
-                if (!row) return {response: {fehler: 'keine offene Erinnerung mit dieser Nummer'}};
+                if (!row) return failed('keine offene Erinnerung mit dieser Nummer');
                 reminders = reminders.filter(item => item !== row);
                 log(`COMPANION_TOOL reminder ended open=${reminders.length}`);
-                return {response: {status: 'Erinnerung beendet', worum: row.topic}, final: true};
+                return {response: {status: 'Erinnerung beendet', worum: row.topic}, final: true, confirm: 'Gut, die Erinnerung ist aus.'};
             }
             default: return null;
+        }
+    }
+
+    // Fehler eines Erinnerungswerkzeugs: ins Log (Feldtest Sim-PC 18.12.2026, Zug 54 ohne Spur) und ein fester,
+    // hörbarer Satz für den Fall, dass das Modell nichts dazu sagt.
+    function failed(reason) {
+        log(`COMPANION_TOOL reminder_failed reason=${JSON.stringify(String(reason).slice(0, 60))}`);
+        return {response: {fehler: reason}, failSpeak: 'Die Erinnerung konnte ich leider nicht stellen.'};
+    }
+
+    // ---- Höhe (Umbauplan §23.8) ----
+    // Höhe der Telemetrie: über dem Meer die angezeigte Höhe (INDICATED ALTITUDE, Höhenmesser nach QNH), sonst
+    // die wahre (PLANE ALTITUDE); aglFt über Grund (nur in der Luft).
+    function altitudeNow(ref) {
+        const last = sample.get();
+        if (!last || last.onGround === true) return null;
+        if (ref === 'agl') return finite(last.aglFt);
+        return finite(last.indicatedAltFt) ?? finite(last.altFt);
+    }
+    function altitudeLabel(alt) {
+        const ref = alt.ref === 'agl' ? 'über Grund (AGL)' : 'über dem Meer (MSL)';
+        if (alt.mode === 'halten') return `${ft(alt.target)} halten, ±${alt.band} ft, ${ref}`;
+        return `${alt.mode === 'unter' ? 'unter' : 'über'} ${ft(alt.target)} ${ref}`;
+    }
+    // Bedingung „außerhalb“: unter X, über X oder mehr als das Band von der Zielhöhe weg.
+    function altitudeOutside(alt, value) {
+        if (alt.mode === 'unter') return value < alt.target;
+        if (alt.mode === 'ueber') return value > alt.target;
+        return Math.abs(value - alt.target) > alt.band;
+    }
+    // Zurück im erlaubten Bereich, mit etwas Abstand zur Grenze (kein Flattern an der Kante).
+    function altitudeInside(alt, value) {
+        if (alt.mode === 'unter') return value >= alt.target + ALTITUDE_REARM_FT;
+        if (alt.mode === 'ueber') return value <= alt.target - ALTITUDE_REARM_FT;
+        return Math.abs(value - alt.target) <= Math.max(0, alt.band - ALTITUDE_REARM_FT);
+    }
+    function altitudeReminder(a) {
+        const mode = ['unter', 'ueber', 'halten'].includes(a.art) ? a.art : '';
+        const ref = a.bezug === 'agl' ? 'agl' : 'msl';
+        if (!mode) return {fehler: 'art unter, ueber oder halten nötig'};
+        if (reminders.length >= MAX_REMINDERS) return {fehler: 'schon zu viele Erinnerungen offen'};
+        const current = altitudeNow(ref);
+        const given = a.hoehe_ft == null || a.hoehe_ft === '' ? null : Math.round(Number(a.hoehe_ft));
+        if (given != null && !(given >= (ref === 'agl' ? 100 : -1000) && given <= 45000)) return {fehler: 'Höhe in Fuß nötig'};
+        if (mode !== 'halten' && given == null) return {fehler: 'Höhe in Fuß nötig'};
+        if (mode === 'halten' && given == null && current == null) return {fehler: 'nicht gestellt: ohne Zahl erst in der Luft, sonst mit hoehe_ft'};
+        const band = a.band_ft == null || a.band_ft === '' ? ALTITUDE_BAND_FT : Math.round(Number(a.band_ft));
+        if (mode === 'halten' && !(band >= 30 && band <= 2000)) return {fehler: 'Band 30 bis 2000 ft'};
+        const target = given != null ? given : Math.round(current / 10) * 10;
+        const altitude = {mode, ref, target, band: mode === 'halten' ? band : 0, since: 0, armed: true};
+        // Liegt die Bedingung schon an, meldet sie sich erst nach einer Rückkehr in den erlaubten Bereich.
+        // Am Boden angelegt: „über“ gilt sofort, „unter“ und „halten“ erst, wenn die Höhe einmal im erlaubten Bereich war
+        // (sonst meldet sich „unter 2000 ft“ gleich nach dem Abheben).
+        if (current == null ? mode !== 'ueber' : altitudeOutside(altitude, current)) altitude.armed = false;
+        const topic = clean(a.worum, 160) || (mode === 'halten' ? `Höhe ${ft(target)} halten` : `${mode === 'unter' ? 'unter' : 'über'} ${ft(target)}`);
+        const said = mode === 'halten' ? `Alles klar, ich sag Bescheid, wenn wir mehr als ${band} Fuß von ${feet(target)} abweichen.`
+            : `Alles klar, ich sag Bescheid, wenn wir ${mode === 'unter' ? 'unter' : 'über'} ${feet(target)} kommen.`;
+        return {row: {topic, altitude, due: 0}, confirm: said,
+            now: current == null ? (altitude.armed ? 'am Boden' : 'am Boden: Meldung erst, wenn wir in der Luft einmal im erlaubten Bereich waren')
+                : `${ft(current)} ${ref === 'agl' ? 'AGL' : 'MSL'}${altitude.armed ? '' : ', Bedingung liegt schon an: Meldung erst nach Rückkehr'}`};
+    }
+    // Je Takt: Bedingung entprellt prüfen; nach einer Meldung erst wieder scharf, wenn die Höhe zurück ist.
+    function altitudeReminders() {
+        for (const row of reminders) {
+            const alt = row.altitude;
+            if (!alt || row.due) continue;
+            const value = altitudeNow(alt.ref);
+            if (value == null) { alt.since = 0; continue; }
+            if (!alt.armed) {
+                if (altitudeInside(alt, value)) { alt.since = alt.since || now(); if (now() - alt.since >= ALTITUDE_HOLD_MS) { alt.armed = true; alt.since = 0; } }
+                else alt.since = 0;
+                continue;
+            }
+            if (!altitudeOutside(alt, value)) { alt.since = 0; continue; }
+            alt.since = alt.since || now();
+            if (now() - alt.since >= ALTITUDE_HOLD_MS) { row.due = now(); alt.since = 0; }
         }
     }
 
@@ -280,11 +384,13 @@ function createReminders({sample, surroundings, locate = async () => null, radio
     function observe(input) {
         placeReminders(input);
         lineReminders(input);
+        altitudeReminders();
         // Fällige Erinnerung: zu lange blockiert verfällt sie, statt viel später zu stören. Wiederkehrende
         // springen dann auf den nächsten Termin. Mit der Landung wird ohnehin alles zurückgesetzt.
         reminders = reminders.filter(row => {
             if (!row.due || now() - row.due <= REMINDER_MAX_DELAY_MS) return true;
             if (row.every) { row.due = now() + row.every; return true; }
+            if (row.altitude) { row.due = 0; row.altitude.armed = false; return true; }
             log('COMPANION_TOOL reminder expired');
             return false;
         });
@@ -294,18 +400,38 @@ function createReminders({sample, surroundings, locate = async () => null, radio
     // Spätere Aktion (Variante 1, User 16.12.2026): Beim Erinnern wird die Frequenz erst jetzt aus der
     // Funkliste gewählt und als Vorschlag angeboten; ausgeführt wird nur nach seinem Ja.
     function eventFor(row) {
-        const facts = {worum: row.topic, ...(row.place ? {ort: row.place.title} : row.line ? {ort: row.line.name} : {})};
+        const facts = {worum: row.topic, ...(row.place ? {ort: row.place.title} : row.line ? {ort: row.line.name} : {}),
+            ...(row.altitude ? altitudeFacts(row.altitude) : {})};
         if (!row.radio) return {kind: 'reminder', id: row.id, facts};
         const made = radio.standbyProposal(row.radio);
         if (made.fehler) return {kind: 'reminder', id: row.id, facts: {...facts, funk_hinweis: `${made.fehler} (${row.radio})`}};
         return {kind: 'reminder', id: row.id, facts, action: {name: 'standby_frequenz', args: {station: row.radio}, ...made.proposal}};
     }
 
-    // Erinnerung gesprochen: einmalige fällt heraus, wiederkehrende bekommt den nächsten Termin.
+    // Fakten der Höhenmeldung: jetzige Höhe, Grenze, Abweichung; fester Satz, falls kein Text kommt.
+    function altitudeFacts(alt) {
+        const value = altitudeNow(alt.ref);
+        const refShort = alt.ref === 'agl' ? 'über Grund' : '';
+        const out = {hoehe_grenze: altitudeLabel(alt)};
+        if (value == null) return out;
+        out.hoehe_jetzt = `${ft(value)} ${alt.ref === 'agl' ? 'AGL' : 'MSL'}`;
+        const off = Math.round(value - alt.target);
+        if (alt.mode === 'halten') {
+            out.abweichung = `${off > 0 ? '+' : ''}${off} ft, ${off > 0 ? 'gestiegen' : 'gesunken'}`;
+            out.hoehe_meldung = `Achtung Höhe: Wir sind ${Math.abs(off)} Fuß ${off > 0 ? 'über' : 'unter'} ${feet(alt.target)}${refShort ? ' ' + refShort : ''}.`;
+        } else {
+            out.hoehe_meldung = `Wir sind jetzt ${alt.mode === 'unter' ? 'unter' : 'über'} ${feet(alt.target)}${refShort ? ' ' + refShort : ''}, bei ${feet(value)}.`;
+        }
+        return out;
+    }
+
+    // Erinnerung gesprochen: einmalige fällt heraus, wiederkehrende bekommt den nächsten Termin,
+    // eine Höhenerinnerung wartet auf die Rückkehr in den erlaubten Bereich.
     function done(event) {
         if (event?.kind !== 'reminder') return;
         const row = reminders.find(item => item.id === event.id);
-        if (row?.every) row.due = now() + row.every;
+        if (row?.altitude) { row.due = 0; row.altitude.armed = false; row.altitude.since = 0; }
+        else if (row?.every) row.due = now() + row.every;
         else reminders = reminders.filter(item => item.id !== event.id);
     }
 

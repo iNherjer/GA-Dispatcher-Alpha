@@ -12,7 +12,7 @@ const RELATION = {higher: 'höher als wir', lower: 'tiefer als wir', level: 'etw
 
 const TOOLS = [
     {name: 'verkehr_ansehen', kind: 'read', description: 'Schaut gezielt nach anderen Flugzeugen in der Nähe. Kann etwas übersehen.'},
-    {name: 'verkehr_beobachten', kind: 'direct', description: 'Der Pilot bittet dich, die nächsten zehn Minuten besonders auf Verkehr zu achten und ihn zu melden.'}
+    {name: 'verkehr_beobachten', kind: 'direct', flight: true, description: 'Der Pilot bittet dich, die nächsten zehn Minuten besonders auf Verkehr zu achten und ihn zu melden.'}
 ];
 
 /** sample: createFlightSample (Verkehr nur auf Abruf über die Abfragefunktion in der Telemetrie). */

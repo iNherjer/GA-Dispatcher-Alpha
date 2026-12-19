@@ -61,6 +61,8 @@ function requestBody({entry, system, contents, declarations}) {
  * tools: {declarations(): object[], run(call:{name,args}): Promise<{response:object, final?:boolean}>|{...}}
  * A tool whose result is final ends the turn when speech is already present (no extra request).
  * A tool result with speak:"..." ends the turn at once with exactly that sentence.
+ * A final tool result with confirm:"..." ends the turn with that sentence when the model said nothing in that step
+ * (Umbauplan §23.8: fester Bestätigungssatz statt eines weiteren Abrufs).
  * Returns {ok, text, calls, steps, model} or {ok:false, error}.
  */
 async function runTurn({fetchRemote, apiKey, system, history = [], input, tools, signal, log = () => {},
@@ -109,6 +111,7 @@ async function runTurn({fetchRemote, apiKey, system, history = [], input, tools,
         // Responses in call order. The spoken part of this step was not played yet; say so.
         const responses = [];
         let final = true, fixed = '';
+        const confirms = [];
         for (const fc of functionCalls) {
             if (fc.name === SPEAK) {
                 responses.push({functionResponse: {name: SPEAK, response: {gesprochen: false}}});
@@ -118,15 +121,17 @@ async function runTurn({fetchRemote, apiKey, system, history = [], input, tools,
             try { outcome = await tools.run(fc, functionCalls); }
             catch { outcome = {response: {fehler: 'nicht verfügbar'}, final: false}; }
             if (signal?.aborted) return {ok: false, error: 'aborted', calls, steps: step};
-            calls.push({name: fc.name, args: fc.args, outcome});
+            calls.push({name: fc.name, args: fc.args, outcome, step});
             responses.push({functionResponse: {name: fc.name, response: outcome?.response || {}}});
             if (outcome?.final !== true) final = false;
             // Ein Werkzeug kann den Satz festlegen (z. B. die Rückfrage zu einem Vorschlag): Er ersetzt
             // die Modellworte, damit nie eine Zusage gesprochen wird, die der Tracker nicht trägt.
             if (typeof outcome?.speak === 'string' && outcome.speak.trim()) fixed = cleanText(outcome.speak);
+            if (typeof outcome?.confirm === 'string' && outcome.confirm.trim()) confirms.push(cleanText(outcome.confirm));
         }
         if (fixed) return {ok: true, text: fixed, filler, calls, steps: step, model: entry.model, fixed: true};
         if (spoken && final) return {ok: true, text: spoken, filler, calls, steps: step, model: entry.model};
+        if (!spoken && final && confirms.length) return {ok: true, text: [...new Set(confirms)].join(' '), filler, calls, steps: step, model: entry.model, fixed: true, confirmed: true};
         if (spoken) filler = spoken;
         text = spoken;
         contents.push({role: 'model', parts});
