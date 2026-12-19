@@ -1,6 +1,6 @@
 # Tracker v736 Alpha – Freiflug-Passagier Paket G: Position bestimmen
 
-19.12.2026 · Origin Alpha · Web v2729 (nur Cache-Version) · EFB-Webassets 73601 · Desktop unverändert (1.7.24)
+19.12.2026 · Origin Alpha · Web v2729/v2730 (nur Cache-Version) · EFB-Webassets 73601 · Desktop unverändert (1.7.24)
 
 ## Änderungen gegenüber v735 (Umbauplan §23.10)
 
@@ -24,3 +24,4 @@
 ## Verifikation
 
 - Tracker-Suite grün (2444/2446, 2 übersprungen). Live-Probe G1–G5 mit 11 Gemini-Abrufen (User-OK 12).
+- EXE: 201.287.367 Bytes, SHA-256 `dd56c707b5ef9feefb8efb85b4d7dd74c1732e92151ec59f86d4e07404c1f2f0`; öffentlicher Download bytegenau geprüft. Release-Commit `4d94dd0df`. Im MSFS-EFB noch nicht geprüft.

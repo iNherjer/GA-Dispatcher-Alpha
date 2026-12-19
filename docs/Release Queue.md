@@ -29,7 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
-- 19.12.2026 · [Tracker v736 Alpha](Tracker-v736-Release.md), Web v2729 (nur Cache-Version), EFB-Webassets 73601. Freiflug-Passagier Paket G: Werkzeug `position_bestimmen` (nächster Platz mit Richtung vom Platz aus, Ort, Höhe, Kurs, FIS).
+- 19.12.2026 · [Tracker v736 Alpha](Tracker-v736-Release.md), Web v2729/v2730 (nur Cache-Version), EFB-Webassets 73601. Freiflug-Passagier Paket G: Werkzeug `position_bestimmen` (nächster Platz mit Richtung vom Platz aus, Ort, Höhe, Kurs, FIS).
 - 19.12.2026 · [Tracker v735 Alpha](Tracker-v735-Release.md), Web v2727/v2728 (nur Cache-Version), EFB-Webassets 73501. Freiflug-Passagier Paket F: Höhenerinnerung nach angezeigter Höhe, feste Bestätigung und hörbare Fehler, flugbezogene Notizen nicht im Langzeitgedächtnis, Wiedergabe-Ende abgesichert, Log-Rotation ohne Lücke.
 - 18.12.2026 · [Tracker v734 Alpha](Tracker-v734-Release.md), Web v2725/v2726, EFB-Webassets 73401, [Desktop 1.7.24](Tracker-Desktop-1.7.24-Release.md) für alle. CLEAR räumt die Freiflug-Route über die Cloud ab, Ausflüge wieder im Banner der Folgemissionen, Briefing-Karte im EFB schließbar.
 - 18.12.2026 · [Tracker v733 Alpha](Tracker-v733-Release.md) + [Desktop 1.7.24 Alpha](Tracker-Desktop-1.7.24-Release.md), Web v2722/v2723, EFB-Webassets 73301. Freiflug-Passagier: erst Ziel dann Direct-To, Ruhe auf 10 min, Flüsse und Grenzen als Linie, Gedächtnisregeln, gemischte Zielvorschläge; Ausflüge im Seitenmenü; Aufnahmen des ganzen Tages; Werkzeugkasten aufgeteilt.
