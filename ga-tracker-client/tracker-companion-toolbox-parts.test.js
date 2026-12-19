@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const base = require('./tracker-companion-tool-base');
 const {createInstruments} = require('./tracker-companion-instruments');
 const {createRadioTools} = require('./tracker-companion-radio-tools');
+const {createPosition} = require('./tracker-companion-position');
 const {createPlaceTools} = require('./tracker-companion-place-tools');
 const {createTraffic} = require('./tracker-companion-traffic');
 const {createReminders} = require('./tracker-companion-reminders');
@@ -21,12 +22,12 @@ test('every tool name belongs to exactly one part, and the toolbox lists them al
     const undo = createUndo();
     const radio = createRadioTools({sample});
     const places = createPlaceTools({sample, surroundings});
-    const parts = [createInstruments({sample}), radio, places, createTraffic({sample}),
+    const parts = [createInstruments({sample}), radio, createPosition({sample}), places, createTraffic({sample}),
         createReminders({sample, surroundings, radio, locate: places.locate}), createNavigation({sample, undo}), undo];
     const all = parts.flatMap(part => names(part.tools));
     assert.equal(new Set(all).size, all.length);
     assert.deepEqual([...all].sort(), ['direct_to', 'einkehr_suchen', 'erinnern', 'erinnern_hoehe', 'erinnern_ort', 'erinnerung_beenden', 'funkliste_ansehen',
-        'merken', 'nachschlagen', 'naechste_plaetze', 'ohne_ziel_weiter', 'rausschauen', 'rueckgaengig', 'standby_frequenz', 'tank_ansehen',
+        'merken', 'nachschlagen', 'naechste_plaetze', 'ohne_ziel_weiter', 'position_bestimmen', 'rausschauen', 'rueckgaengig', 'standby_frequenz', 'tank_ansehen',
         'verkehr_ansehen', 'verkehr_beobachten', 'wetter_ansehen', 'ziel_entfernen', 'ziel_setzen', 'ziel_vorschlagen']);
     for (const tool of parts.flatMap(part => part.tools)) assert.ok(['read', 'direct', 'act'].includes(tool.kind), tool.name);
 });

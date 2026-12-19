@@ -264,4 +264,4 @@ function pickStandbyFrequency(list, station, extra = {}) {
   return null;
 }
 
-module.exports = { pickStandbyFrequency, nearestText, nearestUsable, relativeDirection, currentText, RADIO_LIST_SCHEMA, RADIO_LIST_MAX_AGE_MS, normalizeRadioList, radioListUsable, radioListText, frequencyCount, missionStatusText };
+module.exports = { distanceBearing, pickStandbyFrequency, nearestText, nearestUsable, relativeDirection, currentText, RADIO_LIST_SCHEMA, RADIO_LIST_MAX_AGE_MS, normalizeRadioList, radioListUsable, radioListText, frequencyCount, missionStatusText };

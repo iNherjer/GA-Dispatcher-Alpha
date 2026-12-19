@@ -945,3 +945,24 @@ Tests: Werkzeugkasten (Höhe unter/halten/AGL, Fehlerfälle), Kern (Bestätigung
 - Höhe nach Höhenmesser (seit v735, Rückfall wahre Höhe), Kurs und Geschwindigkeit über Grund;
 - zuständige FIS-Stelle aus der Funkliste.
 Maren formuliert frei; Kennung im NATO-Alphabet buchstabieren kann das Modell selbst (User: Grundwissen), kein Code dafür. Keine Wortlisten.
+
+**Stand Paket G (19.12.2026, lokal gebaut, nicht ausgeliefert; geht mit Tracker v736 Alpha):**
+Neuer Baustein `tracker-companion-position.js` mit dem Lesewerkzeug `position_bestimmen` (`ORDER` direkt nach `naechste_plaetze`, immer angeboten). Er liefert reine Daten, die Richtungen sind rechtweisend:
+- **Nächster Flugplatz** aus der Nearest-Liste der Funkliste und dem Flugplatzverzeichnis des Nearest-Umkreises (`radioCatalog`). Die Entfernung und die Richtung werden vom Platz zum Flugzeug gemessen (`distanceBearing` aus `tracker-pax-lookups.js`, jetzt exportiert) und auf die 16-teilige Windrose gelegt: „Wir sind 4 NM südwestlich davon (vom Platz aus 225°, SW)“. Dazu kommt ein zweiter Platz mit Kennung innerhalb von 25 NM als weiterer Bezug, etwa wenn der nächste ein kleines Gelände ist. Am Boden bis 1,5 NM heißt es „Am Boden am Platz …“, dann ohne zweiten Platz. In der Luft bis 1 NM heißt es „Über dem Platz …“. Ohne Platz kommt „Kein Flugplatz in der Nähe bekannt“.
+- **Nächster Ort** aus dem Umgebungsspeicher (Kacheln, Art `place`, wartet höchstens 2,5 s), bis 6 NM, sonst weggelassen. Bis 0,5 NM heißt es „direkt über“.
+- **VFR-Meldepunkte weggelassen:** Der Tracker lädt sie nur für die EFB-Karte über das Netz (`tracker-navpoints.js`). Für den Companion liegen sie nicht bereit, und neu gebaut wird nichts.
+- **Höhe** nach Höhenmesser (`indicatedAltFt`), sonst die wahre Höhe, ausdrücklich so benannt; dazu AGL. Am Boden keine Höhe, sondern „Wir stehen“ bzw. „Wir rollen, N kt“.
+- **Kurs über Grund** aus zwei Proben mit mindestens 0,05 NM Abstand. Die Proben sind höchstens 30 s alt und zählen erst ab 30 kt. Beim Versetzen (Slew) wird nichts berechnet. Sonst gilt der Steuerkurs (rechtweisend). Dazu die Geschwindigkeit über Grund.
+- **Zuständige Stelle** aus der Funkliste (`currentText`).
+- Ins Log kommen nur Merkmale (`COMPANION_TOOL position apt= at_field= place= alt= track= fis=`), keine Kennung und keine Koordinaten.
+- Keine Wortlisten. Das Buchstabieren macht das Modell selbst. Die Werkzeugbeschreibung ist ein Satz ohne Beispiele.
+
+Tests: `tracker-companion-position.test.js` (8: Windrose inkl. Grenzen und Übergang über Nord/360°, Peilung vom Platz aus, Luft mit Höhenmesser/Kurs/FIS, Rückfall wahre Höhe und Steuerkurs, Boden stehend/rollend, über dem Platz mit zweitem Platz, ohne Platz/Katalog/ohne Position, Werkzeugkasten), Bausteintest ergänzt. Suite 2446 Tests, 2444 grün, 2 übersprungen.
+
+Live-Probe `tools/companion-goal-live-probe.cjs` G1–G5 (19.12.2026, 11 Abrufe, User-OK 12):
+- G1 „Wo sind wir gerade?“ zwischen Freiburg und Lahr: Werkzeug aufgerufen. Antwort: „knapp nordöstlich von Heimbach … Freiburg … im Süden, so knapp neun Meilen“, also richtig. Die Folgefrage „Wie buchstabiere ich die Kennung?“ ging ohne Werkzeug. Maren fragte nach der Kennung, weil ihre erste Antwort keine genannt hatte (Modell, hingenommen).
+- G2 Positionsmeldung für Langen Information: „neuneinhalb Meilen nördlich von Freiburg … Kurs null-zwei-null in dreieinhalbtausend Fuß. Langen Information ist auf der 128,950.“
+- G3 am Boden in Lahr: „gemütlich am Flugplatz Lahr“. Den Ort gab sie verdreht wieder: Die Daten sagten „wir sind 0,5 NM nordwestlich von Hugsweier“, sie sagte „nördlich von uns liegt Hugsweier“ (Modell, hingenommen). Der zweite Platz (Freiburg 21 NM) ist am Boden am Platz seitdem weggelassen.
+- G4 ohne Platz: „knapp nordnordöstlich von Hinterzarten, auf Kurs Ost bei knapp fünfeinhalbtausend Fuß“.
+- G5 (Nachprobe, 2 Abrufe, zusammen 11 von 12): „Buchstabier mir die Kennung vom nächsten Flugplatz“ → `naechste_plaetze`, „Der nächste ist Freiburg, Echo Delta Tango Foxtrott.“ Das Buchstabieren klappt ohne Code, wenn klar ist, welche Kennung gemeint ist.
+Offen: Feldtest mit echter Frage im Flug und funkgerechter Meldung.

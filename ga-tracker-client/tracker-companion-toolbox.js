@@ -8,6 +8,7 @@
 // und die Reihenfolge der Ereignisse für die Eigeninitiative. Die Fachlogik liegt in den Bausteinen:
 //   tracker-companion-instruments   Tank, Wetter
 //   tracker-companion-radio-tools   Funkliste, nächste Plätze, Standby (auch aus dem Flugplatzverzeichnis)
+//   tracker-companion-position      Position bestimmen (Bezug Flugplatz/Ort, Höhe, Kurs, zuständige Stelle; §23.10)
 //   tracker-companion-place-tools   Rausschauen, Nachschlagen, Einkehr, Orte finden
 //   tracker-companion-traffic       Verkehr ansehen und beobachten, Sichtungen
 //   tracker-companion-reminders     Merken, Erinnern (Zeit, Ort, Überflug)
@@ -21,6 +22,7 @@
 const {finite, createFlightSample, createSurroundingsLease} = require('./tracker-companion-tool-base');
 const {createInstruments} = require('./tracker-companion-instruments');
 const {createRadioTools, spokenFrequency, spokenStation} = require('./tracker-companion-radio-tools');
+const {createPosition} = require('./tracker-companion-position');
 const {createPlaceTools, GROUND_VIEW_NM} = require('./tracker-companion-place-tools');
 const {createTraffic} = require('./tracker-companion-traffic');
 const {createReminders} = require('./tracker-companion-reminders');
@@ -28,14 +30,14 @@ const {createNavigation} = require('./tracker-companion-navigation');
 const {createUndo} = require('./tracker-companion-undo');
 
 // Reihenfolge der Deklarationen (fest, wie seit Etappe 3 gewachsen); Ausflüge hängt der Baustein selbst an.
-const ORDER = ['tank_ansehen', 'wetter_ansehen', 'funkliste_ansehen', 'naechste_plaetze', 'rausschauen', 'nachschlagen',
+const ORDER = ['tank_ansehen', 'wetter_ansehen', 'funkliste_ansehen', 'naechste_plaetze', 'position_bestimmen', 'rausschauen', 'nachschlagen',
     'verkehr_ansehen', 'verkehr_beobachten', 'merken', 'erinnern', 'erinnern_ort', 'erinnern_hoehe', 'erinnerung_beenden', 'standby_frequenz',
     'ziel_vorschlagen', 'ziel_setzen', 'direct_to', 'ziel_entfernen', 'rueckgaengig', 'ohne_ziel_weiter', 'einkehr_suchen'];
 const TRIP_TOOLS = new Set(['ausflug_planen', 'ausflug_ergaenzen', 'ausfluege_ansehen', 'ausflug_verschieben', 'ausflug_starten']);
 
 // Argumente der Orts-, Funk- und Blickwerkzeuge ins Log (Feldtest-Auswertung); keine Gesprächsinhalte wie merken.
 // Erinnern ohne Wortlaut (worum bleibt draußen), damit gescheiterte Aufrufe eine Spur haben (Umbauplan §23.8).
-const LOGGED_ARGS = {merken: ['dauerhaft'], erinnern: ['minuten', 'alle_minuten', 'funk'], erinnern_hoehe: ['art', 'hoehe_ft', 'band_ft', 'bezug'], erinnerung_beenden: ['id'], rausschauen: ['richtung', 'uhr', 'arten'], nachschlagen: ['ziel', 'name', 'art', 'abschnitt'], erinnern_ort: ['ort', 'art', 'minuten_vorher', 'funk'],
+const LOGGED_ARGS = {position_bestimmen: [], merken: ['dauerhaft'], erinnern: ['minuten', 'alle_minuten', 'funk'], erinnern_hoehe: ['art', 'hoehe_ft', 'band_ft', 'bezug'], erinnerung_beenden: ['id'], rausschauen: ['richtung', 'uhr', 'arten'], nachschlagen: ['ziel', 'name', 'art', 'abschnitt'], erinnern_ort: ['ort', 'art', 'minuten_vorher', 'funk'],
     standby_frequenz: ['station', 'frequenz'], ziel_vorschlagen: ['art', 'richtung'], ziel_setzen: ['nummer', 'ort', 'art'], direct_to: ['nummer', 'ort', 'art'], einkehr_suchen: ['nummer', 'ort', 'art'], ausflug_planen: ['von', 'nach'], ausflug_starten: ['ausflug']};
 
 function createCompanionToolbox(options = {}) {
@@ -66,6 +68,9 @@ function createCompanionToolbox(options = {}) {
         // Plätze mit Frequenzen im Nearest-Umkreis (tracker-radio-service airportCatalog), nächster zuerst.
         radioCatalog: typeof options.radioCatalog === 'function' ? options.radioCatalog : () => [],
         tuneRadio: typeof options.tuneRadio === 'function' ? options.tuneRadio : null});
+    // Position bestimmen (Paket G): Plätze aus Funkliste und Nearest-Umkreis, Orte aus dem Umgebungsspeicher.
+    const position = createPosition({sample, surroundings, radioList, now, log,
+        radioCatalog: typeof options.radioCatalog === 'function' ? options.radioCatalog : () => []});
     // Einkehr und Ziele brauchen einander (Einkehr am Ziel, Ziel über Orte finden): spät gebunden.
     let navigation = null;
     // Eine Einkehrquelle für einkehr_suchen und die gemischten Zielvorschläge (Flugplatz mit Einkehr bevorzugt).
@@ -81,7 +86,7 @@ function createCompanionToolbox(options = {}) {
 
     const owners = new Map();
     const definitions = new Map();
-    for (const part of [instruments, radio, places, traffic, reminders, navigation, undo]) {
+    for (const part of [instruments, radio, position, places, traffic, reminders, navigation, undo]) {
         for (const tool of part.tools) { owners.set(tool.name, part); definitions.set(tool.name, tool); }
     }
     const TOOLS = ORDER.map(name => definitions.get(name));
@@ -143,6 +148,7 @@ function createCompanionToolbox(options = {}) {
         try { tripEvent = tripPlanning?.observe(input, before, state) || null; } catch { tripEvent = null; }
         if (input.completedFlight) { reminders.flightCompleted(); places.flightCompleted(); instruments.reset(); navigation.flightCompleted(); }
         instruments.observe(input, t);
+        position.observe(input);
         surroundings.idle();
         navigation.observe(input);
         const due = reminders.observe(input);
@@ -160,7 +166,7 @@ function createCompanionToolbox(options = {}) {
     }
 
     function reset() {
-        reminders.reset(); instruments.reset(); places.reset(); navigation.reset(); undo.clear();
+        reminders.reset(); instruments.reset(); position.reset(); places.reset(); navigation.reset(); undo.clear();
         tripPlanning?.reset();
         surroundings.close();
     }

@@ -5,7 +5,7 @@
 //   node tools/companion-goal-live-probe.cjs <budget> <A..S>   (I bis L: Etappe 7, M bis O: Ausflug planen §22,
 //   P bis S: Flugarten §22.3 mit vorab gespeicherten Ausflügen, U bis W: Codex-Audit v728 §23.1, W mit echtem Gedächtnis,
 //   X/Y: Eigeninitiative Mitte gegen 0 §23.2, Z1 bis Z3: fremder Beitrag auf offenen Vorschlag und Zurücknehmen §23.5,
-//   D1 bis D4: Paket D §23.6, E1 bis E8: Paket E §23.7, F1 bis F5: Paket F §23.8)
+//   D1 bis D4: Paket D §23.6, E1 bis E8: Paket E §23.7, F1 bis F5: Paket F §23.8, G1 bis G5: Paket G §23.10)
 // „#alt N“ setzt die Höhe MSL (Gelände 500 ft) und beobachtet 6 s im Sekundentakt.
 // Ein Zug „…“ wartet auf Marens Vorschlag des Suchers (Eigeninitiative, ein Abruf); „#briefing“ schließt die Planung ab.
 // Gezählt werden nur Gemini-Textabrufe (Antwortzüge); jeder Versuch zählt, auch ein abgebrochener.
@@ -112,7 +112,17 @@ const SESSIONS = {
     F4: ['Pass mal auf, dass ich die Höhe halte.', 'Wie ist das Wetter?'],
     // F5: Rückblick nach Höhenerinnerung und Direct-To: Flugbezogenes wird nicht „offen“ im Gedächtnis.
     F5: ['Sag Bescheid, wenn wir unter 3000 Fuß kommen.',
-        'Lass uns direkt nach Lahr fliegen.', 'Ja.', '#ende']
+        'Lass uns direkt nach Lahr fliegen.', 'Ja.', '#ende'],
+    // Paket G §23.10 (Tester: „wo sind wir gerade?“). G1: in der Luft zwischen Freiburg und Lahr, mit Nachfrage zum Buchstabieren.
+    G1: ['Wo sind wir gerade?', 'Wie buchstabiere ich die Kennung im Funk?'],
+    // G2: Positionsmeldung in funkgerechter Form.
+    G2: ['Ich soll Langen Information unsere Position melden. Gib mir mal eine Positionsmeldung.'],
+    // G3: am Boden in Lahr.
+    G3: ['Wo sind wir gerade?'],
+    // G4: kein Flugplatz in der Nähe bekannt (Nearest-Liste leer), nur Ort und Funk.
+    G4: ['Wo sind wir eigentlich?'],
+    // G5: Kennung des nächsten Platzes im Funkalphabet (Grundwissen des Modells, kein Code).
+    G5: ['Buchstabier mir mal die Kennung vom nächsten Flugplatz.']
 };
 const LAHR = {lat: 48.3693, lon: 7.8277, hdg: 30, ground: true};
 const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.36, hdg: 120}, I: LAHR, J: LAHR, K: LAHR, M: LAHR, N: LAHR, O: LAHR,
@@ -120,13 +130,14 @@ const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.
     D1: {lat: 48.2792, lon: 8.4283, hdg: 270, ground: true}, D2: {lat: 48.2792, lon: 8.4283, hdg: 330}, D3: {lat: 48.2792, lon: 8.4283, hdg: 250},
     D4: {lat: 48.2792, lon: 8.4283, hdg: 270, ground: true},
     // E2: in der Luft bei Lahr Richtung Freiburg; E5: östlich des Rheins bei Lahr, Kurs West; E6: am Boden in Lahr.
-    E2: {lat: 48.30, lon: 7.85, hdg: 190}, E5: {lat: 48.37, lon: 7.80, hdg: 270}, E6: LAHR, F4: LAHR};
+    E2: {lat: 48.30, lon: 7.85, hdg: 190}, E5: {lat: 48.37, lon: 7.80, hdg: 270}, E6: LAHR, F4: LAHR,
+    G1: {lat: 48.17, lon: 7.86, hdg: 20}, G5: {lat: 48.17, lon: 7.86, hdg: 20}, G2: {lat: 48.17, lon: 7.86, hdg: 20}, G3: LAHR, G4: {lat: 47.93, lon: 8.12, hdg: 90}};
 // Paket F: Ausgangshöhe MSL je Sitzung (sonst 4000 ft).
-const ALTITUDES = {F1: 2600, F2: 3500, F5: 3400};
+const ALTITUDES = {F1: 2600, F2: 3500, F5: 3400, G1: 3500, G5: 3500, G2: 3500, G4: 5500};
 // Start in Freiburg vor dem Flug (Sitzung L): ein Bodenpunkt, dann in der Luft.
 const TAKEOFF = {L: {lat: 48.0225, lon: 7.8325}};
 const TURNS = SESSIONS[session];
-if (!TURNS) { console.error('Sitzung A bis Y, Z1 bis Z3, D1 bis D4, E1 bis E8, F1 bis F5'); process.exit(1); }
+if (!TURNS) { console.error('Sitzung A bis Y, Z1 bis Z3, D1 bis D4, E1 bis E8, F1 bis F5, G1 bis G5'); process.exit(1); }
 let pos = POSITIONS[session] || {lat: 48.03, lon: 7.80, hdg: 90};
 let altNow = ALTITUDES[session] || 4000;
 const kept = [];
@@ -178,6 +189,8 @@ const flightGoal = {
 const lines = [], spokenTexts = [];
 // Paket D: ab Winzeln steht Freiburg nicht in der Funkliste, nur im Flugplatzverzeichnis des Nearest-Umkreises.
 const WINZELN = session.startsWith('D');
+// Paket G4: kein Platz in der Nähe bekannt.
+if (session === 'G4') { RADIO.nearby.airports = []; RADIO.nearest.airports = []; }
 if (WINZELN) { RADIO.nearby.airports = []; RADIO.nearest.airports = [{icao: 'EDTW', name: 'Winzeln-Schramberg', kind: 'Sonderlandeplatz', lat: 48.2792, lon: 8.4283, runways: []}]; }
 const toolbox = createCompanionToolbox({
     radioList: () => normalizeRadioList(RADIO, Date.now()),
@@ -209,6 +222,8 @@ const core = createCompanionCore({pilotId: 'probe', missionActive: () => false, 
 core.configure('probe', JSON.parse(JSON.stringify(library.selection())));
 const sample = (at = pos, ground = pos.ground === true) => ({observedAt: Date.now(), lat: at.lat, lon: at.lon, hdg: pos.hdg, onGround: ground,
     gsKts: ground ? 0 : 100, aglFt: ground ? 0 : altNow - 500, altFt: ground ? 500 : altNow,
+    // Paket G: Höhenmesser nach QNH etwas über der wahren Höhe.
+    ...(session.startsWith('G') && !ground ? {indicatedAltFt: altNow + 30} : {}),
     simPaused: false, inMenuOrMap: false, fuelWeightLbs: 228, fuelCapacityGal: 53, fuelLeftGal: 19, fuelRightGal: 19,
     fuelLeftCapacityGal: 26.5, fuelRightCapacityGal: 26.5, windKts: 7, windDeg: 252, tempC: 9.6, visKm: 30, precipLabel: 'kein Niederschlag'});
 // Vorab gespeicherte Ausflüge (§22.3), Profil Maren.
@@ -271,6 +286,9 @@ if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items:
             show(before, 'MAREN');
             continue;
         }
+        // Paket G: kurz vorher ein Punkt 0,1 NM zurück, damit der Kurs über Grund bekannt ist.
+        if (session.startsWith('G') && !pos.ground) core.observe(sample({lat: pos.lat - 0.1 / 60 * Math.cos(pos.hdg * Math.PI / 180),
+            lon: pos.lon - 0.1 / 60 * Math.sin(pos.hdg * Math.PI / 180) / Math.cos(pos.lat * Math.PI / 180)}));
         core.observe(sample());
         const before = lines.length, t0 = Date.now(), mapBefore = map.length, callsBefore = calls;
         const r = await core.ask(core.state().sessionId, text, undefined, Date.now());
