@@ -29,7 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
-- 19.12.2026 · [Tracker v735 Alpha](Tracker-v735-Release.md), Web v2727 (nur Cache-Version), EFB-Webassets 73501. Freiflug-Passagier Paket F: Höhenerinnerung nach angezeigter Höhe, feste Bestätigung und hörbare Fehler, flugbezogene Notizen nicht im Langzeitgedächtnis, Wiedergabe-Ende abgesichert, Log-Rotation ohne Lücke.
+- 19.12.2026 · [Tracker v735 Alpha](Tracker-v735-Release.md), Web v2727/v2728 (nur Cache-Version), EFB-Webassets 73501. Freiflug-Passagier Paket F: Höhenerinnerung nach angezeigter Höhe, feste Bestätigung und hörbare Fehler, flugbezogene Notizen nicht im Langzeitgedächtnis, Wiedergabe-Ende abgesichert, Log-Rotation ohne Lücke.
 - 18.12.2026 · [Tracker v734 Alpha](Tracker-v734-Release.md), Web v2725/v2726, EFB-Webassets 73401, [Desktop 1.7.24](Tracker-Desktop-1.7.24-Release.md) für alle. CLEAR räumt die Freiflug-Route über die Cloud ab, Ausflüge wieder im Banner der Folgemissionen, Briefing-Karte im EFB schließbar.
 - 18.12.2026 · [Tracker v733 Alpha](Tracker-v733-Release.md) + [Desktop 1.7.24 Alpha](Tracker-Desktop-1.7.24-Release.md), Web v2722/v2723, EFB-Webassets 73301. Freiflug-Passagier: erst Ziel dann Direct-To, Ruhe auf 10 min, Flüsse und Grenzen als Linie, Gedächtnisregeln, gemischte Zielvorschläge; Ausflüge im Seitenmenü; Aufnahmen des ganzen Tages; Werkzeugkasten aufgeteilt.
 - 18.12.2026 · [Tracker v732 Alpha](Tracker-v732-Release.md) + [Desktop 1.7.23](Tracker-Desktop-1.7.23-Release.md) für alle, Web v2718/v2719, EFB-Webassets 73201. Freiflug-Passagier sichert sein Gedächtnis (Flugende, Pause, Beenden mit Wartezeit), Funk aus dem Flugplatzverzeichnis, Namenskorrektur, Flugplatz zum Ort, Auszug mit Belegen.

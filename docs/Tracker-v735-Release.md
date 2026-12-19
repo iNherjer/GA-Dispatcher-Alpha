@@ -1,6 +1,6 @@
 # Tracker v735 Alpha – Freiflug-Passagier Paket F: Höhe, Bestätigung, Gedächtnis, Wiedergabe-Ende, Log-Rotation
 
-19.12.2026 · Origin Alpha · Web v2727 (nur Cache-Version) · EFB-Webassets 73501 · Desktop unverändert (1.7.24)
+19.12.2026 · Origin Alpha · Web v2727/v2728 (nur Cache-Version) · EFB-Webassets 73501 · Desktop unverändert (1.7.24)
 
 ## Änderungen gegenüber v734 (Umbauplan §23.8, Sim-PC-Flug 18.12.2026)
 
@@ -32,3 +32,4 @@
 ## Verifikation
 
 - Tracker-Suite grün (2436/2438, 2 übersprungen). Live-Probe F1–F5 mit höchstens 24 Gemini-Abrufen.
+- EXE: 201.277.555 Bytes, SHA-256 `4e96a158e4f7fc3a4336afbdc3c52d9fd2faef1471fc509adf1a6ccf57739ce2`; öffentlicher Download bytegenau geprüft. Release-Commit `1ba3c2895`. Im MSFS-EFB noch nicht geprüft.
