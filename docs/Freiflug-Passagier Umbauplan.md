@@ -902,3 +902,15 @@ Code-Durchsicht vor dem Release (18.12.2026), drei Korrekturen mit Tests:
 - Kein inhaltlicher Torwächter, welche PDFs erlaubt sind (keine Semantik als Sperre). Der enge Zuschnitt reicht: Bordunterlagen je Flugzeug, kurze Auszüge mit Seitenangabe, keine fortlaufende Wiedergabe, Größengrenze. Alles bleibt lokal.
 
 **Vor dem Bau:** Machbarkeitsprobe mit einem echten POH (ganzes Handbuch im Kontext gegen Suche): Treffer, Erklärung, Kosten je Frage und Rückfrage.
+
+### 23.8 Paket F: Flug Sim-PC 18.12.2026 (v733) – Höhe, Bestätigung, Gedächtnis (User-Entscheidung 19.12.2026)
+**Befund** (Log Sim-PC, Züge 46–69; Züge 1–45 und Pilotentexte fehlen): Rhein- und A5-Erinnerung als Linie, Standby Freiburg Radio, Vergessen mit Rückfrage, Rausschauen und Recap nach PC-Ausfall funktionieren. Der PC fiel 22:16Z ohne Bluescreen aus (MFConnector.exe kurz vorher abgestürzt; nicht unser Code).
+
+**Umsetzen:**
+1. **Höhe:** Maren kennt bisher nur „etwa X ft über Grund“ (Lagesatz `tracker-companion-core.js`), eine Höhenerinnerung gibt es nicht. Sie improvisierte „unter 2400 ft“ und verglich AGL, der Pilot meinte MSL. Neu: Höhe über dem Meer (MSL) klar benannt im Lagesatz, AGL getrennt. Erinnerung nach Höhe: unter/über X ft und **Höhe halten** – Abweichung um mehr als ±N ft (Standard 100 ft, User) von der Höhe beim Anlegen oder einer genannten Höhe; Standard MSL, AGL nur auf ausdrücklichen Wunsch. Auslösung aus Telemetrie mit kurzer Entprellung, erneut erst nach Rückkehr ins Band.
+2. **Bestätigung bei Erinnerungen:** Fehler von `erinnern` werden nicht geloggt (Zug 54: Aufruf ohne angelegte Erinnerung, Pilot musste nachfragen). Fehler loggen; nach einer angelegten Erinnerung ein fester Bestätigungssatz, wenn das Modell selbst nichts dazu sagt; bei Fehler hörbar sagen.
+3. **Gedächtnis:** Flugbezogenes landet als „offen“ im Langzeitgedächtnis („ich erinnere dich unter 2400 Fuß“, „ob AGL oder MSL“, erledigtes Standby). Erinnerungen und ausgeführte Aktionen sind keine offenen Punkte fürs Langzeitgedächtnis – über die Fakten des Zugs/Werkzeugstatus lösen, keine Wortlisten.
+4. **Wiedergabe-Ende:** Zug 63 („merken“) audio_ready 2,8 s, completed erst 28,2 s; Zug 64 wurde mit busy verworfen. Prüfen, ob das Ende-Signal der Wiedergabe verloren geht; Absicherung über erwartete Audiodauer.
+5. **Log-Rotation:** `ga-tracker-debug` verlor 21:23–21:59Z (Züge 1–45) zwischen den rotierten Dateien. Ursache finden und beheben.
+
+**User:** Intercom-Aufnahmen auf dem Sim-PC waren aus, künftig an.
