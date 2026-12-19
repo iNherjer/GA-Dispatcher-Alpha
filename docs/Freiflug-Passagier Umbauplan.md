@@ -929,3 +929,7 @@ Tests: Werkzeugkasten (Höhe unter/halten/AGL, Fehlerfälle), Kern (Bestätigung
 - F4 „Höhe halten“ am Boden: Der Fehler wurde geloggt (`reminder_failed`). Das Modell sah ihn, sagte aber trotzdem „mach ich, sobald wir in der Luft sind“. Seitdem steht der feste Fehlersatz per Code immer vor der Antwort (Kerntest, nicht live neu geprüft). Die Fehlermeldung an das Modell lautet „nicht gestellt: ohne Zahl erst in der Luft, sonst mit hoehe_ft“.
 - F5 Rückblick mit Gedächtnis: Höhenerinnerung und Direct-To-Folgefrage wurden zu `flug` (`event=flight_only`). Im Langzeitgedächtnis blieb nur „gemeinsam nach Lahr geflogen“, kein offener Punkt.
 - Gefunden in der Probe: „unter 2000“ am Boden angelegt hätte sich direkt nach dem Abheben gemeldet. Behoben über die Bodenschärfung oben.
+
+### 23.9 Beobachten (User 19.12.2026)
+- **Zielvorschläge wiederholen sich:** Burg Hohenzollern kam erneut. Die Auswahl ist bei gleichem Standort deterministisch (bekannteste Orte zuerst). Beobachten; mögliche Lösung im Code: kürzlich vorgeschlagene Ziele für einige Sitzungen zurückstellen (Verlauf je Profil), Gewichtung nach Persona/Gedächtnis mit §23.2a.
+- **„Ja“ wird oft nicht verstanden:** Spracherkennung bei sehr kurzen Antworten. Mit eingeschalteten Intercom-Aufnahmen prüfen, ob die Aufnahme das Wort abschneidet (Pegel/Stille) oder die Transkription es verliert. Möglicher Hebel ohne Semantik: Bei offener fester Rückfrage die Frage als Kontext in die Transkriptionshinweise (`transcribePrompt` hints) geben.
