@@ -968,7 +968,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     if (snapshot?.executionAuthority !== 'tracker' || !snapshot.runId || !state || state.flags?.closed) return false;
     if (state.phase === 'closing') return true;
     const compliance = state.workflows?.complianceInspection || {};
-    return ['end_unloading', 'end_ready'].includes(state.phase) && state.flags?.groundStill === true
+    return ['end_unloading', 'end_ready'].includes(state.phase)
       && Number(state.cargo?.summary?.destinationRemaining || 0) === 0
       && !(compliance.selected === true && compliance.released !== true);
   };
@@ -998,8 +998,15 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     motionBuffer.clear();
     poiPaused = false;
     if (bridge && simulatorEffects !== bridge) return false;
-    const endedRun = authorityManager.getExecutionSnapshot?.();
-    const closeAfterEnd = simulatorEndCloseReady(endedRun);
+    let endedRun = authorityManager.getExecutionSnapshot?.();
+    if (simulatorEndCloseReady(endedRun) && endedRun.state.phase !== 'closing'
+        && !endedRun.state.flags.groundStill && !interruption.record()
+        && adapter.restoreParkedAtSimulatorEnd(endedRun)) {
+      log(`MISSION_SIM_END_CLOSE status=restored_stop run=${endedRun.runId}`);
+      endedRun = authorityManager.getExecutionSnapshot();
+    }
+    const closeAfterEnd = simulatorEndCloseReady(endedRun)
+      && (endedRun.state.phase === 'closing' || endedRun.state.flags.groundStill === true);
     if (closeAfterEnd) {
       simulatorEndedRunId = endedRun.runId;
       log(`MISSION_SIM_END_CLOSE status=start run=${endedRun.runId} phase=${endedRun.state.phase}`);

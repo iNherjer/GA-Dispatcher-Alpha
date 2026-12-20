@@ -230,6 +230,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
   const log = typeof options.log === 'function' ? options.log : () => {};
   const observations = {
     runKey: null,
+    parkedBeforeSuspend: false,
     bushTelemetry: null,
     airborneCandidateAt: null,
     groundStillCandidateAt: null,
@@ -1344,6 +1345,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     const runKey = `${snapshot.missionId}:${snapshot.runId}`;
     if (observations.runKey === runKey) return;
     observations.runKey = runKey;
+    observations.parkedBeforeSuspend = false;
     observations.preflightObservedAt = -1;
     observations.paxPreflightTelemetry = null;
     observations.bushTelemetry = null;
@@ -1652,6 +1654,19 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     if (!validated.ok) return validated;
     let snapshot = validated.snapshot;
     resetObservationIfNeeded(snapshot);
+    // Keep evidence for simulator disconnect only. Ordinary ground actions still
+    // lose their authorization as soon as the live ground sample is invalid.
+    const paused = sample.simPaused === true || sample.inMenuOrMap === true;
+    const missing = !Number.isFinite(sample.observedAt) || typeof sample.onGround !== 'boolean'
+      || !Number.isFinite(sample.gsKts);
+    const moving = sample.onGround === false || sample.gsKts > GROUND_STILL_MAX_GS_KTS
+      || sample.gsKts < 0 || sample.slewActive || sample.slewMode || sample.isSlewActive;
+    if (moving || (!paused && !missing)) observations.parkedBeforeSuspend = false;
+    else if (snapshot.state.flags.groundStill && ['end_ready', 'end_unloading'].includes(snapshot.state.phase)) {
+      observations.parkedBeforeSuspend = snapshot.state.bushTask ? snapshot.state.bushTask.canEndHere === true
+        : snapshot.state.poiLifecycle ? snapshot.state.poiLifecycle.canEndHere === true
+        : observations.latestDestination?.atDestination === true;
+    }
     if (typeof sample.observedAt !== 'number' || !Number.isFinite(sample.observedAt)) {
       observations.groundTelemetry = { observedAt: NaN };
       observations.bushTelemetry = null;
@@ -2044,6 +2059,14 @@ function createTrackerMissionExecutionAdapter(options = {}) {
 
   return Object.freeze({
     applySystemEvent,
+    restoreParkedAtSimulatorEnd(snapshot) {
+      resetObservationIfNeeded(snapshot);
+      if (!observations.parkedBeforeSuspend || snapshot.state.flags.onGround !== true
+          || !['end_ready', 'end_unloading'].includes(snapshot.state.phase)) return false;
+      observations.parkedBeforeSuspend = false;
+      return submitEvent(snapshot, 'GROUND_STILL', { atDestination: true },
+        `${snapshot.runId}:sim-end:parked:${snapshot.executionRevision + 1}`, 'sim-end:confirmed-stop').ok;
+    },
     executeIntent,
     getFarewellAuthorityContext: farewellAuthorityContext,
     flushRuntimeContext(suspend = false) {
@@ -2066,6 +2089,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     // A resumed simulator interruption must not count the gap, the restart
     // position jump or ground time as flown time, distance or a landing.
     markTelemetryDiscontinuity(options = {}) {
+      observations.parkedBeforeSuspend = false;
       const snapshot = current();
       if (!snapshot) return { ok: true, status: 'ignored' };
       resetObservationIfNeeded(snapshot);

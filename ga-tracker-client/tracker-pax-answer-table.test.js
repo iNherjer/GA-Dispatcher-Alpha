@@ -61,3 +61,33 @@ test('a rejected table result names its reason for the log (field test 13.12.202
  const reasons=['Gerne!','{"pax_eta": ["kaputt"','{"pax_eta": [kaputt]}','{"anderes":["x"]}','{"pax_eta":["ohne Platzhalter"]}',''].map(raw=>{const d={};table.parse(raw,ids,d);return d.reason;});
  assert.deepEqual(reasons,['no_json','unclosed','json_error','unknown_keys','filtered','empty']);
 });
+
+test('answer table requests structured output only for the available menu questions',async()=>{
+ const {createTrackerVoiceService}=require('./tracker-voice-service');
+ for(const provider of ['gemini','openai']){
+  const requests=[];
+  const text=JSON.stringify({pax_eta:['Noch {eta}.','In {eta}.']});
+  const service=createTrackerVoiceService({provider,apiKey:'mock',audioCueDirectory:false,
+   fetchRemote:async(url,init)=>{
+    requests.push(JSON.parse(init.body));
+    return {ok:true,status:200,json:async()=>provider==='gemini'
+     ? {candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]}
+     : {choices:[{message:{content:text}}]}};
+   }});
+  const answers=table.createPaxAnswerTable({voiceService:service});
+  await answers.prepare('test-run',ctx);
+  assert.equal(answers.pick('test-run','pax_eta',{eta:'5 Minuten'}),'Noch 5 Minuten.');
+  assert.equal(requests.length,1);
+  if(provider==='gemini'){
+   const config=requests[0].generationConfig;
+   assert.equal(config.response_mime_type,'application/json');
+   assert.deepEqual(config.responseSchema.required,table.intentsFor(ctx));
+   assert.deepEqual(Object.keys(config.responseSchema.properties),table.intentsFor(ctx));
+   assert.deepEqual(config.responseSchema.properties.pax_eta,{type:'ARRAY',items:{type:'STRING'},minItems:2,maxItems:2});
+  }else assert.equal(requests[0].response_format.type,'json_object');
+  await service.generateText({prompt:'Test'});
+  assert.equal(requests[1].generationConfig?.responseSchema,undefined);
+  assert.equal(requests[1].response_format,undefined);
+  if(provider==='gemini')assert.equal(requests[1].generationConfig.response_mime_type,'text/plain');
+ }
+});

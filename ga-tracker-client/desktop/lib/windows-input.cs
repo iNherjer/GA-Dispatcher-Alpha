@@ -32,7 +32,7 @@ namespace GAInput {
   static int commandSerial = 0;
   static volatile bool inputClosed;
 
-  sealed class Device { public int Id, Buttons, ButtonCount; public ushort Mid, Pid; public string Name = ""; }
+  sealed class Device { public int Id, Buttons, ButtonCount; public bool CapsKnown; public ushort Mid, Pid; public string Name = ""; }
 
   internal static void Write(string json) { lock (writeLock) { Console.Out.WriteLine(json); Console.Out.Flush(); } }
   internal static string Quote(string value) {
@@ -59,7 +59,7 @@ namespace GAInput {
    var caps = new JOYCAPSW();
    var device = new Device { Id = id, Buttons = info.dwButtons };
    if (joyGetDevCapsW(new IntPtr(id), ref caps, Marshal.SizeOf(typeof(JOYCAPSW))) == 0) {
-    device.Mid = caps.wMid; device.Pid = caps.wPid; device.ButtonCount = (int)caps.wNumButtons;
+    device.CapsKnown = true; device.Mid = caps.wMid; device.Pid = caps.wPid; device.ButtonCount = (int)caps.wNumButtons;
     device.Name = OemName(caps.wMid, caps.wPid);
     if (device.Name.Length == 0) device.Name = caps.szPname ?? "";
    }
@@ -87,17 +87,25 @@ namespace GAInput {
   // Mouse buttons are excluded so a click in the app cannot become the binding.
   static bool LearnableKey(int vk) { return vk >= 0x08 && vk <= 0xFE && vk != 0x0A && vk != 0x0B; }
 
-  // Locate the bound stick by vendor/product first: winmm ids can move after replugging.
-  static int Locate(ushort mid, ushort pid, int fallback) {
+  // Composite controllers can expose multiple WinMM slots with identical VID/PID.
+  // Prefer the learned slot. After renumbering only a unique capable match is safe.
+  static int Locate(ushort mid, ushort pid, int stored, int button) {
+   bool identified = mid != 0 || pid != 0;
+   if (stored >= 0 && stored < MAX_JOYSTICKS) {
+    var d = Probe(stored);
+    if (d != null && (!identified || (d.Mid == mid && d.Pid == pid))
+        && (d.ButtonCount > button || (!identified && !d.CapsKnown))) return stored;
+   }
+   if (!identified) return -1;
+   int match = -1;
    for (int id = 0; id < MAX_JOYSTICKS; id++) {
+    if (id == stored) continue;
     var d = Probe(id);
-    if (d != null && (mid != 0 || pid != 0) && d.Mid == mid && d.Pid == pid) return id;
+    if (d == null || d.Mid != mid || d.Pid != pid || d.ButtonCount <= button) continue;
+    if (match >= 0) return -1;
+    match = id;
    }
-   if (fallback >= 0 && fallback < MAX_JOYSTICKS) {
-    var d = Probe(fallback);
-    if (d != null && ((mid == 0 && pid == 0) || (d.Mid == mid && d.Pid == pid))) return fallback;
-   }
-   return -1;
+   return match;
   }
 
   // Back to idle only while no newer command has arrived (a watch sent right after a learn result must survive).
@@ -177,7 +185,7 @@ namespace GAInput {
    bool missing = false;
    foreach (var w in list) {
     if (w.Joystick) {
-     w.Id = Locate(w.Mid, w.Pid, w.Fallback);
+     w.Id = Locate(w.Mid, w.Pid, w.Fallback, w.Button);
      Log(String.Format("watch joystick vid={0:X4} pid={1:X4} storedId={2} button={3} locatedId={4}", w.Mid, w.Pid, w.Fallback, w.Button + 1, w.Id));
      if (w.Id < 0) missing = true;
     } else Log("watch key vk=" + w.Vk);
@@ -202,7 +210,7 @@ namespace GAInput {
      } else {
       w.Down = false; lost = true;
       // Probing unplugged winmm ids is slow; keep it rare.
-      if (probe) { w.Id = Locate(w.Mid, w.Pid, w.Fallback); if (w.Id >= 0) Log("joystick reconnected id=" + w.Id); }
+      if (probe) { w.Id = Locate(w.Mid, w.Pid, w.Fallback, w.Button); if (w.Id >= 0) Log("joystick reconnected id=" + w.Id); }
      }
      if (w.Down) any = true;
     }

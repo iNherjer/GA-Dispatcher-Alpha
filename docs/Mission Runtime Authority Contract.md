@@ -275,6 +275,14 @@ Ablauf:
   die normale Unterbrechung zurueck (`MISSION_SIM_END_CLOSE status=fallback`).
   Noch nicht ausgeladen: Unterbrechung wie bisher. Nur die SimConnect-Trennung
   loest das aus, nicht das Beenden des Trackers.
+- Ergaenzung vom 20.12.2026 (v737): Bei Pause, Menue oder fehlenden Bodenwerten
+  bleibt der zuvor bestaetigte Stillstand am Ziel fuer die Sim-Trennung im
+  Arbeitsspeicher des Laufs erhalten. Die Freigabe fuer Bodenaktionen erlischt
+  weiterhin. Erst beim Trennen kann der Tracker den Stillstand wiederherstellen
+  (`MISSION_SIM_END_CLOSE status=restored_stop`). Offene Entladung oder Kontrolle
+  sperren diesen Weg. Rollen ueber 2 kt, Abheben und Slew verwerfen den Nachweis.
+  Nach Rueckkehr zur laufenden Simulation mit vollstaendigen Bodenwerten gilt
+  wieder die normale Stillstandspruefung.
 - Waehrend der Unterbrechung: Telemetrie, Motion/Komfort, Effekte
   (`canDispatchEffect`), Cargo-Checkpoint-Abgleich und alle uebrigen Intents
   (`mission_interrupted`) pausieren. Erlaubt: Abbruch, Fortsetzen, Versetzen,

@@ -290,7 +290,7 @@ function limitEnvironmentText(text, fallbackText) {
 
 // router (tracker-gemini-model-router.js): Reihenfolge je Tarif, ausgefallene Modelle ans Ende,
 // Intercom-/Menueantworten mit Zeitlimit je Versuch. Ohne router wie frueher.
-async function generateGeminiText({ apiKey, request, fetchRemote, router = null, now = Date.now, attemptTimeoutMs = null, json = false }) {
+async function generateGeminiText({ apiKey, request, fetchRemote, router = null, now = Date.now, attemptTimeoutMs = null, json = false, responseSchema = null }) {
   const purpose = request.paxMenuRequest === true ? 'pax' : 'other';
   const models = router ? router.order(request.textModels.gemini, purpose) : request.textModels.gemini;
   const timeoutMs = attemptTimeoutMs != null ? attemptTimeoutMs : (router ? router.attemptTimeoutMs(purpose) : 0);
@@ -305,7 +305,8 @@ async function generateGeminiText({ apiKey, request, fetchRemote, router = null,
           body: JSON.stringify({
             contents: [{ parts: [{ text: voicePrompt(request, model) }] }],
             generationConfig: { ...boardingVoiceCore.geminiTextGenerationConfig(model, request.paxMenuRequest),
-              ...(json ? {response_mime_type:'application/json'} : {}) }
+              ...(json ? {response_mime_type:'application/json'} : {}),
+              ...(responseSchema ? {responseSchema} : {}) }
           }),
           ...(signal ? { signal } : {})
         });
@@ -1967,11 +1968,12 @@ function createTrackerVoiceService(options = {}) {
     if (!apiKey || !canGenerateVoice() || !String(input.prompt || '').trim()) return { text: '', textModel: '' };
     const request = normalizeVoiceRequest({ effectId: 'pax-answer-table', prompt: String(input.prompt || ''), kind: 'direct', paxMenuRequest: true, language: 'de' });
     if (!request.prompt) return { text: '', textModel: '' };
-    const json = input.memoryDraft === true;
+    const json = input.memoryDraft === true || !!input.responseSchema;
     const generated = provider === 'openai'
       ? await generateOpenAiText({ apiKey, request, fetchRemote, json })
       // Antworttabelle: mehrere Antworten in einem Abruf, darum laengeres Zeitlimit je Versuch.
-      : await generateGeminiText({ apiKey, request, fetchRemote, json, router: modelRouter, now, attemptTimeoutMs: ANSWER_TABLE_ATTEMPT_MS });
+      : await generateGeminiText({ apiKey, request, fetchRemote, json, responseSchema: input.responseSchema,
+          router: modelRouter, now, attemptTimeoutMs: ANSWER_TABLE_ATTEMPT_MS });
     return { text: String(generated.generatedText || '').trim(), textModel: generated.textModel || '' };
   }
 

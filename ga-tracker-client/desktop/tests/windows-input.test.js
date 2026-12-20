@@ -130,3 +130,36 @@ test('removing a rule ends its audible state', () => {
   input.meter([]);
   assert.deepEqual(events, ['Discord:true', 'Discord:false']);
 });
+
+test('WinMM selects the learned CLS-60 slot and only remaps to a unique capable device', t => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const source = fs.readFileSync(require.resolve('../lib/windows-input.cs'), 'utf8');
+  // Exercise the real resolver with synthetic WinMM devices, without polling hardware.
+  const locate = source.slice(source.indexOf('  static int Locate('), source.indexOf('  // Back to idle'));
+  const probe = `public static class SlotTest {
+    const int MAX_JOYSTICKS = 16;
+    ${source.match(/sealed class Device [^\n]+/)[0]}
+    static Device[] slots = new Device[MAX_JOYSTICKS];
+    static Device Probe(int id) { return slots[id]; }
+    ${locate}
+    public static string Check() {
+      slots[0] = new Device { Mid=0x483, Pid=0x572c, CapsKnown=true, ButtonCount=0 };
+      slots[1] = new Device { Mid=0x483, Pid=0x572c, CapsKnown=true, ButtonCount=32 };
+      slots[2] = new Device { Mid=0x483, Pid=0x572c, CapsKnown=true, ButtonCount=32 };
+      var result = Locate(0x483,0x572c,1,14) + "," + Locate(0x483,0x572c,2,14);
+      result += "," + Locate(0x483,0x572c,5,14);
+      slots[1] = null;
+      result += "," + Locate(0x483,0x572c,1,14);
+      slots[2].ButtonCount = 14;
+      return result + "," + Locate(0x483,0x572c,1,14) + "," + Locate(0x483,0x572c,2,13);
+    }
+  }`;
+  const result = process.platform === 'win32'
+    ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        `$ErrorActionPreference='Stop'; Add-Type -TypeDefinition '${probe.replaceAll("'", "''")}'; [SlotTest]::Check()`], { encoding: 'utf8' })
+    : spawnSync('csharp', [], { encoding: 'utf8', input: probe + '\nSystem.Console.WriteLine(SlotTest.Check());\n' });
+  if (result.error?.code === 'ENOENT' && process.platform !== 'win32') return t.skip('Mono C# shell unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^1,2,-1,2,-1,2$/m, result.stderr);
+});

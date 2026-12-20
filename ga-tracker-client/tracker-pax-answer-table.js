@@ -94,7 +94,12 @@ function createPaxAnswerTable(options = {}) {
     entry = current;
     const startedAt = now();
     current.promise = Promise.resolve()
-      .then(() => voiceService.generateText({ prompt }))
+      .then(() => voiceService.generateText({ prompt, responseSchema: {
+        type: 'OBJECT', required: intents,
+        properties: Object.fromEntries(intents.map(id => [id, {
+          type: 'ARRAY', items: { type: 'STRING' }, minItems: MAX_VARIANTS, maxItems: MAX_VARIANTS
+        }]))
+      } }))
       .then(result => {
         const diag = {};
         const answers = parse(result?.text, intents, diag);

@@ -105,7 +105,7 @@ function committedManager(t, bundle = aptBundle(), storageFile = null) {
   return manager;
 }
 
-async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
+async function exerciseUnloadCompletion(t, restart = '', inspection = false, beforeDetach = []) {
   const bundle = aptBundle();
   if (inspection) {
     bundle.runtime.complianceInspection = { selected: null, forced: true, phase: 'none' };
@@ -115,7 +115,8 @@ async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
       visitorPaths: ['one', 'two'].map(id => ({ id, path: [{ forwardM: 22, rightM: 12 }, { forwardM: 4, rightM: 4 }] }))
     } };
   }
-  bundle.runtime.cargoManifest = {
+  const emptyArrival = restart === 'sim-end-empty';
+  if (!emptyArrival) bundle.runtime.cargoManifest = {
     version: 6,
     key: 'arrival-manifest',
     items: [{
@@ -206,7 +207,7 @@ async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
     expectedRevision: run.revision
   })).ok, true);
   run = manager.getActiveRun();
-  assert.equal((await runtime.executeIntent({
+  if (!emptyArrival) assert.equal((await runtime.executeIntent({
     commandId: 'load-arrival-runtime',
     intent: 'set_manifest_item',
     missionId: run.missionId,
@@ -215,7 +216,7 @@ async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
     payload: { itemId: 'medical-box', action: 'load' }
   })).ok, true);
   run = manager.getActiveRun();
-  assert.equal((await runtime.executeIntent({
+  if (!emptyArrival) assert.equal((await runtime.executeIntent({
     commandId: 'sign-departure-runtime',
     intent: 'sign_manifest',
     missionId: run.missionId,
@@ -250,6 +251,13 @@ async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
   runtime.observeTelemetry({ observedAt: 14000, lat: 48.3, lon: 8.5, onGround: true, gsKts: 0 });
   clock = 17000;
   runtime.observeTelemetry({ observedAt: 17000, lat: 48.3, lon: 8.5, onGround: true, gsKts: 0 });
+  const suspend = () => {
+    for (const sample of beforeDetach) {
+      clock = Math.max(clock, 18000) + 1000;
+      runtime.observeTelemetry({ observedAt: clock, lat: 48.3, lon: 8.5, ...sample });
+    }
+    if (beforeDetach.length) assert.equal(manager.getExecutionSnapshot().state.flags.groundStill, false);
+  };
   if (inspection) {
     assert.equal(await waitUntil(() => dispatched.some(command => command.type === 'mission_scene_ground_visit')), true,
       'landing must dispatch inspectors without a cargo action or another voice effect');
@@ -260,11 +268,22 @@ async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
     runtime.observeTelemetry({ observedAt: 18000, lat: 48.3, lon: 8.5, onGround: true, gsKts: 0 });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(dispatched.filter(command => command.type === 'mission_scene_ground_visit').length, 1);
+    suspend();
     runtime.detachSimulator();
+    if (beforeDetach.length) assert.equal(manager.getExecutionInterruption()?.status, 'awaiting_decision');
     return;
   }
 
+  if (emptyArrival) {
+    assert.equal(manager.getExecutionSnapshot().state.phase, 'end_ready');
+    suspend();
+    runtime.detachSimulator();
+    assert.equal(await waitUntil(() => manager.getActiveRun() === null), true);
+    assert.deepEqual(manager.getLogbookOutbox().map(entry => entry.status), ['completed']);
+    return;
+  }
   if (restart === 'sim-end-loaded') {
+    suspend();
     // Noch nicht ausgeladen: Sim-Ende bleibt eine Unterbrechung, die Mission laeuft weiter.
     runtime.detachSimulator();
     await new Promise(resolve => setImmediate(resolve));
@@ -291,10 +310,16 @@ async function exerciseUnloadCompletion(t, restart = '', inspection = false) {
     runId: run.runId,
     expectedRevision: run.revision
   })).ok, true);
-  if (restart === 'sim-end-unloaded' || restart === 'sim-end-unsigned') {
+  if (restart === 'sim-end-unloaded' || restart === 'sim-end-unsigned' || restart === 'sim-end-moved') {
     // Ausgeladen, dann Sim beendet: zaehlt wie „Mission beenden“ (Unterschrift/Bestaetigung holt der Tracker nach).
     assert.equal(await waitUntil(() => runtime.publicState().effects.pendingEffects.length === 0), true);
+    suspend();
     runtime.detachSimulator();
+    if (restart === 'sim-end-moved') {
+      assert.equal(manager.getExecutionInterruption()?.status, 'awaiting_decision');
+      assert.equal(manager.getLogbookOutbox().length, 0);
+      return;
+    }
     assert.equal(await waitUntil(() => manager.getActiveRun() === null), true, JSON.stringify(manager.getExecutionSnapshot()?.state?.phase));
     assert.equal(manager.getExecutionInterruption(), null);
     const closedRun = manager.getPublicSnapshot().lastExecution;
@@ -390,6 +415,29 @@ test('closing the simulator after unloading without a signature still ends the m
 });
 test('closing the simulator before unloading keeps the interruption decision', async t => {
   await exerciseUnloadCompletion(t, 'sim-end-loaded');
+});
+
+const pausedStop = { onGround: true, gsKts: 0, simPaused: true };
+test('world map after parking with nothing to unload still closes end_ready', async t => {
+  await exerciseUnloadCompletion(t, 'sim-end-empty', false, [{}, pausedStop, {}]);
+});
+test('pending inspection blocks simulator end even without cargo', async t => {
+  await exerciseUnloadCompletion(t, 'sim-end-empty', true, [pausedStop]);
+});
+
+for (const [label, samples] of [
+  ['missing ground data', [{}]], ['pause', [pausedStop]],
+  ['world map after missing data', [{}, pausedStop, { inMenuOrMap: true }]]
+]) test('parked arrival survives ' + label + ' at simulator disconnect', async t => {
+  await exerciseUnloadCompletion(t, 'sim-end-unsigned', false, samples);
+});
+for (const sample of [{ onGround: true, gsKts: 7 }, { onGround: false, gsKts: 90 }]) {
+  test('movement cancels parked arrival at ' + sample.gsKts + ' kt', async t => {
+    await exerciseUnloadCompletion(t, 'sim-end-moved', false, [{}, sample, pausedStop]);
+  });
+}
+test('pause never bypasses pending unload at simulator disconnect', async t => {
+  await exerciseUnloadCompletion(t, 'sim-end-loaded', false, [pausedStop]);
 });
 
 async function waitUntil(predicate, attempts = 40) {
