@@ -8,3 +8,9 @@
 ## Feldtest
 
 Am Ziel parken, Entladung und Kontrolle abschließen, zur Weltkarte wechseln und den Simulator beenden. Im Flugbuch genau einen abgeschlossenen Lauf prüfen. Bei wiederhergestelltem Stillstand steht im Log `MISSION_SIM_END_CLOSE status=restored_stop`. Für die Antworttabelle auf `PAX_ANSWER_TABLE` mit `status=ready` achten.
+
+## Verifikation
+
+- 2.453 Tests bestanden, zwei übersprungen. Die EXE enthält v737, EFB-Webassets 73701 und beide Tracker-Korrekturen. Der Test mit Gemini und im MSFS-EFB steht aus.
+- Release-Commit `a378b0d3f`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201258122 Bytes · SHA-256 `fa8ab90237216593f34f2b205a438fc1b29b45bd85ea607851567ed199d9d4c7`
