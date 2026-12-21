@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- 21.12.2026 · [Desktop 1.7.25](Tracker-Desktop-1.7.25-Release.md) für alle über den regulären Windows-Updater. Tracker-Kanäle unverändert.
 - 20.12.2026 · [Tracker v737 Alpha](Tracker-v737-Release.md) und [Desktop 1.7.25 Alpha](Tracker-Desktop-1.7.25-Release.md), Web v2731/v2732, EFB-Webassets 73701. CLS-60-Sprechtaste, Missionsabschluss nach Wechsel zur Weltkarte und strukturierte PAX-Antworttabelle.
 - 19.12.2026 · [Tracker v736 Alpha](Tracker-v736-Release.md), Web v2729/v2730 (nur Cache-Version), EFB-Webassets 73601. Freiflug-Passagier Paket G: Werkzeug `position_bestimmen` (nächster Platz mit Richtung vom Platz aus, Ort, Höhe, Kurs, FIS).
 - 19.12.2026 · [Tracker v735 Alpha](Tracker-v735-Release.md), Web v2727/v2728 (nur Cache-Version), EFB-Webassets 73501. Freiflug-Passagier Paket F: Höhenerinnerung nach angezeigter Höhe, feste Bestätigung und hörbare Fehler, flugbezogene Notizen nicht im Langzeitgedächtnis, Wiedergabe-Ende abgesichert, Log-Rotation ohne Lücke.
