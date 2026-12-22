@@ -932,7 +932,7 @@ Tests: Werkzeugkasten (Höhe unter/halten/AGL, Fehlerfälle), Kern (Bestätigung
 
 ### 23.9 Beobachten (User 19.12.2026)
 - **Zielvorschläge wiederholen sich:** Burg Hohenzollern kam erneut. Die Auswahl ist bei gleichem Standort deterministisch (bekannteste Orte zuerst). Beobachten; mögliche Lösung im Code: kürzlich vorgeschlagene Ziele für einige Sitzungen zurückstellen (Verlauf je Profil), Gewichtung nach Persona/Gedächtnis mit §23.2a.
-- **„Ja“ wird oft nicht verstanden:** Spracherkennung bei sehr kurzen Antworten. Mit eingeschalteten Intercom-Aufnahmen prüfen, ob die Aufnahme das Wort abschneidet (Pegel/Stille) oder die Transkription es verliert. Möglicher Hebel ohne Semantik: Bei offener fester Rückfrage die Frage als Kontext in die Transkriptionshinweise (`transcribePrompt` hints) geben.
+- **„Ja“ wird oft nicht verstanden:** Spracherkennung bei sehr kurzen Antworten. Mit eingeschalteten Intercom-Aufnahmen prüfen, ob die Aufnahme das Wort abschneidet (Pegel/Stille) oder die Transkription es verliert. Möglicher Hebel ohne Semantik: Bei offener fester Rückfrage die Frage als Kontext in die Transkriptionshinweise (`transcribePrompt` hints) geben (nur nach Messung, siehe §23.12).
 - **Transkript nur annähernd (User 19.12.2026, für später auf die Agenda):** Die Spracherkennung (`gemini-3.5-flash-lite`, `PAX_STT`) liefert oft nur ungefähr das Gesagte; das Gesprächsmodell biegt es gerade. Geplant: Vergleich mit echten Intercom-Aufnahmen vom Sim-PC über mehrere Modelle (Flash-Lite, Gemini Flash, OpenAI `gpt-4o-mini-transcribe` über vorhandenes `transcribeOpenAi`, Whisper lokal). Gemessen werden Wortgenauigkeit bei Namen, Zahlen und Ja/Nein, Latenz und Kosten. Dabei prüfen, ob die Aufnahme selbst die Ursache ist (ohne Rauschfilter seit Desktop 1.7.14, Virtual-Desktop-Audio, abgeschnittene Wortanfänge).
 
 ### 23.10 Paket G: Position bestimmen (User 19.12.2026, vorab)
@@ -966,3 +966,36 @@ Live-Probe `tools/companion-goal-live-probe.cjs` G1–G5 (19.12.2026, 11 Abrufe,
 - G4 ohne Platz: „knapp nordnordöstlich von Hinterzarten, auf Kurs Ost bei knapp fünfeinhalbtausend Fuß“.
 - G5 (Nachprobe, 2 Abrufe, zusammen 11 von 12): „Buchstabier mir die Kennung vom nächsten Flugplatz“ → `naechste_plaetze`, „Der nächste ist Freiburg, Echo Delta Tango Foxtrott.“ Das Buchstabieren klappt ohne Code, wenn klar ist, welche Kennung gemeint ist.
 Offen: Feldtest mit echter Frage im Flug und funkgerechter Meldung.
+
+### 23.11 Paket H: Zielvorschläge nach Persona, ohne Wiederholung (User-Freigabe 22.12.2026, eigener Chat)
+**Anlass:** §23.9, Burg Hohenzollern kommt immer wieder. **Ursache im Code:** `createGoalStore` (`tracker-companion-goals.js`) merkt Gesagtes nur in `said`; `reset()` leert das nach jedem Flug und bei jedem Sitzungsende. Danach gewinnt am selben Standort wieder das bekannteste Ziel.
+
+**Umsetzen, nur im Code, kein neuer Prompttext:**
+1. **Verlauf je Profil:** Kennung (QID/ICAO), Art, Zeitpunkt, angenommen ja/nein. Dauerhaft nur mit eingeschaltetem Dateigedächtnis, sonst im RAM. Eigene kleine Datei neben der Langzeitdatei, damit ältere Tracker diese weiter lesen. Unlesbare Datei nie überschreiben, Länge begrenzen, keine Namen oder Kennungen ins Log.
+2. **Zurückstellen statt ausschließen:** Vorgeschlagenes rückt 14 Tage nach hinten, mit der Zeit abnehmend. Gibt der Umkreis sonst nichts her, kommt es wieder. Vom Piloten selbst genannte Ziele und geplante Ausflüge sind nicht betroffen.
+3. **Interessen des Profils:** feste Zuordnung Thema → Ziel-Arten als Bonus, Abgleich auf Gleichheit des ganzen Eintrags wie im alten Ausguck (`topics`), keine Textdeutung. Unbekannte Interessen bleiben ohne Wirkung.
+4. **Gedächtnis:** nur strukturiert. Arten, die der Pilot zuvor angenommen hat, bekommen einen kleinen Bonus. Freie Gedächtnistexte werden nicht ausgewertet.
+5. **Abenteuerlust** (bisher ohne Wirkung): niedrig bevorzugt nahe und bekannte Ziele, hoch auch weitere und weniger bekannte. Mittelwert 5 = heutiges Verhalten.
+6. Die Mischung aus §23.7 (Sehenswürdigkeit, Flugplatz, Ausflug oder weiterer Ort) bleibt.
+
+**Nicht in H:** eigene Bemerkungen, Neugier, Flugangst (Paket I, §23.2a). Spracherkennung (§23.12).
+**Fertig, wenn:** Tests für Verlauf über Neustart, Abklingen, leeren Umkreis, Profilwechsel, Mittelwert unverändert; Rangfolge an echten Zieldaten für zwei Standorte und drei Profile vorher/nachher gezeigt. Live höchstens 12 Gemini-Abrufe.
+
+### 23.12 Spracherkennung unter die Lupe (User-Freigabe 22.12.2026, eigener Chat, parallel zu H)
+**Anlass:** Das Transkript ist oft nur annähernd das Gesagte, das Gesprächsmodell rettet es. Kurzes „Ja“ geht verloren.
+
+**Stufe 1, nur messen, kein Produktcode.** Verdachtsstellen aus der Durchsicht vom 22.12.2026 (gelesen, Wirkung noch nicht gemessen):
+- **Heruntertakten ohne Tiefpass:** `encodeWav` (`desktop/ui/pax-talk.js`) interpoliert linear auf 16 kHz. Anteile über 8 kHz (Zischlaute, Rauschen) spiegeln sich in den Sprachbereich.
+- **Ende ohne Nachlauf:** Beim Loslassen endet die Aufnahme sofort, der letzte Block (4096 Werte, rund 85 ms bei 48 kHz) kann fehlen. Vorn gibt es 300 ms Vorlauf.
+- **Pegel nach Spitzenwert:** `levelAudio` richtet sich nach dem lautesten Einzelwert. Ein Klick oder Tastenschlag kann die Sprache leise lassen.
+- **Keine Rauschunterdrückung:** seit Desktop 1.7.14 bewusst aus. Vorgeschaltet können Voicemeeter, Virtual Desktop oder Headset eigene Filter und Rauschsperren haben (CLS-60-Befund 21.12.2026, `MIC_SILENT` an Voicemeeter Out B1).
+- **Testschalter ohne Wirkung im Freiflug:** `voiceFor` (`tracker-companion-core.js`) gibt weder `sttPin` noch den gemeinsamen Modell-Router weiter. „Immer Flash-Lite“ und gemerkte Modellausfälle gelten dort nicht. Welches Modell wirklich lief, zeigt `PAX_STT` im Log.
+- **Schreibhilfe:** bis zu 24 Namen. Prüfen, ob sie hilft oder falsche Namen einträgt.
+- **Offene Rückfrage als Hinweis (Vorschlag aus §23.9) nur nach Messung:** Ganze Sätze als Hinweis ließen 3 Flash Preview am 07.12.2026 in 4 von 20 Aufnahmen Text erfinden.
+
+**Material:** echte Aufnahmen vom Sim-PC (`-roh.wav`, `-gesendet.wav`, `-erkannt.txt`), sofern vorhanden. Die Vorlage kommt vom Piloten oder aus dem Testprotokoll mit festen Sätzen, nie aus einer anderen Erkennung. Bis dahin synthetische Sätze mit Cockpitgeräusch; sie taugen für den Aufnahmeweg, nicht als Urteil über die Modelle. Aufnahmen bleiben lokal und werden nie committet.
+**Messen:** Wortfehler, Ja/Nein, Namen, Zahlen, abgeschnittene Anfänge und Enden, erfundener Text, Latenz, Kosten. Jeweils eine Änderung einzeln.
+**Modelle:** die vorhandenen Gemini-Modelle. OpenAI (Aufnahmen gehen an einen weiteren Anbieter) und lokales Whisper (Download) erst nach eigener Freigabe des Users.
+**Stufe 2:** nur belegte Verbesserungen einbauen, nach Abstimmung im Planungschat.
+
+**Ablauf beider Pakete:** Kontrolle der Ergebnisse im Planungschat. Getrennte Dateien, kein Release ohne ausdrückliches OK des Users im jeweiligen Chat.
