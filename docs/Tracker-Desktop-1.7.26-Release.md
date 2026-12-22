@@ -13,3 +13,7 @@ Installer von Hand über die Alpha-Web-App laden, die App bietet ihn nicht selbs
 
 ## Verifikation
 
+- 213 Tests bestanden, drei übersprungen. Alle 16 Laufzeitabhängigkeiten und `pax-talk-worklet.js` sind im Paket. Hängertest mit demselben Aufnahmecode in Electron 43.2 am Mac ohne Tonverlust. Installation, Update und Aufnahme unter Windows stehen aus.
+- Release-Commit `555b38b50`. Öffentlicher Download, Blockmap und Update-Metadaten bytegenau geprüft.
+- `VFR-Multitool-Tracker-Setup-1.7.26.exe` · 100615401 Bytes · SHA-256 `3d9371eef09a5572c2ea821d4b710493599f80632c1543cd9854ae4339a0ff9d`
+- SHA-512 `RnResZ5VZt+mlo8TMiD1uZwwzRnPFyoSNSXvPhVM5d5ISUdhSv5MdrwY1o3OQrxcBt3pI1iNi4B5RZIqMWohBg==`

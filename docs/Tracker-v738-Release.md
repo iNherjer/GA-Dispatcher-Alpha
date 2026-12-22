@@ -20,3 +20,7 @@
 
 ## Verifikation
 
+- 2.471 Tests bestanden, zwei übersprungen. EXE enthält v738, EFB-Webassets 73801, Paket H und die Erkennungsänderungen. Im Sim und im MSFS-EFB noch nicht geprüft.
+- Release-Commit `555b38b50`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201305123 Bytes · SHA-256 `15b7071b492ab49438ef1a6e13a68a297ebf95d62092a6325258443655ee9cc8`
+- Bauhinweis: Tracker vor dem Kopieren von `desktop/node_modules` bauen. Lag der Ordner schon im Worktree, packte `pkg` ihn mit ein (EXE 10 MB größer, nicht veröffentlicht).
