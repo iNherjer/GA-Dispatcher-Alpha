@@ -116,13 +116,14 @@ function createStomach({sample, reactions, now = Date.now, log = () => {}} = {})
         return true;
     }
 
+    // Befinden in Worten, '' = nichts zu sagen.
+    const feelingNow = () => (state && (nausea.voiceStage(state) || felt) ? nausea.feelingText(state, now()) : '');
     function promptLines() {
-        if (!state || !(nausea.voiceStage(state) || felt)) return [];
-        const feeling = nausea.feelingText(state, now());
+        const feeling = feelingNow();
         return feeling ? [`Dein Befinden, nur falls der Pilot danach fragt: ${feeling}. Der Grund ist das Fliegen, sonst nichts.`] : [];
     }
 
-    return Object.freeze({tools: [], offers: () => false, run: () => null, update, event, fits, heard, promptLines, reset: clear,
+    return Object.freeze({tools: [], offers: () => false, run: () => null, update, event, fits, heard, promptLines, feeling: feelingNow, reset: clear,
         voiceStage: () => nausea.voiceStage(state),
         // Neuer Reglerwert: Befinden läuft weiter, bei 0 ist es sofort vorbei.
         setStomach(next) { value = stomachValue(next) ?? stomachDefault; if (!value) clear(); }});

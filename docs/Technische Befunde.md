@@ -828,3 +828,15 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beobachtung:** `restore()` lehnt unbekannte Regler ab, in jedem bisher ausgelieferten Web- und Trackerstand. Ältere Web-Stände schreiben die Bibliothek zudem ohne ihnen unbekannte Felder zurück.
 - **Beleg:** `tools/companion-sync-selftest.mjs` mit `OLD_COMPANION_ROOT` gegen entpackte Stände v739 und v710.
 - **Konsequenz:** Neue Regler als eigenes Cloud-Feld und als Zusatz in der Auswahl führen. Beides übergehen ältere Stände, ohne es zu löschen.
+
+### 22.12.2026 · Aufsetzrate bleibt nach der Landung stehen (Paket I3)
+- **Beobachtung:** `touchdownFpm` kommt aus `PLANE TOUCHDOWN NORMAL VELOCITY` und steht immer in der Telemetrie, auch vor dem Start und im Flug. Der Wert gehört dann zum letzten Kontakt. Nach dem Aufsetzen kann er einige Pakete später kommen als `onGround`.
+- **Beleg:** `tracker.js` reicht den SimVar ungeprüft weiter; `tracker-landing-analysis.js` wartet deshalb schon bis 750 ms auf eine Änderung. Tests „landing …“ in `tracker-companion-fear-triggers.test.js`.
+- **Konsequenz:** Nur eine Änderung nach echter Flugphase als neue Landung werten. Zwei Landungen mit genau gleicher Rate sind nicht zu unterscheiden, die zweite fehlt dann.
+- **Offene Gegenprobe:** `mission-flight-recorder-core.js` liest den Wert im ersten Bodentakt. Kommt der SimVar später, stünde dort die Rate der vorigen Landung. Im Missionslog `touchdownVsFpm` mit `LANDING_SAMPLE event=rate` vergleichen.
+
+### 22.12.2026 · Regieanweisungen im Sprechtext bei gefühlvollen Aufgaben (Paket I3)
+- **Beobachtung:** Soll der Passagier erschrecken und darüber lachen, schreibt das Textmodell die Regie mitunter als `*…*` in den Satz, obwohl nur gesprochener Text verlangt ist.
+- **Beleg:** Live-Probe mit `gemini-3.8-flash`, 1 von 5 Sätzen. Test „a stage direction in the sentence is not spoken“ in `tracker-companion-core.test.js`.
+- **Konsequenz:** Bei Meldungen mit Stimmung entfernt der Kern Text in Sternchen, das Gefühl kommt allein aus `ttsStyle`. Bleibt nichts übrig, gilt der feste Satz.
+- **Offene Gegenprobe:** Ob das auch in gewöhnlichen Antworten und Missionstexten vorkommt, ist nicht geprüft.

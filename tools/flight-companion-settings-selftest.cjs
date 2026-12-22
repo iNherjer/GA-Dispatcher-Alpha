@@ -67,6 +67,13 @@ async function test(browser, mobile=false) {
     // „Empfindlicher Magen“ steht neben dem Profil (§23.13): Vorgabe 5, bleibt über das Neuladen erhalten.
     assert.equal(await field('stomach').isVisible(),true);
     assert.equal(await field('stomach').inputValue(),'5');
+    // Flugangst (§23.13): sagt, was sie bewirkt, und verweist für Übelkeit auf den eigenen Regler.
+    const fearHint=control('#fc-anxiety-hint');
+    assert.match(await fearHint.innerText(),/Spaß.*mulmig.*Empfindlicher Magen/s);
+    assert.equal(await field('anxiety').getAttribute('aria-describedby'),'fc-anxiety-hint');
+    // Abenteuerlust: Zielvorschläge und, ohne Flugangst, der Spaß an einem wilden Flug.
+    assert.match(await control('#fc-adventure-hint').innerText(),/Ziele.*Flugangst/s);
+    assert.equal(await field('adventure').getAttribute('aria-describedby'),'fc-adventure-hint');
     await field('stomach').press('Home');
     await field('name').fill('Mari');
     await field('flightPreferences').check();

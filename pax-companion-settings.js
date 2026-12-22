@@ -187,6 +187,13 @@
             initiative.setAttribute('aria-valuetext',level ? level+' / 10' : t('initiativeOff'));
         };
         for (const key of traitKeys) if (key!=='initiative') field(key,'range');
+        for (const key of ['anxiety','adventure']) {
+            const note=element('small',controls[key].parentElement,t(key+'Hint'));
+            note.id='fc-'+key+'-hint';
+            controls[key].parentElement.classList.add('fc-wide');
+            controls[key].setAttribute('aria-label',t(key));
+            controls[key].setAttribute('aria-describedby',note.id);
+        }
         // „Empfindlicher Magen“ steht neben dem Profil (pax-companion-store.js, Umbauplan §23.13), nicht in traits.
         const stomach=field('stomach','range');
         const stomachHint=element('small',stomach.parentElement,t('stomachHint'));

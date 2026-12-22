@@ -14,6 +14,7 @@ const {createNavigation} = require('./tracker-companion-navigation');
 const {createUndo, UNDOABLE} = require('./tracker-companion-undo');
 const {createRemarks} = require('./tracker-companion-remarks');
 const {createStomach} = require('./tracker-companion-stomach');
+const {createFear} = require('./tracker-companion-fear');
 const {createCompanionToolbox} = require('./tracker-companion-toolbox');
 
 const names = tools => tools.map(tool => tool.name);
@@ -25,7 +26,7 @@ test('every tool name belongs to exactly one part, and the toolbox lists them al
     const radio = createRadioTools({sample});
     const places = createPlaceTools({sample, surroundings});
     const parts = [createInstruments({sample}), radio, createPosition({sample}), places, createTraffic({sample}),
-        createReminders({sample, surroundings, radio, locate: places.locate}), createNavigation({sample, undo}), undo, createRemarks({sample, surroundings, places}), createStomach({sample})];
+        createReminders({sample, surroundings, radio, locate: places.locate}), createNavigation({sample, undo}), undo, createRemarks({sample, surroundings, places}), createStomach({sample}), createFear({sample})];
     const all = parts.flatMap(part => names(part.tools));
     assert.equal(new Set(all).size, all.length);
     assert.deepEqual([...all].sort(), ['direct_to', 'einkehr_suchen', 'erinnern', 'erinnern_hoehe', 'erinnern_ort', 'erinnerung_beenden', 'funkliste_ansehen',

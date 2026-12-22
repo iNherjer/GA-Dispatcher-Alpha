@@ -17,6 +17,7 @@ const {createDialogState, same} = require('./tracker-companion-dialog');
 const {runTurn} = require('./tracker-companion-turn');
 const {limits} = require('./tracker-companion-initiative');
 const nausea = require('./tracker-pax-nausea-core');
+const moods = require('./tracker-companion-mood');
 
 const failure = error => ({ok: false, error});
 const maxGap = 5000;
@@ -126,12 +127,14 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     // Ton erzeugen: gestreamt in Teilen (Umbauplan §18), sonst wie bisher am Stück.
     // Liefert {audio, rest}; rest ist ein Versprechen auf das nächste {audio, rest} oder null.
     // own: Kennungen der eigenen Teile, damit eine Bemerkung ihren eigenen Ton nicht für fremden hält.
-    async function synthesize(service, text, signal, own) {
+    // mood: Stimmung ihrer eigenen Meldung; sonst gilt die, die gerade noch nachklingt.
+    async function synthesize(service, text, signal, own, mood) {
         const fields = profiles.speechFields(profile, voice.provider);
         // Übelkeit hört man an der Stimme, nicht nur an den Worten (§23.13); ohne Stufe bleibt der Abruf unverändert.
         const stage = voiceStage();
+        const style = stage ? nausea.ttsStyle(stage) : moods.ttsStyle(mood || voiceMood());
         if (typeof streamSpeech === 'function' && voice.apiKey) {
-            const parts = streamSpeech({fetchRemote: voice.fetchRemote, apiKey: voice.apiKey, text, ...fields, ...(stage ? {ttsStyle: nausea.ttsStyle(stage)} : {}), signal, log: diagnostics});
+            const parts = streamSpeech({fetchRemote: voice.fetchRemote, apiKey: voice.apiKey, text, ...fields, ...(style ? {ttsStyle: style} : {}), signal, log: diagnostics});
             const wrap = item => {
                 if (!item) return null;
                 const id = 'companion:' + randomUUID();
@@ -144,7 +147,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         }
         const effectId = 'companion:' + randomUUID();
         own?.add(effectId);
-        service.request({effectId, text, deferPlayback: true, ...fields, ...(stage ? {nauseaStage: stage} : {})});
+        service.request({effectId, text, deferPlayback: true, ...fields, ...(stage ? {nauseaStage: stage} : style ? {ttsStyle: style} : {})});
         const ready = await service.wait(effectId);
         return {audio: ready?.status === 'ready' && service.getAudio(effectId), rest: Promise.resolve(null), effectId};
     }
@@ -188,6 +191,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     }
 
     function voiceStage() { try { return toolbox?.voiceStage?.() || ''; } catch { return ''; } }
+
+    function voiceMood() { try { return toolbox?.voiceMood?.() || ''; } catch { return ''; } }
 
     function blocked() {
         if (!profile) return 'disabled';
@@ -586,6 +591,12 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             fixed: (facts, event) => event.change === 'better' ? 'Mir geht es übrigens wieder gut.'
                 : event.rank >= nausea.STAGE_ORDER.indexOf('elend') ? 'Du, mir ist gerade richtig übel.' : 'Du, mir ist gerade ziemlich flau im Magen.'
         },
+        // Gefühl beim Fliegen (Umbauplan §23.13, I3): Anlass, Stimmung und ob es eine Frage wird, legt der Code fest.
+        fear: {
+            gentle: true,
+            task: moods.taskFor,
+            fixed: (facts, event) => moods.fixedFor(event)
+        },
         // Eigene Bemerkung im Reiseflug (Umbauplan §23.13): Anlass, Fakten und ob es eine Frage wird, legt der Code fest.
         // gentle: spricht nur, solange nichts stört, und bricht sonst ab, ohne es nachzuholen.
         remark: {
@@ -594,7 +605,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 ? 'Dir fällt draußen etwas auf, das dich neugierig macht. Stell dem Piloten dazu von dir aus eine kurze, beiläufige Frage.'
                 : 'Dir fällt draußen etwas auf. Sag dazu von dir aus etwas Kurzes, Beiläufiges, ohne den Piloten etwas zu fragen.')
                 + ' Aussehen, Größe, Licht und Betrieb dort kennst du nicht. Du weißt darüber nur, was hier steht, als Daten:',
-            fixed: facts => `Schau mal, ${facts.wo}: ${facts.name}.`
+            fixed: facts => facts.wetter ? `Du, ${facts.wetter}.` : `Schau mal, ${facts.wo}: ${facts.name}.`
         }
     };
     async function announce(event) {
@@ -642,13 +653,15 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             let text = '';
             try {
                 const generated = await service.generateText({prompt});
-                text = String(generated?.text || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+                // Lachen und Zittern macht die Stimme; schreibt das Modell sie als *Regieanweisung* in den Satz, fällt sie weg.
+                const raw = String(generated?.text || '');
+                text = (event.mood ? raw.replace(/\*[^*]*\*/g, ' ') : raw).replace(/\s+/g, ' ').trim().slice(0, 400);
             } catch { text = ''; }
             if (!current() || unfit()) { if (!token.byPilot) failed(); return note('aborted', disturbed ? ` reason=${disturbed}` : ''); }
             if (!text) { text = kind.fixed(event.facts, event); note('fixed'); }
             // Spätere Aktion (Variante 1): feste Rückfrage vom Werkzeug, erst sein Ja führt sie aus.
             if (event.action?.question) text = `${text} ${event.action.question}`;
-            const made = await synthesize(service, text, signal, own.ids);
+            const made = await synthesize(service, text, signal, own.ids, event.mood);
             effectId = made.effectId;
             if (!current() || !made.audio || unfit()) { if (!token.byPilot) failed(); return note('aborted', ` reason=${disturbed || 'audio'}`); }
             spoken = text;

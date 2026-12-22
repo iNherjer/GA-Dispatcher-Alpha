@@ -2,6 +2,7 @@
 // Eigene Bemerkungen des Freiflug-Passagiers im ruhigen Reiseflug (Werkzeugkasten, Umbauplan §23.13, Paket I1):
 // Anlass ist ein benanntes Objekt in der Nähe. Der Code wählt es aus Kartendaten und Telemetrie; das Modell
 // formuliert nur und bekommt ausschließlich die Fakten des Anlasses. Kein Werkzeug, keine Aktion, kein Vorschlag.
+// Ein Wetterwechsel (tracker-companion-weather-change, Paket I3) ist im selben Takt ebenfalls ein Anlass und geht vor.
 // - Auswahl: Objekte, Manövererkennung und Relevanz des Ausgucks (tracker-companion-lookout, -relevance).
 // - Takt: initiativePacing des Profils (Pause und Stundenlimit), ohne Zufall. Er überdauert Flug-, Sitzungs- und
 //   Profilwechsel, damit ein Wechsel keine zusätzliche Bemerkung bringt.
@@ -74,7 +75,7 @@ function distanceWord(m) {
  * sample: createFlightSample; surroundings: createSurroundingsLease; places: createPlaceTools (gesehene Objekte und
  * Ortswissen). silence() kommt je Takt im Zustand von observe: Grund, jetzt nicht zu sprechen, oder ''.
  */
-function createRemarks({sample, surroundings, places, now = Date.now, log = () => {}} = {}) {
+function createRemarks({sample, surroundings, places, weather = null, now = Date.now, log = () => {}} = {}) {
     let level = 0, curiosity = 5, interests = [];
     let attempts = [];                       // Zeitpunkte der Bemerkungen, überdauern reset()
     let questionCredit = 0;
@@ -215,12 +216,21 @@ function createRemarks({sample, surroundings, places, now = Date.now, log = () =
         if (evaluatedAt !== null && t - evaluatedAt > EVALUATE_MS + limits.sampleGapMs) restart();
         evaluatedAt = t;
         const object = evaluate(input, t, clock);
-        if (!object) return null;
+        const change = weather?.pending(input, t);
+        const subject = change ? {id: `${change.what}:${change.at}`, kind: change.what} : object;
+        if (!subject) return null;
         const silent = flying !== 'stable' ? 'maneuver' : t - stableSince < limits.stableMs ? 'settling'
             : typeof state.silence === 'function' ? state.silence() : 'activity_unknown';
-        if (silent) return rejected(object, silent);
-        if (waitMs(clock) > 0) return rejected(object, 'cooldown');
-        return speak(object, input, clock);
+        if (silent) return rejected(subject, silent);
+        if (waitMs(clock) > 0) return rejected(subject, 'cooldown');
+        return change ? speakWeather(change, clock) : speak(object, input, clock);
+    }
+
+    function speakWeather(change, clock) {
+        attempts.push(clock);
+        weather.take();
+        write(change.what, 'remark');
+        return {kind: 'remark', question: false, facts: {wetter: change.text}, weather: change};
     }
 
     function speak(object, input, clock) {
@@ -245,19 +255,20 @@ function createRemarks({sample, surroundings, places, now = Date.now, log = () =
     function fits(event) {
         const input = sample.get();
         let ok = false;
-        if (input && attitude(input) === 'stable' && finite(input.hdg) !== null) {
+        if (event.weather) ok = !!input && attitude(input) === 'stable' && weather.holds(event.weather, input, input.observedAt);
+        else if (input && attitude(input) === 'stable' && finite(input.hdg) !== null) {
             const v = vectorTo(input, event.object.at), m = Math.hypot(v.x, v.y);
             const turned = Math.abs(landscape.relative(landscape.relative(bearing(v), input.hdg), event.object.rel));
             ok = event.object.under ? m <= 2 * UNDER_M : m <= event.object.limitM && turned <= TURNED_DEG;
         }
-        if (!ok) write(event.object.kind, 'outdated');
+        if (!ok) write(event.weather?.what || event.object.kind, 'outdated');
         return ok;
     }
 
     // Die Bemerkung ist zu hören: Das Objekt steht jetzt für Rückfragen unter „zuletzt gesehen“.
     function heard(event) {
         if (event?.kind !== 'remark') return false;
-        places.show(event.object.row);
+        if (event.object) places.show(event.object.row);
         return true;
     }
 

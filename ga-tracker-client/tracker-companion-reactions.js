@@ -1,6 +1,6 @@
 'use strict';
 // Gemeinsamer Rahmen für Reaktionen des Freiflug-Passagiers auf den Flug (Umbauplan §23.13, Paket I2 Übelkeit,
-// später I3 Flugangst). Zählt getrennt vom Takt der Bemerkungen: je Art höchstens alle 15 min, zusammen höchstens
+// I3 Flugangst). Zählt getrennt vom Takt der Bemerkungen: je Art höchstens alle 15 min, zusammen höchstens
 // drei je Stunde, ab Eigeninitiative 1, in der Luft nicht unter 1000 ft AGL. Treffen zwei Arten zusammen, spricht
 // nur die vordere aus RANKS. Der Rahmen überdauert Flug-, Sitzungs- und Profilwechsel, damit ein Wechsel keine
 // zusätzliche Reaktion bringt. Ob gerade etwas stört, sagt silence() des Kerns.

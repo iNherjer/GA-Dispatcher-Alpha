@@ -1279,3 +1279,105 @@ test('the stomach slider reaches the toolbox beside the profile and keeps the co
     assert.equal(core.state().sessionId, session);
     assert.equal(seen.reset, resets);
 });
+
+// ---- Flugangst (Umbauplan §23.13, I3) ----
+const FEAR = (question, mood = 'uneasy') => ({kind: 'fear', cause: 'turbulence', mood, question, facts: {anlass: 'die Turbulenz in den letzten Minuten'}});
+
+test('fear: the code decides cause and question, the model gets only the cause and no licence to advise', async () => {
+    for (const question of [false, true]) {
+        const events = [], heard = [];
+        const {seen, box} = eventToolbox(events, {fits: () => true, heard: e => heard.push(e.kind)});
+        const play = async (audio, signal, queued, onHeard, onStarted) => { queued?.(); onStarted?.(); return true; };
+        const {core, state, calls} = setup({toolbox: box, play, activity: calmActivity(), plain: 'Mir ist mulmig.'});
+        events.push(FEAR(question));
+        flightTick(core, state);
+        await settled(() => seen.done.length);
+        assert.deepEqual(heard, ['fear']);
+        const prompt = calls.find(c => c.stage === 'text').body.contents[0].parts[0].text;
+        assert.match(prompt, question ? /Frag den Piloten von dir aus kurz, ob das normal ist/ : /ohne ihn etwas zu fragen/);
+        assert.match(prompt, /sag ihm nicht, wie er fliegen soll/);
+        assert.match(prompt, /die Turbulenz in den letzten Minuten/);
+        assert.equal(core.dialogState(), 'free', 'no proposal, his answer is an ordinary turn');
+        assert.equal(seen.state.silence(), 'recent_talk');
+    }
+});
+
+test('fear: fixed sentence without a model answer; a key press or an outdated cause stops it unheard', async () => {
+    for (const [question, words] of [[false, /mulmig\./], [true, /Ist das normal\?/]]) {
+        const events = [];
+        const {seen, box} = eventToolbox(events, {fits: () => true, heard() {}});
+        const {core, state, calls} = setup({toolbox: box, activity: calmActivity(), plain: ''});
+        events.push(FEAR(question));
+        flightTick(core, state);
+        await settled(() => seen.done.length);
+        assert.match(JSON.stringify(calls.find(c => c.stage === 'tts').body), words);
+    }
+    for (const spoil of ['press', 'outdated']) {
+        const events = [], lines = [], activity = calmActivity();
+        const {seen, box} = eventToolbox(events, {fits: () => { if (spoil === 'press') activity.press(); return spoil !== 'outdated'; }, heard: () => assert.fail('not heard')});
+        const {core, state, plays} = setup({toolbox: box, activity, report: l => lines.push(l)});
+        events.push(FEAR(false));
+        flightTick(core, state);
+        await settled(() => lines.some(l => /kind=fear event=aborted/.test(l)));
+        assert.equal(plays.length, 0);
+        assert.equal(seen.done.length, 0);
+    }
+});
+
+test('mood: every one has its own task and voice, never asks for more; the fallback voice gets it too', async () => {
+    const words = {thrilled: /Spaß/, amused: /amüsiert/, mixed: /erschrocken/, dry: /trockenem Humor/, uneasy: /mulmig/, scared: /richtig Angst/};
+    const tones = {thrilled: /begeistert/, amused: /amüsiert/, mixed: /erschrocken/, dry: /trocken/, uneasy: /mulmig/, scared: /ängstlich/};
+    for (const mood of Object.keys(words)) {
+        for (const plain of ['Hallo.', '']) {
+            const events = [], styles = [];
+            const {seen, box} = eventToolbox(events, {fits: () => true, heard() {}, voiceMood: () => 'amused'});
+            const {core, state, calls} = setup({toolbox: box, activity: calmActivity(), plain,
+                streamSpeech: options => { styles.push(options.ttsStyle); return {first: Promise.resolve(null)}; }});
+            events.push(FEAR(false, mood));
+            flightTick(core, state);
+            await settled(() => seen.done.length);
+            const prompt = calls.find(c => c.stage === 'text').body.contents[0].parts[0].text;
+            assert.match(prompt, words[mood]);
+            assert.match(prompt, /ohne ihn etwas zu fragen/);
+            assert.match(prompt, /sag ihm nicht, wie er fliegen soll/);
+            if (['thrilled', 'amused', 'mixed'].includes(mood)) assert.match(prompt, /nicht um mehr davon/);
+            assert.match(styles[0], tones[mood]);
+            assert.match(JSON.stringify(calls.find(c => c.stage === 'tts').body), tones[mood]);
+        }
+    }
+});
+
+test('mood: a stage direction in the sentence is not spoken; nothing else left means the fixed sentence', async () => {
+    for (const [plain, said] of [['Huch! *lacht leise* Das war was.', 'Huch! Das war was.'], ['*lacht*', 'Huch, jetzt habe ich mich kurz erschrocken!']]) {
+        const events = [];
+        const {seen, box} = eventToolbox(events, {fits: () => true, heard() {}});
+        const {core, state, calls} = setup({toolbox: box, activity: calmActivity(), plain});
+        events.push(FEAR(false, 'mixed'));
+        flightTick(core, state);
+        await settled(() => seen.done.length);
+        assert.equal(calls.find(c => c.stage === 'tts').body.contents[0].parts[0].text, said);
+    }
+});
+
+test('mood: answers shortly after sound like it, a sick voice goes first, without a mood nothing changes', async () => {
+    for (const [stage, mood, tone] of [['', 'thrilled', /begeistert/], ['deutlich', 'thrilled', /deutlich angeschlagen/], ['', '', null]]) {
+        const styles = [];
+        const {box} = eventToolbox([], {voiceStage: () => stage, voiceMood: () => mood});
+        const {turn} = setup({toolbox: box, streamSpeech: options => { styles.push(options.ttsStyle); return {first: Promise.resolve(null)}; }});
+        assert.ok((await turn('Na, wie war das?')).ok);
+        if (tone) { assert.match(styles[0], tone); assert.equal(/begeistert/.test(styles[0]), !stage); }
+        else assert.equal(styles[0], undefined);
+    }
+});
+
+test('remark about the weather: fixed sentence fits without a place', async () => {
+    const events = [];
+    const {seen, box} = eventToolbox(events, {fits: () => true, heard() {}});
+    const {core, state, calls} = setup({toolbox: box, activity: calmActivity(), plain: ''});
+    events.push({kind: 'remark', question: false, facts: {wetter: 'es hat angefangen: Regen'}});
+    flightTick(core, state);
+    await settled(() => seen.done.length);
+    const body = JSON.stringify(calls.find(c => c.stage === 'tts').body);
+    assert.match(body, /es hat angefangen: Regen/);
+    assert.doesNotMatch(body, /undefined/);
+});

@@ -756,7 +756,9 @@ Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kachel
 | `tracker-companion-undo.js` | `rueckgaengig` | `undoable`, `wrapOutcome`, `wrapEvent`, Profilwechsel löscht |
 | `tracker-companion-remarks.js` | keine (nur Ereignis `remark`, §23.13) | `heard`, `fits`, `silence()` aus dem Kern; Takt überdauert Flug-, Sitzungs- und Profilwechsel |
 | `tracker-companion-stomach.js` | keine (nur Ereignis `nausea`, §23.13) | `update` je Takt, `event`, `fits`, `heard`, `voiceStage`; rechnet mit `tracker-pax-nausea-core` und `mission-comfort-core` |
-| `tracker-companion-reactions.js` | keine | gemeinsamer Rahmen für Übelkeit und später Flugangst: Pausen, Stundenlimit, Höhe, Vorrang; überdauert Flug-, Sitzungs- und Profilwechsel |
+| `tracker-companion-fear.js` | keine (nur Ereignis `fear`, §23.13) | `update` je Takt, `event`, `fits`, `heard`, `feeling`; `voiceMood`; Anlässe aus `tracker-companion-fear-triggers.js` (nur Telemetrie hinein, Anlass heraus), Stimmung, Aufgabe, Klang und Ersatzsatz aus `tracker-companion-mood.js` |
+| `tracker-companion-weather-change.js` | keine | Wetterwechsel als Anlass für `tracker-companion-remarks.js` |
+| `tracker-companion-reactions.js` | keine | gemeinsamer Rahmen für Übelkeit und Flugangst: Pausen, Stundenlimit, Höhe, Vorrang; überdauert Flug-, Sitzungs- und Profilwechsel |
 
 Eigenständig wie bisher: `tracker-companion-trip-planning.js` (Ausflüge, hängt seine Deklarationen an), `-goals.js`, `-sights.js`, `-dining.js`, `-trip-scout.js`, `tracker-pax-lookups.js`. Einkehr und Ziel brauchen einander (Einkehr am Ziel, Ziel über `locate`); der Werkzeugkasten bindet das spät über zwei Funktionen.
 
@@ -1094,7 +1096,7 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 
 **Ablauf beider Pakete:** Kontrolle der Ergebnisse im Planungschat. Getrennte Dateien, kein Release ohne ausdrückliches OK des Users im jeweiligen Chat.
 
-### 23.13 Paket I: Eigene Bemerkungen, Neugier, Flugangst (User-Freigabe 22.12.2026; I1 und I2 ausgeliefert)
+### 23.13 Paket I: Eigene Bemerkungen, Neugier, Flugangst (User-Freigabe 22.12.2026; I1 bis I3 ausgeliefert)
 
 **Bestand (am Code geprüft, v738):**
 
@@ -1168,6 +1170,45 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 - Anlässe: Turbulenz, starke Schräglage, starkes Sinken, harte Landung (erst nach dem Ausrollen), Einflug in Wolken, deutlich schlechtere Sicht. Der Regler setzt die Schwelle; bei 0 keine Reaktion.
 - Maren sagt, dass ihr mulmig ist, oder fragt, ob das normal ist. Keine Fluganweisungen. Eine beruhigende Antwort des Piloten ist ein normales Gespräch, danach gilt für denselben Anlass die Pause.
 - Wetterwechsel ohne Angst (Niederschlag setzt ein, Sicht ändert sich) ist eine gewöhnliche Bemerkung im Takt aus I1.
+
+**Stand I3 (22.12.2026): gebaut, geprüft und mit Tracker v741 Alpha ausgeliefert.**
+- Schwellen je Reglerstufe a, im Feldtest nachzustellen (bei Flugangst 0–2 gilt fest Stufe 5, siehe Stimmungen):
+
+| Anlass | Schwelle | Stufe 2 / 5 / 10 | muss anhalten | Episode vorbei nach |
+|---|---|---|---|---|
+| Turbulenz | 90 − 5a % | 80 / 65 / 40 | 10 s | 3 min Ruhe |
+| Schräglage | 60 − 2,5a ° | 55 / 47,5 / 35 | 3 s | 1 min |
+| Sinken (2 s geglättet) | 2600 − 160a ft/min | 2280 / 1800 / 1000 | 5 s | 1 min |
+| Harte Landung | 650 − 40a ft/min | 570 / 450 / 250 | – | je Landung einmal |
+| Einflug in Wolken | Zeit in der Wolke | 50 / 35 / 10 s | – | 3 min draußen |
+| Schlechtere Sicht | höchstens 2 + 0,6a km und halb so weit wie vorher | 3,2 / 5 / 8 km | 20 s | 3 min besser |
+
+- Rauschen: Zeit über der Schwelle sammelt sich an, Zeit darunter baut sie ab. Ein Ausschlag löst also nichts aus, ein Aussetzer setzt nichts zurück. Ruhig zählt erst klar unter der Schwelle. 20 s Schonfrist nach Pause, Slew und Lücke. Wer schon in der Wolke ist, fliegt nicht hinein.
+- Landung: `touchdownFpm` hält dauerhaft den letzten Kontakt. Es zählt nur eine Änderung nach mindestens 60 s Flug, bei Hüpfern der härteste Kontakt, nach 3 s unter 20 kt. Durchstarten verwirft den Wert.
+- Meldung: Aussage und Frage wechseln sich ab (nur mulmig und ängstlich). Turbulenz, Wolke und Sicht nur, solange sie anhalten, höchstens 5 min nach dem Erkennen; Schräglage und Sinken 2 min, Landung 3 min. Einmal gesagt gilt für alles, was gerade ansteht. Kein Nachholen.
+- Auf Nachfrage: mulmig bis 5 min nach dem Anlass, danach „ging vorhin“ bis 15 min. An einen dauernden Zustand gewöhnt sie sich nach 15 min. Gibt es ein Gefühl, stehen Magen und Gefühl in einer Zeile; ohne Flugangst ist die Zeile aus I2 unverändert.
+- Wetterwechsel ohne Angst: Niederschlag setzt ein (nach 3 trockenen Minuten in der Luft, 20 s anhaltend) oder die Sicht wird deutlich schlechter (feste Schwelle wie Stufe 5). Im Takt und mit den Stilleregeln von I1, nur in ruhigem Reiseflug, vor Sehenswürdigkeiten. Macht ihr die Sicht Angst, entfällt die Bemerkung. Bessere Sicht und Ende des Regens meldet sie nicht.
+- `tracker.js` gibt zusätzlich `precipActive` weiter. Regler, Profil und Cloud unverändert (`traits.anxiety` gab es schon), neu sind Hinweistexte an Flugangst und Abenteuerlust (de/en).
+- Log: `COMPANION_FEAR cause anxiety mood`, `COMPANION_REACTION kind=fear change reason level`, `COMPANION_REMARK kind=precipitation|visibility`.
+- **Stimmungen (User 22.12.2026), nur vom Code gewählt:**
+
+| Flugangst | Schräglage, Sinken, Turbulenz | Harte Landung | Wolken, Sicht |
+|---|---|---|---|
+| 0–2 | Abenteuerlust 7–10 begeistert, 4–6 amüsiert, 0–3 nichts | trockener Satz ab Humor 7, sonst nichts | nur die Wetterbemerkung (Sicht) |
+| 3–4 | kurz erschrocken, dann amüsiert | mulmig | mulmig |
+| 5–7 | mulmig | mulmig | mulmig |
+| 8–10 | richtig ängstlich | richtig ängstlich | richtig ängstlich |
+
+- Bei 0–2 gelten die Schwellen von Stufe 5, ab 3 die eigenen. Damit braucht es bei 3–4 etwas mehr als bei 0–2: Sie erschrickt erst, wenn es heftiger wird. Der trockene Satz zur Landung hängt nur am Humor, nicht an der Abenteuerlust.
+- Spaß fragt nie und bittet nicht um mehr. Budget, Höhe, Stille und Vorrang sind dieselben wie bei der Angst, es bleibt die Art `fear`.
+- Übelkeit geht vor: Solange ihr übel ist, entfallen Spaß und Lachen in Meldung, Klang und Auskunft. Wer kurz erschrocken wäre, ist dann nur mulmig.
+- Klang über `ttsStyle` je Stimmung: ihre eigene Meldung immer, ihre Antworten noch 1 min nach dem Erkennen und 1 min nach ihrer Meldung. Nach dem Schreck klingen Antworten amüsiert, nach dem trockenen Satz normal.
+- Profilwechsel: Ändert sich die Stimmung, ist das alte Gefühl weg; der laufende Anlass wird nicht noch einmal gemeldet.
+- Schreibt das Modell eine Regieanweisung in Sternchen in den Satz (Live-Probe), entfernt der Kern sie vor dem Sprechen.
+- Hörproben: 12 von 12 genehmigten Gemini-Abrufen verbraucht, 5 Aufnahmen lokal unter `analysis/maren-stimmungen-20261222/`. „Amüsiert“ und die Frageform sind nicht live geprüft.
+- Klang vom User abgenommen (22.12.2026), der trockene Satz zur harten Landung ausdrücklich. **Wunsch dazu:** Der Passagier soll sich beim Aufsetzen melden, abgestuft nach Härte; bisher kommt nur bei harter Landung etwas. Eigener Schritt, noch nicht geplant.
+- Offen: Feldtest. Schnelle Flugzeuge sinken planmäßig mit 2000 ft/min und mehr; dort schlägt „Sinken“ ab Stufe 5 an.
+- Arbeitsteilung: Erkenner und Testreihe von Sonnet (rund 2,5 min, 15 Tests), Rest von Opus. Ohne Nacharbeit übernommen bis auf eine Stelle, die der Bericht selbst nannte (Sichtbezug über Boden und Lücke hinweg). Gelohnt hat es sich, weil die Vorgabe vollständig war; sie zu schreiben war der größte Teil der Arbeit, die Prüfung kam dazu.
 
 **Gemeinsam für I2 und I3:** Reaktionen zählen getrennt vom Takt der Bemerkungen (User-Freigabe 22.12.2026): je Art höchstens alle 15 min, zusammen höchstens drei je Stunde, ab Eigeninitiative 1. Treffen Übelkeit und Angst zusammen, spricht nur die Übelkeit. Unter 1000 ft AGL in der Luft keine Reaktion von selbst; die Stimme darf trotzdem angeschlagen klingen.
 
