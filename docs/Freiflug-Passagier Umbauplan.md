@@ -711,6 +711,7 @@ Statisches Audit von Codex auf v728 (`528388ad2`), alle sieben Funde im Code bes
 - **Charakterregler mit Wirkung:** Flugangst (las auch der alte Kern nie), Neugier, Abenteuerlust. Flugangst/Vorsicht bestimmt, wie stark sie auf Turbulenz, Böen, starke Querlage, harte Landung reagiert; Neugier, wie oft sie bei Landschaft und Objekten nachfragt; Abenteuerlust, wie gern sie Ziele und Ausflüge vorschlägt. Damit ist auch die offene Entscheidung aus §23.2 (anbinden oder ausblenden) beantwortet: anbinden.
 - **Dynamische Anlässe aus Telemetrie und Umgebung, nicht aus dem Prompt:** Turbulenz und Böen (abgeleitete Werte aus SimConnect), Wetterwechsel (Wolken, Niederschlag, Sicht), Landschaftswechsel (Wald → Stadt → Wasser, Gebirge, Grenze), Flugphase. Je Anlass ein Datensatz an den Kern, der den Satz mit Persona formuliert; Stufe der Eigeninitiative steuert Häufigkeit, die Charakterregler die Schwelle je Anlassart.
 - Reihenfolge und Voraussetzungen wie oben; erst Feldtest v731 auswerten.
+- **Ausgearbeitet am 22.12.2026 als Paket I, siehe §23.13.**
 
 ### 23.5 Paket C: Fremder Beitrag ist kein Ja, Kartenaktionen zurücknehmen (User-Freigabe 18.12.2026, Tracker v731 Alpha)
 **Anlass:** Live-Probe Paket B, Sitzung X: Auf einen offenen Ausflugsvorschlag sagte der Pilot „Erinner mich in einer Minute an den Motorcheck.“ Das Modell rief `bestaetigen` und `erinnern` **im selben Schritt** auf (Schritt 1, danach nur der Satz). Der Ausflug startete samt Route ohne Ja. Die bisherige Sperre hielt nur `direct`-Werkzeuge neben einem `act`-Werkzeug zurück; `bestaetigen` zählte dort nicht.
@@ -753,6 +754,7 @@ Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kachel
 | `tracker-companion-reminders.js` | `merken`, `erinnern`, `erinnern_ort`, `erinnerung_beenden` | Orts- und Überflugprüfung, Verfall, `forgetNote`, Ereignis mit Funkvorschlag |
 | `tracker-companion-navigation.js` | `ziel_vorschlagen`, `ziel_setzen`, `direct_to`, `ziel_entfernen`, `ohne_ziel_weiter` | Zielauflösung inkl. gleichnamigem Flugplatz, Folgefrage Direct-To, Frage zu Flugbeginn mit zweitem Versuch |
 | `tracker-companion-undo.js` | `rueckgaengig` | `undoable`, `wrapOutcome`, `wrapEvent`, Profilwechsel löscht |
+| `tracker-companion-remarks.js` | keine (nur Ereignis `remark`, §23.13) | `heard`, `fits`, `silence()` aus dem Kern; Takt überdauert Flug-, Sitzungs- und Profilwechsel |
 
 Eigenständig wie bisher: `tracker-companion-trip-planning.js` (Ausflüge, hängt seine Deklarationen an), `-goals.js`, `-sights.js`, `-dining.js`, `-trip-scout.js`, `tracker-pax-lookups.js`. Einkehr und Ziel brauchen einander (Einkehr am Ziel, Ziel über `locate`); der Werkzeugkasten bindet das spät über zwei Funktionen.
 
@@ -1089,3 +1091,75 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 - **Kein lokales Whisper (User-Entscheidung 22.12.2026):** Es bleibt bei der Google-Spracherkennung. Rund 1,3 GB Grafikspeicher (fremde Messung, large-v3-turbo verkleinert) wären für die meisten Nutzer zu viel, weil Grafikspeicher im MSFS ohnehin der Engpass ist.
 
 **Ablauf beider Pakete:** Kontrolle der Ergebnisse im Planungschat. Getrennte Dateien, kein Release ohne ausdrückliches OK des Users im jeweiligen Chat.
+
+### 23.13 Paket I: Eigene Bemerkungen, Neugier, Flugangst (User-Freigabe 22.12.2026; I1 gebaut)
+
+**Bestand (am Code geprüft, v738):**
+
+| Baustein | Stand | Für Paket I |
+|---|---|---|
+| Sprechweg `announce()` im Kern | fertig: Satz aus Daten mit Persona, Rückfall, Abbruch bei Sprechtaste | neue Ereignisart `remark` |
+| Ausguck `tracker-companion-lookout.js`, Relevanz `-relevance.js` | nur am alten Kern angeschlossen; Objekte aus Kartenkacheln, Interessen doppelt, Kreisen erkannt | Auswahl übernehmen, Textdeutung `reference()` nicht |
+| Takt `initiativePacing` im Profilkern | Pause und Stundenlimit je Stufe vorhanden, vom neuen Kern nicht gelesen | übernehmen, ohne Würfeln |
+| Ruhige Fluglage in `-initiative.js` | alter Kern: 2 min stabil, ab 1500 ft AGL, Schräglage bis 10°, Steigen/Sinken bis 250 ft/min, 3 min nach Gespräch | Grenzwerte übernehmen |
+| Abenteuerlust | wirkt seit Paket H auf Zielvorschläge | fertig |
+| Neugier, Flugangst | im Editor und gespeichert, im neuen Kern ohne Wirkung | anbinden |
+
+**Lücken, die Paket I schließen muss:**
+1. Turbulenz (`turbulencePct`), G-Kraft und Aufsetzrate werden im Tracker berechnet oder gelesen, aber nicht an `trackerCompanion.observe` gegeben. Ergänzung in `tracker.js`, also neue EXE.
+2. Der neue Kern bekommt Sprechtaste, gehaltene Funktaste, Warnungen und laufenden Ton (`activity`) nicht für die Entscheidung, ob er von selbst spricht. Vor Bemerkungen anschließen.
+3. Die Kartenumgebung entsteht erst auf eine Frage und verfällt nach 10 min. Der Ausguck braucht sie laufend, aber nur im Reiseflug und ab Eigeninitiative 1.
+4. Ein Objekt aus einer Bemerkung muss in „zuletzt gesehen“ stehen, damit „Was ist das genau?“ über `nachschlagen` geht.
+5. Eine unterbrochene Bemerkung steht nicht im Verlauf. Als abgebrochen merken, sonst fehlt der Antwort des Piloten der Bezug.
+
+**Kosten:** Eine Bemerkung braucht im Normalfall zwei Abrufe (Satz, Sprache). Bei Stufe 10 sind das höchstens 12 je Stunde. Zum Vergleich: Feldtest v732 hatte 29 Züge mit 135 Abrufen. Voraussetzung 2 aus §23.2a ist damit für die Planung erfüllt, `COMPANION_CALLS` bleibt die Kontrolle.
+
+**Regeln:**
+- Den Anlass wählt der Code aus Daten. Das Modell formuliert nur und erhält ausschließlich die Fakten des Anlasses. Keine Beispielsätze, keine Wortlisten.
+- Eine Bemerkung löst keine Aktion aus und öffnet keinen Vorschlag.
+- Vorrang wie bisher: Erinnerung, Zielfrage, Ausflug, Verkehr, dann Bemerkung.
+- Still bei: Ruhe-Wunsch, offener Rückfrage, Aufnahme, gehaltener Funktaste, Warnung, laufendem Ton, Mission, Pause, 3 min nach einem Gespräch. Funkverkehr, den nur der Sim abspielt, erkennt der Tracker nicht.
+- Eine unterbrochene Bemerkung wird nicht nachgeholt.
+- Log ohne Inhalte: `COMPANION_REMARK kind reason level`, auch wenn ein Anlass verworfen wurde.
+
+**Takt je Stufe (vorhandene Tabelle, höchstens):** 0 keine; 1–3 eine je Stunde; 4–7 zwei; 8 drei; 9 fünf; 10 sechs. Mindestpause 60 min (1–3), 18 bis 12 min (4–7), 10, 7 und 5 min (8–10). Kein Zufallswurf: Pause, Stundenlimit und Anlass reichen und bleiben prüfbar.
+
+**I1: Bemerkungen im Reiseflug, Neugier**
+- Neuer Baustein `tracker-companion-remarks.js` nach dem Muster aus §23.4, am Ende von `observeEvents`.
+- Anlass: benanntes Objekt in der Nähe (Burg, Ruine, Kirche, Turm, Flugplatz, See, Fluss, Gipfel) in ruhiger Fluglage. Interessen des Profils zählen doppelt, Kreisen um ein Objekt zählt mehr. Jedes Objekt höchstens einmal je Flug, dieselbe Art nicht zweimal nacheinander. Hat der Pilot gerade danach gefragt, entfällt es.
+- Fakten: Name, Art, Richtung, Entfernung, dazu die Kurzbeschreibung aus dem Ortswissen, wenn sie rechtzeitig da ist.
+- Neugier: senkt oder hebt die Relevanzschwelle (Mitte = 65 wie bisher) und bestimmt, wie viele Bemerkungen als Frage an den Piloten kommen. Das legt der Code fest.
+- Profil-Editor: Hinweistext zur Eigeninitiative (de/en) an das neue Verhalten anpassen.
+
+**Stand I1 (22.12.2026): gebaut, geprüft und mit Tracker v739 Alpha ausgeliefert.**
+- Auswahl: Objekte, Manöver und Relevanz des Ausgucks, höchstens alle 3 s bewertet. Kacheln lädt sie nur in der Luft, ab Stufe 1 und wenn der Takt in den nächsten 2 min eine Bemerkung erlaubt.
+- Neugier: Schwelle 65 + (5 − Neugier) × 5, also 90 bis 40. Anteil als Frage: 0 keine, 5 jede dritte, 10 zwei von drei.
+- Festlegungen aus dem Zeitrafferflug: engere Reichweite für See (4 km), Fluss (3 km), Gipfel (5 km); Objekte mit Artikel oder von sich aus Sehenswertes (Burg, Ruine, Flugplatz) zuerst; andere erst nach 3 min ohne Besseres; Seen nur mit Artikel. Der Startplatz und Objekte hinter dem Flugzeug entfallen.
+- Kurzbeschreibung wird still vorgeladen, höchstens vier Objekte je Minute. Artikel ohne eigene Lage gelten nur bei Flüssen.
+- Stillegründe stehen in `silence()` des Kerns; unbekannter Zustand von Tasten oder Ton heißt still. Die 3 min gelten auch nach Marens anderen Meldungen. Vor dem Sprechen prüft sie noch einmal Ruhe, Fluglage, Entfernung und Richtung. Erinnerungen und Verkehr fragen das nicht.
+- Unterbrochen, nachdem sie zu hören war: bleibt als abgebrochen im Verlauf, kein Nachholen. Endet das Gespräch dabei (Mission, Profil aus), bleibt nichts stehen.
+- Prüfung: `tracker-companion-remarks.test.js` mit Zeitrafferflug (80 min, 1086 gespeicherte Kacheln, `fixtures/companion-remark-*`), dazu Kern-, Router- und Teiletests. Kacheln neu laden: `tools/companion-remark-tiles.cjs`. Live-Probe: Sitzungen R1 und R2 in `tools/companion-goal-live-probe.cjs`, 30 von 30 Abrufen.
+- Nachgezogen bei der Abnahme: Steigen/Sinken und Schräglage über etwa 10 s geglättet. Vorher setzte jeder Einzelwert über 250 ft/min die zwei ruhigen Minuten zurück; in einer Rechnung mit künstlicher Unruhe (±100 ft/min Standardabweichung, 2 Werte je Sekunde) war sie nur 24 % der Zeit sprechbereit, geglättet 97 %, bei ±150 0 % gegen 93 %. Der Zeitrafferflug hatte dafür keine Unruhe.
+- Offen: Feldtest (Stufe 5 und 9). Artikel der gleichnamigen Gemeinde statt des Flusses („Gutach“) kommt aus dem gemeinsamen Ortswissen. Kartennamen wie „Schloß“ sagen wenig.
+
+**I2: Empfindlicher Magen (User 22.12.2026: Übelkeit wie bei den Missions-Passagieren, getrennt von Flugangst)**
+- Bestand: Übelkeit der Missions-Passagiere steckt in `tracker-pax-nausea-core.js` (Wert 0–100 aus Manövern und Turbulenz, klingt in etwa 15 min ab, Stufen leicht/deutlich/elend mit Stimmklang und Zustandstext), die Manöverereignisse kommen aus `mission-comfort-core.js`. Beides wiederverwenden, nicht nachbauen.
+- Eigener Regler „Empfindlicher Magen“ (0–10): 0 wird nie übel, Mitte wie ein Missions-Passagier mit mittlerer Toleranz, hoch entsprechend früher.
+- Wirkung: Stimme klingt je Stufe angeschlagen, Maren weiß auf Nachfrage, wie es ihr geht, und meldet sich von selbst einmal je Verschlechterung ab „deutlich“ sowie einmal bei Erholung.
+- Neues Profilfeld, am Code geprüft: `restore()` in `pax-companion-profile-core.js` verlangt genau die bekannten Regler und lehnt fehlende wie unbekannte ab. Alte Profile brauchen beim Lesen einen Vorgabewert, und ein neues Web-Profil darf bei einem älteren Tracker nicht scheitern (Feld getrennt mitschicken oder erst nach dem Tracker freischalten).
+
+**I3: Flugangst (Gefühl, nicht Magen)**
+- Bestand: Der Regler ist im Editor und gespeichert, ein Verhalten dazu gab es weder im alten noch im neuen Kern.
+- Anlässe: Turbulenz, starke Schräglage, starkes Sinken, harte Landung (erst nach dem Ausrollen), Einflug in Wolken, deutlich schlechtere Sicht. Der Regler setzt die Schwelle; bei 0 keine Reaktion.
+- Maren sagt, dass ihr mulmig ist, oder fragt, ob das normal ist. Keine Fluganweisungen. Eine beruhigende Antwort des Piloten ist ein normales Gespräch, danach gilt für denselben Anlass die Pause.
+- Wetterwechsel ohne Angst (Niederschlag setzt ein, Sicht ändert sich) ist eine gewöhnliche Bemerkung im Takt aus I1.
+
+**Gemeinsam für I2 und I3:** Reaktionen zählen getrennt vom Takt der Bemerkungen (User-Freigabe 22.12.2026): je Art höchstens alle 15 min, zusammen höchstens drei je Stunde, ab Eigeninitiative 1. Treffen Übelkeit und Angst zusammen, spricht nur die Übelkeit. Unter 1000 ft AGL in der Luft keine Reaktion von selbst; die Stimme darf trotzdem angeschlagen klingen.
+
+**Später, nicht in I:** Landschaftswechsel (Stadt, Wasser, Gebirge, Grenze; Wald liefert die Kartenumgebung heute nicht), Gesprächsanfang aus dem Gedächtnis. Erst wenn der Takt im Flug angenehm ist.
+
+**Ablauf:**
+1. I1 in eigenem Chat (Opus). Prüfung: Zeitrafferflug mit gespeicherten Kacheln, Stufen 0/5/10, alle Stillegründe, Rückfrage zum Objekt. Live-Probe höchstens 30 Abrufe.
+2. I2, danach I3, jeweils nach Abnahme des vorigen Teils. Der Erkenner für I3 (Telemetrie hinein, Anlass heraus, Testreihen) ist klar abgegrenzt und geht an Sonnet, Profil, Kern und `tracker.js` bleiben bei Opus.
+3. I1 einzeln als Tracker v739 Alpha (User-OK 22.12.2026). I2 und I3 folgen mit einem späteren Build, nur nach User-OK.
+4. Feldtest: ein Flug mit Stufe 5, einer mit 9; danach nur die Tabelle nachstellen.

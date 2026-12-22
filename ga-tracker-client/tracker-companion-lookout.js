@@ -59,6 +59,7 @@ function candidates(position,elements) {
     const id=JSON.stringify([kind,t.name || t.ref,...(fixed ? [element.lat.toFixed(3),element.lon.toFixed(3)] : [])]);
     if (unique.has(id) && unique.get(id).distanceM<=distanceM) continue;
     unique.set(id,{id,kind,vector,fixed,distanceM,radiusM,topics,name:t.name || t.ref,
+      ...(kind==='church' && t.religion ? {religion:t.religion} : {}),
       ...(kind==='airfield' && fixed ? {field:{lat:element.lat,lon:element.lon}} : {})});
   }
   return [...unique.values()].sort((a,b)=>a.distanceM/a.radiusM-b.distanceM/b.radiusM);
@@ -229,4 +230,5 @@ function createLookout({write,createCache=createSurroundings,fetchRemote=globalT
   }
   return {observe,end,reference};
 }
-module.exports={createLookout};
+// candidates und maneuver nutzt auch der Bemerkungs-Baustein des neuen Kerns (tracker-companion-remarks).
+module.exports={createLookout,candidates,maneuver};

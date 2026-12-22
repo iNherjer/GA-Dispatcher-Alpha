@@ -13,6 +13,7 @@
 //   tracker-companion-traffic       Verkehr ansehen und beobachten, Sichtungen
 //   tracker-companion-reminders     Merken, Erinnern (Zeit, Ort, Überflug)
 //   tracker-companion-navigation    Ziel vorschlagen/setzen/entfernen, Direct-To, ohne Ziel weiter, Frage zu Flugbeginn
+//   tracker-companion-remarks       Eigene Bemerkungen im Reiseflug (ohne Werkzeug, nur Ereignis; §23.13)
 //   tracker-companion-undo          Zurücknehmen der letzten Karten- oder Ausflugsänderung
 //   tracker-companion-trip-planning Ausflüge (eigener Baustein seit Etappe 7)
 // Eigeninitiative (Erinnerung fällig, Verkehr gesichtet, Frage zu Flugbeginn) liefert observe() als Ereignis; sprechen tut der Kern.
@@ -28,6 +29,7 @@ const {createTraffic} = require('./tracker-companion-traffic');
 const {createReminders} = require('./tracker-companion-reminders');
 const {createNavigation} = require('./tracker-companion-navigation');
 const {createUndo} = require('./tracker-companion-undo');
+const {createRemarks} = require('./tracker-companion-remarks');
 
 // Reihenfolge der Deklarationen (fest, wie seit Etappe 3 gewachsen); Ausflüge hängt der Baustein selbst an.
 const ORDER = ['tank_ansehen', 'wetter_ansehen', 'funkliste_ansehen', 'naechste_plaetze', 'position_bestimmen', 'rausschauen', 'nachschlagen',
@@ -84,10 +86,11 @@ function createCompanionToolbox(options = {}) {
     const reminders = createReminders({sample, surroundings, locate: places.locate, radio, now, log,
         keep: typeof options.keep === 'function' ? options.keep : null});
     const traffic = createTraffic({sample, random: options.random, now, log});
+    const remarks = createRemarks({sample, surroundings, places, now, log});
 
     const owners = new Map();
     const definitions = new Map();
-    for (const part of [instruments, radio, position, places, traffic, reminders, navigation, undo]) {
+    for (const part of [instruments, radio, position, places, traffic, reminders, navigation, undo, remarks]) {
         for (const tool of part.tools) { owners.set(tool.name, part); definitions.set(tool.name, tool); }
     }
     const TOOLS = ORDER.map(name => definitions.get(name));
@@ -135,7 +138,8 @@ function createCompanionToolbox(options = {}) {
     }
 
     // Telemetrie je Takt. Liefert ein Ereignis für Eigeninitiative oder null.
-    // state: {available, quiet, reserved}. Vorrang: fällige Erinnerung, Frage zu Flugbeginn, Ausflug, Verkehr.
+    // state: {available, quiet, open, reserved, silence()}. Vorrang: fällige Erinnerung, Frage zu Flugbeginn, Ausflug,
+    // Verkehr, eigene Bemerkung. silence() nennt den Grund, warum eine Bemerkung jetzt stören würde ('' = frei).
     // Eigeninitiative mit Aktion (Ausflug vorschlagen, zurückstellen): auch sie lässt sich zurücknehmen (undo.wrapEvent).
     function observe(input, state = {}) {
         return undo.wrapEvent(observeEvents(input, state));
@@ -147,7 +151,7 @@ function createCompanionToolbox(options = {}) {
         // Ausflug: Startplatz, Landung, ruhende Planung, Vorschlag des Suchers (eigener Baustein).
         let tripEvent = null;
         try { tripEvent = tripPlanning?.observe(input, before, state) || null; } catch { tripEvent = null; }
-        if (input.completedFlight) { reminders.flightCompleted(); places.flightCompleted(); instruments.reset(); navigation.flightCompleted(); }
+        if (input.completedFlight) { reminders.flightCompleted(); places.flightCompleted(); instruments.reset(); navigation.flightCompleted(); remarks.flightCompleted(); }
         instruments.observe(input, t);
         position.observe(input);
         surroundings.idle();
@@ -157,17 +161,17 @@ function createCompanionToolbox(options = {}) {
         const ask = navigation.destinationEvent(state);
         if (ask) return ask;
         if (tripEvent) return tripEvent;
-        return traffic.observe(input, t, state);
+        return traffic.observe(input, t, state) || remarks.observe(input, t, state);
     }
 
     function done(event) {
-        if (navigation.done(event)) return;
+        if (remarks.heard(event) || navigation.done(event)) return;
         if (tripPlanning?.done(event)) return;
         reminders.done(event);
     }
 
     function reset() {
-        reminders.reset(); instruments.reset(); position.reset(); places.reset(); navigation.reset(); undo.clear();
+        reminders.reset(); instruments.reset(); position.reset(); places.reset(); navigation.reset(); undo.clear(); remarks.reset();
         tripPlanning?.reset();
         surroundings.close();
     }
@@ -193,9 +197,10 @@ function createCompanionToolbox(options = {}) {
         undo.setProfile(value);
         tripPlanning?.setProfile(value);
         navigation.setProfile(value);
+        remarks.setProfile(value);
     }
     function flush() { tripPlanning?.flush(); }
-    return Object.freeze({declarations, run, flightScoped, promptLines, observe, done, failed: navigation.failed, reset, transcriptionNames, setProfile, flush,
+    return Object.freeze({declarations, run, flightScoped, promptLines, observe, done, heard: remarks.heard, fits: remarks.fits, failed: navigation.failed, reset, transcriptionNames, setProfile, flush,
         forgetNote: reminders.forgetNote});
 }
 

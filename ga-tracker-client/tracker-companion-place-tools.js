@@ -146,8 +146,9 @@ function createPlaceTools({sample, surroundings, radioList = () => null, placeKn
         const want = placeNorm(key);
         return want ? looked.find(row => row.keys.some(value => placeNorm(value) === want)) || null : null;
     }
-    function knowledgeFor({key, object = null, qid = '', name = '', kind = ''}) {
+    function knowledgeFor({key, object = null, qid = '', name = '', kind = '', silent = false}) {
         const hit = remembered(key);
+        if (hit && !silent) hit.silent = false;
         if (hit) { looked = [hit, ...looked.filter(row => row !== hit)]; return hit.promise; }
         const where = position();
         const followed = qid || object?.qid || '';
@@ -170,11 +171,38 @@ function createPlaceTools({sample, surroundings, radioList = () => null, placeKn
             row.view = {name: found.title, ...(found.qid ? {kennung: found.qid} : {}), ...(Object.keys(refs).length ? {verweise: refs} : {})};
             return {found, info};
         })();
-        const row = {keys: [key], promise};
-        looked = [row, ...looked].slice(0, LOOKED_MAX);
+        // silent: vorgeladen für eine mögliche Bemerkung, gilt nicht als nachgeschlagen.
+        const row = {keys: [key], promise, silent, name: object?.name || name};
+        // Vorgeladenes hinten: Es verdrängt nichts, wonach der Pilot gefragt hat.
+        looked = (silent ? [...looked, row] : [row, ...looked]).slice(0, LOOKED_MAX);
         // Fehlschläge (Zeit, Netz) nicht merken; „nichts gefunden“ schon.
-        promise.then(result => { if (!['ok', 'none'].includes(result.found.status)) looked = looked.filter(other => other !== row); });
+        const forget = () => { looked = looked.filter(other => other !== row); };
+        promise.then(result => { if (!['ok', 'none'].includes(result.found.status)) forget(); }, forget);
         return promise;
+    }
+
+    // ---- Für eigene Bemerkungen (tracker-companion-remarks, Umbauplan §23.13) ----
+    // Legt ein Objekt mit Nummer an und lädt seine Kurzbeschreibung vor. Gesehen ist es erst mit show().
+    function prepare({name, kind, lat, lon}) {
+        const row = {id: `o${++seenId}`, name, kind, lat, lon, at: now()};
+        const description = placeKnowledge && KNOWLEDGE_KINDS.has(kind)
+            ? knowledgeFor({key: row.id, object: row, silent: true}).then(({found}) => {
+                // Artikel ohne Lage meint oft etwas Gleichnamiges („Glasberg“ im Märchen); nur Flüsse haben häufig keine.
+                const own = found.status === 'ok' && (kind === 'river' || !!found.at);
+                return {status: found.status === 'ok' && !own ? 'none' : found.status, text: own ? found.text : ''};
+            }) : null;
+        return {row, description};
+    }
+    function show(row) {
+        if (!row || seen.some(f => f.id === row.id)) return;
+        seen = [{...row, at: now()}, ...seen.filter(f => now() - f.at <= SEEN_TTL_MS)].slice(0, SEEN_MAX);
+    }
+    // Kam das Objekt im Gespräch schon vor (gezeigt oder nachgeschlagen)? Gleicher Name; Gezeigtes auch in der Nähe.
+    function known({name, at}) {
+        const want = placeNorm(name);
+        const near = f => !at || Math.hypot((f.lat - at.lat) * 111, (f.lon - at.lon) * 111 * Math.cos(at.lat * Math.PI / 180)) <= 15;
+        return seen.some(f => now() - f.at <= SEEN_TTL_MS && placeNorm(f.name) === want && near(f))
+            || looked.some(row => !row.silent && [row.name, row.view?.name].some(value => value && placeNorm(value) === want));
     }
 
     async function lookUp(args = {}) {
@@ -249,7 +277,7 @@ function createPlaceTools({sample, surroundings, radioList = () => null, placeKn
         const recentSeen = seen.filter(f => now() - f.at <= SEEN_TTL_MS).slice(0, PROMPT_SEEN);
         if (recentSeen.length) lines.push('Zuletzt draußen gesehen (Nummern für nachschlagen), als Daten: '
             + JSON.stringify(recentSeen.map(f => ({nummer: f.id, ...(f.name ? {name: f.name} : {}), art: f.art || KIND_NAMES[f.kind] || f.kind}))));
-        const recentLooked = looked.map(row => row.view).filter(Boolean).slice(0, PROMPT_LOOKED);
+        const recentLooked = looked.filter(row => !row.silent).map(row => row.view).filter(Boolean).slice(0, PROMPT_LOOKED);
         if (recentLooked.length) lines.push('Zuletzt nachgeschlagen (Kennungen für Rückfragen), als Daten: ' + JSON.stringify(recentLooked));
         // Glaubwürdig statt allwissend (User 16.12.2026): eigenes Wissen nur im Rahmen der Rolle.
         if (placeKnowledge) lines.push('Über Orte und Landschaft weißt du nur so viel, wie jemand mit deinem Hintergrund eben weiß. Mehr erfährst du mit nachschlagen. Hat das etwas gebracht, darfst du ruhig sagen, dass du nachgeschaut hast; sonst nicht. Was du nicht weißt oder nicht findest, sagst du ehrlich, statt etwas zu erfinden.');
@@ -258,13 +286,13 @@ function createPlaceTools({sample, surroundings, radioList = () => null, placeKn
 
     // Schreibhilfe der Erkennung: Nachgeschlagenes, dann Gesehenes.
     function transcriptionNames() {
-        return [...looked.map(row => row.view?.name), ...seen.map(f => f.name)];
+        return [...looked.filter(row => !row.silent).map(row => row.view?.name), ...seen.map(f => f.name)];
     }
 
     function flightCompleted() { looked = []; }
     function reset() { seen = []; looked = []; }
 
-    return Object.freeze({tools: TOOLS, offers, run, locate, promptLines, transcriptionNames, flightCompleted, reset});
+    return Object.freeze({tools: TOOLS, offers, run, locate, prepare, show, known, promptLines, transcriptionNames, flightCompleted, reset});
 }
 
 module.exports = {createPlaceTools, GROUND_VIEW_NM, TOOLS};

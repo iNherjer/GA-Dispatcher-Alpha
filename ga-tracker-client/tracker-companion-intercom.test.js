@@ -493,3 +493,51 @@ test('new core through the router: a recording during the answer is acknowledged
   assert.ok(next);
   select(null,2);
 });
+
+test('own remark from map to speaker: own audio is no disturbance, heard at the claim, a held radio key stops it (plan §23.13)',async()=>{
+  const lines=[], place=(tags,name)=>({tags:{...tags,name},lat:48,lon:8});
+  const elements=[place({historic:'castle'},'Testburg'),place({aeroway:'aerodrome'},'Testfeld')];
+  const {select,state,router,output}=fixture(undefined,{core:'v2',previewLog:line=>lines.push(line),tools:{log:line=>lines.push(line),
+    createSurroundings:()=>({update:async()=>true,readyElements:()=>({elements,partial:false}),lookup:async()=>({status:'ok',features:[]})})}});
+  let seq=0,s=0;
+  const profile={...maren,interests:[],traits:{...maren.traits,initiative:10,curiosity:0}};
+  select(profile,1);
+  const keys=(radio=0)=>assert.equal(router.activity.accept([++seq,state.now,0,radio,0].join(',')),true);
+  // Kreis um das Objekt, damit es in Reichweite bleibt.
+  const second=(report=true)=>{
+    state.now+=1000; s++;
+    if (s%30===0) select(profile,1); // die App erneuert die Auswahl laufend
+    if (report) keys();
+    const a=s*45/1200;
+    router.observe({lat:48+1200*Math.sin(a)/111320,lon:8+1200*Math.cos(a)/(111320*Math.cos(48*Math.PI/180)),hdg:((360-a*180/Math.PI)%360+360)%360,
+      onGround:false,gsKts:90,aglFt:2500,altFt:3000,bankDeg:5,vsFpm:0,inMenuOrMap:false,simPaused:false,observedAt:state.now});
+  };
+  const fly=async(seconds,report)=>{
+    for (let i=0;i<seconds;i++) {
+      second(report); await new Promise(setImmediate);
+      const job=output.getNextPlayback();
+      if (job) return job;
+    }
+    for (let i=0;i<40;i++) { await new Promise(resolve=>setTimeout(resolve,5)); const job=output.getNextPlayback(); if (job) return job; }
+    return null;
+  };
+  const finish=async job=>{ const claim={clientId:'desktop',effectId:job.effectId}; assert.equal(output.claimPlayback(claim).claimed,true);
+    second(); output.releasePlayback({...claim,completed:true}); await new Promise(resolve=>setTimeout(resolve,20)); };
+  const steps=()=>lines.filter(line=>/kind=remark event=/.test(line)).map(line=>line.match(/event=(\w+)/)[1]);
+  await fly(240,false);
+  for (let job;(job=output.getNextPlayback());) await finish(job);
+  await fly(200,false);
+  assert.deepEqual(steps(),[],'no desktop report: silent');
+  const first=await fly(200);
+  assert.ok(first,lines.join('\n'));
+  await finish(first);
+  assert.deepEqual(steps(),['started','completed']);
+  const next=await fly(420);
+  assert.equal(output.claimPlayback({clientId:'desktop',effectId:next.effectId}).claimed,true);
+  state.now+=1000; keys(1);
+  assert.equal(output.getAudio(next.effectId),null,'radio key: silent at once');
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.deepEqual(steps(),['started','completed','started','aborted']);
+  assert.doesNotMatch(lines.filter(line=>/REMARK|INITIATIVE/.test(line)).join('\n'),/Testburg|Testfeld/);
+  select(null,2);
+});

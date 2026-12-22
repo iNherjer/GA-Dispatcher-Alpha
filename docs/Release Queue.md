@@ -29,6 +29,8 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **22.12.2026 · Tracker v739 Alpha · Web v2735:** Paket I1, eigene Bemerkungen im Reiseflug. [Release-Doku](Tracker-v739-Release.md)
+
 - 22.12.2026 · [Tracker v738 Alpha](Tracker-v738-Release.md) und [Desktop 1.7.26 Alpha](Tracker-Desktop-1.7.26-Release.md), Web v2733/v2734, EFB-Webassets 73801. Intercom-Aufnahme im Audiothread ohne Tonverlust bei Hängern, Beiträge während der Passagierantwort gehalten, Zielvorschläge nach Persona (Paket H). `latest.yml` unverändert.
 - 21.12.2026 · [Desktop 1.7.25](Tracker-Desktop-1.7.25-Release.md) für alle über den regulären Windows-Updater. Tracker-Kanäle unverändert.
 - 20.12.2026 · [Tracker v737 Alpha](Tracker-v737-Release.md) und [Desktop 1.7.25 Alpha](Tracker-Desktop-1.7.25-Release.md), Web v2731/v2732, EFB-Webassets 73701. CLS-60-Sprechtaste, Missionsabschluss nach Wechsel zur Weltkarte und strukturierte PAX-Antworttabelle.

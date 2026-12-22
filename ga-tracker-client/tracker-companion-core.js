@@ -15,6 +15,7 @@ const {createPaxGuard} = require('./tracker-pax-guard-core');
 const {createTrackerVoiceService} = require('./tracker-voice-service');
 const {createDialogState, same} = require('./tracker-companion-dialog');
 const {runTurn} = require('./tracker-companion-turn');
+const {limits} = require('./tracker-companion-initiative');
 
 const failure = error => ({ok: false, error});
 const maxGap = 5000;
@@ -65,7 +66,7 @@ function situation(sample) {
     return `Jetzt: Ihr seid in der Luft${msl}${agl}${gs}.`;
 }
 
-function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox, recall, streamSpeech, modelRouter}) {
+function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox, recall, streamSpeech, modelRouter, activity}) {
     if (typeof pilotId !== 'string' || !pilotId.trim() || typeof missionActive !== 'function'
         || typeof play !== 'function' || typeof voice?.fetchRemote !== 'function' || voice.provider !== 'gemini') {
         throw new TypeError('Invalid companion core dependencies');
@@ -78,7 +79,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         return list.length ? 'Namen, die vorkommen koennen: ' + list.join(', ') : '';
     }
     let profile = null, sample = null, session = null, pending = null, muted = false, latest = -Infinity, trip = null;
-    let turnNumber = 0, announcing = null, interrupted = null;
+    let turnNumber = 0, announcing = null, interrupted = null, lastTalk = -Infinity;
     let held = null; // höchstens ein wartender Beitrag {sessionId, input, capturedAt, at}, der neueste zählt
     // Vom Piloten unterbrochene Verkehrsmeldung: wird nachgeholt, solange die Uhrzeit-Angabe noch stimmt.
     const INTERRUPTED_TTL_MS = 20000;
@@ -123,17 +124,23 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
 
     // Ton erzeugen: gestreamt in Teilen (Umbauplan §18), sonst wie bisher am Stück.
     // Liefert {audio, rest}; rest ist ein Versprechen auf das nächste {audio, rest} oder null.
-    async function synthesize(service, text, signal) {
+    // own: Kennungen der eigenen Teile, damit eine Bemerkung ihren eigenen Ton nicht für fremden hält.
+    async function synthesize(service, text, signal, own) {
         const fields = profiles.speechFields(profile, voice.provider);
         if (typeof streamSpeech === 'function' && voice.apiKey) {
             const parts = streamSpeech({fetchRemote: voice.fetchRemote, apiKey: voice.apiKey, text, ...fields, signal, log: diagnostics});
-            const wrap = item => item ? {audio: {effectId: 'companion:' + randomUUID(), body: item.body, contentType: 'audio/wav'},
-                rest: item.rest.then(wrap, () => null)} : null;
+            const wrap = item => {
+                if (!item) return null;
+                const id = 'companion:' + randomUUID();
+                own?.add(id);
+                return {audio: {effectId: id, body: item.body, contentType: 'audio/wav'}, rest: item.rest.then(wrap, () => null)};
+            };
             const first = wrap(await parts.first);
             if (first) return {...first, effectId: ''};
             if (signal.aborted) return {audio: null, rest: Promise.resolve(null), effectId: ''};
         }
         const effectId = 'companion:' + randomUUID();
+        own?.add(effectId);
         service.request({effectId, text, deferPlayback: true, ...fields});
         const ready = await service.wait(effectId);
         return {audio: ready?.status === 'ready' && service.getAudio(effectId), rest: Promise.resolve(null), effectId};
@@ -143,8 +150,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     // Scheitert ein Teil, fallen die folgenden weg.
     // Kommt der nächste Teil nach dem Ende des vorigen nicht binnen REST_WAIT_MS (Stream hängt), endet die Antwort
     // dort, statt den Zug bis zum Ablauf zu blockieren (Umbauplan §23.8, Zug 63).
-    // onHeard: Beginn des ersten Teils, also des gesprochenen Satzanfangs.
-    async function playParts({audio, rest}, signal, queued, onHeard) {
+    // onHeard: Beginn des ersten Teils, also des gesprochenen Satzanfangs. onStarted: das Abspielgerät hat ihn abgeholt.
+    async function playParts({audio, rest}, signal, queued, onHeard, onStarted) {
         const later = new AbortController();
         const stop = () => later.abort();
         signal.addEventListener('abort', stop, {once: true});
@@ -168,7 +175,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             let headDone;
             const headPlayed = new Promise(resolve => { headDone = resolve; });
             const tail = chain(rest, headPlayed);
-            const head = await Promise.resolve(play(audio, signal, queued, onHeard)).finally(() => headDone());
+            const head = await Promise.resolve(play(audio, signal, queued, onHeard, onStarted)).finally(() => headDone());
             if (head !== true) { later.abort(); await tail; return head; }
             return await tail;
         } finally {
@@ -198,7 +205,10 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
 
     function end(reason) {
         // A short pause keeps the conversation; a mission, disabled profile or status loss clears it.
-        if (!['paused', 'muted', 'no_flight'].includes(reason)) dialog.clear();
+        const cleared = !['paused', 'muted', 'no_flight'].includes(reason);
+        if (cleared) dialog.clear();
+        // Eine dabei abgebrochene Bemerkung gehört nicht ins gerade geleerte Gespräch.
+        if (cleared && announcing) announcing.forget = true;
         dropProposals();
         if (reason === 'mission' || reason === 'status_unavailable') { trip = null; toolbox?.reset?.(); }
         if (reason === 'mission') recall?.sessionEnd('mission');
@@ -282,7 +292,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         let event = null;
         // Eigeninitiative 0 (Umbauplan §23.2): nur selbst bestellte Erinnerungen und Verkehr, keine Zielfrage, kein Ausflugsvorschlag.
         const reserved = profile?.traits?.initiative === 0;
-        try { event = toolbox.observe(input, {available: !blockedNow() && !!session, quiet: dialog.quiet(), open: !!dialog.pending(), reserved}); }
+        try { event = toolbox.observe(input, {available: !blockedNow() && !!session, quiet: dialog.quiet(), open: !!dialog.pending(), reserved, silence}); }
         catch { event = null; }
         if (!event && interrupted && !pending && !announcing) {
             if (now() - interrupted.at <= INTERRUPTED_TTL_MS) event = interrupted.event;
@@ -293,6 +303,25 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         if (event) void announce(event);
     }
     function blockedNow() { try { return blocked(); } catch { return 'status_unavailable'; } }
+    // Grund, warum eine eigene Bemerkung jetzt stören würde, sonst '' (Umbauplan §23.13). Unbekannt heißt still.
+    // Erinnerungen und Verkehr fragen das nicht. own: die gerade laufende Bemerkung und ihre Tonteile.
+    function silence(own) {
+        const reason = blockedNow();
+        if (reason) return reason;
+        if (!session) return 'no_session';
+        if (dialog.quiet()) return 'quiet';
+        if (dialog.pending()) return 'open_question';
+        if (pending || held) return 'talking';
+        if (announcing && announcing !== own?.token) return 'announcing';
+        if (interrupted && now() - interrupted.at <= INTERRUPTED_TTL_MS) return 'traffic_waiting';
+        if (now() - lastTalk < limits.afterTalkMs) return 'recent_talk';
+        let status;
+        try { status = activity?.snapshot(id => own?.ids.has(id) === true); } catch { status = null; }
+        if (status?.recording === undefined || status.radioHold === undefined) return 'desktop_unknown';
+        if (status.warning === undefined || status.audioBusy === undefined) return 'audio_unknown';
+        return {recording: 'recording', radioHold: 'radio', warning: 'warning', audioBusy: 'audio_busy'}[
+            ['recording', 'radioHold', 'warning', 'audioBusy'].find(key => status[key] !== false)] || '';
+    }
 
     function pause() { sample = null; latest = Math.max(latest, now()); end('no_flight'); }
     function disconnect() {
@@ -537,6 +566,16 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         traffic: {
             task: 'Du siehst gerade draußen ein anderes Flugzeug. Sag es dem Piloten sofort, knapp mit Uhrzeit-Richtung und Höhe, als Daten:',
             fixed: facts => `Da ist Verkehr auf ${facts.uhr} Uhr, ${facts.hoehe}.`
+        },
+        // Eigene Bemerkung im Reiseflug (Umbauplan §23.13): Anlass, Fakten und ob es eine Frage wird, legt der Code fest.
+        // gentle: spricht nur, solange nichts stört, und bricht sonst ab, ohne es nachzuholen.
+        remark: {
+            gentle: true,
+            task: event => (event.question
+                ? 'Dir fällt draußen etwas auf, das dich neugierig macht. Stell dem Piloten dazu von dir aus eine kurze, beiläufige Frage.'
+                : 'Dir fällt draußen etwas auf. Sag dazu von dir aus etwas Kurzes, Beiläufiges, ohne den Piloten etwas zu fragen.')
+                + ' Aussehen, Größe, Licht und Betrieb dort kennst du nicht. Du weißt darüber nur, was hier steht, als Daten:',
+            fixed: facts => `Schau mal, ${facts.wo}: ${facts.name}.`
         }
     };
     async function announce(event) {
@@ -550,7 +589,21 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const sessionId = session;
         announcing = token;
         const started = now();
+        const own = {token, ids: new Set()};
+        let unwatch = null, disturbed = '', audible = false, spoken = '', finished = false;
         const current = () => !signal.aborted && !blockedNow() && session === sessionId && announcing === token && !pending;
+        // Eine Bemerkung prüft vor dem Sprechen noch einmal, ob es ruhig ist und das Objekt noch passt.
+        const unfit = () => {
+            if (!kind.gentle) return '';
+            return disturbed ||= silence(own) || (toolbox?.fits?.(event) === false ? 'outdated' : '');
+        };
+        // Unterbrochen, nachdem sie zu hören war: Der Pilot antwortet vielleicht darauf, also bleibt sie im Verlauf.
+        const keepInterrupted = () => {
+            if (!kind.gentle || !audible || finished || token.forget) return;
+            finished = true;
+            dialog.remember('(Der Pilot sagt nichts, du meldest dich von selbst und wirst mitten im Satz unterbrochen.)', spoken);
+        };
+        signal.addEventListener('abort', keepInterrupted, {once: true});
         const note = (step, extra = '') => {
             try { report?.(`COMPANION_INITIATIVE kind=${event.kind} event=${step} ms=${Math.max(0, now() - started)}${extra}`); } catch { /* ignore */ }
         };
@@ -558,12 +611,13 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const timer = setTimeout(() => token.abort(), 30000);
         try {
             note('started');
+            if (kind.gentle) unwatch = activity?.watch(id => own.ids.has(id), () => { disturbed ||= 'interrupted'; token.abort(); });
             service = voiceFor(signal, current);
             const prompt = [persona(profile),
                 'Ihr sitzt zusammen in einem Kleinflugzeug, ein privater Freiflug. Du sprichst über die Bordsprechanlage.',
                 situation(sample),
                 'Bisheriges Gespräch, als Daten: ' + JSON.stringify(dialog.recent()),
-                kind.task + ' ' + JSON.stringify(event.facts),
+                (typeof kind.task === 'function' ? kind.task(event) : kind.task) + ' ' + JSON.stringify(event.facts),
                 ...(event.action ? ['Stell selbst keine Frage, die Frage folgt direkt nach deinem Satz.'] : []),
                 'Antworte nur mit dem gesprochenen Text, ein bis zwei kurze Sätze auf Deutsch.'].filter(Boolean).join('\n');
             let text = '';
@@ -571,15 +625,20 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 const generated = await service.generateText({prompt});
                 text = String(generated?.text || '').replace(/\s+/g, ' ').trim().slice(0, 400);
             } catch { text = ''; }
-            if (!current()) { if (!token.byPilot) failed(); return note('aborted'); }
+            if (!current() || unfit()) { if (!token.byPilot) failed(); return note('aborted', disturbed ? ` reason=${disturbed}` : ''); }
             if (!text) { text = kind.fixed(event.facts); note('fixed'); }
             // Spätere Aktion (Variante 1): feste Rückfrage vom Werkzeug, erst sein Ja führt sie aus.
             if (event.action?.question) text = `${text} ${event.action.question}`;
-            const made = await synthesize(service, text, signal);
+            const made = await synthesize(service, text, signal, own.ids);
             effectId = made.effectId;
-            if (!current() || !made.audio) { if (!token.byPilot) failed(); return note('aborted', ' reason=audio'); }
-            const completed = await playParts(made, signal, null);
-            if (completed !== true || signal.aborted) { if (!token.byPilot) failed(); return note('aborted', ' reason=playback'); }
+            if (!current() || !made.audio || unfit()) { if (!token.byPilot) failed(); return note('aborted', ` reason=${disturbed || 'audio'}`); }
+            spoken = text;
+            const completed = await playParts(made, signal, null, undefined, () => {
+                audible = true;
+                try { toolbox?.heard?.(event); } catch { /* ignore */ }
+            });
+            if (completed !== true || signal.aborted) { if (!token.byPilot) failed(); return note('aborted', ` reason=${disturbed || 'playback'}`); }
+            finished = true;
             if (interrupted?.event === event) interrupted = null;
             toolbox?.done?.(event);
             if (event.action && typeof event.action.apply === 'function') {
@@ -599,6 +658,9 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             note('aborted', ' reason=error');
         } finally {
             clearTimeout(timer);
+            unwatch?.();
+            // Auch auf ihre eigenen Meldungen (etwa „Wohin?“) darf der Pilot in Ruhe antworten, bevor sie etwas bemerkt.
+            if (!kind.gentle) lastTalk = now();
             // Erinnerungen hält der Werkzeugkasten bis zur vollständigen Wiedergabe; Verkehr merkt sich der Kern.
             if (token.byPilot && event.kind === 'traffic' && interrupted?.event !== event) {
                 interrupted = {event, at: now()};
@@ -642,6 +704,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         const withTranscript = result => (typeof heardText === 'string' ? {...result, transcript: heardText} : result);
         const fail = error => { trace('aborted', ` after=${stage} reason=${error}`); return withTranscript(failure(error)); };
         trace('received');
+        lastTalk = now();
         const reason = refresh();
         if (reason || sessionId !== session) return fail(reason || 'stale_session');
         // Spricht der Pilot, während der Pax sich von selbst meldet, hat der Pilot Vorrang.
@@ -780,6 +843,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             clearInterval(watchdog);
             const mine = pending === token;
             if (mine) pending = null;
+            lastTalk = now();
             token.abort();
             if (effectId) service?.cancel(effectId);
             if (mine) answerHeld();

@@ -11,13 +11,13 @@ const say = text => ({functionCall: {name: 'sprechen', args: {text}}});
 const fn = (name, args = {}) => ({functionCall: {name, args}});
 
 // turns: list of handlers (body) => parts for each tool-turn request, in order.
-function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren', toolbox, playOk = true, report, play, recall, streamSpeech, modelRouter} = {}) {
+function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren', toolbox, playOk = true, report, play, recall, streamSpeech, modelRouter, activity} = {}) {
     const data = new Map([['ga_saved_id', 'pilot']]);
     const library = store.open({getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value)});
     const maren = library.state.profiles[0];
     const state = {now: 10000, mission: false, heard, turnFail: 0, audio: {enabled: true, paxEnabled: true}};
     const calls = [], plays = [];
-    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox, recall, streamSpeech, modelRouter,
+    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox, recall, streamSpeech, modelRouter, activity,
         voice: {provider: 'gemini', apiKey: 'mock', audioControl: {snapshot: () => ({settings: state.audio, target: {deviceId: 'pc'}})},
             fetchRemote: async (url, request) => {
                 const body = JSON.parse(request.body);
@@ -1046,4 +1046,174 @@ test('the shared model router reaches the free flight: a failed model is remembe
     assert.ok(!(await hear()).includes(fail), 'second turn does not ask the failed model again');
     assert.ok(shared.fallenBack().includes(fail), 'same memory as the missions');
     assert.ok(lines.some(l => /^COMPANION_API PAX_STT model=/.test(l)));
+});
+
+// ---- Eigene Bemerkung (Umbauplan §23.13) ----
+function calmActivity(over = {}) {
+    const status = {recording: false, radioHold: false, warning: false, audioBusy: false, ...over};
+    const stops = new Set();
+    return {status, stops, snapshot: own => { status.own = own; return status; }, watch: (own, stop) => { stops.add(stop); return () => stops.delete(stop); },
+        press: () => { for (const stop of [...stops]) stop(); }};
+}
+const REMARK = () => ({kind: 'remark', question: false, facts: {name: 'Testburg', art: 'Burg oder Schloss', wo: 'links', entfernung: 'etwa eine Seemeile'}});
+const flightTick = (core, state) => { state.now += 1000; core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false}); };
+const settled = async done => { for (let i = 0; i < 20 && !done(); i++) await settle(); };
+
+test('remark: spoken from its facts only, marked heard at playback start, remembered, no proposal', async () => {
+    const lines = [], events = [], heard = [];
+    const {seen, box} = eventToolbox(events, {fits: () => true, heard: e => heard.push(e.kind)});
+    const play = async (audio, signal, queued, onHeard, onStarted) => { queued?.(); onStarted?.(); return true; };
+    const {core, state, calls, turn} = setup({toolbox: box, play, activity: calmActivity(), plain: 'Da drüben liegt die Testburg.', report: l => lines.push(l),
+        turns: [body => { assert.match(JSON.stringify(body.contents), /Da drüben liegt die Testburg/); return [say('Gern.')]; }]});
+    events.push(REMARK());
+    flightTick(core, state);
+    await settled(() => seen.done.length);
+    assert.deepEqual(heard, ['remark']);
+    const prompt = calls.find(c => c.stage === 'text').body.contents[0].parts[0].text;
+    assert.match(prompt, /"name":"Testburg"/);
+    assert.match(prompt, /ohne den Piloten etwas zu fragen/);
+    assert.equal(core.dialogState(), 'free');
+    assert.doesNotMatch(lines.join('\n'), /Testburg/);
+    await turn('Was ist das für eine?');
+});
+
+test('remark: the code decides that it is a question', async () => {
+    const events = [];
+    const {seen, box} = eventToolbox(events);
+    const {core, state, calls} = setup({toolbox: box, activity: calmActivity()});
+    events.push({...REMARK(), question: true});
+    flightTick(core, state);
+    await settled(() => seen.done.length);
+    assert.match(calls.find(c => c.stage === 'text').body.contents[0].parts[0].text, /beiläufige Frage/);
+});
+
+test('silence() names every reason to stay quiet; unknown counts as quiet', async () => {
+    const {seen, box} = eventToolbox([]);
+    const activity = calmActivity();
+    const {core, state, turn} = setup({toolbox: box, activity, turns: [() => [say('Ja?')], () => [fn('ruhe')]]});
+    flightTick(core, state);
+    const silence = () => seen.state.silence();
+    assert.equal(silence(), '');
+    for (const [key, reason] of [['recording', 'recording'], ['radioHold', 'radio'], ['warning', 'warning'], ['audioBusy', 'audio_busy']]) {
+        activity.status[key] = true;
+        assert.equal(silence(), reason);
+        activity.status[key] = undefined;
+        assert.match(silence(), /_unknown$/);
+        activity.status[key] = false;
+    }
+    await turn('Hallo');
+    assert.equal(silence(), 'recent_talk');
+    const wait = async ms => { for (let i = 0; i < ms / 4000; i++) { state.now += 4000 - 1000; flightTick(core, state); } };
+    await wait(3 * 60000);
+    assert.equal(silence(), '');
+    await turn('Sei mal ruhig');
+    await wait(4 * 60000);
+    assert.equal(silence(), 'quiet');
+    await wait(7 * 60000);
+    assert.equal(silence(), '');
+    state.mission = true;
+    assert.equal(silence(), 'mission');
+    state.mission = false;
+    state.audio.paxEnabled = false;
+    assert.equal(silence(), 'audio_disabled');
+    state.audio.paxEnabled = true;
+    core.observe({observedAt: ++state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: true, inMenuOrMap: false});
+    assert.equal(silence(), 'paused');
+    // Ohne Anschluss an Sprech- und Funktaste bleibt sie still.
+    const other = eventToolbox([]);
+    const bare = setup({toolbox: other.box});
+    flightTick(bare.core, bare.state);
+    assert.equal(other.seen.state.silence(), 'desktop_unknown');
+});
+
+test('silence(): her own reminder counts as talk, a remark does not', async () => {
+    const events = [];
+    const {seen, box} = eventToolbox(events, {fits: () => true});
+    const {core, state} = setup({toolbox: box, activity: calmActivity()});
+    events.push(REMARK());
+    flightTick(core, state);
+    await settled(() => seen.done.length === 1);
+    assert.equal(seen.state.silence(), '');
+    events.push({kind: 'reminder', id: 1, facts: {worum: 'Motorcheck'}});
+    flightTick(core, state);
+    await settled(() => seen.done.length === 2);
+    await settle();
+    assert.equal(seen.state.silence(), 'recent_talk');
+});
+
+test('silence(): an open question blocks a remark', async () => {
+    const applied = [];
+    let latest;
+    const box = {...standbyToolbox(applied), observe: (input, state) => { latest = state; return null; }};
+    const {core, state, turn} = setup({toolbox: box, activity: calmActivity(), turns: [() => [fn('set_standby', {frequenz: '118.505'})]]});
+    await turn('Freiburg Turm ins Standby');
+    flightTick(core, state);
+    assert.equal(latest.silence(), 'open_question');
+});
+
+test('remark: a key press, a warning or an outdated object stops it before it is spoken; reminders do not care', async () => {
+    for (const spoil of ['press', 'warning', 'outdated']) {
+        const lines = [], events = [], plays = [];
+        const activity = calmActivity();
+        const {seen, box} = eventToolbox(events, {fits: () => spoil !== 'outdated'});
+        const {core, state} = setup({toolbox: box, activity, report: l => lines.push(l), play: async audio => { plays.push(audio); return true; }});
+        events.push(REMARK());
+        flightTick(core, state);
+        if (spoil === 'press') activity.press();
+        if (spoil === 'warning') activity.status.warning = true;
+        await settled(() => lines.some(l => /event=aborted/.test(l)));
+        assert.equal(plays.length, 0, spoil);
+        assert.deepEqual(seen.done, []);
+        assert.ok(lines.some(l => new RegExp(`kind=remark event=aborted .*reason=${spoil === 'press' ? 'interrupted' : spoil}`).test(l)), lines.join('\n'));
+        activity.status.warning = true;
+        events.push({kind: 'reminder', id: 1, facts: {worum: 'Motorcheck'}});
+        flightTick(core, state);
+        await settled(() => seen.done.length);
+        assert.deepEqual(seen.done.map(e => e.kind), ['reminder']);
+    }
+});
+
+test('remark: interrupted while audible it stays in the history as interrupted and is never repeated', async () => {
+    const events = [], plays = [];
+    const activity = calmActivity();
+    const {seen, box} = eventToolbox(events, {fits: () => true});
+    const play = (audio, signal, queued, onHeard, onStarted) => {
+        queued?.();
+        plays.push(signal);
+        if (plays.length > 1) return Promise.resolve(true);
+        onStarted?.();
+        return new Promise(resolve => signal.addEventListener('abort', () => resolve(false), {once: true}));
+    };
+    const {core, state, turn} = setup({toolbox: box, activity, play, plain: 'Da drüben liegt die Testburg.',
+        turns: [body => { assert.match(JSON.stringify(body.contents), /mitten im Satz unterbrochen.*Testburg/); return [say('Eine Burg.')]; }]});
+    events.push(REMARK());
+    flightTick(core, state);
+    await settled(() => plays.length);
+    activity.press();
+    assert.equal(plays[0].aborted, true);
+    assert.ok((await turn('Was meinst du?')).ok);
+    for (let i = 0; i < 5; i++) { flightTick(core, state); await settle(); }
+    assert.equal(plays.length, 2, 'only the answer followed');
+    assert.deepEqual(seen.done, []);
+    assert.equal(activity.stops.size, 0);
+});
+
+test('remark: a mission ends it without writing into the cleared history', async () => {
+    const events = [], plays = [];
+    const {box} = eventToolbox(events, {fits: () => true});
+    const play = (audio, signal, queued, onHeard, onStarted) => {
+        plays.push(signal); onStarted?.();
+        return plays.length > 1 ? Promise.resolve(true) : new Promise(resolve => signal.addEventListener('abort', () => resolve(false), {once: true}));
+    };
+    const {core, state, turn} = setup({toolbox: box, activity: calmActivity(), play, plain: 'Testburg voraus.',
+        turns: [body => { assert.doesNotMatch(JSON.stringify(body.contents), /Testburg/); return [say('Na?')]; }]});
+    events.push(REMARK());
+    flightTick(core, state);
+    await settled(() => plays.length);
+    state.mission = true;
+    flightTick(core, state);
+    assert.equal(plays[0].aborted, true);
+    state.mission = false;
+    flightTick(core, state);
+    assert.ok((await turn('Hallo')).ok);
 });

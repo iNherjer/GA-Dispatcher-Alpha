@@ -52,7 +52,9 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     streamSpeech:require('./tracker-companion-speech-stream').streamSpeech,
     // Derselbe Modell-Router wie bei Missionen: Testschalter und gemerkte Ausfälle gelten auch hier (§23.12).
     modelRouter:()=>output?.modelRouter?.() || null,
-    play:(audio,signal,onQueued,onHeard)=>output.playCompanion(audio,signal,onQueued,onHeard)
+    // Sprechtaste, Funktaste, Warnungen und laufender Ton: entscheidet, ob sie von selbst etwas bemerkt (§23.13).
+    activity,
+    play:(audio,signal,onQueued,onHeard,onStarted)=>output.playCompanion(audio,signal,onQueued,onHeard,onStarted)
   }) : createCompanionRuntime({
     pilotId, voice, memory, ideas, plannerProcess, now, lookout, desktop:activity, random, report:previewLog,
     currentPlan:()=>output?.geminiPlan?.() ?? voice.geminiPlan,

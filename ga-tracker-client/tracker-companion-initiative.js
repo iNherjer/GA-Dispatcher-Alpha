@@ -266,4 +266,4 @@ function createInitiativePreview({now=Date.now,desktop,write}) {
   }
   return Object.freeze({observe,end,conversation:policy.conversation});
 }
-module.exports={createInitiative,createInitiativePreview,limits};
+module.exports={createInitiative,createInitiativePreview,limits,flightState};

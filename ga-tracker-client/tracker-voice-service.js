@@ -833,6 +833,8 @@ function createTrackerVoiceService(options = {}) {
   // Read-only occupancy for voluntary speech. Never claim jobs or mutate
   // playback order while checking. Only the exact clip being played is exempt.
   const companionListeners=new Set();
+  // ownId: eigener Clip, oder eine Prüffunktion, wenn eine Ansage aus mehreren Teilen besteht.
+  const ownClip=(record,ownId)=>record.transient && (typeof ownId==='function' ? ownId(record.effectId)===true : record.effectId===ownId);
   function watchCompanionAudio(ownId,stop) {
     const entry={ownId,stop};
     companionListeners.add(entry);
@@ -841,7 +843,7 @@ function createTrackerVoiceService(options = {}) {
   function notifyCompetingAudio(record) {
     if (!companionListeners.size || record.playback?.status!=='available') return;
     for (const entry of [...companionListeners]) {
-      if (record.transient && record.effectId===entry.ownId) continue;
+      if (ownClip(record,entry.ownId)) continue;
       try { entry.stop(); } catch { /* Optional speech cannot block other jobs. */ }
     }
   }
@@ -849,7 +851,7 @@ function createTrackerVoiceService(options = {}) {
     const timestamp=now();
     let warning=false,audioBusy=false;
     for (const record of records.values()) {
-      if (record.transient && record.effectId===ownId) continue;
+      if (ownClip(record,ownId)) continue;
       const state=record.playback?.status;
       if (state!=='available' && state!=='claimed') continue;
       if (record.clips) {
@@ -1655,7 +1657,7 @@ function createTrackerVoiceService(options = {}) {
   // onHeard(startedBy): spätester Zeitpunkt, zu dem der Ton hörbar begonnen hatte. Nur bei gemeldetem Ende,
   // belegt aus Ende minus Dauer; ein angenommenes Ende (VOICE_PLAYBACK_END_ASSUMED) belegt nichts (Umbauplan §23.12).
   // Only ready audio crosses the session boundary. Never persist companion clips or text.
-  async function playCompanion({effectId,body,contentType,privateAudio},signal,onQueued,onHeard) {
+  async function playCompanion({effectId,body,contentType,privateAudio},signal,onQueued,onHeard,onStarted) {
     const localOutput=()=>audioControl?.snapshot().target?.deviceId==='pc';
     if (privateAudio && !localOutput()) return false;
     if (signal.aborted || !effectId.startsWith('companion:') || records.has(effectId)
@@ -1681,6 +1683,7 @@ function createTrackerVoiceService(options = {}) {
       if (!expectedMs) return (await finished).completed;
       const claimed=await Promise.race([waitForPlaybackClaim(effectId,{timeoutMs:30000}),finished.then(()=>null)]);
       if (!claimed?.claimed || claimed.status!=='claimed' || signal.aborted) return (await finished).completed;
+      onStarted?.();
       const claimedAt=now();
       const graceMs=companionGraceMs+Math.round(expectedMs*0.25);
       let timer=null;

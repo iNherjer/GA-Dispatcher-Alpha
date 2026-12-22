@@ -803,3 +803,15 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beleg:** Echte Oberfläche in Electron 43.2 mit künstlichem Zustand: Median 6 ms je Zeile, bei vierfach gedrosselter CPU 14 ms. Untergrenze, weil ein Teil der Empfänger mit dem künstlichen Zustand abbrach.
 - **Konsequenz:** Schwälle von Logzeilen halten das Fenster über 90 ms an. Die Intercom-Aufnahme verträgt das jetzt. Bündeln der Meldungen wäre eine eigene Änderung, nicht gebaut.
 - **Offene Gegenprobe:** Ob das am Testsystem der Auslöser war, ist nicht belegt.
+
+### 22.12.2026 · Kartenobjekte: Name und gleichnamiger Artikel belegen noch kein passendes Objekt
+- **Beobachtung:** Im Zeitrafferflug verdrängten Teiche und Kuppen aus bis zu 11 km die Burgen. Manche Kartennamen sind nur die Gattung („Étang“, „Schloß“). Zum Gipfel „Glasberg“ kam der Artikel über das Märchenmotiv, zum Fluss „Gutach“ der über die Gemeinde.
+- **Beleg:** `tracker-companion-remarks.test.js` (Zeitrafferflug), Live-Probe R2 (`tools/companion-goal-live-probe.cjs`), direkte Abfrage von `tracker-place-knowledge.js`: Der Märchen-Artikel hat keine Koordinaten, der Gemeinde-Artikel eigene.
+- **Konsequenz:** Bemerkungen (§23.13) nutzen engere Reichweiten, ziehen Objekte mit Artikel vor und nehmen bei festen Objekten nur Artikel mit eigener Lage. Das gemeinsame Ortswissen ist unverändert, `nachschlagen` kann den Märchen-Artikel also weiterhin liefern.
+- **Offene Gegenprobe:** Ob `tracker-place-knowledge.js` bei Flüssen die Artikelart aus Wikidata prüfen soll. Betrifft auch `nachschlagen` und Ziele, darum hier nicht geändert.
+
+### 22.12.2026 · Sprachmodell ergänzt Aussehen, wenn nur Name und Lage bekannt sind
+- **Beobachtung:** Aus Name, Art, Richtung und Entfernung machte Flash-Lite „steil“, „winzig“ und „blitzt in der Sonne“.
+- **Beleg:** Live-Probe R1/R2, 14 Bemerkungen vor der Änderung. Danach mit einem Zusatzsatz, dass Aussehen, Größe, Licht und Betrieb unbekannt sind: 5 Bemerkungen, nur noch „schlängelt sich“ und „alte Festung“.
+- **Konsequenz:** Die Aufgabe nennt, was unbekannt ist, ohne Beispielsätze.
+- **Offene Gegenprobe:** Kleine Stichprobe; im Feldtest mithören, besonders nachts und bei schlechter Sicht.

@@ -5,7 +5,8 @@
 //   node tools/companion-goal-live-probe.cjs <budget> <A..S>   (I bis L: Etappe 7, M bis O: Ausflug planen §22,
 //   P bis S: Flugarten §22.3 mit vorab gespeicherten Ausflügen, U bis W: Codex-Audit v728 §23.1, W mit echtem Gedächtnis,
 //   X/Y: Eigeninitiative Mitte gegen 0 §23.2, Z1 bis Z3: fremder Beitrag auf offenen Vorschlag und Zurücknehmen §23.5,
-//   D1 bis D4: Paket D §23.6, E1 bis E8: Paket E §23.7, F1 bis F5: Paket F §23.8, G1 bis G5: Paket G §23.10)
+//   D1 bis D4: Paket D §23.6, E1 bis E8: Paket E §23.7, F1 bis F5: Paket F §23.8, G1 bis G5: Paket G §23.10,
+//   R1/R2: eigene Bemerkungen Paket I1 §23.13 mit gespeicherten Kacheln; „#remark N“ fliegt im Zeitraffer bis zu N Bemerkungen)
 // „#alt N“ setzt die Höhe MSL (Gelände 500 ft) und beobachtet 6 s im Sekundentakt.
 // Ein Zug „…“ wartet auf Marens Vorschlag des Suchers (Eigeninitiative, ein Abruf); „#briefing“ schließt die Planung ab.
 // Gezählt werden nur Gemini-Textabrufe (Antwortzüge); jeder Versuch zählt, auch ein abgebrochener.
@@ -122,7 +123,10 @@ const SESSIONS = {
     // G4: kein Flugplatz in der Nähe bekannt (Nearest-Liste leer), nur Ort und Funk.
     G4: ['Wo sind wir eigentlich?'],
     // G5: Kennung des nächsten Platzes im Funkalphabet (Grundwissen des Modells, kein Code).
-    G5: ['Buchstabier mir mal die Kennung vom nächsten Flugplatz.']
+    G5: ['Buchstabier mir mal die Kennung vom nächsten Flugplatz.'],
+    // Paket I1 §23.13. R1: Neugier 5, Rückfrage zum Objekt. R2: Neugier 10, Interesse Geschichte (mehr Fragen).
+    R1: ['#remark 3', 'Was weißt du darüber?', '#remark 4'],
+    R2: ['#remark 3', 'Ja, sieht schön aus. Weißt du mehr dazu?', '#remark 4']
 };
 const LAHR = {lat: 48.3693, lon: 7.8277, hdg: 30, ground: true};
 const POSITIONS = {E: {lat: 48.30, lon: 8.36, hdg: 120}, G: {lat: 48.30, lon: 8.36, hdg: 120}, I: LAHR, J: LAHR, K: LAHR, M: LAHR, N: LAHR, O: LAHR,
@@ -137,7 +141,7 @@ const ALTITUDES = {F1: 2600, F2: 3500, F5: 3400, G1: 3500, G5: 3500, G2: 3500, G
 // Start in Freiburg vor dem Flug (Sitzung L): ein Bodenpunkt, dann in der Luft.
 const TAKEOFF = {L: {lat: 48.0225, lon: 7.8325}};
 const TURNS = SESSIONS[session];
-if (!TURNS) { console.error('Sitzung A bis Y, Z1 bis Z3, D1 bis D4, E1 bis E8, F1 bis F5, G1 bis G5'); process.exit(1); }
+if (!TURNS) { console.error('Sitzung A bis Y, Z1 bis Z3, D1 bis D4, E1 bis E8, F1 bis F5, G1 bis G5, R1, R2'); process.exit(1); }
 let pos = POSITIONS[session] || {lat: 48.03, lon: 7.80, hdg: 90};
 let altNow = ALTITUDES[session] || 4000;
 const kept = [];
@@ -149,6 +153,7 @@ const trips = require('../ga-tracker-client/tracker-companion-trips').createTrip
 }, log: l => lines.push(l)});
 
 let calls = 0;
+const prompts = [];
 const counted = async (url, o) => { if (++calls > budget) throw Error('budget'); return fetch(url, o); };
 const fake = () => ({ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{inlineData: {data: 'AQIDBA==', mimeType: 'audio/L16;rate=24000'}}]}}]})});
 const data = new Map([['ga_saved_id', 'probe']]);
@@ -156,6 +161,8 @@ const library = store.open({getItem: k => data.get(k) ?? null, setItem: (k, v) =
 const withRecall = session === 'W' || session === 'D4' || session === 'E6' || session === 'F5';
 const maren = withRecall ? {...library.state.profiles[0], fileMemory: true, personalPreferences: true, flightPreferences: true, sharedFlights: true}
     : session === 'Y' ? {...library.state.profiles[0], traits: {...library.state.profiles[0].traits, initiative: 0}}
+    : /^R[12]$/.test(session) ? {...library.state.profiles[0], ...(session === 'R2' ? {interests: ['Geschichte']} : {}),
+        traits: {...library.state.profiles[0].traits, initiative: 10, curiosity: session === 'R2' ? 10 : 5}}
     : library.state.profiles[0];
 library.save(maren, {enabled: true});
 // Sitzung W: echtes Gedächtnis in einem Wegwerfordner, Auszüge zählen mit.
@@ -187,6 +194,15 @@ const flightGoal = {
         goal = saved.goal ? {...saved.goal} : null; routeTo = saved.routeTo; return {ok: true}; }
 };
 const lines = [], spokenTexts = [];
+// Paket I1: eigene Uhr für den Zeitraffer, Kacheln aus der Test-Fixture, Aktivität immer ruhig.
+const REMARKS = /^R[12]$/.test(session);
+let clock = Date.now();
+const now = () => (REMARKS ? clock : Date.now());
+const flight = REMARKS ? require('../ga-tracker-client/fixtures/companion-remark-flight').track() : [];
+let leg = 0;
+// Im Zeitraffer wartet die Uhr auf laufende Ortswissen-Abrufe.
+let loadingNow = 0;
+const knowledgeFetch = async (url, o) => { loadingNow++; try { return await fetch(url, o); } finally { loadingNow--; } };
 // Paket D: ab Winzeln steht Freiburg nicht in der Funkliste, nur im Flugplatzverzeichnis des Nearest-Umkreises.
 const WINZELN = session.startsWith('D');
 // Paket G4: kein Platz in der Nähe bekannt.
@@ -198,29 +214,33 @@ const toolbox = createCompanionToolbox({
         {icao: 'EDTD', name: 'Donaueschingen-Villingen', distNm: 18, freqs: [{label: 'INFO', value: '124.330'}]},
         {icao: 'EDTF', name: 'Freiburg', distNm: 27.6, freqs: [{label: 'TWR', value: '118.255'}, {label: 'ATIS', value: '129.075'}]}] : []),
     tuneRadio: async () => ({ok: true}),
-    placeKnowledge: require('../ga-tracker-client/tracker-place-knowledge').createPlaceKnowledge({fetchRemote: globalThis.fetch, log: l => lines.push(l)}),
+    placeKnowledge: require('../ga-tracker-client/tracker-place-knowledge').createPlaceKnowledge({fetchRemote: knowledgeFetch, log: l => lines.push(l)}),
     fetchRemote: globalThis.fetch,
     airports: catalog,
     flightGoal,
     trips,
     outing: () => ({gs: 105, categories: ['traffic', 'ga']}),
     // Echte Kartenkacheln (OpenFreeMap) für Linien-Erinnerungen, kein Gemini-Abruf.
-    createSurroundings: () => require('../ga-tracker-client/tracker-surroundings').createSurroundings({fetchRemote: globalThis.fetch, log: l => lines.push(l)}),
+    now,
+    createSurroundings: () => REMARKS ? require('../ga-tracker-client/fixtures/companion-remark-surroundings').createStoredSurroundings()
+        : require('../ga-tracker-client/tracker-surroundings').createSurroundings({fetchRemote: globalThis.fetch, log: l => lines.push(l)}),
     tripScout: require('../ga-tracker-client/tracker-companion-trip-scout').createTripScout({fetchRemote: globalThis.fetch, log: l => lines.push(l)}),
     tripBriefing: require('../ga-tracker-client/tracker-companion-trip-briefing').createTripBriefing({fetchRemote: counted, apiKey, log: l => lines.push(l)}),
     keep: async text => { kept.push(text); return recall ? recall.keep(text) : {status: 'dauerhaft gemerkt'}; },
     log: l => lines.push(l)
 });
 toolboxRef = toolbox;
-const core = createCompanionCore({pilotId: 'probe', missionActive: () => false, report: l => lines.push(l), toolbox, recall,
+const core = createCompanionCore({pilotId: 'probe', missionActive: () => false, report: l => lines.push(l), toolbox, recall, now,
+    ...(REMARKS ? {activity: {snapshot: () => ({recording: false, radioHold: false, warning: false, audioBusy: false}), watch: () => () => {}}} : {}),
     voice: {provider: 'gemini', apiKey, fetchRemote: async (url, o) => {
         const body = JSON.parse(o.body);
         if (body.generationConfig?.speechConfig) { spokenTexts.push(JSON.stringify(body.contents[0].parts[0].text || '').slice(0, 400)); return fake(); }
+        if (REMARKS) prompts.push(String(body.contents?.at(-1)?.parts?.[0]?.text || '').split('als Daten: ').at(-1).slice(0, 400) || '');
         return counted(url, o);
     }},
-    play: async () => true});
+    play: async (audio, signal, queued, onHeard, onStarted) => { onStarted?.(); return true; }});
 core.configure('probe', JSON.parse(JSON.stringify(library.selection())));
-const sample = (at = pos, ground = pos.ground === true) => ({observedAt: Date.now(), lat: at.lat, lon: at.lon, hdg: pos.hdg, onGround: ground,
+const sample = (at = pos, ground = pos.ground === true) => ({observedAt: now(), lat: at.lat, lon: at.lon, hdg: pos.hdg, onGround: ground,
     gsKts: ground ? 0 : 100, aglFt: ground ? 0 : altNow - 500, altFt: ground ? 500 : altNow,
     // Paket G: Höhenmesser nach QNH etwas über der wahren Höhe.
     ...(session.startsWith('G') && !ground ? {indicatedAltFt: altNow + 30} : {}),
@@ -263,6 +283,25 @@ if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items:
             console.log(`\n(Position ${lat}, ${lon})`);
             continue;
         }
+        if (text.startsWith('#remark ')) {
+            // Zeitraffer: Sekundentakt der Uhr ohne Warten; angehalten wird nur, solange sie formuliert oder nachgeladen wird.
+            const before = lines.length;
+            let events = 0, seenAt = before;
+            const count = pattern => lines.slice(seenAt).filter(l => pattern.test(l)).length;
+            while (events < Number(text.slice(8)) && leg < flight.length && calls < budget) {
+                clock += 1000;
+                pos = {...pos, ...flight[leg++], ground: false};
+                core.observe({...sample(), bankDeg: 0, vsFpm: 0});
+                do await new Promise(r => setTimeout(r, loadingNow ? 10 : 0)); while (loadingNow);
+                if (!count(/kind=remark event=started/)) continue;
+                for (let i = 0; i < 80 && !count(/kind=remark event=(completed|aborted|failed)/); i++) await new Promise(r => setTimeout(r, 250));
+                console.log(`\n(Minute ${(leg / 60).toFixed(1)}) ${prompts.splice(0).join('')}`);
+                show(seenAt, 'MAREN VON SICH AUS');
+                seenAt = lines.length;
+                events++;
+            }
+            continue;
+        }
         if (text.startsWith('#alt ')) {
             altNow = Number(text.slice(5));
             const before = lines.length;
@@ -291,7 +330,7 @@ if (SEEDS[session]) { tripCloud.value = {schema: 'ga.companion-trips.v1', items:
             lon: pos.lon - 0.1 / 60 * Math.sin(pos.hdg * Math.PI / 180) / Math.cos(pos.lat * Math.PI / 180)}));
         core.observe(sample());
         const before = lines.length, t0 = Date.now(), mapBefore = map.length, callsBefore = calls;
-        const r = await core.ask(core.state().sessionId, text, undefined, Date.now());
+        const r = await core.ask(core.state().sessionId, text, undefined, now());
         const mine = lines.slice(before);
         console.log(`\nPILOT: ${text}\n  ${r.ok ? 'ok' : r.error} ${Date.now() - t0}ms state=${core.dialogState()} abrufe=${calls - callsBefore}`);
         if (recall) await recall.idle();

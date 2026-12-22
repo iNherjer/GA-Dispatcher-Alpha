@@ -118,7 +118,7 @@
     'companions.directness': "Direktheit",
     'companions.initiative': "Gesprächigkeit · Eigeninitiative",
     'companions.initiativeOff': "0: Meldet sich nur bei Erinnerungen, die du bestellt hast, und bei Verkehr. Fragt nicht nach dem Ziel und schlägt keine Ausflüge vor. Antwortet weiterhin, wenn du sie ansprichst.",
-    'companions.initiativeOn': "Fragt zu Flugbeginn nach dem Ziel, schlägt geplante Ausflüge und Orte dafür vor, erinnert und meldet Verkehr.",
+    'companions.initiativeOn': "Fragt zu Flugbeginn nach dem Ziel, schlägt geplante Ausflüge und Orte dafür vor, erinnert und meldet Verkehr. Bemerkt im ruhigen Reiseflug von sich aus Sehenswertes, je höher, desto öfter.",
     'companions.pacing': "Bei passendem Anlass im ruhigen Reiseflug liegt die Chance bei {percent} %. Mindestens {minutes} Min. Pause zwischen Versuchen. Stundenlimit {attempts}.",
     'companions.adventure': "Abenteuerlust",
     'companions.import': "Importieren",

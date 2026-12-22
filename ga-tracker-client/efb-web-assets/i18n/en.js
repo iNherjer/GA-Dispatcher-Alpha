@@ -1189,7 +1189,7 @@
     'companions.directness': "Directness",
     'companions.initiative': "Talkativeness · initiative",
     'companions.initiativeOff': "0: Speaks up only for reminders you asked for and for traffic. Does not ask where to go and does not suggest trips. Still replies when you talk to them.",
-    'companions.initiativeOn': "Asks where to go at the start of the flight, suggests planned trips and places for them, reminds you and calls out traffic.",
+    'companions.initiativeOn': "Asks where to go at the start of the flight, suggests planned trips and places for them, reminds you and calls out traffic. Points out sights on their own in steady cruise, more often the higher this is set.",
     'companions.pacing': "With a suitable topic in steady cruise, the chance is {percent}%. At least {minutes} min between attempts. Hourly limit {attempts}.",
     'companions.adventure': "Adventurousness",
     'companions.import': "Import",
