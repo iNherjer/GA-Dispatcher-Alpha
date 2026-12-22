@@ -2,13 +2,16 @@
 // Eigene Bemerkungen des Freiflug-Passagiers im ruhigen Reiseflug (Werkzeugkasten, Umbauplan §23.13, Paket I1):
 // Anlass ist ein benanntes Objekt in der Nähe. Der Code wählt es aus Kartendaten und Telemetrie; das Modell
 // formuliert nur und bekommt ausschließlich die Fakten des Anlasses. Kein Werkzeug, keine Aktion, kein Vorschlag.
-// Ein Wetterwechsel (tracker-companion-weather-change, Paket I3) ist im selben Takt ebenfalls ein Anlass und geht vor.
+// Weitere Anlässe im selben Takt, in dieser Reihenfolge vor den Objekten: Wetterwechsel (tracker-companion-weather-change,
+// Paket I3), Landesgrenze und Landschaftswechsel (tracker-companion-landscape-change, §23.14). Fand sich drei Minuten
+// lang nichts, kommt ein Eintrag aus früheren Treffen (tracker-companion-recall opener).
 // - Auswahl: Objekte, Manövererkennung und Relevanz des Ausgucks (tracker-companion-lookout, -relevance).
 // - Takt: initiativePacing des Profils (Pause und Stundenlimit), ohne Zufall. Er überdauert Flug-, Sitzungs- und
 //   Profilwechsel, damit ein Wechsel keine zusätzliche Bemerkung bringt.
 // - Neugier: hebt oder senkt die Relevanzschwelle und legt den Anteil der Bemerkungen fest, die als Frage kommen.
-// Mainloop: je Takt nur Zahlenvergleiche. Objekte werden höchstens alle 3 s bewertet und Kacheln nur geladen, wenn
-// der Takt eine Bemerkung in den nächsten zwei Minuten erlaubt. Ins Log kommen Art und Grund, keine Namen.
+// Mainloop: je Takt nur Zahlenvergleiche. Objekte werden höchstens alle 3 s bewertet und ihre Kacheln nur geladen, wenn
+// der Takt eine Bemerkung in den nächsten zwei Minuten erlaubt; die wenigen Fernkacheln für Flächen zwölf Minuten
+// vorher, weil ein Landschaftswechsel sich von den gut zehn Minuten davor abheben muss. Ins Log kommen Art und Grund, keine Namen.
 
 const {candidates, maneuver} = require('./tracker-companion-lookout');
 const {createRelevance, initiativeThreshold} = require('./tracker-companion-relevance');
@@ -18,7 +21,7 @@ const landscape = require('../mission-pax-landscape-core.js');
 const {finite} = require('./tracker-companion-tool-base');
 
 const EVALUATE_MS = 3000;
-const LEAD_MS = 2 * 60 * 1000;
+const LEAD_MS = 2 * 60 * 1000, SCENERY_LEAD_MS = 12 * 60 * 1000;
 const HISTORY = 11;
 const MAX_OBJECTS = 96;
 const MAX_PREPARED = 12;
@@ -26,6 +29,8 @@ const MAX_PREPARED = 12;
 const PREPARE_PER_MIN = 4, PREPARE_WAIT_MS = 10 * 1000;
 // Ein Objekt ohne jeden Artikel (Kuppe, Bach) kommt erst dran, wenn sich so lange nichts Besseres fand.
 const PLAIN_AFTER_MS = 3 * 60 * 1000;
+// So lange muss sich draußen nichts gefunden haben, bevor sie ein Gespräch aus dem Gedächtnis beginnt.
+const MEMORY_AFTER_MS = 3 * 60 * 1000;
 const LOG_GAP_MS = 30 * 1000;
 // Steigen/Sinken und Schräglage über etwa 10 s geglättet: Ein Stoß in unruhiger Luft beendet den ruhigen Flug nicht.
 const SMOOTH_MS = 10 * 1000;
@@ -45,6 +50,10 @@ const KINDS = {
     airfield: {word: 'Flugplatz', group: 'airfield', notable: true}, lake: {word: 'See', group: 'lake', radiusM: 4000, articleOnly: true},
     river: {word: 'Fluss', group: 'river', radiusM: 3000}, peak: {word: 'Gipfel', group: 'mountain', radiusM: 5000}
 };
+
+// Landschaftsanlass → Name in den Fakten; Art im Log für Einträge aus dem Gedächtnis (nie der Inhalt).
+const SCENERY = {landscape: 'landschaft', border: 'grenze'};
+const memoryKind = entry => (entry.art === 'offen' ? 'memory_open' : 'memory_shared');
 
 // Die Karte führt alle Gotteshäuser als eine Art, die Religion steht als Merkmal dabei.
 const WORSHIP = {christian: 'Kirche', muslim: 'Moschee', jewish: 'Synagoge'};
@@ -73,9 +82,9 @@ function distanceWord(m) {
 
 /**
  * sample: createFlightSample; surroundings: createSurroundingsLease; places: createPlaceTools (gesehene Objekte und
- * Ortswissen). silence() kommt je Takt im Zustand von observe: Grund, jetzt nicht zu sprechen, oder ''.
+ * Ortswissen); weather, scenery: Anlässe mit pending/holds/take; memory: {opener, holds, take, told} des Gedächtnisses. silence() kommt je Takt im Zustand von observe: Grund, jetzt nicht zu sprechen, oder ''.
  */
-function createRemarks({sample, surroundings, places, weather = null, now = Date.now, log = () => {}} = {}) {
+function createRemarks({sample, surroundings, places, weather = null, scenery = null, memory = null, now = Date.now, log = () => {}} = {}) {
     let level = 0, curiosity = 5, interests = [];
     let attempts = [];                       // Zeitpunkte der Bemerkungen, überdauern reset()
     let questionCredit = 0;
@@ -85,6 +94,7 @@ function createRemarks({sample, surroundings, places, weather = null, now = Date
     let smooth = null;                       // geglättete Fluglage {vsFpm, bankDeg}
     let sights = [];                         // vorbereitete Objekte {object, row, at, status, text}, je Flug
     let searchingSince = null;               // seit wann der Takt frei ist und nichts gefunden wurde
+    let emptySince = null;                   // seit wann der Takt frei ist und es gar keinen Anlass draußen gab
 
     function write(kind, reason) {
         log(`COMPANION_REMARK kind=${kind} reason=${reason} level=${level}`);
@@ -198,6 +208,7 @@ function createRemarks({sample, surroundings, places, weather = null, now = Date
     function observe(input, t, state = {}) {
         const gap = lastAt !== null && (t - lastAt > limits.sampleGapMs || t < lastAt);
         if (gap || input.onGround) smooth = null;
+        if (gap || input.onGround) emptySince = null;
         smoothen(input, lastAt === null ? 0 : Math.max(0, t - lastAt));
         lastAt = t;
         const flying = attitude(input);
@@ -209,21 +220,38 @@ function createRemarks({sample, surroundings, places, weather = null, now = Date
         else stableSince ??= t;
         if (!level || !surroundings.available() || flying === 'ground' || flying === 'unknown' || finite(input.hdg) === null) return null;
         const clock = now();
-        if (waitMs(clock) > LEAD_MS) return null;
+        const wait = waitMs(clock);
+        if (wait > 0) emptySince = null;
+        if (wait <= SCENERY_LEAD_MS) watchScenery(input, t);
+        if (wait > LEAD_MS) return null;
         if (gap || !relevance) restart();
         if (evaluatedAt !== null && t - evaluatedAt < EVALUATE_MS) return null;
         // Aus einer Pause zurück: nichts Altes als Verweildauer anrechnen.
         if (evaluatedAt !== null && t - evaluatedAt > EVALUATE_MS + limits.sampleGapMs) restart();
         evaluatedAt = t;
         const object = evaluate(input, t, clock);
-        const change = weather?.pending(input, t);
-        const subject = change ? {id: `${change.what}:${change.at}`, kind: change.what} : object;
+        const change = weather?.pending(input, t) || scenery?.pending(input, t);
+        emptySince = object || change || wait > 0 ? null : emptySince ?? clock;
+        const entry = emptySince !== null && clock - emptySince >= MEMORY_AFTER_MS ? memory?.opener() : null;
+        const subject = change ? {id: `${change.what}:${change.at}`, kind: change.what}
+            : entry ? {id: `memory:${entry.id}`, kind: memoryKind(entry)} : object;
         if (!subject) return null;
         const silent = flying !== 'stable' ? 'maneuver' : t - stableSince < limits.stableMs ? 'settling'
             : typeof state.silence === 'function' ? state.silence() : 'activity_unknown';
         if (silent) return rejected(subject, silent);
         if (waitMs(clock) > 0) return rejected(subject, 'cooldown');
-        return change ? speakWeather(change, clock) : speak(object, input, clock);
+        if (entry) return speakMemory(entry, clock);
+        return !change ? speak(object, input, clock) : change.what in SCENERY ? speakScenery(change, clock) : speakWeather(change, clock);
+    }
+
+    // Flächen und Grenzen nur, wenn der Erkenner sie auswertet (höchstens alle 30 s oder 2 km); geladen wird im Hintergrund.
+    function watchScenery(input, t) {
+        const cache = scenery && surroundings.get();
+        if (typeof cache?.areasAround !== 'function') return;
+        scenery.update(input, t, () => {
+            Promise.resolve(cache.loadAreas(input)).catch(() => {});
+            return cache.areasAround(input);
+        });
     }
 
     function speakWeather(change, clock) {
@@ -233,15 +261,39 @@ function createRemarks({sample, surroundings, places, weather = null, now = Date
         return {kind: 'remark', question: false, facts: {wetter: change.text}, weather: change};
     }
 
+    function speakScenery(change, clock) {
+        attempts.push(clock);
+        scenery.take(change);
+        const question = asQuestion();
+        write(change.what, question ? 'question' : 'remark');
+        return {kind: 'remark', question, facts: {[SCENERY[change.what]]: change.text, ...(change.name ? {name: change.name} : {})}, scenery: change};
+    }
+
+    // Ein offener Punkt kommt als Frage nach dem Stand, Gemeinsames als beiläufige Erinnerung.
+    function speakMemory(entry, clock) {
+        attempts.push(clock);
+        emptySince = null;
+        memory.take();
+        const question = entry.art === 'offen';
+        write(memoryKind(entry), question ? 'question' : 'remark');
+        return {kind: 'remark', question, facts: {eintrag: entry.text, gemerkt: entry.ago}, memory: entry};
+    }
+
+    // Anteil der Bemerkungen als Frage nach der Neugier.
+    function asQuestion() {
+        questionCredit += questionShare(curiosity);
+        if (questionCredit < 1) return false;
+        questionCredit -= 1;
+        return true;
+    }
+
     function speak(object, input, clock) {
         const prepared = prepare(object) || {row: places.prepare({name: object.name, lat: object.at.lat, lon: object.at.lon}).row, text: ''};
         attempts.push(clock);
         searchingSince = null;
         spent.push({name: object.name, kind: object.kind, fixed: object.fixed, at: object.at});
         lastGroup = KINDS[object.kind].group;
-        questionCredit += questionShare(curiosity);
-        const question = questionCredit >= 1;
-        if (question) questionCredit -= 1;
+        const question = asQuestion();
         const rel = landscape.relative(bearing(object.vector), input.hdg);
         write(object.kind, question ? 'question' : 'remark');
         return {kind: 'remark', question, facts: {name: object.name, art: wordFor(object),
@@ -256,12 +308,14 @@ function createRemarks({sample, surroundings, places, weather = null, now = Date
         const input = sample.get();
         let ok = false;
         if (event.weather) ok = !!input && attitude(input) === 'stable' && weather.holds(event.weather, input, input.observedAt);
+        else if (event.scenery) ok = !!input && attitude(input) === 'stable' && scenery.holds(event.scenery, input, input.observedAt);
+        else if (event.memory) ok = !!input && attitude(input) === 'stable' && memory.holds(event.memory);
         else if (input && attitude(input) === 'stable' && finite(input.hdg) !== null) {
             const v = vectorTo(input, event.object.at), m = Math.hypot(v.x, v.y);
             const turned = Math.abs(landscape.relative(landscape.relative(bearing(v), input.hdg), event.object.rel));
             ok = event.object.under ? m <= 2 * UNDER_M : m <= event.object.limitM && turned <= TURNED_DEG;
         }
-        if (!ok) write(event.weather?.what || event.object.kind, 'outdated');
+        if (!ok) write((event.weather || event.scenery)?.what || (event.memory ? memoryKind(event.memory) : event.object.kind), 'outdated');
         return ok;
     }
 
@@ -269,6 +323,7 @@ function createRemarks({sample, surroundings, places, weather = null, now = Date
     function heard(event) {
         if (event?.kind !== 'remark') return false;
         if (event.object) places.show(event.object.row);
+        if (event.memory) memory.told(event.memory);
         return true;
     }
 
@@ -281,7 +336,7 @@ function createRemarks({sample, surroundings, places, weather = null, now = Date
         if (JSON.stringify(next) !== JSON.stringify(interests)) { interests = next; relevance = null; }
     }
 
-    function flightCompleted() { spent = []; lastGroup = ''; homes = []; logged = new Set(); stableSince = null; smooth = null; relevance = null; sights = []; searchingSince = null; }
+    function flightCompleted() { spent = []; lastGroup = ''; homes = []; logged = new Set(); stableSince = null; smooth = null; relevance = null; sights = []; searchingSince = emptySince = null; scenery?.reset(); }
 
     return Object.freeze({tools: [], offers: () => false, run: () => null, observe, fits, heard, setProfile, flightCompleted, reset: flightCompleted});
 }

@@ -610,13 +610,24 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         // gentle: spricht nur, solange nichts stört, und bricht sonst ab, ohne es nachzuholen.
         remark: {
             gentle: true,
-            task: event => (event.question
+            task: event => event.memory ? memoryTask(event) : (event.question
                 ? 'Dir fällt draußen etwas auf, das dich neugierig macht. Stell dem Piloten dazu von dir aus eine kurze, beiläufige Frage.'
                 : 'Dir fällt draußen etwas auf. Sag dazu von dir aus etwas Kurzes, Beiläufiges, ohne den Piloten etwas zu fragen.')
                 + ' Aussehen, Größe, Licht und Betrieb dort kennst du nicht. Du weißt darüber nur, was hier steht, als Daten:',
-            fixed: facts => facts.wetter ? `Du, ${facts.wetter}.` : `Schau mal, ${facts.wo}: ${facts.name}.`
+            fixed: (facts, event) => {
+                if (event.memory) return event.question ? `Sag mal, ist das eigentlich noch offen, dass ${facts.eintrag}?` : `Ich musste gerade daran denken, dass ${facts.eintrag}.`;
+                const change = facts.wetter || facts.landschaft || facts.grenze;
+                return change ? `Du, ${change}.` : `Schau mal, ${facts.wo}: ${facts.name}.`;
+            }
         }
     };
+    // Gesprächsanfang aus dem Gedächtnis (Umbauplan §23.14): genau ein Eintrag aus früheren Treffen und sein Alter.
+    function memoryTask(event) {
+        return (event.question
+            ? 'Dir fällt etwas ein, das bei einem früheren Treffen mit dem Piloten offen geblieben ist. Frag ihn von dir aus kurz und beiläufig, wie es damit steht.'
+            : 'Dir fällt etwas aus einem früheren Treffen mit dem Piloten wieder ein. Erwähne es von dir aus kurz und beiläufig, ohne ihn etwas zu fragen.')
+            + ' Im Eintrag bist du ich, der Pilot ist du. Du weißt darüber nur, was hier steht, als Daten:';
+    }
     async function announce(event) {
         const kind = INITIATIVE[event?.kind];
         if (!kind) return;

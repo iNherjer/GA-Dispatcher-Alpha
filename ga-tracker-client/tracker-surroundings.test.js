@@ -143,3 +143,101 @@ test('a border matches the asked country when the tiles name it or name no count
   assert.equal(borderMatches([], 'AUT'), true);
   assert.equal(borderMatches(['CHE'], ''), true);
 });
+
+// ---- Flächen für den Landschaftswechsel (Umbauplan §23.14) ----------------------------------
+const ring = (...points) => [...points, points[0]];
+const box = (left, top, right, bottom) => ring([left, top], [right, top], [right, bottom], [left, bottom]);
+const polygon = (cls, points) => ({ type: 3, props: { class: cls }, points });
+const joined = (...parts) => Uint8Array.from(parts.flatMap(part => [...part]));
+const FULL = box(0, 0, 4096, 4096);
+const cellAt = (grid, col, row) => grid[row * 32 + col];
+
+test('area raster: later classes win, unknown classes and holes stay free', () => {
+  const { readTileAreas } = require('./tracker-surroundings');
+  const tile = { z: 12, ...(({ x, y }) => ({ x, y }))(tileFor(48, 8, 12)) };
+  const { grid, borders } = readTileAreas(joined(
+    encodeTile('water', [polygon('lake', box(3072, 3072, 4096, 4096))]),
+    encodeTile('landuse', [polygon('residential', box(0, 0, 2048, 1024)), polygon('suburb', FULL)]),
+    encodeTile('landcover', [polygon('wetland', FULL), polygon('grass', box(0, 0, 1024, 2048)), polygon('wood', box(0, 0, 4096, 2048))])), tile);
+  assert.equal(cellAt(grid, 2, 2), 4, 'a park in town counts as town');
+  assert.equal(cellAt(grid, 2, 12), 2, 'grass over wood');
+  assert.equal(cellAt(grid, 20, 12), 1);
+  assert.equal(cellAt(grid, 28, 28), 5);
+  assert.equal(cellAt(grid, 2, 28), 0, 'suburb and wetland are no class');
+  assert.equal(grid.filter(code => code === 5).length, 64, 'exactly the quarter by quarter');
+  assert.deepEqual(borders, []);
+  // Aussen- und Innenring in einem Merkmal: über eine Brücke ohne Fläche verbunden.
+  const hole = [[0, 0], [4096, 0], [4096, 4096], [0, 4096], [0, 0], [1024, 1024], [1024, 3072], [3072, 3072], [3072, 1024], [1024, 1024], [0, 0]];
+  const holed = readTileAreas(encodeTile('landcover', [polygon('wood', hole)]), tile).grid;
+  assert.equal(cellAt(holed, 16, 16), 0);
+  assert.equal(cellAt(holed, 2, 16), 1);
+});
+
+test('areasAround: shares and border sides from loaded far tiles only; without the switch nothing changes', async () => {
+  const position = { lat: 48, lon: 8 };
+  const far = joined(encodeTile('landcover', [polygon('wood', FULL)]),
+    encodeTile('boundary', [{ type: 2, props: { admin_level: '2', maritime: '0', adm0_l: 'FRA', adm0_r: 'de' }, points: [[2048, 4096], [2048, 0]] }]));
+  const open = areas => {
+    const calls = [];
+    let status = 200;
+    const store = createSurroundings({ areas, nearRadiusM: 600, farRadiusM: 5000, fetchRemote: async url => {
+      if (url.endsWith('/planet')) return { ok: true, json: async () => ({ tiles: ['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf'] }) };
+      calls.push(url);
+      return url.includes('/12/') && status === 200 ? { ok: true, status, arrayBuffer: async () => far.buffer } : { status: url.includes('/12/') ? status : 204 };
+    } });
+    return { store, calls, set: value => { status = value; } };
+  };
+  const { store, calls } = open(true);
+  assert.equal(store.areasAround(position), null, 'not loaded: unknown');
+  assert.equal(calls.length, 0);
+  await store.loadAreas(position);
+  assert.ok(calls.length && calls.every(url => url.includes('/12/')), 'only far tiles');
+  const before = calls.length, around = store.areasAround(position);
+  assert.ok(around.shares.wood > 0.999 && around.shares.city === 0, JSON.stringify(around.shares));
+  assert.deepEqual([around.borders[0].left, around.borders[0].right], ['FRA', ''], 'only proper codes');
+  assert.equal(calls.length, before);
+  assert.equal(store.areasAround({ lat: 49, lon: 8 }), null);
+  assert.equal(store.areasAround({}), null);
+
+  const blank = open(true); blank.set(204);
+  await blank.store.loadAreas(position);
+  const empty = blank.store.areasAround(position);
+  assert.deepEqual([empty.shares, empty.borders], [{ wood: 0, open: 0, rock: 0, city: 0, water: 0 }, []], 'an empty tile is known');
+  assert.equal(empty.nameFor('city'), '');
+  const failed = open(true); failed.set(500);
+  await failed.store.loadAreas(position);
+  assert.equal(failed.store.areasAround(position), null, 'a failed tile is unknown');
+
+  const plain = open(false), full = open(true);
+  await Promise.all([plain.store.update(position), full.store.update(position)]);
+  assert.equal(plain.store.areasAround(position), null);
+  assert.equal(await plain.store.loadAreas(position), false);
+  assert.deepEqual(plain.store.readyElements(position), full.store.readyElements(position));
+  assert.deepEqual(await plain.store.borderNear(position), await full.store.borderNear(position));
+});
+
+test('nameFor: a city or lake only when the map leaves no doubt', async () => {
+  const position = { lat: 48, lon: 8 }, tile = tileFor(position.lat, position.lon, 12);
+  const n = 2 ** 12, px = (lat, lon) => [Math.round(((lon + 180) / 360 * n - tile.x) * 4096),
+    Math.round(((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n - tile.y) * 4096)];
+  const place = (cls, name, north) => ({ type: 1, props: { class: cls, name }, points: [px(48 + north / 111320, 8)] });
+  const ask = async (kind, places, lakes = [], water = false) => {
+    const body = joined(encodeTile('place', places), encodeTile('water_name', lakes), ...(water ? [encodeTile('water', [polygon('lake', FULL)])] : []));
+    const store = createSurroundings({ areas: true, fetchRemote: async url => {
+      if (url.endsWith('/planet')) return { ok: true, json: async () => ({ tiles: ['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf'] }) };
+      const main = url.includes(`/12/${tile.x}/${tile.y}.pbf`);
+      if (!main && !water) return { ok: false, status: 404 };
+      const bytes = main ? body : encodeTile('water', [polygon('lake', FULL)]);
+      return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer };
+    } });
+    await store.loadAreas(position);
+    return store.areasAround(position).nameFor(kind);
+  };
+  assert.equal(await ask('city', [place('city', 'Großstadt', 2000), place('town', 'Vorort', 100)]), 'Großstadt');
+  assert.equal(await ask('city', [place('city', 'A', 2000), place('city', 'B', -2000), place('town', 'Vorort', 100)]), '', 'two cities: no name');
+  assert.equal(await ask('city', [place('town', 'Städtchen', 1000)]), 'Städtchen');
+  assert.equal(await ask('city', [place('town', 'Städtchen', 4000), place('village', 'Dorf', 100)]), '', 'too far, and a village is no city');
+  assert.equal(await ask('water', [], [place('lake', 'Großer See', 1000)], true), 'Großer See');
+  assert.equal(await ask('water', [], [place('lake', 'Weiher', 1000)]), '', 'a pond with land around does not name the water');
+  assert.equal(await ask('water', [], [place('lake', 'Nordsee-Teil', 1000), place('lake', 'Südteil', -1000)], true), '');
+});

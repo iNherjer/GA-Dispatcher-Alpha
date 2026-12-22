@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **22.12.2026 · Tracker v743 Alpha:** Freiflug-Passagier bemerkt auffällige Landschaftswechsel und Landesgrenzen und beginnt Gespräche aus dem Gedächtnis; schnelles „Ja“ und Vorrang der Übelkeit korrigiert. [Release-Doku](Tracker-v743-Release.md)
 - **22.12.2026 · Tracker v742 Alpha:** Landungskommentar des Freiflug-Passagiers, abgestuft nach Härte. [Release-Doku](Tracker-v742-Release.md)
 
 - **22.12.2026 · Tracker v741 Alpha · Web v2737:** Paket I3, Flugangst mit Stimmungen von sportlich bis ängstlich. [Release-Doku](Tracker-v741-Release.md)

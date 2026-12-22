@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const {createCompanionToolbox} = require('./tracker-companion-toolbox');
 const {thresholdFor, questionShare} = require('./tracker-companion-remarks');
 const {initiativePacing, fromTemplate} = require('../pax-companion-profile-core');
-const {track} = require('./fixtures/companion-remark-flight');
+const {track, SCENERY_ROUTE} = require('./fixtures/companion-remark-flight');
 const {createStoredSurroundings} = require('./fixtures/companion-remark-surroundings');
 
 const maren = fromTemplate();
@@ -265,8 +265,9 @@ test('time-lapse flight with stored tiles: levels 0, 5 and 10', async () => {
             await Promise.resolve();
         }
         counts[level] = events.length;
-        assert.equal(new Set(events.map(e => e.facts.name)).size, events.length, 'no object twice');
-        events.forEach((e, i) => i && assert.notEqual(e.facts.art, events[i - 1].facts.art));
+        const objects = events.filter(e => e.object);
+        assert.equal(new Set(objects.map(e => e.facts.name)).size, objects.length, 'no object twice');
+        objects.forEach((e, i) => i && assert.notEqual(e.facts.art, objects[i - 1].facts.art));
         assert.ok(logs.filter(l => /COMPANION_REMARK/.test(l)).length <= 60, 'no flood');
         // Mittelwert statt Einzelwert: Ein Aussetzer des Rechners sagt nichts über den Takt (gemessen etwa 0,05 ms).
         assert.ok(spent / ticks < 1, `${(spent / ticks).toFixed(2)} ms per tick`);
@@ -274,4 +275,139 @@ test('time-lapse flight with stored tiles: levels 0, 5 and 10', async () => {
     assert.equal(counts[0], 0);
     assert.ok(counts[5] >= 2 && counts[5] <= 4, JSON.stringify(counts));
     assert.ok(counts[10] >= 7 && counts[10] <= 12, JSON.stringify(counts));
+});
+
+// ---- Landschaftswechsel und Gesprächsanfang aus dem Gedächtnis (Umbauplan §23.14) ----
+const memoryOf = (art = 'offen') => {
+    const calls = {opener: 0, take: 0, told: 0}, state = {holds: true, text: 'wir nach Konstanz wollten'};
+    return {calls, state, memory: {opener: () => { calls.opener++; return calls.take ? null : {id: 'L1', art, text: state.text, ago: 'vor 3 Tagen', generation: 1}; },
+        holds: () => state.holds, take: () => { calls.take++; }, told: () => { calls.told++; }}};
+};
+
+test('memory: only after three empty minutes, once, open point as a question, checked again before speaking', async () => {
+    for (const [art, question] of [['offen', true], ['gemeinsam', false]]) {
+        const {memory, calls, state: entry} = memoryOf(art);
+        const {run, box, logs} = fixture({elements: [], memory});
+        assert.deepEqual(await run(175), []);
+        const [event] = await run(20);
+        assert.equal(event.kind, 'remark');
+        assert.equal(event.question, question);
+        assert.deepEqual(event.facts, {eintrag: 'wir nach Konstanz wollten', gemerkt: 'vor 3 Tagen'});
+        assert.equal(box.fits(event), true);
+        entry.holds = false;
+        assert.equal(box.fits(event), false, 'forgotten while the sentence is in the making');
+        assert.equal(calls.told, 0);
+        box.heard(event);
+        assert.deepEqual([calls.take, calls.told], [1, 1]);
+        assert.deepEqual(await run(900), [], 'one per session');
+        assert.ok(logs.some(l => l.includes(`kind=${art === 'offen' ? 'memory_open' : 'memory_shared'} reason=${question ? 'question' : 'remark'}`)));
+        assert.doesNotMatch(logs.join('\n'), /Konstanz/);
+    }
+});
+
+test('memory: an object outside goes first, a closed pause does not count as empty, level 0 never asks', async () => {
+    const busy = memoryOf(), first = fixture({memory: busy.memory});
+    assert.ok((await first.run(125))[0].object);
+    first.rows.elements = [];
+    // Takt wieder frei nach 5 min, danach drei leere Minuten.
+    assert.deepEqual(await first.run(300 + 100), []);
+    assert.ok((await first.run(120))[0].memory);
+    const off = memoryOf(), none = fixture({elements: [], memory: off.memory, traits: {initiative: 0}});
+    assert.deepEqual(await none.run(600), []);
+    assert.equal(off.calls.opener, 0);
+});
+
+const shares = (name, value = 0.8) => ({wood: 0, open: 0, rock: 0, city: 0, water: 0, [name]: value});
+function sceneryFixture(options = {}) {
+    const land = {around: {shares: shares('wood'), borders: []}, loads: 0};
+    const rows = {elements: options.elements || []};
+    const run = fixture({...options, createSurroundings: () => ({update: async () => {}, readyElements: () => ({elements: rows.elements, partial: false}),
+        loadAreas: async () => { land.loads++; }, areasAround: () => land.around, lookup: async () => ({status: 'ok', features: []})})});
+    return {...run, land, rows};
+}
+
+test('landscape: reported from the areas, goes before objects, obeys silence, outdated once the class is gone', async () => {
+    const {run, land, rows, box, state, reasons} = sceneryFixture();
+    assert.deepEqual(await run(480), []);
+    land.around = {shares: shares('city'), borders: [], nameFor: kind => (kind === 'city' ? 'Teststadt' : '')};
+    await run(30);
+    state.silence = () => 'talking';
+    rows.elements = [castle()];
+    assert.deepEqual(await run(60), []);
+    assert.ok(reasons().includes('talking'));
+    state.silence = () => '';
+    const [event] = await run(10);
+    assert.deepEqual(event.facts, {landschaft: 'unter uns ist jetzt eine Stadt, davor war lange wenig Bebauung', name: 'Teststadt'});
+    assert.equal(event.question, false);
+    assert.equal(box.fits(event), true);
+    box.heard(event);
+    land.around = {shares: shares('water'), borders: []};
+    await run(130);
+    assert.equal(box.fits(event), false);
+});
+
+test('landscape: far tiles are requested only from twelve minutes before the pause ends', async () => {
+    const {run, land, rows} = sceneryFixture({elements: [castle()], traits: {initiative: 5}});
+    assert.equal((await run(150)).length, 1);
+    rows.elements = [];
+    await run(60);
+    const after = land.loads;
+    await run(2 * 60);
+    assert.equal(land.loads, after, 'pause of 16 min: quiet in between');
+    await run(4 * 60);
+    assert.ok(land.loads > after);
+});
+
+// Beide Strecken (Rundflug wie oben; Stuttgart, Schönbuch, Bodensee, Schweizer Grenze, Säntis), jede Bemerkung mit Minute.
+async function lapse(route, level, {scenery, memory, state = {}} = {}) {
+    let t = 1_000_000, first = true, spent = 0, ticks = 0;
+    const events = [], logs = [];
+    const opener = {opener: () => (first ? {id: 'L1', art: 'offen', text: 'wir nach Konstanz wollten', ago: 'vor 3 Tagen', generation: 1} : null),
+        holds: () => true, take: () => { first = false; }, told() {}};
+    const box = createCompanionToolbox({now: () => t, log: line => logs.push(line), memory: memory ? opener : null, createSurroundings: () => {
+        const {areasAround, loadAreas, ...rest} = createStoredSurroundings();
+        return scenery ? {...rest, areasAround, loadAreas} : rest;
+    }});
+    box.setProfile({...maren, traits: {...maren.traits, initiative: level, curiosity: 5}});
+    for (const {groundFt = 800, ...p} of track(route)) {
+        t += 1000;
+        const started = performance.now();
+        const event = box.observe({observedAt: t, ...p, onGround: false, gsKts: 100, altFt: groundFt + 2500, aglFt: 2500, bankDeg: 0, vsFpm: 0, ...state.fields?.(ticks)},
+            {available: true, silence: () => ''});
+        spent += performance.now() - started; ticks++;
+        if (event) { events.push({...event, at: t}); assert.equal(box.fits(event), true); box.heard(event); box.done(event); }
+        await Promise.resolve();
+    }
+    return {events, logs, ms: spent / ticks};
+}
+
+test('time-lapse with landscape and memory: never more remarks per hour than the table, only other occasions', async () => {
+    for (const route of [undefined, SCENERY_ROUTE]) for (const level of [0, 5, 10]) {
+        const before = await lapse(route, level), after = await lapse(route, level, {scenery: true, memory: true});
+        const {minutes, attempts} = initiativePacing(level), times = after.events.map(e => e.at);
+        times.forEach((time, i) => {
+            if (i) assert.ok(time - times[i - 1] >= minutes * 60000, 'pause kept');
+            assert.ok(times.filter(other => other > time - 3600000 && other <= time).length <= attempts, 'hourly limit kept');
+        });
+        if (!level) assert.deepEqual([...before.events, ...after.events], []);
+        // Rundflug mit Objekten: gleich viele Bemerkungen, einige davon mit neuem Anlass.
+        else if (!route) assert.equal(after.events.length, before.events.length, `level ${level}`);
+        assert.ok(after.ms < 1, `${after.ms.toFixed(2)} ms per tick`);
+        assert.doesNotMatch(after.logs.join('\n'), /Konstanz/);
+        if (level === 10) {
+            const texts = after.events.map(e => e.facts.landschaft || e.facts.grenze).filter(Boolean);
+            assert.deepEqual(texts, route ? ['unter uns ist jetzt ein großes Waldgebiet, davor war lange viel weniger Wald',
+                'unter uns ist jetzt viel Wasser, davor war lange fast nur Land', 'wir haben die Landesgrenze überflogen, jetzt sind wir in der Schweiz',
+                'unter uns ist jetzt Gebirge, davor war es lange flacher'] : ['unter uns ist jetzt eine Stadt, davor war lange wenig Bebauung', 'wir haben die Landesgrenze überflogen, jetzt sind wir in Frankreich']);
+            assert.equal(after.events.filter(e => e.memory).length, 1);
+        }
+    }
+});
+
+test('time-lapse: slew over the lake and a sim pause leave no wrong landscape', async () => {
+    // Slew ab Minute 40 (über dem See) bis 58: kein Gebirge nach Wasser, keine Grenze.
+    const slew = await lapse(SCENERY_ROUTE, 10, {scenery: true, state: {fields: s => ({slewActive: s > 40 * 60 && s < 58 * 60})}});
+    assert.deepEqual(slew.events.map(e => e.facts.landschaft || e.facts.grenze), ['unter uns ist jetzt ein großes Waldgebiet, davor war lange viel weniger Wald']);
+    const paused = await lapse(SCENERY_ROUTE, 10, {scenery: true, state: {fields: () => ({simPaused: true})}});
+    assert.deepEqual(paused.events, []);
 });

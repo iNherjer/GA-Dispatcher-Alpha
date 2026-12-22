@@ -846,3 +846,30 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Konsequenz:** Der Landungskommentar vergisst die letzte Landung bei `freeFlightReset` nicht, sondern erst bei Slew, Versetzen, mehr als 5 NM Abstand oder neuem Start. Die Flugangst setzt sich dabei weiterhin zurück.
 - **Offene Gegenprobe:** Ob das Vergessen des Gefühls dabei im Feld auffällt.
 
+### 22.12.2026 · Flächen und Landesgrenzen in den OpenFreeMap-Fernkacheln (Paket J)
+- **Beobachtung 1:** `landuse=suburb` umfasst ganze Ortsteile samt Wald. Als Stadt gezählt wäre das Kinzigtal 80 % Stadt, ohne diese Klasse sind es dort 82 % Wald. Stuttgart bleibt bei rund 50 %, Straßburg bei rund 67 %.
+- **Beobachtung 2:** Unbelegte Fläche ist örtlich viel größer als die gemessenen 29 %, auf der Alb und in der Ostschweiz mitunter über die Hälfte. Dort gibt es keine Klasse und damit keinen Landschaftswechsel.
+- **Beobachtung 3:** Grenzlinien tragen meist nur auf einer Seite einen Ländercode (`FRA`, `CHE`). Die deutsche Seite fehlt oft, zwischen Deutschland und Österreich bei Kufstein beide.
+- **Beleg:** 318 z12-Kacheln, Raster gegen Flächeninhalt verglichen; `tracker-surroundings.test.js`, Zeitrafferflug in `tracker-companion-remarks.test.js`.
+- **Konsequenz:** `suburb` nicht als Stadt werten. Beim Einflug nach Deutschland sagt der Passagier oft nur „Landesgrenze“.
+- **Offene Gegenprobe:** Im Feld prüfen, ob Landschaftswechsel zu selten kommen.
+
+### 22.12.2026 · Nachgeholter Rückblick trug das falsche Datum (Paket J)
+- **Beobachtung:** Wurde der Tracker mitten in der Sitzung beendet, entstand der Rückblick erst beim nächsten Start. Die Einträge bekamen dann dessen Zeitpunkt und galten als eben gesagt.
+- **Beleg:** Test „the recap keeps the day of the talk …“ in `tracker-companion-recall.test.js`.
+- **Konsequenz:** Einträge tragen jetzt den Zeitpunkt der jüngsten Notiz. Ältere Einträge behalten ihr Datum.
+
+### 22.12.2026 · Zwei Fehler aus der Codeprüfung v738 bis v742 (Freiflug-Kern)
+
+- **Beobachtung 1:** Ein „Ja“ direkt nach einer Rückfrage, die nicht am Anfang der Durchsage steht, galt als „vor der Rückfrage gesprochen“, und Maren fragte noch einmal. **Beleg:** Probe mit Druck 100 und 250 ms nach dem Ende abgelehnt, 350 ms angenommen. Die Aufnahme beginnt 300 ms vor dem Tastendruck, ohne belegten Fragebeginn zählte genau das Ende der Wiedergabe. **Konsequenz:** Ohne Beleg zählt ein Ja ab 600 ms vor dem Ende (`tracker-companion-dialog.js`). Bedingung dafür: Die Rückfrage steht zuletzt und dauert länger.
+- **Beobachtung 2:** Eine Übelkeitsmeldung in ihrer eigenen 15-Minuten-Pause hielt Angstreaktionen weiter auf, obwohl sie selbst nicht sprechen durfte (Probe: rund 13 min still). **Konsequenz:** Vorrang erneuert sich nur noch außerhalb der eigenen Pause (`tracker-companion-reactions.js`).
+- **Nebenbei:** `tracker-mission-fire-process.test.js` war unter Last wackelig, weil zwischen Lesen und Ausführen eine neue Revision kommen kann. Der Test liest bei genau diesem Konflikt neu; sechs Läufe unter künstlicher CPU-Last grün.
+- **Offen:** Feldtest mit schnellem Ja im Simulator.
+
+### 22.12.2026 · Landschaftswechsel in Deutschland: Kontrast statt fester Klassen (Paket J)
+
+- **Beobachtung:** Mit festen Klassen (alte 5 min, neue 2 min am Stück) meldete der Erkenner auf acht deutschen Strecken (467 min) nur 4 Wechsel, alle zwischen Wald und Feld. Stuttgart, Nürnberg und der Bodensee fehlten.
+- **Ursache:** Feld, Wald und Ort wechseln im Minutentakt, eine Klasse hält selten 5 min.
+- **Konsequenz:** Verglichen wird das Mittel der letzten 75 s mit dem der zehn Minuten davor. Auf 1.404 min echter Kacheln 52 Anlässe an auffälligen Orten.
+- **Nebenbei:** Der Name eines Weihers neben einem Fluss darf nicht für die ganze Wasserfläche stehen; deshalb muss um den Namenspunkt fast nur Wasser liegen.
+- **Offene Gegenprobe:** Feldtest.

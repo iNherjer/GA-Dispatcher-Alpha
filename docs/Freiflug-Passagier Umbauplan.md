@@ -759,6 +759,7 @@ Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kachel
 | `tracker-companion-fear.js` | keine (nur Ereignis `fear`, §23.13) | `update` je Takt, `event`, `fits`, `heard`, `feeling`; `voiceMood`; Anlässe aus `tracker-companion-fear-triggers.js` (nur Telemetrie hinein, Anlass heraus), Stimmung, Aufgabe, Klang und Ersatzsatz aus `tracker-companion-mood.js` |
 | `tracker-companion-landing.js` | keine (nur Ereignis `landing`, §23.13) | Erkennung der Aufsetzrate, Stufe, `event`, `fits`, `voiceMood`, Auskunft im Systemtext, `forget`; eigener Rahmen ohne Pausen und Kontingent; Aufgabe, Stimmung und Ersatzsatz aus `tracker-companion-mood.js` |
 | `tracker-companion-weather-change.js` | keine | Wetterwechsel als Anlass für `tracker-companion-remarks.js` |
+| `tracker-companion-landscape-change.js` | keine | Landschaftswechsel und Landesgrenze als Anlass für `tracker-companion-remarks.js` (§23.14); Flächen aus `areasAround`/`loadAreas` von `tracker-surroundings.js` (nur mit `areas: true`, setzt `createSurroundingsLease`). Der Gesprächsanfang aus dem Gedächtnis kommt als `opening` aus `tracker-companion-recall.js` |
 | `tracker-companion-reactions.js` | keine | gemeinsamer Rahmen für Übelkeit und Flugangst: Pausen, Stundenlimit, Höhe, Vorrang; überdauert Flug-, Sitzungs- und Profilwechsel |
 
 Eigenständig wie bisher: `tracker-companion-trip-planning.js` (Ausflüge, hängt seine Deklarationen an), `-goals.js`, `-sights.js`, `-dining.js`, `-trip-scout.js`, `tracker-pax-lookups.js`. Einkehr und Ziel brauchen einander (Einkehr am Ziel, Ziel über `locate`); der Werkzeugkasten bindet das spät über zwei Funktionen.
@@ -895,6 +896,20 @@ Code-Durchsicht vor dem Release (18.12.2026), drei Korrekturen mit Tests:
 - `proposal.as`: Ein Ja zusammen mit dem ursprünglichen Werkzeug im selben Zug (`bestaetigen` + `direct_to`) galt als anderes Anliegen und wurde zurückgehalten. Der Kern merkt sich den Ursprung des Vorschlags (`origins`).
 - Rückblick: Ein erledigter offener Punkt darf seine Art wechseln (offen → gemeinsam), wie es der Rückblick-Auftrag verlangt. Offene Punkte verfallen erst nach dem Rückblick, damit ein Bezug in der letzten Sitzung sie noch auffrischt.
 - Grenzen: Die Kacheln tragen oft nur einen oder keinen Ländercode (Oberrhein nur FRA, Deutschland–Österreich bei Kufstein ohne Code). Eine Linie ohne Code gilt für jedes Land (`borderMatches`); vorher hätte „Grenze zu Österreich“ nie ausgelöst.
+
+## 25. Vorhaben „Beziehung entwickelt sich“ (User 22.12.2026, auf den Fahrplan, noch auszuarbeiten)
+
+**Wunsch:** Die Beziehung zwischen Passagier und Pilot verändert sich über die gemeinsame Zeit: Vertrauen, Freundschaftlichkeit, auch die Flugangst. Heftige Manöver oder hartes Aufsetzen können die Angst verstärken, sanftes Fliegen und weiche Landungen sie verringern.
+
+**Vorhanden:** Beziehungswerte im Gedächtnis (Flüge, Flugminuten, Treffen; zählt nur der Code), Anlässe der Flugangst mit Schwellen, Landestufen, Magen, Stimmungen (§23.13).
+
+**Beim Ausarbeiten klären:**
+- Der Regler im Profil ist die Wahl des Users. Naheliegend: Er bleibt der Ausgangswert, die Entwicklung ist ein eigener, begrenzter Zu- oder Abschlag, sichtbar und zurücksetzbar.
+- Werte ändert nur der Code aus gemessenen Ereignissen, nicht das Modell aus dem Gesprächston. Woran sich Freundschaftlichkeit ohne Semantik messen lässt, ist offen.
+- Tempo: langsam über mehrere Flüge; ein einzelner Ausrutscher oder ein Messfehler darf wenig ändern. Ob Angst schneller wächst als sie abnimmt, entscheidet der User.
+- Speicherort (Gedächtnisdatei oder Profil mit Cloud), Profilschalter, Verhalten bei Vergessen und bei älteren Trackern.
+- Wirkung: Ton und Anrede, Schwelle der Flugangst, Offenheit im Gespräch.
+- Voraussetzung: Feldtest von v740 bis v742, damit die Schwellen stimmen, auf denen das aufbaut.
 
 ## 24. Vorhaben „Bordbibliothek“: Handbücher als PDF (User 18.12.2026, auf den Fahrplan, hinten angestellt)
 **Idee (User):** In der Windows-App ein Ablagefeld für PDFs, etwa das Handbuch der Comanche. Die Datei wird in einen eigenen Ordner kopiert, Maren bekommt ein Lesewerkzeug. Fragen wie „maximale CHT?“ oder „was ist beim Landen wichtig, und der Autopilot piept immer“ beantwortet sie aus dem Handbuch nach Sinn, auch wenn die Antwort verstreut oder versteckt ist (Piepen → Pilot muss nachtrimmen), und erklärt das Warum.
@@ -1230,14 +1245,59 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 - Flugabschluss: Der Freiflug endet erst nach 20 s Stillstand. Weder das noch die Gedächtnissicherung bei Motor aus bricht den Satz ab.
 - Hinweistexte, Regler, Profil und Cloud unverändert. Missionen unberührt.
 - Log: `COMPANION_LANDING stage mood`, `COMPANION_REACTION kind=landing change reason level`.
-- Offen: Hörprobe der neuen Töne (zufrieden, sachlich, erleichtert) und Feldtest: kommt sie früh genug, passen die Grenzen zu schweren Mustern?
+- Klang der neuen Töne (zufrieden, sachlich, erleichtert) vom User abgenommen (22.12.2026).
+- Offen: Feldtest: kommt sie früh genug, passen die Grenzen zu schweren Mustern?
 
 **Gemeinsam für I2 und I3:** Reaktionen zählen getrennt vom Takt der Bemerkungen (User-Freigabe 22.12.2026): je Art höchstens alle 15 min, zusammen höchstens drei je Stunde, ab Eigeninitiative 1. Treffen Übelkeit und Angst zusammen, spricht nur die Übelkeit. Unter 1000 ft AGL in der Luft keine Reaktion von selbst; die Stimme darf trotzdem angeschlagen klingen.
 
-**Später, nicht in I:** Landschaftswechsel (Stadt, Wasser, Gebirge, Grenze; Wald liefert die Kartenumgebung heute nicht), Gesprächsanfang aus dem Gedächtnis. Erst wenn der Takt im Flug angenehm ist.
+**Nicht in I, jetzt Paket J (§23.14):** Landschaftswechsel (Stadt, Wasser, Gebirge, Grenze; Wald liefert die Kartenumgebung heute nicht), Gesprächsanfang aus dem Gedächtnis. Der Takt aus I1 bleibt unverändert, darum geht der Bau vor dem Feldtest.
 
 **Ablauf:**
 1. I1 in eigenem Chat (Opus). Prüfung: Zeitrafferflug mit gespeicherten Kacheln, Stufen 0/5/10, alle Stillegründe, Rückfrage zum Objekt. Live-Probe höchstens 30 Abrufe.
 2. I2, danach I3, jeweils nach Abnahme des vorigen Teils. Der Erkenner für I3 (Telemetrie hinein, Anlass heraus, Testreihen) ist klar abgegrenzt und geht an Sonnet, Profil, Kern und `tracker.js` bleiben bei Opus.
 3. I1 einzeln als Tracker v739 Alpha (User-OK 22.12.2026). I2 und I3 folgen mit einem späteren Build, nur nach User-OK.
 4. Feldtest: ein Flug mit Stufe 5, einer mit 9; danach nur die Tabelle nachstellen.
+
+### 23.14 Paket J: Landschaftswechsel und Gesprächsanfang aus dem Gedächtnis (User 22.12.2026, eigener Chat)
+
+**Grundsatz:** Zwei neue Anlässe für die vorhandene Bemerkung (`remark`), kein neuer Takt. Pause, Stundenlimit, Stilleregeln, ruhiger Reiseflug und `fits()` aus I1 gelten unverändert; Maren redet dadurch nicht öfter, sondern abwechslungsreicher. Muster ist `tracker-companion-weather-change.js`: Der Baustein findet nur den Anlass, `tracker-companion-remarks.js` entscheidet über das Sprechen. Keine Aktion, kein Vorschlag, keine Beispielsätze, keine Wortlisten.
+
+**Messung (22.12.2026, 8 echte z12-Kacheln):** `landcover` (wood, farmland, grass, rock, wetland, ice), `landuse` (residential, suburb, industrial, commercial, retail) und `water` liegen in den Fernkacheln, die der Umgebungsspeicher ohnehin lädt. Auslesen 1–2 ms je Kachel, ein Raster mit 256 Punkten höchstens 12 ms. Nordschwarzwald 88 % Wald, Stuttgart und Berlin rund 45 % Wohngebiet, Bodensee 89 % Wasser, Alpen 51 % Fels. Unbelegte Fläche ist normal (bis 29 %).
+
+**J1: Landschaftswechsel** (`tracker-companion-landscape-change.js`)
+- Klassen aus Flächenanteilen im Umkreis von etwa 3 km: Wald, Stadt, Wasser, offenes Land; Gebirge aus Fels/Eis oder aus dem Geländerelief unter der Flugspur (Höhe minus Höhe über Grund, ohne Netz). Unklare Mischung ist keine Klasse und löst nichts aus.
+- Anlass ist nur ein Wechsel: alte Klasse mindestens 5 min, neue Klasse mindestens 2 min belegt, mit Abstand zwischen Ein- und Ausstiegsschwelle gegen Flattern. Derselbe Übergang höchstens einmal je Flug. Fehlende Kacheln: Zustand unbekannt, also kein Wechsel.
+- Landesgrenze: Anlass, sobald die Flugspur die Linie kreuzt (`borders` im Umgebungsspeicher). Das neue Land nur nennen, wenn es sich aus den Codes und der Seite sicher ergibt, sonst nur „Landesgrenze“. Entlangfliegen und Zickzack an der Grenze: einmal je Flug und Grenze.
+- Flächen getrennt von `readyElements()` bereitstellen. `lookup()`, Rollfeld, Grenzerinnerung und Missionen bleiben unberührt. Höchstens alle 2 km Flugweg oder 30 s auswerten, je Auswertung unter 15 ms.
+- Rang: Wetter, Grenze, Landschaft, Objekt. Ein Anlass verfällt nach 5 min oder wenn die Klasse nicht mehr gilt.
+
+**J2: Gesprächsanfang aus dem Gedächtnis**
+- Quelle ist `tracker-companion-recall.js`: Einträge `offen` und `gemeinsam` aus früheren Treffen (`long`, `pending`), nie aus der laufenden Sitzung. `pilot`-Einträge bleiben Hintergrundwissen, daraus fängt sie kein Gespräch an.
+- Der Code wählt nach Art und Alter: `offen` zuerst, als Frage nach dem Stand; `gemeinsam` als beiläufige Erinnerung. Das Modell bekommt genau diesen Eintrag und wie lange er her ist.
+- Nur, wenn der Takt frei ist und sich seit 3 min draußen nichts fand. Höchstens einer je Sitzung, derselbe Eintrag frühestens nach 14 Tagen wieder. Der Vermerk steht am Eintrag in der Langzeitdatei; ältere Tracker müssen die Datei weiter lesen, von Hand geänderte Dateien gelten wie bisher.
+- Hat der Pilot in dieser Sitzung schon darüber gesprochen, ist das ohne Semantik nur über geänderte Einträge erkennbar (`ersetzt`, `vergessen`). Mehr nicht versuchen.
+- Die Profilschalter gelten: Ohne `sharedFlights` kein `gemeinsam`. Vergessene Einträge kommen auch dann nicht, wenn der Satz schon in Arbeit ist (Prüfung in `fits()`).
+- Log nur Art und Grund, nie Inhalte.
+
+**Prüfung:** Zeitrafferflug mit gespeicherten Kacheln (Fixture um Flächen und Grenzen erweitern, klein halten), dazu eine Strecke mit Wald, Stadt, See und Grenze; Flattern am Waldrand, Lücken, Slew, Pause; Stufen 0/5/10; Nachweis, dass die Gesamtzahl der Bemerkungen je Stunde nicht steigt; Langzeitdatei mit dem Code von v742 lesen. Live-Abrufe erst nach Freigabe durch den User.
+
+**Ablauf:** Ein Chat, erst J1, dann J2. Der Erkenner für J1 (Flächen und Spur hinein, Anlass heraus, Testreihen) ist klar abgegrenzt und kann an Sonnet gehen (Aufgabe 2 im Versuch), alles Übrige bei Opus. Abnahme im Planungschat, Commit und Release nur nach User-OK.
+
+**Stand (22.12.2026, live mit Tracker v743 Alpha):**
+- **Flächen:** `tracker-surroundings.js` malt je z12-Kachel ein Raster aus 32 × 32 Feldern (1 KB) und merkt sich Grenzlinien mit linker und rechter Seite. Nur mit `areas: true`; Missionen lesen die Kacheln wie bisher. `landuse=suburb` zählt nicht als Stadt (siehe Technische Befunde).
+- **Schwellen (Einstieg/Ausstieg):** Wald 60/45 %, offen 55/40 %, Stadt 40/25 %, Wasser 40/25 %, Gebirge Fels/Eis 25/15 % oder 700/450 m Relief auf den letzten 10 km. Zwischen alter und neuer Klasse höchstens 5 min Unklares.
+- **Grenze:** neues Land nur, wenn die betretene Seite einen Code trägt. Dieselbe Grenze: gleiche oder enthaltene Codes, im Zweifel still. Sofort wieder zurück: kein Anlass.
+- **Vorlauf:** Die Fernkacheln im Umkreis von 5 km werden ab 7,5 min vor dem freien Takt geladen (5 + 2 min Beobachtung), die übrigen Kacheln weiter ab 2 min.
+- **Sprechen:** Grenze und Landschaft können nach Neugier Fragen sein, Wetter bleibt Aussage. Ein offener Punkt ist immer Frage, Gemeinsames nie. Beide haben feste Ersatzsätze.
+- **Gedächtnis:** Eintrag mindestens 12 h alt, jeweils der jüngste. Ein Versuch je Sitzung, auch ungehört; der Vermerk `told` entsteht erst beim Hören. Ein Rückblick trägt jetzt den Tag des Gesprächs statt des Nachholtags. v742 liest die Datei; schreibt es sie, fällt `told` weg und der Eintrag kann früher wiederkommen.
+- **Messung:** je Auswertung unter 0,6 ms, je Takt im Mittel unter 0,1 ms, Kachel lesen und malen im Mittel 1,3 ms, höchstens 9,4 ms.
+- **Zeitrafferflug:** Rundflug 79 min mit und ohne Paket J gleich viele Bemerkungen (Stufe 5: 3, Stufe 10: 8), bei Stufe 10 davon 1 Gedächtnis, 1 Grenze, 1 Landschaft. Südstrecke 65 min (nur Flächen und Grenzen gespeichert, ohne Objekte): Stufe 10 vier Bemerkungen, Stufe 5 zwei. Pause und Stundenlimit immer eingehalten. Wo bisher nichts zu sagen war, füllen die neuen Anlässe freie Plätze im Takt.
+- **Fixture:** `companion-landscape-tiles.json.gz` (57 KB), neu erzeugen mit `tools/companion-remark-tiles.cjs`.
+- **Abnahme im Planungschat (22.12.2026):** Diff gegen den Plan geprüft, kein Fehler gefunden, volle Suite grün. Dazu zwei Korrekturen aus der Codeprüfung v738 bis v742 (schnelles Ja, Vorrang der Übelkeit; siehe Technische Befunde), sie gehen mit derselben Version hinaus.
+- **Live-Probe (22.12.2026):** 12 Abrufe, je 3 für Landschaft, Grenze, offenen Punkt und Gemeinsames, alle passend und verständlich; vereinzelt kleine Ausschmückungen („geglitzert“, „laut der Karte“), wird hingenommen.
+- **Befund Landschaftsregel (22.12.2026):** Acht deutsche Strecken, 467 min, 100 kt, echte z12-Kacheln, ohne Relief: nur 4 Anlässe, alle Wald/offenes Land; Stuttgart, Nürnberg, Dortmund und der Bodensee fehlen. Ursache: Eine Klasse muss 5 min am Stück halten, das gibt es im deutschen Mosaik kaum.
+- **Kontrastregel (User-OK 22.12.2026, ersetzt die Klassenregel samt Schwellen oben; Gebirge und Grenze behalten ihre):** Bemerkenswert ist, was sich von den letzten zehn Minuten abhebt. Mittel der letzten 75 s gegen das Mittel davor (bis 11,5 min zurück, mindestens 5,5 min): Wasser ab 25 % nach höchstens 8 %, Stadt ab 35 % nach höchstens 18 %, großer Wald ab 60 % nach höchstens 35 %, Wald zu Ende höchstens 25 % nach mindestens 55 %, dazu Gebirge. Offenes Land allein ist nie ein Anlass. Dieselbe Art frühestens nach 20 min, ohne Namen ausgesprochen nach 45 min; Rang Gebirge, Wasser, Stadt, Wald, Wald zu Ende, Wichtigeres wird nicht verdrängt.
+- **Namen:** Stadt nur bei genau einer Großstadt im Umkreis von 5 km, sonst genau einer Stadt in 2,5 km. See nur bei genau einem Namen in 4 km, um den herum mindestens 70 % Wasser liegt. Sonst kein Name. Eine genannte Stadt kommt im selben Flug nicht noch einmal.
+- **Vorlauf:** Fernkacheln jetzt ab 12 min vor dem freien Takt.
+- **Probe:** Zwölf Strecken hin und zurück, 1.404 min, echter Umgebungsspeicher mit z12-Kacheln: 52 Anlässe, im Mittel alle 27 min, alle Namen richtig zugeordnet (Ingolstadt, Nürnberg, Potsdam, Müritz, Bodensee und andere), Stuttgart ohne Namen. Je Auswertung in der Regel unter 1 ms.
+- **Offen:** Feldtest.

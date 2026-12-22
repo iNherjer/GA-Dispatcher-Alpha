@@ -974,7 +974,8 @@ test('a yes counts only if the question was audibly running when the pilot press
     for (const {name, offset, proven, accepted} of [
         {name: 'during the question', offset: 500, proven: true, accepted: true},
         {name: 'before the question', offset: -500, proven: true, accepted: false},
-        {name: 'start not proven', offset: 500, proven: false, accepted: false}
+        {name: 'start not proven', offset: 500, proven: false, accepted: false},
+        {name: 'start not proven, but right at the end (300 ms preroll)', offset: 1750, proven: false, accepted: true}
     ]) {
         const {play, running} = manualPlay(), applied = [];
         const yes = body => [fn('bestaetigen', {id: openId(body)}), say('Steht im Standby.')];
@@ -1380,6 +1381,30 @@ test('remark about the weather: fixed sentence fits without a place', async () =
     const body = JSON.stringify(calls.find(c => c.stage === 'tts').body);
     assert.match(body, /es hat angefangen: Regen/);
     assert.doesNotMatch(body, /undefined/);
+});
+
+test('remark: landscape, border and memory get their own task and a fixed sentence that fits (§23.14)', async () => {
+    const cases = [
+        [{facts: {landschaft: 'unter uns ist jetzt Wald, vorher war es Stadt'}}, 'Du, unter uns ist jetzt Wald, vorher war es Stadt.', /Dir fällt draußen etwas auf/],
+        [{facts: {grenze: 'wir haben die Landesgrenze überflogen'}}, 'Du, wir haben die Landesgrenze überflogen.', /Dir fällt draußen etwas auf/],
+        [{question: true, memory: {id: 'L1'}, facts: {eintrag: 'wir nach Konstanz wollten', gemerkt: 'vor 3 Tagen'}},
+            'Sag mal, ist das eigentlich noch offen, dass wir nach Konstanz wollten?', /offen geblieben/],
+        [{memory: {id: 'L1'}, facts: {eintrag: 'wir in Colmar waren', gemerkt: 'vor 3 Tagen'}},
+            'Ich musste gerade daran denken, dass wir in Colmar waren.', /ohne ihn etwas zu fragen/]
+    ];
+    for (const [event, sentence, task] of cases) {
+        const events = [], lines = [], {seen, box} = eventToolbox(events, {fits: () => true, heard() {}});
+        const {core, state, calls} = setup({toolbox: box, activity: calmActivity(), plain: '', report: l => lines.push(l)});
+        events.push({kind: 'remark', question: false, ...event});
+        flightTick(core, state);
+        await settled(() => seen.done.length);
+        const prompt = calls.find(c => c.stage === 'text').body.contents[0].parts[0].text;
+        assert.match(prompt, task);
+        assert.ok(prompt.includes(JSON.stringify(event.facts).slice(1, -1)) || Object.values(event.facts).every(value => prompt.includes(value)));
+        assert.ok(JSON.stringify(calls.find(c => c.stage === 'tts').body).includes(sentence), sentence);
+        assert.doesNotMatch(lines.join('\n'), /Konstanz|Colmar/, 'no memory content in the log');
+        assert.equal(core.dialogState(), 'free');
+    }
 });
 
 // ---- Landungskommentar (Umbauplan §23.13), mit echtem Werkzeugkasten ----

@@ -68,7 +68,13 @@ test('fire-watch telemetry and PAX smoke intent run in the real mission child pr
   host.runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.3, lon: 8.5, altFt: 3000, hdg: 0 }), dispatchCommand: command => { commands.push(command); return { ok: true, status: 'completed' }; }, syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
   await until(() => host.runtime.publicState().simulatorAttached);
   for (const [intent, payload] of [['prepare_mission', {}], ['start_boarding', {}], ['set_manifest_item', { itemId: 'camera', action: 'load' }], ['sign_manifest', {}], ['confirm_load', {}], ['start_mission', {}]]) {
-    run = host.authorityManager.getActiveRun(); const result = await host.runtime.executeIntent({ intent, payload, commandId: `fire-process-${intent}`, missionId: run.missionId, runId: run.runId, expectedRevision: run.revision });
+    // Der Kindprozess kann zwischen Lesen und Ausführen noch eine Revision schreiben (unter Last auch nach 40 ms): neu lesen.
+    let result;
+    for (let attempt = 1; attempt <= 10; attempt++) {
+      run = host.authorityManager.getActiveRun(); result = await host.runtime.executeIntent({ intent, payload, commandId: `fire-process-${intent}-${attempt}`, missionId: run.missionId, runId: run.runId, expectedRevision: run.revision });
+      if (result.error !== 'mission_revision_conflict') break;
+      await delay(20);
+    }
     assert.equal(result.ok, true, JSON.stringify(result)); await delay(40);
   }
   await until(() => host.authorityManager.getExecutionSnapshot().state.flags.active);

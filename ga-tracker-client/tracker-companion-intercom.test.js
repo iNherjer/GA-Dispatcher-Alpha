@@ -568,3 +568,11 @@ test('stomach value beside the profile: missing or late values are accepted, kep
     assert.equal(saved().stomach,8);
   } finally { require('node:fs').rmSync(directory,{recursive:true,force:true}); }
 });
+
+test('Gesprächsanfang: der Router reicht das Gedächtnis an den Werkzeugkasten weiter (Umbauplan §23.14)', () => {
+  const module=require('./tracker-companion-toolbox'), original=module.createCompanionToolbox;
+  let given;
+  module.createCompanionToolbox=options=>{ given=options; return original(options); };
+  try { fixture(undefined,{core:'v2',tools:{log(){}}}); } finally { module.createCompanionToolbox=original; }
+  assert.deepEqual(Object.keys(given.memory).sort(),['holds','opener','take','told']);
+});

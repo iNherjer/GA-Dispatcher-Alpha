@@ -56,7 +56,7 @@ function createSurroundingsLease({createSurroundings = null, now = Date.now} = {
             usedAt = now();
             if (!surroundings) {
                 const abort = new AbortController();
-                surroundings = {abort, cache: createSurroundings({signal: abort.signal})};
+                surroundings = {abort, cache: createSurroundings({signal: abort.signal, areas: true})};
             }
             return surroundings.cache;
         },

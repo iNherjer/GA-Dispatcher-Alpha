@@ -500,3 +500,90 @@ test('flight-only notes leave the talk when the free flight is done', async () =
     await recall.idle();
     assert.ok(!recall.snapshot().session.some(row => row.art === 'flug'));
 });
+
+// ---- Gesprächsanfang aus früheren Treffen (Umbauplan §23.14) ----
+const DAY = 86400000, T0 = 100 * DAY;
+// Langzeitdatei mit diesen Einträgen, neuer Start einen Tag nach dem jüngsten.
+async function met(rows, {flags = allOn, extra = {}, answers = []} = {}) {
+    const directory = tmp(), profile = maren({...allOn, ...flags});
+    const first = setup({directory, profile, state: {now: T0 - 10 * DAY}, answers: [add(['pilot', 'x']), add(['pilot', 'x'])]});
+    await first.recall.afterTurn('a', 'b');
+    await first.recall.sessionEnd('sim');
+    const file = fileOf(directory), data = readFile(directory);
+    const entries = rows.map(([art, text, daysAgo, more], i) => ({id: `L${i + 1}`, art, text, at: T0 - daysAgo * DAY, ...more}));
+    fs.writeFileSync(file, JSON.stringify({...data, entries, ...extra}));
+    const again = setup({directory, profile, state: {now: T0}, answers});
+    await again.recall.loaded();
+    return {...again, directory, profile, opening: again.recall.opening};
+}
+
+test('opener: open points first, then the latest shared one; never about the pilot, nothing fresh, sharedFlights counts', async () => {
+    const rows = [['pilot', 'du Tee trinkst', 1], ['gemeinsam', 'wir in Colmar waren', 1], ['gemeinsam', 'wir in Freiburg waren', 5],
+        ['offen', 'wir nach Konstanz wollten', 6], ['offen', 'ich vom Feldberg erzählen will', 4], ['offen', 'eben erst gesagt', 0.3]];
+    const {opening} = await met(rows);
+    const entry = opening.opener();
+    assert.deepEqual([entry.id, entry.art, entry.text], ['L5', 'offen', 'ich vom Feldberg erzählen will']);
+    assert.match(entry.ago, /4 Tag/);
+    assert.equal((await met(rows.slice(0, 3))).opening.opener().text, 'wir in Colmar waren');
+    assert.equal((await met(rows.slice(0, 3), {flags: {sharedFlights: false}})).opening.opener(), null);
+    assert.equal((await met(rows.slice(0, 1))).opening.opener(), null);
+    const off = setup({flags: {...allOn, fileMemory: false}});
+    assert.equal(off.recall.opening.opener(), null);
+});
+
+test('opener: one per session, the mark is saved on hearing and holds the entry back for 14 days', async () => {
+    const {opening, directory, profile, logs, recall} = await met([['offen', 'wir nach Konstanz wollten', 3], ['pilot', 'du Tee trinkst', 3]]);
+    const entry = opening.opener();
+    opening.take();
+    assert.equal(opening.opener(), null);
+    assert.equal(readFile(directory).entries[0].told, undefined, 'not heard yet');
+    await opening.told(entry);
+    assert.equal(readFile(directory).entries[0].told, T0);
+    assert.equal(readFile(directory).entries[1].told, undefined);
+    assert.ok(logs.every(line => !/Konstanz/.test(line)), 'no content in the log');
+    assert.ok(!recall.promptLines().join().includes(String(T0)), 'the mark is no matter for the model');
+    for (const [days, text] of [[13, undefined], [15, 'wir nach Konstanz wollten']]) {
+        const later = setup({directory, profile, state: {now: T0 + days * DAY}});
+        await later.recall.loaded();
+        assert.equal(later.recall.opening.opener()?.text, text, `${days} days`);
+    }
+});
+
+test('opener: never from the running session; notes of the last one may come before their recap', async () => {
+    const note = {id: 'P1', art: 'offen', text: 'wir nach Speyer wollten', at: T0 - 2 * DAY};
+    const {opening, recall, state} = await met([], {extra: {pending: [note]}, answers: [503, add(['offen', 'wir morgen nach Ulm wollen'])]});
+    assert.equal(opening.opener().text, 'wir nach Speyer wollten');
+    await recall.afterTurn('Morgen nach Ulm.', 'Gern.');
+    state.now += DAY;
+    assert.equal(opening.opener().text, 'wir nach Speyer wollten');
+});
+
+test('opener: forgotten, replaced by hand or another profile: the sentence no longer holds', async () => {
+    const rows = [['offen', 'wir nach Konstanz wollten', 3]];
+    const forget = await met(rows), entry = forget.opening.opener();
+    assert.equal(forget.opening.holds(entry), true);
+    await (await forget.recall.run({name: 'vergessen', args: {id: entry.id}})).proposal.apply();
+    assert.equal(forget.opening.holds(entry), false);
+    await forget.opening.told(entry);
+    assert.deepEqual(readFile(forget.directory).entries, [], 'hearing does not bring it back');
+
+    const hand = await met(rows), other = hand.opening.opener();
+    const data = readFile(hand.directory);
+    data.entries[0].text = 'wir nach Lindau wollten';
+    fs.writeFileSync(fileOf(hand.directory), JSON.stringify(data));
+    await hand.opening.told(other);
+    assert.equal(readFile(hand.directory).entries[0].text, 'wir nach Lindau wollten', 'hand edit kept');
+    assert.equal(hand.opening.holds(other), false);
+
+    const change = await met(rows), old = change.opening.opener();
+    change.recall.setProfile(maren({...allOn, name: 'Anna'}));
+    assert.equal(change.opening.holds(old), false);
+});
+
+test('opener: the recap keeps the day of the talk and the mark of a note already told', async () => {
+    const note = {id: 'P1', art: 'offen', text: 'wir nach Speyer wollten', at: T0 - 2 * DAY, told: T0 - DAY};
+    const {opening, directory} = await met([], {extra: {pending: [note]}, answers: [add(['offen', 'wir nach Speyer wollten'])]});
+    const [row] = readFile(directory).entries;
+    assert.deepEqual([row.at, row.told], [T0 - 2 * DAY, T0 - DAY]);
+    assert.equal(opening.opener(), null);
+});

@@ -7,6 +7,9 @@ const HISTORY_TURNS = 8;
 const HISTORY_IDLE_MS = 15 * 60000;
 const PROPOSAL_TTL_MS = 60000;
 const MAX_TEXT = 600;
+// Eine Aufnahme beginnt 300 ms vor dem Tastendruck, dazu kommt die Laufzeit der Endmeldung: So lange vor dem Ende der
+// Wiedergabe zählt ein schnelles Ja schon. Die Rückfrage steht immer zuletzt und dauert länger, war also schon zu hören.
+const REPLY_EARLY_MS = 600;
 // Ruhe endet pauschal nach dieser Zeit (Feldtest v732, User 18.12.2026: ein verhörtes „Hörst du mich?“ hielt Maren bis Flugende stumm).
 const QUIET_MS = 10 * 60000;
 
@@ -36,8 +39,8 @@ function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS, qui
     }
 
     // Called after the question was played completely. askedAt: proven latest start of the audible question,
-    // without proof the end of the playback (§23.12).
-    function arm(id, askedAt = now()) {
+    // without proof shortly before the end of the playback (§23.12).
+    function arm(id, askedAt = now() - REPLY_EARLY_MS) {
         if (!proposal || proposal.id !== id || proposal.armed) return false;
         proposal.armed = true;
         proposal.askedAt = askedAt;
@@ -46,7 +49,7 @@ function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS, qui
     }
 
     // The question of a still open proposal was asked again (§23.5): its time runs from now.
-    function extend(id, askedAt = now()) {
+    function extend(id, askedAt = now() - REPLY_EARLY_MS) {
         const open = pending();
         if (!open || open.id !== id) return false;
         open.expires = now() + proposalTtlMs;

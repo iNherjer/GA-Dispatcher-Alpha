@@ -30,12 +30,14 @@ function createReactions({now = Date.now} = {}) {
     // Grund, warum ein fälliger Anlass dieser Art jetzt nicht dran ist, sonst ''. Wer fragt, hat einen Anlass.
     function blocked(kind, input) {
         const t = now();
-        dueAt.set(kind, t);
         spoken = spoken.filter(row => t - row.at < WINDOW_MS);
+        const resting = spoken.some(row => row.kind === kind && t - row.at < KIND_GAP_MS);
+        // Vorrang nur, wenn die Art selbst sprechen dürfte: In ihrer eigenen Pause hält sie die nächste nicht auf.
+        if (!resting) dueAt.set(kind, t);
         if (!level) return 'level';
         if (!speakable(input)) return 'low';
         if (RANKS.slice(0, RANKS.indexOf(kind)).some(other => t - (dueAt.get(other) ?? -Infinity) < MEET_MS)) return 'outranked';
-        if (spoken.some(row => row.kind === kind && t - row.at < KIND_GAP_MS)) return 'cooldown';
+        if (resting) return 'cooldown';
         return spoken.length >= PER_WINDOW ? 'hour_limit' : '';
     }
 

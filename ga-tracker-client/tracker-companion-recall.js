@@ -40,6 +40,9 @@ const ENGINE_OFF_RPM = 100;
 const TALK_PAUSE_MS = 30 * 60 * 1000;
 // Offene Punkte im Langzeitgedächtnis verfallen nach so vielen Treffen ohne Bezug (Feldtest v732, Umbauplan §23.7).
 const OPEN_SESSIONS = 3;
+// Gesprächsanfang aus früheren Treffen (Umbauplan §23.14): derselbe Eintrag frühestens nach 14 Tagen wieder, und erst,
+// wenn er einen halben Tag alt ist. Sonst käme nach einem Neustart als Erinnerung zurück, was eben erst gesagt wurde.
+const TOLD_AGAIN_MS = 14 * 86400000, OPENER_MIN_AGE_MS = 12 * 3600000;
 const day = at => { const d = new Date(at); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
 const clock = at => { const d = new Date(at); return `${day(at)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const FORM = 'Formuliere jeden Text als kurzen Nebensatz, der auf „dass“ folgen kann, ohne das Wort selbst, aus Sicht des Passagiers: Den Piloten sprichst du mit du an, über dich selbst sagst du ich, über euch beide wir.';
@@ -128,6 +131,8 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
     let seq = 0, airborneSince = null, chain = Promise.resolve(), queued = 0;
     // landedAt: abgeschlossener Freiflug, noch nicht gesichert; lastTalkAt: letzter gehörter Wechsel.
     let landedAt = null, lastTalkAt = null;
+    // Beginn der laufenden Sitzung; opened: In ihr gab es schon einen Gesprächsanfang aus dem Gedächtnis.
+    let since = now(), opened = false;
     // Profil verlassen: Rückblick fürs alte Profil läuft über dessen Datei; derselbe Pfad wartet darauf.
     const closing = new Map();
     const ended = reason => { try { onEnd?.(reason); } catch { /* Messen darf nie stören. */ } };
@@ -151,7 +156,7 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
         return (Array.isArray(rows) ? rows : []).filter(row => typeof row?.id === 'string' && /^[LSP]\d{1,6}$/.test(row.id)
             && kinds.includes(row.art) && clean(row.text) && Number.isFinite(row.at))
             .map(row => ({id: row.id, art: row.art, text: clean(row.text), at: row.at,
-                ...(Number.isInteger(row.seen) && row.seen >= 0 ? {seen: row.seen} : {})}));
+                ...(Number.isInteger(row.seen) && row.seen >= 0 ? {seen: row.seen} : {}), ...(Number.isFinite(row.told) ? {told: row.told} : {})}));
     }
     function decode(raw) {
         const data = JSON.parse(raw);
@@ -238,6 +243,7 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
         secured.clear();
         profile = restored;
         long = []; relation = emptyRelation(); pending = []; session = []; sessionFlight = false; seq = 0; airborneSince = null; broken = false; written = null;
+        since = now(); opened = false;
         owner = profile ? createHash('sha256').update(JSON.stringify([SCHEMA, pilotId, profile.id])).digest('hex') : '';
         file = profile && directory && profile.fileMemory ? path.join(directory, `${profile.id}-${owner.slice(0, 32)}.longterm.json`) : null;
         const gen = generation;
@@ -345,6 +351,7 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
             if (had) relation = {...relation, sessions: relation.sessions + 1, ...(profile.sharedFlights ? {firstAt: relation.firstAt ?? now(), lastAt: now()} : {})};
             pending = [...pending, ...notes].slice(-MAX_SESSION);
             session = []; sessionFlight = false; secured.clear();
+            since = now(); opened = false;
             report(`COMPANION_MEMORY event=session_end reason=${reason} notes=${notes.length} pending=${pending.length}`);
             try { await save(gen); await recap(gen, reason); } finally { ended(reason); }
         });
@@ -458,8 +465,12 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
             if (!row?.art || row.art === target.art || target.art === 'offen') ersetzt.push(row);
             else if (kinds.includes(row.art) && neu.length < 4) neu.push({art: row.art, text: row.text});
         }
-        const applied = applyChanges(long, {neu, ersetzt, vergessen: []}, {kinds, max: MAX_LONG, prefix: 'L', at: now(), next, seen: relation.sessions});
+        // Alter ist der Tag des Gesprächs, nicht der eines später nachgeholten Rückblicks.
+        const at = Math.max(...pending.map(row => row.at)), told = Math.max(0, ...pending.map(row => row.told || 0));
+        const applied = applyChanges(long, {neu, ersetzt, vergessen: []}, {kinds, max: MAX_LONG, prefix: 'L', at, next, seen: relation.sessions});
         long = applied.list;
+        // War eine der Notizen schon ein Gesprächsanfang, gilt die Pause auch für das, was daraus wurde.
+        if (told) for (const row of long) if (row.at === at && row.art !== 'pilot') row.told = told;
         pending = [];
         // Erst nach dem Rückblick: Ein offener Punkt, auf den die letzte Sitzung Bezug nahm, ist eben aufgefrischt.
         expireOpen();
@@ -534,6 +545,35 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
         });
         return saved ? {status: 'dauerhaft gemerkt'} : {fehler: 'konnte es gerade nicht dauerhaft speichern', hinweis: 'du merkst es dir nur für diesen Flug'};
     }
+    // ---- Gesprächsanfang aus früheren Treffen (Umbauplan §23.14) ----------------------------
+    // Offenes zuerst, dann Gemeinsames, jeweils das Jüngste. Nie aus der laufenden Sitzung, nie Angaben über den Piloten.
+    const opening = Object.freeze({
+        opener() {
+            if (opened || !allowLong()) return null;
+            const at = now();
+            const rows = [...long, ...pending].filter(row => row.at < since && at - row.at >= OPENER_MIN_AGE_MS
+                && !(at - row.told < TOLD_AGAIN_MS) && (row.art === 'offen' || (row.art === 'gemeinsam' && profile.sharedFlights)));
+            const row = rows.sort((a, b) => (b.art === 'offen') - (a.art === 'offen') || b.at - a.at)[0];
+            return row ? {id: row.id, art: row.art, text: row.text, ago: ago(row.at, at), generation} : null;
+        },
+        // Steht der Eintrag noch genauso da? Vergessen, ersetzt oder im Profil abgeschaltet: nein.
+        holds: entry => entry.generation === generation && allowLong() && (entry.art !== 'gemeinsam' || !!profile.sharedFlights)
+            && [...long, ...pending].some(row => row.id === entry.id && row.art === entry.art && row.text === entry.text),
+        // Ein Versuch je Sitzung, auch wenn er nicht zu hören war.
+        take() { opened = true; },
+        // Zu hören gewesen: Vermerk am Eintrag. Vorher neu lesen, damit eine Änderung von Hand gilt.
+        told(entry) {
+            const gen = entry.generation, at = now();
+            return queue(gen, async () => {
+                await reload(gen);
+                const row = [...long, ...pending].find(item => item.id === entry.id);
+                if (!row || gen !== generation) return;
+                row.told = at;
+                report('COMPANION_MEMORY event=opener status=told');
+                await save(gen);
+            });
+        }
+    });
     // Belegtes Ereignis von außen (geflogener Ausflug, Etappe 7): Sitzungsnotiz, der Rückblick übernimmt es.
     function note(text) {
         if (!profile || typeof text !== 'string' || !text.trim() || text.length > 200) return;
@@ -551,7 +591,7 @@ function createCompanionRecall({pilotId, directory, fetchRemote, apiKey, now = D
         return {session: session.map(row => ({...row})), pending: pending.map(row => ({...row})), long: long.map(row => ({...row})), relation: {...relation}};
     }
 
-    return Object.freeze({setProfile, observe, afterTurn, sessionEnd, checkpoint, hasUnsaved, close, promptLines, declarations, run, keep, note, idle, snapshot,
+    return Object.freeze({setProfile, observe, afterTurn, sessionEnd, checkpoint, hasUnsaved, close, promptLines, declarations, run, keep, note, opening, idle, snapshot,
         loaded: () => loaded});
 }
 

@@ -200,6 +200,16 @@ test('ground and landing: nothing rises there, the feeling lasts and wears off; 
     assert.deepEqual(run.part.promptLines(), []);
 });
 
+test('shared frame: a nausea message in its own pause does not hold back fear (review 22.12.2026)', () => {
+    let t = 1e9;
+    const box = createReactions({now: () => t}), air = {onGround: false, aglFt: 3000};
+    box.setProfile(profile(5));
+    assert.equal(box.blocked('nausea', air), '');
+    box.take('nausea');
+    for (let i = 0; i < 4; i++) { t += MIN; assert.equal(box.blocked('nausea', air), 'cooldown'); }
+    assert.equal(box.blocked('fear', air), '');
+});
+
 test('shared frame: 15 min per kind, three per hour together, nausea before fear, survives a profile change', () => {
     let t = 1e9;
     const box = createReactions({now: () => t}), air = {onGround: false, aglFt: 3000};

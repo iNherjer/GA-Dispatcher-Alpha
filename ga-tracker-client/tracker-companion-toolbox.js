@@ -18,6 +18,7 @@
 //   tracker-companion-fear          Gefühl beim Fliegen, sportlich bis ängstlich (ohne Werkzeug; §23.13), Erkenner in -fear-triggers, Stimmungen in -mood
 //   tracker-companion-reactions     Gemeinsamer Rahmen für Reaktionen auf den Flug (Übelkeit, Flugangst)
 //   tracker-companion-weather-change Wetterwechsel als Anlass für eigene Bemerkungen
+//   tracker-companion-landscape-change Landschaftswechsel und Landesgrenze als Anlass für eigene Bemerkungen (§23.14)
 //   tracker-companion-undo          Zurücknehmen der letzten Karten- oder Ausflugsänderung
 //   tracker-companion-trip-planning Ausflüge (eigener Baustein seit Etappe 7)
 // Eigeninitiative (Erinnerung fällig, Verkehr gesichtet, Frage zu Flugbeginn) liefert observe() als Ereignis; sprechen tut der Kern.
@@ -39,6 +40,7 @@ const {createStomach} = require('./tracker-companion-stomach');
 const {createFear} = require('./tracker-companion-fear');
 const {createLanding} = require('./tracker-companion-landing');
 const {createWeatherChange} = require('./tracker-companion-weather-change');
+const {createLandscapeChange} = require('./tracker-companion-landscape-change');
 
 // Reihenfolge der Deklarationen (fest, wie seit Etappe 3 gewachsen); Ausflüge hängt der Baustein selbst an.
 const ORDER = ['tank_ansehen', 'wetter_ansehen', 'funkliste_ansehen', 'naechste_plaetze', 'position_bestimmen', 'rausschauen', 'nachschlagen',
@@ -105,7 +107,9 @@ function createCompanionToolbox(options = {}) {
         const found = weatherChange.pending(input, t);
         return found?.what === 'visibility' && fear.active('visibility') ? null : found;
     }};
-    const remarks = createRemarks({sample, surroundings, places, weather, now, log});
+    const scenery = createLandscapeChange();
+    // memory: Gesprächsanfang aus früheren Treffen (tracker-companion-recall opener/holds/take/told).
+    const remarks = createRemarks({sample, surroundings, places, weather, scenery, memory: options.memory || null, now, log});
 
     const owners = new Map();
     const definitions = new Map();
@@ -182,7 +186,7 @@ function createCompanionToolbox(options = {}) {
         position.observe(input);
         stomach.update(input, t);
         // Neu geladener Flug oder Versetzen: Was vorher war, ist kein Anlass mehr.
-        if (input.freeFlightReset || input.completedFlight?.endReason === 'reposition') { fear.reset(); weatherChange.reset(); }
+        if (input.freeFlightReset || input.completedFlight?.endReason === 'reposition') { fear.reset(); weatherChange.reset(); scenery.reset(); }
         fear.update(input, t);
         landing.update(input, t);
         weatherChange.update(input, t);

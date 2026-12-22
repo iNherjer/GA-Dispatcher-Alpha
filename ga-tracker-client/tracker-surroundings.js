@@ -26,6 +26,19 @@ function borderOf(feature) {
   const codes = [p.adm0_l, p.adm0_r].map(code => String(code || '').trim().toUpperCase()).filter(code => /^[A-Z]{3}$/.test(code));
   return { codes, parts: feature.parts };
 }
+// Flächen für den Landschaftswechsel (Umbauplan §23.14), nur mit options.areas: je Fernkachel ein Raster aus
+// AREA_GRID × AREA_GRID Feldern (rund 200 m) statt der Umrisse. Gemalt wird in dieser Reihenfolge, Späteres gilt:
+// Ein Park im Wohngebiet zählt zur Stadt, ein See im Wald zum Wasser. Feuchtgebiete und Übriges bleiben unbelegt.
+const AREA_LAYERS = ['landcover', 'landuse', 'water'];
+const AREA_GRID = 32;
+const AREA_NAME_M = 5000, AREA_TOWN_M = 2500, AREA_LAKE_M = 4000, AREA_LAKE_CORE_M = 700;
+const AREA_NAMES = ['', 'wood', 'open', 'rock', 'city', 'water'];
+const AREA_CLASSES = {
+  landcover: { wood: 1, farmland: 2, grass: 2, rock: 3, ice: 3 },
+  landuse: { residential: 4, industrial: 4, commercial: 4, retail: 4 }
+};
+// Länder links und rechts der Linie (in Zeichenrichtung); leer, wenn die Kachel die Seite nicht nennt.
+const isoCode = value => (/^[A-Z]{3}$/.test(value || '') ? value : '');
 const MAX_PARALLEL = 4;
 const TILE_TIMEOUT_MS = 6000;
 const UPDATE_MIN_MOVE_M = 700;
@@ -155,6 +168,74 @@ function distanceToLineM(lat, lon, line) {
   return best;
 }
 
+function elementDistanceM(position, element) {
+  return element.members ? Math.min(...element.members.map(row => distanceToLineM(position.lat, position.lon, row.geometry)))
+    : distanceToLineM(position.lat, position.lon, [element, element]);
+}
+function areaCode(feature) {
+  return feature.type !== 'polygon' ? 0 : feature.layer === 'water' ? 5 : AREA_CLASSES[feature.layer]?.[feature.props?.class] || 0;
+}
+// Flächen zeilenweise ins Raster malen: Feldmitte innen nach der Gerade-ungerade-Regel, Löcher bleiben frei.
+function rasterize(features, tile) {
+  const n = AREA_GRID, grid = new Uint8Array(n * n), scale = Math.pow(2, tile.z);
+  const west = tile.x / scale * 360 - 180, width = 360 / scale;
+  const lats = Array.from({ length: n }, (_, row) => Math.atan(Math.sinh(Math.PI * (1 - 2 * (tile.y + (row + 0.5) / n) / scale))) * 180 / Math.PI);
+  const height = lats[0] - lats[n - 1];
+  const painted = features.map(feature => ({ code: areaCode(feature), parts: feature.parts })).filter(row => row.code).sort((a, b) => a.code - b.code);
+  for (const { code, parts } of painted) {
+    const rows = Array.from({ length: n }, () => []);
+    for (const ring of parts) for (let i = 1; i < ring.length; i++) {
+      const a = ring[i - 1], b = ring[i];
+      if (a.lat === b.lat) continue;
+      const top = Math.max(a.lat, b.lat), low = Math.min(a.lat, b.lat);
+      // Zeilen sind fast gleich hoch; die genaue Prüfung folgt je Zeile.
+      const from = Math.max(0, Math.floor((lats[0] - top) / height * (n - 1)) - 1), to = Math.min(n - 1, Math.ceil((lats[0] - low) / height * (n - 1)) + 1);
+      for (let row = from; row <= to; row++) {
+        const lat = lats[row];
+        if ((a.lat > lat) !== (b.lat > lat)) rows[row].push(((a.lon + (b.lon - a.lon) * (lat - a.lat) / (b.lat - a.lat)) - west) / width * n);
+      }
+    }
+    rows.forEach((cuts, row) => {
+      cuts.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < cuts.length; i += 2) {
+        for (let col = Math.max(0, Math.ceil(cuts[i] - 0.5)); col < n && col + 0.5 < cuts[i + 1]; col++) grid[row * n + col] = code;
+      }
+    });
+  }
+  return grid;
+}
+
+// Raster und Grenzlinien einer gelesenen Fernkachel.
+function tileAreas(features, tile) {
+  return { grid: rasterize(features, tile), borders: features.filter(borderOf)
+    .map(feature => ({ left: isoCode(feature.props.adm0_l), right: isoCode(feature.props.adm0_r), parts: feature.parts })) };
+}
+// Dasselbe aus den Rohdaten einer Kachel, für die Test-Fixture (tools/companion-remark-tiles.cjs).
+const readTileAreas = (bytes, tile) => tileAreas(decodeTile(bytes, tile.z, tile.x, tile.y, FAR_LAYERS.concat(AREA_LAYERS)), tile);
+
+// areasOf(tile): {grid, borders} der Kachel, null für eine leere Kachel, undefined wenn sie fehlt (dann null als Ergebnis).
+// shares: Anteil je Klasse an allen Feldern im Umkreis (wood, open, rock, city, water), der Rest ist unbelegt.
+function areasFrom(areasOf, { lat, lon }, radiusM) {
+  const counts = new Array(AREA_NAMES.length).fill(0), borders = [];
+  const kx = 111320 * Math.cos(lat * Math.PI / 180), n = AREA_GRID;
+  let total = 0;
+  for (const tile of tilesAround(lat, lon, FAR_ZOOM, radiusM)) {
+    const areas = areasOf(tile);
+    if (areas === undefined) return null;
+    const top = tileCenter({ ...tile, y: tile.y - 0.5 }).lat, bottom = tileCenter({ ...tile, y: tile.y + 0.5 }).lat;
+    const stepX = 360 / Math.pow(2, tile.z) / n, stepY = (top - bottom) / n, west = tile.x * stepX * n - 180;
+    for (let row = 0; row < n; row++) {
+      const dy = (top - (row + 0.5) * stepY - lat) * 111320, reach = radiusM * radiusM - dy * dy;
+      if (reach <= 0) continue;
+      const half = Math.sqrt(reach) / kx;
+      const from = Math.max(0, Math.ceil((lon - half - west) / stepX - 0.5)), to = Math.min(n - 1, Math.floor((lon + half - west) / stepX - 0.5));
+      for (let col = from; col <= to; col++) { counts[areas ? areas.grid[row * n + col] : 0]++; total++; }
+    }
+    if (areas) borders.push(...areas.borders);
+  }
+  return { shares: Object.fromEntries(AREA_NAMES.slice(1).map((name, i) => [name, total ? counts[i + 1] / total : 0])), borders };
+}
+
 function createSurroundings(options = {}) {
   const fetchRemote = typeof options.fetchRemote === 'function' ? options.fetchRemote : globalThis.fetch;
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
@@ -167,6 +248,7 @@ function createSurroundings(options = {}) {
   let active = 0;
   const queue = [];
   const stop = options.signal;
+  const withAreas = options.areas === true;
 
   async function tileTemplate() {
     if (template && now() - templateAt < TILEJSON_TTL_MS) return template;
@@ -215,7 +297,7 @@ function createSurroundings(options = {}) {
         if (!response?.ok) return { status: 'failed', elements: [] };
         const bytes = new Uint8Array(await response.arrayBuffer());
         const near = entry.z >= NEAR_ZOOM;
-        const decoded = decodeTile(bytes, entry.z, entry.x, entry.y, near ? NEAR_LAYERS.concat('aeroway', 'water') : FAR_LAYERS);
+        const decoded = decodeTile(bytes, entry.z, entry.x, entry.y, near ? NEAR_LAYERS.concat('aeroway', 'water') : withAreas ? FAR_LAYERS.concat(AREA_LAYERS) : FAR_LAYERS);
         const water = near ? decoded.filter(feature => feature.layer === 'water' && feature.type === 'polygon').flatMap(feature => feature.parts.filter((part, i) => !feature.outer || feature.outer[i])) : [];
         const elements = decoded.filter(feature => feature.layer !== 'aeroway' && feature.layer !== 'water' && !(near && tinyWater(feature, water, entry)))
           .map(toElement).filter(Boolean);
@@ -224,7 +306,8 @@ function createSurroundings(options = {}) {
           .map(feature => ({ cls: feature.props.class, ref: String(feature.props.ref || ''), type: feature.type,
             parts: feature.parts, outer: feature.outer })) : [];
         const borders = near ? [] : decoded.map(borderOf).filter(Boolean);
-        return { status: 'ok', elements, ground, borders, bytes: bytes.length };
+        const areas = withAreas && !near ? tileAreas(decoded, entry) : null;
+        return { status: 'ok', elements, ground, borders, areas, bytes: bytes.length };
       } catch (_) {
         return { status: 'failed', elements: [] };
       } finally {
@@ -241,7 +324,7 @@ function createSurroundings(options = {}) {
       if (existing && (existing.status !== 'failed' || now() - existing.at < FAILED_RETRY_MS)) return existing;
       const entry = { key, z, x, y, status: 'loading', elements: [], ground: [], at: now() };
       entry.promise = fetchTile(entry).then(result => {
-        entry.status = result.status; entry.elements = result.elements; entry.ground = result.ground || []; entry.borders = result.borders || []; entry.at = now();
+        entry.status = result.status; entry.elements = result.elements; entry.ground = result.ground || []; entry.borders = result.borders || []; entry.areas = result.areas || null; entry.at = now();
         return entry;
       });
       tiles.set(key, entry);
@@ -367,7 +450,46 @@ function createSurroundings(options = {}) {
     }
     return {elements:result,partial};
   }
-  return { update, lookup, borderNear, groundFeatures, publicState, readyElements };
+
+  // Flächenanteile und Landesgrenzen um die Position aus fertigen Fernkacheln, ohne Abruf. null: eine Kachel fehlt.
+  function areasAround(position = {}, radiusM = 3000) {
+    if (!withAreas || finite(position.lat) == null || finite(position.lon) == null) return null;
+    const areas = areasFrom(readyAreas, position, radiusM);
+    return areas && { ...areas, nameFor: kind => areaName(kind, position) };
+  }
+  function readyAreas(tile) {
+    const entry = tiles.get(`${tile.z}/${tile.x}/${tile.y}`);
+    return entry?.status === 'ok' ? entry.areas : undefined;
+  }
+  // Name der Stadt oder des Sees unter der Position, nur wenn er eindeutig ist, sonst ''. Stadt: genau eine Großstadt
+  // im Umkreis, ohne Großstadt genau eine Stadt in der Nähe. See: genau ein Name, um den herum fast nur Wasser liegt
+  // (ein Weiher neben dem Fluss gibt der Wasserfläche nicht seinen Namen).
+  function areaName(kind, position) {
+    const near = tilesAround(position.lat, position.lon, FAR_ZOOM, AREA_NAME_M);
+    if (near.some(tile => readyAreas(tile) === undefined)) return '';
+    const rows = near.flatMap(tile => tiles.get(`${tile.z}/${tile.x}/${tile.y}`).elements).filter(element => element.tags.name);
+    const only = (radiusM, fits) => {
+      const names = new Set(rows.filter(element => fits(element) && elementDistanceM(position, element) <= radiusM && (kind !== 'water' || lakeAt(element))).map(element => element.tags.name));
+      return names.size > 1 ? null : [...names][0] || '';
+    };
+    if (kind === 'city') {
+      const city = only(AREA_NAME_M, ({ tags }) => tags.place === 'city');
+      return city === '' ? only(AREA_TOWN_M, ({ tags }) => tags.place === 'town') || '' : city || '';
+    }
+    return only(AREA_LAKE_M, ({ tags }) => tags.natural === 'water') || '';
+  }
+  function lakeAt(element) {
+    const points = element.members ? element.members.map(row => row.geometry[row.geometry.length >> 1]) : [element];
+    return points.some(point => (areasFrom(readyAreas, point, AREA_LAKE_CORE_M)?.shares.water || 0) >= 0.7);
+  }
+  // Lädt nur die Fernkacheln für areasAround (während die Pause noch keine Objekte braucht).
+  function loadAreas(position = {}, radiusM = 5000) {
+    const lat = finite(position.lat), lon = finite(position.lon);
+    if (!withAreas || lat == null || lon == null) return Promise.resolve(false);
+    evict(lat, lon);
+    return Promise.all(ensure(tilesAround(lat, lon, FAR_ZOOM, radiusM)).map(entry => entry.promise)).then(() => true);
+  }
+  return { update, lookup, borderNear, groundFeatures, publicState, readyElements, areasAround, loadAreas };
 }
 
-module.exports = { createSurroundings, toElement, borderOf, borderMatches, distanceToLineM, tilesAround, NEAR_ZOOM, FAR_ZOOM };
+module.exports = { createSurroundings, toElement, borderOf, borderMatches, distanceToLineM, tilesAround, areasFrom, readTileAreas, NEAR_ZOOM, FAR_ZOOM };
