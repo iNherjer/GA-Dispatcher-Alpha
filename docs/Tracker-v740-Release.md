@@ -20,3 +20,9 @@
 ## Bekannt
 
 - Der Profil-Export enthält den Wert nicht, ein Import beginnt mit 5. Mit OpenAI-Stimme (alter Kern) wirkt der Regler nicht.
+
+## Verifikation
+
+- 2.521 Tracker-Tests bestanden, zwei übersprungen (im sauberen Worktree des Release-Commits), dazu Profil-Tests und Cloud-Abgleich. EXE enthält v740, EFB-Webassets 74001 und Paket I2. Unter Windows, im Sim und im MSFS-EFB noch nicht geprüft.
+- Release-Commit `ef02960c0`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201345720 Bytes · SHA-256 `ba783aa3e27c06b8cf682eaaa65ca1855ec5aeedeeaa185e512f7259add96816`
