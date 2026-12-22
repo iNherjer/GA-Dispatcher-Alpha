@@ -37,7 +37,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     pilotId, voice, now, report:previewLog,
     // Werkzeugkasten (Etappe 3): Datenquellen kommen vom Tracker, ohne sie bleibt der Kern beim Gespräch.
     // keep: ausdrückliches Merken über den Piloten geht direkt ins Langzeitgedächtnis (Feldtest v725).
-    toolbox:tools ? coreToolbox=require('./tracker-companion-toolbox').createCompanionToolbox({...tools, keep:coreRecall ? text=>coreRecall.keep(text) : null,
+    toolbox:tools ? coreToolbox=require('./tracker-companion-toolbox').createCompanionToolbox({...tools, pilotId, keep:coreRecall ? text=>coreRecall.keep(text) : null,
       // Späterer Ausflug (Etappe 7): Platzarten und Tempo aus der Ausflugseinstellung der App, geflogener Ausflug ins Gedächtnis.
       outing:()=>savedCommand?.outing || null,
       onTripFlown:row=>coreRecall?.note(`Gemeinsam geplanten Ausflug von ${row.from} nach ${row.to} geflogen${row.activities.length ? `, vorgehabt: ${row.activities.join(', ')}` : ''}`.slice(0,200)),

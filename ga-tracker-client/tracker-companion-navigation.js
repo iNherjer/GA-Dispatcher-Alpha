@@ -9,6 +9,7 @@
 // Ziel und Direct-To laufen über die Navigation des Trackers (flightGoal), nie über Route oder Mission.
 
 const goalStore = require('./tracker-companion-goals');
+const {createGoalHistory} = require('./tracker-companion-goal-history');
 const {S, clean, KIND_WORDS, KIND_LIST} = require('./tracker-companion-tool-base');
 
 const DESTINATION_DELAY_MS = 45000; // Frage „Wohin?“ frühestens so lange nach Sitzungsbeginn
@@ -49,13 +50,14 @@ const goalKey = goal => `${goal.lat.toFixed(3)},${goal.lon.toFixed(3)}`;
 /**
  * flightGoal: {get(), set(goal), clear(), directTo(goal), routeActive(), clearRoute(), destination()}; set/directTo liefern {ok, error}.
  * goals: Zielvorrat (sonst aus fetchRemote); airports(): Katalog-Index; locate(name, kind): Ortswissen;
+ * historyFor: {pilotId, directory} für den Verlauf der Vorschläge je Profil;
  * tripPlanning: Ausflüge (laufender Ausflug wird zurückgestellt); undo: tracker-companion-undo; sample: createFlightSample.
  */
 function createNavigation({flightGoal = null, goals = null, fetchRemote = null, airports = null, locate = async () => null, tripPlanning = null,
-    dining = null, undo, sample, now = Date.now, log = () => {}} = {}) {
+    dining = null, historyFor = {}, undo, sample, now = Date.now, log = () => {}} = {}) {
     // Flug gestalten (Etappe 6): Zielvorrat im Hintergrund, Ziel und Direct-To über die Navigation des Trackers.
     const store = goals || (flightGoal && typeof fetchRemote === 'function'
-        ? goalStore.createGoalStore({fetchRemote, airports, now, log}) : null);
+        ? goalStore.createGoalStore({fetchRemote, airports, history: createGoalHistory({...historyFor, now, log}), now, log}) : null);
     const position = () => sample.position();
 
     function currentGoal() {
@@ -142,6 +144,7 @@ function createNavigation({flightGoal = null, goals = null, fetchRemote = null, 
                 const done = await flightGoal.set(goal);
                 log(`COMPANION_TOOL goal_set ok=${done?.ok === true}${done?.ok ? '' : ` error=${clean(done?.error, 40) || 'failed'}`}`);
                 if (done?.ok !== true) throw new Error('goal_failed');
+                store?.accepted?.(goal);
                 // Gleich danach fragen, ob das Direct-To mit umziehen soll (User 17.12.2026). Nein heißt: nur der
                 // Punkt ist neu, die bisherige Route bleibt, wie sie ist.
                 if (typeof flightGoal.directTo !== 'function') return {ziel: goal.name};
@@ -185,6 +188,7 @@ function createNavigation({flightGoal = null, goals = null, fetchRemote = null, 
                 const done = await flightGoal.directTo(goal);
                 log(`COMPANION_TOOL direct_to ok=${done?.ok === true}${done?.ok ? '' : ` error=${clean(done?.error, 40) || 'failed'}`}`);
                 if (done?.ok !== true) throw new Error(done?.error || 'direct_failed');
+                store?.accepted?.(goal);
                 if (today) await tripPlanning.shelve(today, {reason: `stattdessen ${goal.name}`});
                 return {direktroute: goal.name, ...(today ? {ausflug_zurueckgestellt: tripPlace} : {})};
             }
@@ -307,7 +311,10 @@ function createNavigation({flightGoal = null, goals = null, fetchRemote = null, 
     function flightCompleted() { store?.reset?.(); destinationDone = false; destinationSince = null; destinationTries = 0; }
     function reset() { store?.reset?.(); destinationDone = false; destinationSince = null; destinationTries = 0; }
 
-    return Object.freeze({tools: TOOLS, offers, run, currentGoal, resolveGoal, promptLines, destinationEvent, failed, done, observe,
+    // Interessen, Abenteuerlust und Verlauf der Zielvorschläge gehören zum Profil (Umbauplan §23.11).
+    function setProfile(value) { store?.setProfile?.(value); }
+
+    return Object.freeze({tools: TOOLS, offers, run, setProfile, currentGoal, resolveGoal, promptLines, destinationEvent, failed, done, observe,
         offeredNames: () => store?.offeredNames?.() || [], flightCompleted, reset});
 }
 

@@ -78,7 +78,8 @@ function createCompanionToolbox(options = {}) {
     const places = createPlaceTools({sample, surroundings, radioList, placeKnowledge, fetchRemote, dining,
         resolveGoal: a => navigation.resolveGoal(a), currentGoal: () => navigation.currentGoal(), now, log});
     navigation = createNavigation({flightGoal, goals: options.goals || null, fetchRemote, airports: options.airports,
-        locate: places.locate, tripPlanning, dining, undo, sample, now, log});
+        locate: places.locate, tripPlanning, dining, undo, sample, now, log,
+        historyFor: {pilotId: options.pilotId, directory: options.recallDirectory}});
     // Langzeitgedächtnis für ausdrückliches „merk dir“ über den Piloten (tracker-companion-recall keep).
     const reminders = createReminders({sample, surroundings, locate: places.locate, radio, now, log,
         keep: typeof options.keep === 'function' ? options.keep : null});
@@ -191,6 +192,7 @@ function createCompanionToolbox(options = {}) {
     function setProfile(value) {
         undo.setProfile(value);
         tripPlanning?.setProfile(value);
+        navigation.setProfile(value);
     }
     function flush() { tripPlanning?.flush(); }
     return Object.freeze({declarations, run, flightScoped, promptLines, observe, done, failed: navigation.failed, reset, transcriptionNames, setProfile, flush,

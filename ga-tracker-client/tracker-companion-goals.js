@@ -5,6 +5,8 @@
 //   Die Wikipedia-Umkreissuche taugt dafür nicht: höchstens 10 km Radius (Messung 17.12.2026).
 // - Flugplätze aus dem lokalen Katalog (airports.json). Gemischt (Feldtest v732): eine Sehenswürdigkeit, ein Flugplatz
 //   (mit Einkehr in der Nähe bevorzugt, Kacheldaten) und ein geplanter Ausflug oder ein weiterer Ort.
+// Rangfolge nach Persona (Umbauplan §23.11): Verlauf je Profil (tracker-companion-goal-history), Interessen und
+// Abenteuerlust. Ohne Verlauf, ohne Interessen und mit Abenteuerlust 5 zählen nur Bedeutung und Strecke.
 // Kein Modellaufruf, kein Dateiscan im Gesprächspfad. Die Liste steht nie im Prompt (G12: ungefragte Ideen).
 
 const SPARQL_URL = 'https://query.wikidata.org/sparql';
@@ -52,8 +54,36 @@ const byOrder = (a, b) => ART_ORDER.indexOf(a) - ART_ORDER.indexOf(b);
 // Flächen wie ganze Inseln oder Länder sind kein Ausflugsziel (Messung Lake District: „Großbritannien“).
 const MAX_AREA_M2 = 2e9;
 
+// Art -> Themen, wie im alten Ausguck (tracker-companion-lookout). Ein Interesse zählt nur, wenn der ganze Eintrag gleich ist.
+const TOPICS = Object.freeze({
+    burg: ['Burgen', 'Ruinen', 'Geschichte', 'Architektur'],
+    schloss: ['Schlösser', 'Geschichte', 'Architektur'],
+    kloster: ['Klöster', 'Geschichte', 'Architektur'],
+    kirche: ['Kirchen', 'Geschichte', 'Architektur'],
+    wasserfall: ['Wasserfälle', 'Natur', 'Landschaft', 'Fotografie'],
+    see: ['Seen', 'Natur', 'Landschaft', 'Fotografie'],
+    berg: ['Berge', 'Natur', 'Landschaft', 'Fotografie'],
+    pass: ['Berge', 'Natur', 'Landschaft', 'Fotografie'],
+    turm: ['Türme', 'Technik', 'Architektur'],
+    leuchtturm: ['Leuchttürme', 'Technik', 'Architektur'],
+    insel: ['Inseln', 'Natur', 'Landschaft', 'Fotografie'],
+    staudamm: ['Staudämme', 'Technik'],
+    schlucht: ['Schluchten', 'Natur', 'Landschaft', 'Fotografie'],
+    hoehle: ['Höhlen', 'Natur'],
+    museum: ['Museen', 'Geschichte'],
+    ausgrabung: ['Ausgrabungen', 'Archäologie', 'Geschichte'],
+    flugplatz: ['Flugplätze', 'Luftfahrt', 'Flugzeugtechnik']
+});
+// Gewichte im Maß der Bedeutung (log der Sprachversionen, etwa 1,6 bis 5).
+const HELD = 10;            // eben vorgeschlagen: hinter alles Frische
+const INTEREST_BONUS = 0.6;
+const ACCEPTED_BONUS = 0.3;
+const ADVENTURE_FAME = 0.5; // volle Abenteuerlust halbiert das Gewicht der Bekanntheit, keine erhöht es um die Hälfte
+const ADVENTURE_FAR = 0.8;  // Zuschlag (bzw. Abzug) bei 60 NM
+
 const toRad = deg => deg * Math.PI / 180;
 const norm = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ß/g, 'ss').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const topicKey = text => String(text || '').normalize('NFC').trim().toLowerCase();
 function distanceNm(a, b) {
     const h = Math.sin(toRad(b.lat - a.lat) / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(toRad(b.lon - a.lon) / 2) ** 2;
     return 3440.065 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
@@ -111,14 +141,26 @@ async function timed(fetchRemote, url, init, ms) {
 
 /**
  * fetchRemote: fetch-artig. airports(): Promise<index mit nearby(center, radiusM)> oder null.
+ * history: Verlauf der Vorschläge je Profil (tracker-companion-goal-history) oder null.
  */
-function createGoalStore({fetchRemote, airports = null, now = Date.now, log = () => {}, language = 'de'} = {}) {
+function createGoalStore({fetchRemote, airports = null, history = null, now = Date.now, log = () => {}, language = 'de'} = {}) {
     let data = null;      // {center, at, items:[{qid, name, links, lat, lon, arts}]}
     let loading = null;   // Promise
     let failedAt = -Infinity, failures = 0;
     let offered = new Map(); // id -> Ziel (für ziel_setzen), Nummern z1, z2 … je Flug
     let offeredId = 0;
-    const said = new Set(); // schon vorgeschlagene Kennungen (Abwechslung)
+    const said = new Set(); // in diesem Flug schon vorgeschlagene Kennungen (Abwechslung)
+    let topics = new Set(), adventure = 0; // Persona: Interessen und Abenteuerlust (-1 bis 1, 0 = Mittelwert)
+    const keyOf = goal => goal.qid || goal.icao;
+    // Geplante Ausflüge haben keinen Verlauf über den Flug hinaus.
+    const heldOf = goal => said.has(keyOf(goal)) ? 1 : goal.art === 'ausflug' ? 0 : history?.held(keyOf(goal)) || 0;
+
+    function setProfile(profile) {
+        topics = new Set((Array.isArray(profile?.interests) ? profile.interests : []).map(topicKey));
+        const level = profile?.traits?.adventure;
+        adventure = Number.isFinite(level) ? Math.min(1, Math.max(-1, (level - 5) / 5)) : 0;
+        history?.setProfile(profile);
+    }
 
     function stale(position) {
         if (!data) return true;
@@ -233,7 +275,9 @@ function createGoalStore({fetchRemote, airports = null, now = Date.now, log = ()
             return data.items.map(item => ({...item, art: wanted && item.arts.includes(wanted) ? wanted : item.arts[0]}))
                 .filter(item => !wanted || item.arts.includes(wanted));
         };
-        // Bedeutung zählt, weite Strecke kostet etwas, schon Gesagtes rückt nach hinten.
+        await history?.ready();
+        const likedArts = history?.acceptedArts() || new Set();
+        // Bedeutung zählt, weite Strecke kostet etwas, schon Gesagtes rückt nach hinten. Persona verschiebt nur Gewichte.
         const rank = pool => {
             const scored = [];
             for (const goal of pool) {
@@ -241,9 +285,14 @@ function createGoalStore({fetchRemote, airports = null, now = Date.now, log = ()
                 if (nm < MIN_NM || nm > RADIUS_NM) continue;
                 const d = direction(from, goal, hdg);
                 if (!inDirection(d.rel, richtung)) continue;
-                const key = goal.qid || goal.icao;
-                const score = (goal.art === 'flugplatz' ? 1 + 2 * goal.links : goal.art === 'ausflug' ? 1 : Math.log(1 + goal.links))
-                    * (nm > 40 ? 0.8 : 1) - (said.has(key) ? 10 : 0) - (goal.art === 'flugplatz' ? nm / 100 : 0);
+                const planned = goal.art === 'ausflug';
+                const lust = planned ? 0 : adventure;
+                const fame = goal.art === 'flugplatz' ? 1 + 2 * goal.links : planned ? 1 : Math.log(1 + goal.links);
+                const persona = planned ? 0 : lust * ADVENTURE_FAR * nm / RADIUS_NM
+                    + (TOPICS[goal.art]?.some(topic => topics.has(topicKey(topic))) ? INTEREST_BONUS : 0)
+                    + (likedArts.has(goal.art) ? ACCEPTED_BONUS : 0);
+                const score = fame * (1 - ADVENTURE_FAME * lust) * (nm > 40 ? 0.8 + 0.2 * lust : 1)
+                    - HELD * heldOf(goal) - (goal.art === 'flugplatz' ? nm / 100 : 0) + persona;
                 scored.push({goal, score});
             }
             return scored.sort((a, b) => b.score - a.score).map(row => row.goal);
@@ -269,7 +318,8 @@ function createGoalStore({fetchRemote, airports = null, now = Date.now, log = ()
             picked = [sight, field, third].filter(Boolean).slice(0, limit);
         }
         if (!picked.length) return {status: 'leer'};
-        for (const goal of picked) said.add(goal.qid || goal.icao);
+        for (const goal of picked) said.add(keyOf(goal));
+        history?.offered(picked.filter(goal => goal.art !== 'ausflug').map(goal => ({key: keyOf(goal), art: goal.art})));
         // Einkehr gilt für diesen Vorschlag; ein schon gemerkter Platz bekommt sie hier mit.
         return {ziele: picked.map(goal => view({...remember(goal), ...(goal.einkehr ? {einkehr: goal.einkehr} : {})}, from, hdg))};
     }
@@ -278,7 +328,9 @@ function createGoalStore({fetchRemote, airports = null, now = Date.now, log = ()
     async function withDining(list, dining) {
         if (!list.length) return null;
         if (typeof dining?.near !== 'function') return list[0];
-        const candidates = list.slice(0, DINING_CHECK);
+        // Einkehr holt keinen zurückgestellten Platz vor einen frischen.
+        const fresh = list.filter(goal => !heldOf(goal));
+        const candidates = (fresh.length ? fresh : list).slice(0, DINING_CHECK);
         const timeout = new Promise(resolve => { const timer = setTimeout(() => resolve(null), DINING_WAIT_MS); timer.unref?.(); });
         const results = await Promise.all(candidates.map(goal => Promise.race([
             Promise.resolve().then(() => dining.near({name: goal.name, lat: goal.lat, lon: goal.lon})).catch(() => null), timeout])));
@@ -301,13 +353,19 @@ function createGoalStore({fetchRemote, airports = null, now = Date.now, log = ()
         return hits.length === 1 ? hits[0] : null;
     }
 
+    // Der Pilot hat ein Ziel angenommen: zählt nur, wenn es in diesem Flug ein Vorschlag war (kein geplanter Ausflug).
+    function accepted(goal) {
+        const key = goal && keyOf(goal);
+        if (key && [...offered.values()].some(row => keyOf(row) === key && row.art !== 'ausflug')) history?.accepted(key);
+    }
+
     function reset() {
         offered = new Map();
         offeredId = 0;
         said.clear();
     }
 
-    return {observe, refresh, suggest, get, offeredNamed, offeredNames, reset, ready: () => !!data};
+    return {observe, refresh, suggest, get, offeredNamed, offeredNames, accepted, setProfile, reset, ready: () => !!data};
 }
 
-module.exports = {createGoalStore, parseCsv, ARTS, CLASSES, distanceNm, bearing, RADIUS_NM};
+module.exports = {createGoalStore, parseCsv, ARTS, TOPICS, CLASSES, distanceNm, bearing, RADIUS_NM};

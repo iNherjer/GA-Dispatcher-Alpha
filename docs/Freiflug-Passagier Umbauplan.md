@@ -981,6 +981,28 @@ Offen: Feldtest mit echter Frage im Flug und funkgerechter Meldung.
 **Nicht in H:** eigene Bemerkungen, Neugier, Flugangst (Paket I, §23.2a). Spracherkennung (§23.12).
 **Fertig, wenn:** Tests für Verlauf über Neustart, Abklingen, leeren Umkreis, Profilwechsel, Mittelwert unverändert; Rangfolge an echten Zieldaten für zwei Standorte und drei Profile vorher/nachher gezeigt. Live höchstens 12 Gemini-Abrufe.
 
+**Stand Paket H (22.12.2026, gebaut auf c6d79ed14, geht mit der nächsten Tracker-Version mit):**
+- **Verlauf:** neuer Baustein `tracker-companion-goal-history.js`, Datei `companion-memory/<profil>-<hash>.goals.json` (Schema `ga.companion-goals.v1`), höchstens 200 Einträge. Ohne `fileMemory` nur im RAM, auch über einen Profilwechsel hinweg. Vor jedem Schreiben neu gelesen: von Hand geändert gilt, gelöscht heißt vergessen, unlesbar bleibt unangetastet.
+- **Zurückstellen:** Abzug 10 (hinter alles Frische), linear auf 0 nach 14 Tagen. Kein Ausschluss. Einkehr holt keinen zurückgestellten Platz vor einen frischen. Geplante Ausflüge und selbst genannte Orte stehen nicht im Verlauf.
+- **Persona:** Interesse +0,6 (Themen je Art in `TOPICS`), schon angenommene Art +0,3. Abenteuerlust 0 bis 10 verschiebt das Gewicht der Bekanntheit (×1,5 bis ×0,5), den Abschlag über 40 NM (×0,6 bis ×1) und die Strecke (±0,8 bei 60 NM). Bei 5 ohne Wirkung.
+- **Profilwechsel:** `setProfile` im Werkzeugkasten reichte bisher nur an Zurücknehmen und Ausflüge weiter, jetzt auch an die Navigation. Die Intercom gibt dafür `pilotId` mit.
+- **Tests:** `tracker-companion-goal-history.test.js` (Neustart, Abklingen, leerer Umkreis, Profilwechsel, Datei unlesbar/gelöscht, Mittelwert unverändert, Interessen, Abenteuerlust, Annahme, Werkzeugkasten).
+
+Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), ein Flug je Tag. Vorher war jeder Tag wie Tag 0:
+
+| Standort, Profil | Tag 0 | Tag 1 | Tag 2 |
+|---|---|---|---|
+| Winzeln, vorher (alle Profile) | Rheinfall, Rottweil-Zepfenhahn, Burg Hohenzollern | gleich | gleich |
+| Winzeln, Sarah (Abenteuerlust 2) | Burg Hohenzollern, Rottweil-Zepfenhahn, Rheinfall | Schloss Lichtenstein, Schwenningen, Feldberg | Freiburger Münster, Eutingen, Schloss Sigmaringen |
+| Winzeln, Walter (5, Geschichte) | Burg Hohenzollern, Rottweil-Zepfenhahn, Schloss Lichtenstein | Freiburger Münster, Schwenningen, Rheinfall | Schloss Sigmaringen, Eutingen, Feldberg |
+| Winzeln, Julia (9, Reisen) | Reichenau, Pfullendorf, Rheinfall | Kloster Maulbronn, Bremgarten, Schloss Lichtenstein | Schloss Habsburg, Haguenau, Feldberg |
+| Stade, vorher (alle Profile) | Hamburger Kunsthalle, Uetersen, St. Nikolai | gleich | gleich |
+| Stade, Sarah | Hamburger Kunsthalle, Uetersen, St. Nikolai | St. Michaelis, Ahrenlohe, Kunsthalle Bremen | St. Petri, Seedorf, Binnenalster |
+| Stade, Walter | Hamburger Kunsthalle, Uetersen, St. Nikolai | St. Michaelis, Ahrenlohe, Kunsthalle Bremen | Haithabu, Seedorf, St. Petri |
+| Stade, Julia | Haithabu, Rendsburg-Schachtholm, Neuwerk | Danewerk, Lüneburg, Marienkirche Lübeck | Schloss Gottorf, Verden, Lübecker Dom |
+
+**Offen:** Feldtest. Zurückgestellt wird, was das Werkzeug liefert, auch wenn Maren nur einen Teil davon ausspricht. „Reisen“, „Persönliche Gespräche“ und englische Interessen haben keine Zuordnung. „Luftfahrt“ hebt nur Flugplätze an und ändert im gemischten Vorschlag nichts, weil der Flugplatz dort ohnehin seinen festen Platz hat; bei Standard-Maren bleibt nur „Technik“ (Türme, Leuchttürme, Staudämme).
+
 ### 23.12 Spracherkennung unter die Lupe (User-Freigabe 22.12.2026, eigener Chat, parallel zu H)
 **Anlass:** Das Transkript ist oft nur annähernd das Gesagte, das Gesprächsmodell rettet es. Kurzes „Ja“ geht verloren.
 
