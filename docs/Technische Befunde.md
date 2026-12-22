@@ -831,7 +831,7 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 
 ### 22.12.2026 · Aufsetzrate bleibt nach der Landung stehen (Paket I3)
 - **Beobachtung:** `touchdownFpm` kommt aus `PLANE TOUCHDOWN NORMAL VELOCITY` und steht immer in der Telemetrie, auch vor dem Start und im Flug. Der Wert gehört dann zum letzten Kontakt. Nach dem Aufsetzen kann er einige Pakete später kommen als `onGround`.
-- **Beleg:** `tracker.js` reicht den SimVar ungeprüft weiter; `tracker-landing-analysis.js` wartet deshalb schon bis 750 ms auf eine Änderung. Tests „landing …“ in `tracker-companion-fear-triggers.test.js`.
+- **Beleg:** `tracker.js` reicht den SimVar ungeprüft weiter; `tracker-landing-analysis.js` wartet deshalb schon bis 750 ms auf eine Änderung. Tests in `tracker-companion-landing.test.js`.
 - **Konsequenz:** Nur eine Änderung nach echter Flugphase als neue Landung werten. Zwei Landungen mit genau gleicher Rate sind nicht zu unterscheiden, die zweite fehlt dann.
 - **Offene Gegenprobe:** `mission-flight-recorder-core.js` liest den Wert im ersten Bodentakt. Kommt der SimVar später, stünde dort die Rate der vorigen Landung. Im Missionslog `touchdownVsFpm` mit `LANDING_SAMPLE event=rate` vergleichen.
 
@@ -840,3 +840,9 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beleg:** Live-Probe mit `gemini-3.8-flash`, 1 von 5 Sätzen. Test „a stage direction in the sentence is not spoken“ in `tracker-companion-core.test.js`.
 - **Konsequenz:** Bei Meldungen mit Stimmung entfernt der Kern Text in Sternchen, das Gefühl kommt allein aus `ttsStyle`. Bleibt nichts übrig, gilt der feste Satz.
 - **Offene Gegenprobe:** Ob das auch in gewöhnlichen Antworten und Missionstexten vorkommt, ist nicht geprüft.
+### 22.12.2026 · „Freiflug zurückgesetzt“ kommt auch nach einer echten Landung (Landungskommentar)
+- **Beobachtung:** `tracker-free-flight-recorder.js` meldet nach 20 s Stillstand `reset` statt `recorded`, wenn der Flug unter 0,3 NM blieb, und nach erneutem Rollen mit 180 s Stand ohne Start noch einmal. `freeFlightReset` heißt also nicht immer „neu geladen oder versetzt“.
+- **Beleg:** `finish()` und `groundIdleSec` im Recorder. Test „asked later …“ in `tracker-companion-landing.test.js`.
+- **Konsequenz:** Der Landungskommentar vergisst die letzte Landung bei `freeFlightReset` nicht, sondern erst bei Slew, Versetzen, mehr als 5 NM Abstand oder neuem Start. Die Flugangst setzt sich dabei weiterhin zurück.
+- **Offene Gegenprobe:** Ob das Vergessen des Gefühls dabei im Feld auffällt.
+

@@ -98,17 +98,6 @@ test('cloud is only said inside the cloud', () => {
     assert.deepEqual(run.fly(SEC, {inCloud: true}).map(e => e.cause), ['cloud']);
 });
 
-test('hard landing: only after the rollout, once, never from the old value at the start', () => {
-    const run = rig();
-    assert.deepEqual(run.fly(2 * MIN), []);
-    assert.deepEqual(run.fly(20 * SEC, {...ground, gsKts: 50, touchdownFpm: -700}), []);
-    const said = run.fly(MIN, {...ground, touchdownFpm: -700});
-    assert.deepEqual(said.map(e => e.cause), ['landing']);
-    assert.equal(run.part.fits(said[0]), true);
-    assert.deepEqual(run.fly(20 * MIN, {...ground, touchdownFpm: -700}), []);
-    assert.deepEqual(run.fly(20 * MIN, {touchdownFpm: -700}), [], 'next flight carries the old value');
-});
-
 test('fits(): the cause must still hold and she must be high enough', () => {
     const run = rig();
     const [event] = run.fly(MIN, rough);
@@ -144,7 +133,6 @@ test('nausea goes first; both share three reactions per hour', () => {
 
 // ---- Stimmungen: sportlich bis ängstlich ----
 const dive = {vsFpm: -2700}, steep = {bankDeg: 65};
-const hard = run => { run.fly(2 * MIN); run.fly(20 * SEC, {...ground, gsKts: 50, touchdownFpm: -700}); return run.fly(MIN, {...ground, touchdownFpm: -700}); };
 
 test('mood follows anxiety and, without fear, adventure; the limits are exact', () => {
     for (const [anxiety, adventure, mood] of [[0, 3, ''], [0, 4, 'amused'], [2, 6, 'amused'], [2, 7, 'thrilled'], [0, 10, 'thrilled'],
@@ -157,10 +145,9 @@ test('mood follows anxiety and, without fear, adventure; the limits are exact', 
     }
 });
 
-test('no fun in clouds, poor visibility or a hard landing; dry comment on the landing only with humour', () => {
-    for (const [anxiety, humor, landing, cloud] of [[0, 6, [], []], [2, 7, ['dry'], []], [3, 10, ['uneasy'], ['uneasy']], [8, 5, ['scared'], ['scared']]]) {
+test('no fun in clouds or poor visibility', () => {
+    for (const [anxiety, humor, cloud] of [[0, 6, []], [2, 7, []], [3, 10, ['uneasy']], [8, 5, ['scared']]]) {
         const options = {anxiety, humor, adventure: 10};
-        assert.deepEqual(hard(rig(options)).map(e => e.mood), landing, 'landing ' + anxiety);
         assert.deepEqual(rig(options).fly(2 * MIN, {inCloud: true}).map(e => e.mood), cloud, 'cloud ' + anxiety);
         const sight = rig(options);
         assert.deepEqual(sight.fly(2 * MIN, {visKm: 1}).map(e => e.mood), cloud, 'visibility ' + anxiety);

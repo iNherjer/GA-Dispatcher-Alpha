@@ -29,6 +29,8 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **22.12.2026 · Tracker v742 Alpha:** Landungskommentar des Freiflug-Passagiers, abgestuft nach Härte. [Release-Doku](Tracker-v742-Release.md)
+
 - **22.12.2026 · Tracker v741 Alpha · Web v2737:** Paket I3, Flugangst mit Stimmungen von sportlich bis ängstlich. [Release-Doku](Tracker-v741-Release.md)
 
 - **22.12.2026 · Tracker v740 Alpha · Web v2736:** Paket I2, empfindlicher Magen; Zustandstext bei dauernder Turbulenz auch in Missionen berichtigt. [Release-Doku](Tracker-v740-Release.md)

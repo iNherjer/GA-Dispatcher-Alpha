@@ -1,5 +1,5 @@
 'use strict';
-// Angst-Anlässe: Schwellen, Rauschen, Episoden, Unterbrechungen, Wolke, Sicht, harte Landung.
+// Angst-Anlässe: Schwellen, Rauschen, Episoden, Unterbrechungen, Wolke, Sicht.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createFearTriggers, thresholds, CAUSES} = require('./tracker-companion-fear-triggers');
@@ -12,7 +12,7 @@ function noise(seed = 1) {
     return sd => Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next()) * sd;
 }
 const CALM = {onGround: false, simPaused: false, slewActive: false, aglFt: 3000, gsKts: 95, bankDeg: 2, vsFpm: 50,
-    turbulencePct: 5, touchdownFpm: -900, inCloud: false, visKm: 30};
+    turbulencePct: 5, inCloud: false, visKm: 30};
 const GROUND = {onGround: true, aglFt: 0, gsKts: 60};
 // Zwei Messungen je Sekunde; fly(ms, over) liefert die neuen Anlässe. over darf von der Flugdauer des Abschnitts abhängen.
 function rig(level = 5) {
@@ -56,10 +56,10 @@ test('level 0 never; a calm noisy hour at 2, 5 and 10 has no cause', () => {
 test('thresholds: monotonic, and every cause comes earlier at a higher level', () => {
     for (let a = 1; a < 10; a++) {
         const low = thresholds(a), high = thresholds(a + 1);
-        for (const key of ['turbulencePct', 'bankDeg', 'sinkFpm', 'landingFpm', 'cloudMs']) assert.ok(high[key] < low[key], key);
+        for (const key of ['turbulencePct', 'bankDeg', 'sinkFpm', 'cloudMs']) assert.ok(high[key] < low[key], key);
         assert.ok(high.visKm > low.visKm);
     }
-    assert.deepEqual(thresholds(5), {turbulencePct: 65, bankDeg: 47.5, sinkFpm: 1800, landingFpm: 450, cloudMs: 35000, visKm: 5});
+    assert.deepEqual(thresholds(5), {turbulencePct: 65, bankDeg: 47.5, sinkFpm: 1800, cloudMs: 35000, visKm: 5});
     // Grenzwerte je Anlass: knapp darunter nichts, knapp darüber der Anlass.
     const cases = [['turbulence', l => l.turbulencePct, v => ({turbulencePct: v}), 1],
         ['bank', l => l.bankDeg, v => ({bankDeg: -v}), 1], ['sink', l => l.sinkFpm, v => ({vsFpm: -v}), 20]];
@@ -142,8 +142,8 @@ test('after long enough calm the next episode is reported again', () => {
 test('missing values never trigger and only freeze their own cause', () => {
     for (const hole of [null, undefined, NaN]) {
         const run = ready(10);
-        run.fly(20 * MIN, {bankDeg: hole, vsFpm: hole, turbulencePct: hole, touchdownFpm: hole, inCloud: hole, visKm: hole, gsKts: hole, aglFt: hole});
-        run.fly(MIN, {...GROUND, gsKts: hole, touchdownFpm: hole});
+        run.fly(20 * MIN, {bankDeg: hole, vsFpm: hole, turbulencePct: hole, inCloud: hole, visKm: hole, gsKts: hole, aglFt: hole});
+        run.fly(MIN, {...GROUND, gsKts: hole});
         assert.deepEqual(run.events, [], String(hole));
     }
     const run = ready(5);
@@ -224,117 +224,6 @@ test('visibility: only a real drop against the sight before', () => {
     const hazy = rig(10);
     hazy.fly(30 * MIN, {visKm: 3});
     assert.deepEqual(hazy.events, []);
-});
-
-// Anflug mit altem Aufsetzwert, dann Kontakt mit der Rate, dann Ausrollen.
-const approach = (run, ms = 2 * MIN) => run.fly(ms, {touchdownFpm: -900});
-const roll = (run, touchdownFpm, ms = 5 * SEC) => run.fly(ms, {...GROUND, touchdownFpm});
-const stop = (run, touchdownFpm, ms = 10 * SEC) => run.fly(ms, {...GROUND, gsKts: 10, touchdownFpm});
-
-test('landing: only a changed value counts, once, after the rollout', () => {
-    const old = rig(5);
-    roll(old, -900, MIN);
-    approach(old);
-    roll(old, -900); stop(old, -900);
-    assert.deepEqual(old.events, [], 'unchanged value');
-    const soft = rig(5);
-    approach(soft); roll(soft, -120); stop(soft, -120);
-    assert.deepEqual(soft.events, []);
-    const hard = rig(5);
-    approach(hard);
-    assert.deepEqual(roll(hard, -700, 30 * SEC), [], 'still rolling');
-    assert.deepEqual(stop(hard, -700, 2500), [], 'not yet 3 s');
-    assert.deepEqual(stop(hard, -700), ['landing']);
-    assert.equal(hard.part.active('landing'), false);
-    stop(hard, -700, MIN); roll(hard, -800, MIN); stop(hard, -800, MIN);
-    hard.fly(20 * SEC, {touchdownFpm: -800});
-    roll(hard, -750); stop(hard, -750);
-    assert.deepEqual(hard.causes(), ['landing'], 'rolling, standing and a short hop afterwards');
-    for (const level of [2, 5, 10]) {
-        const at = thresholds(level).landingFpm;
-        for (const [rate, expected] of [[at - 1, []], [at, ['landing']]]) {
-            const run = rig(level);
-            approach(run); roll(run, rate); stop(run, rate);
-            assert.deepEqual(run.causes(), expected, `${level} ${rate}`);
-        }
-    }
-});
-
-test('landing: late value, hop, value between two samples, gaps in the value', () => {
-    const late = rig(5);
-    approach(late); roll(late, -900, SEC);
-    roll(late, -700);
-    assert.deepEqual(stop(late, -700), ['landing']);
-    const hop = rig(5);
-    approach(hop); roll(hop, -200);
-    hop.fly(8 * SEC, {touchdownFpm: -200});
-    roll(hop, -700);
-    assert.deepEqual(stop(hop, -700), ['landing']);
-    const between = rig(5);
-    approach(between);
-    between.fly(5 * SEC, {touchdownFpm: -700});
-    roll(between, -150);
-    assert.deepEqual(stop(between, -150), ['landing']);
-    const nulls = rig(5);
-    approach(nulls);
-    nulls.fly(SEC, {touchdownFpm: null});
-    roll(nulls, -900); roll(nulls, null, SEC);
-    stop(nulls, -900);
-    assert.deepEqual(nulls.events, []);
-    for (const rate of [-7000, 700]) {
-        const run = rig(5);
-        approach(run); roll(run, rate); stop(run, rate);
-        assert.deepEqual(run.causes(), rate === 700 ? ['landing'] : [], String(rate));
-    }
-    const unknown = rig(5);
-    unknown.fly(2 * MIN, {touchdownFpm: null});
-    roll(unknown, -700); stop(unknown, -700);
-    assert.deepEqual(unknown.events, []);
-});
-
-test('landing: go-around, loading drop, pause, gap, slew, reset, level 0', () => {
-    const around = rig(5);
-    approach(around); roll(around, -700);
-    around.fly(30 * SEC, {touchdownFpm: -700});
-    roll(around, -700); stop(around, -700);
-    assert.deepEqual(around.events, []);
-    const again = rig(5);
-    approach(again); roll(again, -700);
-    again.fly(30 * SEC, {touchdownFpm: -700});
-    roll(again, -120); stop(again, -120);
-    assert.deepEqual(again.events, []);
-    const second = rig(5);
-    approach(second); roll(second, -120);
-    second.fly(30 * SEC, {touchdownFpm: -120});
-    roll(second, -700);
-    assert.deepEqual(stop(second, -700), ['landing']);
-    const loading = rig(10);
-    stop(loading, -900, 30 * SEC);
-    loading.fly(5 * SEC, {touchdownFpm: -900});
-    stop(loading, -1200, 30 * SEC);
-    assert.deepEqual(loading.events, []);
-    // Pause in Anflug und Ausrollen behält den Zustand; Pausenzeit ist keine Flugzeit.
-    const paused = rig(5);
-    approach(paused);
-    paused.fly(5 * MIN, {simPaused: true, touchdownFpm: -900});
-    roll(paused, -700);
-    paused.fly(MIN, {...GROUND, simPaused: true, touchdownFpm: -700});
-    assert.deepEqual(stop(paused, -700), ['landing']);
-    const short = rig(5);
-    approach(short, 30 * SEC);
-    short.fly(5 * MIN, {simPaused: true});
-    roll(short, -700); stop(short, -700);
-    assert.deepEqual(short.events, []);
-    const breaks = [run => { run.state.t += 6 * SEC; }, run => run.fly(SEC, {slewActive: true, touchdownFpm: -900}), run => run.part.reset()];
-    for (const interrupt of breaks) {
-        const run = rig(5);
-        approach(run); interrupt(run); approach(run, 30 * SEC);
-        roll(run, -700); stop(run, -700);
-        assert.deepEqual(run.events, []);
-    }
-    const off = rig(0);
-    approach(off); roll(off, -700); stop(off, -700);
-    assert.deepEqual(off.events, []);
 });
 
 test('setLevel: 0 clears, another value keeps the running state', () => {

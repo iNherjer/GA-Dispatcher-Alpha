@@ -1381,3 +1381,98 @@ test('remark about the weather: fixed sentence fits without a place', async () =
     assert.match(body, /es hat angefangen: Regen/);
     assert.doesNotMatch(body, /undefined/);
 });
+
+// ---- Landungskommentar (Umbauplan §23.13), mit echtem Werkzeugkasten ----
+function landingRig({play, activity = calmActivity(), recall, plain = 'Schön gelandet.', traits, turns} = {}) {
+    const {createCompanionToolbox} = require('./tracker-companion-toolbox');
+    const lines = [], clock = {};
+    const toolbox = createCompanionToolbox({now: () => clock.state.now, log: l => lines.push(l),
+        createSurroundings: () => ({update: async () => {}, readyElements: () => ({elements: [], partial: false})})});
+    const run = setup({toolbox, activity, recall, plain, turns, report: l => lines.push(l), play: play || (async (audio, signal, queued, onHeard, onStarted) => { queued?.(); onStarted?.(); return true; })});
+    clock.state = run.state;
+    run.core.configure('pilot', {schema: 'ga.companion-selection.v1', enabled: true, stomach: 0,
+        profile: {...run.maren, traits: {...run.maren.traits, anxiety: 0, humor: 8, initiative: 5, ...traits}}});
+    const fly = async (ms, over = {}) => {
+        for (const end = run.state.now + ms; run.state.now < end;) {
+            run.state.now += 500;
+            run.core.observe({observedAt: run.state.now, lat: 48, lon: 8, onGround: false, gsKts: 80, aglFt: 800, bankDeg: 0, vsFpm: -300,
+                touchdownFpm: -900, simPaused: false, inMenuOrMap: false, ...over});
+            await settle();
+        }
+    };
+    const ground = (gsKts, fpm, over) => ({onGround: true, aglFt: null, vsFpm: 0, gsKts, touchdownFpm: fpm, ...over});
+    const prompts = () => run.calls.filter(c => c.stage === 'text').map(c => c.body.contents[0].parts[0].text).filter(text => /gelandet|Landung|aufgesetzt/.test(text));
+    return {...run, lines, fly, ground, prompts};
+}
+
+test('landing: spoken below 40 kt from the stage alone, no rate in the prompt, kept in the conversation', async () => {
+    const rig = landingRig({turns: [body => { assert.match(JSON.stringify(body.contents), /Schön gelandet/);
+        assert.match(body.systemInstruction.parts[0].text, /letzte Landung, nur falls der Pilot danach fragt: sehr weich/); return [say('Weich.')]; }]});
+    await rig.fly(2 * 60000);
+    await rig.fly(5000, rig.ground(55, -137));
+    assert.equal(rig.prompts().length, 0);
+    await rig.fly(3000, rig.ground(38, -137));
+    await settled(() => rig.lines.some(l => /kind=landing event=completed/.test(l)));
+    assert.equal(rig.prompts().length, 1);
+    assert.match(rig.prompts()[0], /ehrliches Lob/);
+    assert.doesNotMatch(rig.prompts()[0], /137/);
+    rig.state.now += 500;
+    assert.ok((await rig.core.ask(rig.core.state().sessionId, 'Und, wie war sie?', undefined, rig.state.now)).ok);
+});
+
+test('landing: a talk shortly before only delays it, three minutes of silence are not needed; radio keeps it back until it is too late', async () => {
+    const rig = landingRig({turns: [() => [say('Ja.')]]});
+    await rig.fly(2 * 60000);
+    assert.ok((await rig.core.ask(rig.core.state().sessionId, 'Gleich sind wir da.', undefined, rig.state.now)).ok);
+    await rig.fly(3000, rig.ground(55, -300));
+    await rig.fly(5000, rig.ground(30, -300));
+    assert.equal(rig.prompts().length, 0);
+    await rig.fly(12000, rig.ground(15, -300));
+    assert.equal(rig.prompts().length, 1);
+    await settled(() => rig.lines.some(l => /kind=landing event=completed/.test(l)));
+    assert.ok(rig.lines.some(l => /kind=landing event=completed/.test(l)), 'the talk does not stop the finished sentence either');
+    const activity = calmActivity({radioHold: true});
+    const busy = landingRig({activity});
+    await busy.fly(2 * 60000);
+    await busy.fly(45000, busy.ground(15, -300));
+    activity.status.radioHold = false;
+    await busy.fly(60000, busy.ground(0, -300));
+    assert.equal(busy.prompts().length, 0);
+    assert.ok(busy.lines.some(l => /kind=landing change=smooth reason=radio/.test(l)));
+});
+
+test('landing: flight end and engine off while she speaks neither cut her off nor bring a second comment', async () => {
+    const seen = [], plays = [];
+    let finish;
+    const recall = {observe: input => { if (input.completedFlight) seen.push('completed'); }, setProfile() {}, sessionEnd: reason => seen.push(reason)};
+    const rig = landingRig({recall, plain: '', play: (audio, signal, queued, onHeard, onStarted) => { queued?.(); onStarted?.(); plays.push(signal); return new Promise(resolve => { finish = resolve; }); }});
+    await rig.fly(2 * 60000);
+    await rig.fly(4000, rig.ground(30, -620));
+    await settled(() => plays.length);
+    await rig.fly(500, rig.ground(0, -620, {engRpm: 0, completedFlight: {endReason: 'landed'}}));
+    await rig.fly(2000, rig.ground(0, -620, {engRpm: 0}));
+    assert.equal(plays[0].aborted, false);
+    finish(true);
+    await settled(() => rig.lines.some(l => /kind=landing event=completed/.test(l)));
+    await rig.fly(20 * 60000, rig.ground(0, -620, {engRpm: 0}));
+    assert.equal(plays.length, 1);
+    assert.deepEqual(seen, ['completed']);
+    assert.match(JSON.stringify(rig.calls.find(c => c.stage === 'tts').body), /unten sind wir auf jeden Fall/);
+});
+
+test('landing: pilot talks, or takes off again, while the sentence is made: never spoken, never made up for', async () => {
+    for (const spoil of ['press', 'go']) {
+        const activity = calmActivity(), plays = [];
+        const rig = landingRig({activity, play: async audio => { plays.push(audio); return true; }});
+        await rig.fly(2 * 60000);
+        await rig.fly(1500, rig.ground(38, -300));
+        rig.state.now += 500;
+        rig.core.observe({observedAt: rig.state.now, lat: 48, lon: 8, simPaused: false, inMenuOrMap: false, ...rig.ground(38, -300)});
+        if (spoil === 'press') activity.press();
+        else rig.core.observe({observedAt: rig.state.now, lat: 48, lon: 8, simPaused: false, inMenuOrMap: false, ...rig.ground(48, -300)});
+        await settled(() => rig.lines.some(l => /kind=landing event=aborted/.test(l)));
+        assert.ok(rig.lines.some(l => /kind=landing event=aborted/.test(l)), spoil);
+        await rig.fly(60000, rig.ground(10, -300));
+        assert.equal(plays.length, 0, spoil);
+    }
+});

@@ -3,10 +3,10 @@
 // Eine Zuordnung Stimmung → Aufgabe ans Modell, Klang der Stimme, fester Ersatzsatz, Auskunft auf Nachfrage.
 // Welche Stimmung gilt, entscheidet nur der Code aus Flugangst, Abenteuerlust, Humor, Anlass und Magen.
 
-// Nur daran kann man Spaß haben; bei Wolken, Sicht und harter Landung gibt es nichts zu lachen.
+// Nur daran kann man Spaß haben; bei Wolken und Sicht gibt es nichts zu lachen.
 const FUN_CAUSES = new Set(['bank', 'sink', 'turbulence']);
 const SPORTY_MAX = 2, MIXED_MAX = 4, UNEASY_MAX = 7;
-const THRILLED_FROM = 7, AMUSED_FROM = 4, DRY_HUMOR_FROM = 7;
+const THRILLED_FROM = 7, AMUSED_FROM = 4, PLAIN_HUMOR_MAX = 3;
 // Ihre eigene Schwelle löst bei Flugangst 0 nie aus; Sportliche bemerken einen Anlass deshalb ab diesem festen Wert.
 const SPORTY_LEVEL = 5;
 
@@ -39,6 +39,10 @@ const MOODS = Object.freeze({
         style: 'Klinge trocken: ruhig und fast unbewegt, mit einem kleinen Augenzwinkern.',
         now: 'du nimmst es mit Humor', later: 'du nimmst es mit Humor', sick: '', after: ''
     },
+    // Nur nach der Landung (landingMood); Aufgabe und Satz stehen dort.
+    pleased: {style: 'Klinge zufrieden: warm und entspannt, mit einem Lächeln in der Stimme.', after: ''},
+    plain: {style: 'Klinge sachlich: ruhig und freundlich.', after: ''},
+    relieved: {style: 'Klinge erleichtert: erst hörbar ausgeatmet, dann ruhiger und wärmer.', after: ''},
     uneasy: {
         task: 'Dir ist beim Mitfliegen gerade mulmig geworden. Sag das dem Piloten von dir aus kurz und ehrlich, ohne ihn etwas zu fragen.',
         ask: 'Dir ist beim Mitfliegen gerade mulmig geworden. Frag den Piloten von dir aus kurz, ob das normal ist.',
@@ -64,11 +68,44 @@ function moodFor(profile, cause) {
     if (anxiety > UNEASY_MAX) return 'scared';
     if (anxiety > MIXED_MAX) return 'uneasy';
     if (anxiety > SPORTY_MAX) return FUN_CAUSES.has(cause) ? 'mixed' : 'uneasy';
-    if (cause === 'landing') return trait(profile, 'humor') >= DRY_HUMOR_FROM ? 'dry' : '';
     if (!FUN_CAUSES.has(cause)) return '';
     const adventure = trait(profile, 'adventure');
     return adventure >= THRILLED_FROM ? 'thrilled' : adventure >= AMUSED_FROM ? 'amused' : '';
 }
+
+// ---- Landung: eine Stufe nach Härte (tracker-companion-landing), dazu eine Stimmung ----
+const STAGES = Object.freeze({
+    soft: {task: 'Ihr seid gerade sehr weich gelandet, und das verdient ein ehrliches Lob.', fixed: 'Das war eine schön weiche Landung.',
+        cause: 'die weiche Landung gerade eben', word: 'sehr weich'},
+    smooth: {task: 'Ihr seid gerade ordentlich gelandet, und du bist damit zufrieden.', fixed: 'Gut gelandet.',
+        cause: 'die ordentliche Landung gerade eben', word: 'ordentlich, nichts Besonderes'},
+    firm: {task: 'Ihr habt gerade etwas unsanft aufgesetzt.', fixed: 'Hoppla, das war etwas unsanft.',
+        cause: 'das etwas unsanfte Aufsetzen gerade eben', word: 'etwas unsanft'},
+    hard: {task: 'Die Landung war gerade hart.', fixed: 'Das war eine harte Landung.',
+        cause: 'die harte Landung gerade eben', word: 'hart'}
+});
+// dry fehlt: Dafür gilt die abgenommene Aufgabe aus MOODS unverändert.
+const LANDING = Object.freeze({
+    pleased: {task: ''},
+    plain: {task: ' Bleib dabei sachlich, ohne Scherz.'},
+    amused: {task: ' Nimm es mit einem Augenzwinkern.'},
+    relieved: {task: ' Fliegen macht dir Angst, und du bist erleichtert, wieder am Boden zu sein.', fixed: 'Puh, gut, dass wir unten sind.'},
+    uneasy: {task: ' Dir ist dabei mulmig geworden.', fixed: 'Puh, das war hart. Mir ist etwas mulmig.'},
+    scared: {task: ' Du hast dabei richtig Angst bekommen und bist erleichtert, wieder am Boden zu sein.', fixed: 'Das hat mich richtig erschreckt. Gut, dass wir unten sind.'},
+    queasy: {task: ' Dir geht es vom Fliegen noch nicht gut, und du bist froh, wieder am Boden zu sein. Mach keinen Scherz.', fixed: 'Gut, dass wir unten sind. Mir geht es noch nicht so gut.'}
+});
+const LANDING_RULES = ' Mach ihm keine Vorwürfe, sag ihm nicht, wie er fliegen soll, und nenn keine Zahlen. Du weißt nur den Anlass, als Daten:';
+
+function landingMood(profile, stage, sick) {
+    if (sick) return 'queasy';
+    const anxiety = trait(profile, 'anxiety'), plain = trait(profile, 'humor') <= PLAIN_HUMOR_MAX;
+    if (anxiety > UNEASY_MAX) return stage === 'hard' ? 'scared' : 'relieved';
+    if (stage === 'hard' && anxiety > SPORTY_MAX) return 'uneasy';
+    if (plain) return 'plain';
+    return stage === 'hard' ? 'dry' : stage === 'firm' ? 'amused' : 'pleased';
+}
+const landingTask = ({stage, mood}) => (LANDING[mood] ? STAGES[stage].task + LANDING[mood].task + NO_QUESTION + LANDING_RULES : MOODS[mood].task + RULES);
+const landingFixed = ({stage, mood}) => (LANDING[mood] ? LANDING[mood].fixed || STAGES[stage].fixed : MOODS[mood].fixed);
 
 // Reglerstufe für die Schwellen im Erkenner.
 const triggerLevel = profile => trait(profile, 'anxiety') <= SPORTY_MAX ? SPORTY_LEVEL : trait(profile, 'anxiety');
@@ -77,4 +114,4 @@ const taskFor = event => (event.question ? MOODS[event.mood].ask : MOODS[event.m
 const fixedFor = event => MOODS[event.mood].fixed + (event.question ? ' Ist das normal?' : '');
 const ttsStyle = mood => (MOODS[mood] ? `Sprich auf Deutsch natürlich wie im Gespräch im Cockpit. ${MOODS[mood].style} Nicht übertrieben spielen. Wortlaut beibehalten; diese Regieanweisung nicht mitsprechen.` : '');
 
-module.exports = {MOODS, moodFor, triggerLevel, taskFor, fixedFor, ttsStyle};
+module.exports = {MOODS, STAGES, moodFor, landingMood, triggerLevel, taskFor, fixedFor, landingTask, landingFixed, ttsStyle};

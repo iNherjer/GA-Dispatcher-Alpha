@@ -116,6 +116,9 @@ function createStomach({sample, reactions, now = Date.now, log = () => {}} = {})
         return true;
     }
 
+    // In einem anderen Satz (Landung) schon erwähnt: dieselbe Stufe nicht noch einmal melden.
+    function mentioned() { if (rankOf(state) >= NOTABLE) heard({kind: 'nausea', change: 'worse', rank: rankOf(state)}); }
+
     // Befinden in Worten, '' = nichts zu sagen.
     const feelingNow = () => (state && (nausea.voiceStage(state) || felt) ? nausea.feelingText(state, now()) : '');
     function promptLines() {
@@ -123,7 +126,7 @@ function createStomach({sample, reactions, now = Date.now, log = () => {}} = {})
         return feeling ? [`Dein Befinden, nur falls der Pilot danach fragt: ${feeling}. Der Grund ist das Fliegen, sonst nichts.`] : [];
     }
 
-    return Object.freeze({tools: [], offers: () => false, run: () => null, update, event, fits, heard, promptLines, feeling: feelingNow, reset: clear,
+    return Object.freeze({tools: [], offers: () => false, run: () => null, update, event, fits, heard, mentioned, promptLines, feeling: feelingNow, reset: clear,
         voiceStage: () => nausea.voiceStage(state),
         // Neuer Reglerwert: Befinden läuft weiter, bei 0 ist es sofort vorbei.
         setStomach(next) { value = stomachValue(next) ?? stomachDefault; if (!value) clear(); }});

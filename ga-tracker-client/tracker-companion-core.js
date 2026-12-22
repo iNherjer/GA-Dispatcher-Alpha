@@ -319,7 +319,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     function blockedNow() { try { return blocked(); } catch { return 'status_unavailable'; } }
     // Grund, warum eine eigene Bemerkung jetzt stören würde, sonst '' (Umbauplan §23.13). Unbekannt heißt still.
     // Erinnerungen und Verkehr fragen das nicht. own: die gerade laufende Bemerkung und ihre Tonteile.
-    function silence(own) {
+    // afterTalkMs: Pause nach dem letzten Gespräch, nur für die Landung kürzer.
+    function silence(own, afterTalkMs = limits.afterTalkMs) {
         const reason = blockedNow();
         if (reason) return reason;
         if (!session) return 'no_session';
@@ -328,7 +329,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         if (pending || held) return 'talking';
         if (announcing && announcing !== own?.token) return 'announcing';
         if (interrupted && now() - interrupted.at <= INTERRUPTED_TTL_MS) return 'traffic_waiting';
-        if (now() - lastTalk < limits.afterTalkMs) return 'recent_talk';
+        if (now() - lastTalk < afterTalkMs) return 'recent_talk';
         let status;
         try { status = activity?.snapshot(id => own?.ids.has(id) === true); } catch { status = null; }
         if (status?.recording === undefined || status.radioHold === undefined) return 'desktop_unknown';
@@ -597,6 +598,14 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             task: moods.taskFor,
             fixed: (facts, event) => moods.fixedFor(event)
         },
+        // Kommentar zur Landung, abgestuft nach Härte (Umbauplan §23.13): Stufe und Stimmung legt der Code fest.
+        landing: {
+            gentle: true,
+            // Die Pause nach einem Gespräch hat der Baustein vor der Erzeugung geprüft; danach zählt nur noch, was gerade läuft.
+            afterTalkMs: 0,
+            task: moods.landingTask,
+            fixed: (facts, event) => moods.landingFixed(event)
+        },
         // Eigene Bemerkung im Reiseflug (Umbauplan §23.13): Anlass, Fakten und ob es eine Frage wird, legt der Code fest.
         // gentle: spricht nur, solange nichts stört, und bricht sonst ab, ohne es nachzuholen.
         remark: {
@@ -625,7 +634,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         // Eine Bemerkung prüft vor dem Sprechen noch einmal, ob es ruhig ist und das Objekt noch passt.
         const unfit = () => {
             if (!kind.gentle) return '';
-            return disturbed ||= silence(own) || (toolbox?.fits?.(event) === false ? 'outdated' : '');
+            return disturbed ||= silence(own, kind.afterTalkMs) || (toolbox?.fits?.(event) === false ? 'outdated' : '');
         };
         // Unterbrochen, nachdem sie zu hören war: Der Pilot antwortet vielleicht darauf, also bleibt sie im Verlauf.
         const keepInterrupted = () => {

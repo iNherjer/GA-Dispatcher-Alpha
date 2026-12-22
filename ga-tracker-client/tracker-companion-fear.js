@@ -12,7 +12,6 @@ const {MOODS, moodFor, triggerLevel} = require('./tracker-companion-mood');
 const MIN = 60 * 1000;
 // maxAgeMs: so lange nach dem Erkennen darf sie noch davon anfangen. lasting: nur, solange es anhält.
 const CAUSES = {
-    landing: {text: 'die harte Landung gerade eben', maxAgeMs: 3 * MIN},
     turbulence: {text: 'die Turbulenz in den letzten Minuten', maxAgeMs: 5 * MIN, lasting: true},
     bank: {text: 'die starke Schräglage gerade eben', maxAgeMs: 2 * MIN},
     sink: {text: 'das starke Sinken gerade eben', maxAgeMs: 2 * MIN},
@@ -58,7 +57,7 @@ function createFear({sample, reactions, sick = () => false, now = Date.now, log 
     function holds(row, input, t) {
         const cause = CAUSES[row.cause];
         if (t - row.at > cause.maxAgeMs || (cause.lasting && !triggers.active(row.cause))) return false;
-        return row.cause === 'landing' ? input.onGround === true : input.onGround === false;
+        return input.onGround === false;
     }
 
     function event(input, t, silence) {
@@ -83,7 +82,7 @@ function createFear({sample, reactions, sick = () => false, now = Date.now, log 
     }
     function write(cause, reason) { log(`COMPANION_REACTION kind=fear change=${cause} reason=${reason} level=${reactions.level()}`); }
 
-    // Kurz vor dem Sprechen: Anlass und Stimmung gelten noch, und sie ist hoch genug bzw. steht fast.
+    // Kurz vor dem Sprechen: Anlass und Stimmung gelten noch, und sie ist hoch genug.
     function fits(own) {
         const input = sample.get();
         const ok = !!input && moodNow(own.cause) === own.mood && reactions.speakable(input) && holds(own, input, input.observedAt ?? now());

@@ -757,6 +757,7 @@ Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kachel
 | `tracker-companion-remarks.js` | keine (nur Ereignis `remark`, §23.13) | `heard`, `fits`, `silence()` aus dem Kern; Takt überdauert Flug-, Sitzungs- und Profilwechsel |
 | `tracker-companion-stomach.js` | keine (nur Ereignis `nausea`, §23.13) | `update` je Takt, `event`, `fits`, `heard`, `voiceStage`; rechnet mit `tracker-pax-nausea-core` und `mission-comfort-core` |
 | `tracker-companion-fear.js` | keine (nur Ereignis `fear`, §23.13) | `update` je Takt, `event`, `fits`, `heard`, `feeling`; `voiceMood`; Anlässe aus `tracker-companion-fear-triggers.js` (nur Telemetrie hinein, Anlass heraus), Stimmung, Aufgabe, Klang und Ersatzsatz aus `tracker-companion-mood.js` |
+| `tracker-companion-landing.js` | keine (nur Ereignis `landing`, §23.13) | Erkennung der Aufsetzrate, Stufe, `event`, `fits`, `voiceMood`, Auskunft im Systemtext, `forget`; eigener Rahmen ohne Pausen und Kontingent; Aufgabe, Stimmung und Ersatzsatz aus `tracker-companion-mood.js` |
 | `tracker-companion-weather-change.js` | keine | Wetterwechsel als Anlass für `tracker-companion-remarks.js` |
 | `tracker-companion-reactions.js` | keine | gemeinsamer Rahmen für Übelkeit und Flugangst: Pausen, Stundenlimit, Höhe, Vorrang; überdauert Flug-, Sitzungs- und Profilwechsel |
 
@@ -1179,36 +1180,57 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 | Turbulenz | 90 − 5a % | 80 / 65 / 40 | 10 s | 3 min Ruhe |
 | Schräglage | 60 − 2,5a ° | 55 / 47,5 / 35 | 3 s | 1 min |
 | Sinken (2 s geglättet) | 2600 − 160a ft/min | 2280 / 1800 / 1000 | 5 s | 1 min |
-| Harte Landung | 650 − 40a ft/min | 570 / 450 / 250 | – | je Landung einmal |
 | Einflug in Wolken | Zeit in der Wolke | 50 / 35 / 10 s | – | 3 min draußen |
 | Schlechtere Sicht | höchstens 2 + 0,6a km und halb so weit wie vorher | 3,2 / 5 / 8 km | 20 s | 3 min besser |
 
 - Rauschen: Zeit über der Schwelle sammelt sich an, Zeit darunter baut sie ab. Ein Ausschlag löst also nichts aus, ein Aussetzer setzt nichts zurück. Ruhig zählt erst klar unter der Schwelle. 20 s Schonfrist nach Pause, Slew und Lücke. Wer schon in der Wolke ist, fliegt nicht hinein.
-- Landung: `touchdownFpm` hält dauerhaft den letzten Kontakt. Es zählt nur eine Änderung nach mindestens 60 s Flug, bei Hüpfern der härteste Kontakt, nach 3 s unter 20 kt. Durchstarten verwirft den Wert.
-- Meldung: Aussage und Frage wechseln sich ab (nur mulmig und ängstlich). Turbulenz, Wolke und Sicht nur, solange sie anhalten, höchstens 5 min nach dem Erkennen; Schräglage und Sinken 2 min, Landung 3 min. Einmal gesagt gilt für alles, was gerade ansteht. Kein Nachholen.
+- Landung: seit dem Landungskommentar (unten) ein eigener Baustein, nicht mehr Teil der Flugangst.
+- Meldung: Aussage und Frage wechseln sich ab (nur mulmig und ängstlich). Turbulenz, Wolke und Sicht nur, solange sie anhalten, höchstens 5 min nach dem Erkennen; Schräglage und Sinken 2 min. Einmal gesagt gilt für alles, was gerade ansteht. Kein Nachholen.
 - Auf Nachfrage: mulmig bis 5 min nach dem Anlass, danach „ging vorhin“ bis 15 min. An einen dauernden Zustand gewöhnt sie sich nach 15 min. Gibt es ein Gefühl, stehen Magen und Gefühl in einer Zeile; ohne Flugangst ist die Zeile aus I2 unverändert.
 - Wetterwechsel ohne Angst: Niederschlag setzt ein (nach 3 trockenen Minuten in der Luft, 20 s anhaltend) oder die Sicht wird deutlich schlechter (feste Schwelle wie Stufe 5). Im Takt und mit den Stilleregeln von I1, nur in ruhigem Reiseflug, vor Sehenswürdigkeiten. Macht ihr die Sicht Angst, entfällt die Bemerkung. Bessere Sicht und Ende des Regens meldet sie nicht.
 - `tracker.js` gibt zusätzlich `precipActive` weiter. Regler, Profil und Cloud unverändert (`traits.anxiety` gab es schon), neu sind Hinweistexte an Flugangst und Abenteuerlust (de/en).
 - Log: `COMPANION_FEAR cause anxiety mood`, `COMPANION_REACTION kind=fear change reason level`, `COMPANION_REMARK kind=precipitation|visibility`.
 - **Stimmungen (User 22.12.2026), nur vom Code gewählt:**
 
-| Flugangst | Schräglage, Sinken, Turbulenz | Harte Landung | Wolken, Sicht |
-|---|---|---|---|
-| 0–2 | Abenteuerlust 7–10 begeistert, 4–6 amüsiert, 0–3 nichts | trockener Satz ab Humor 7, sonst nichts | nur die Wetterbemerkung (Sicht) |
-| 3–4 | kurz erschrocken, dann amüsiert | mulmig | mulmig |
-| 5–7 | mulmig | mulmig | mulmig |
-| 8–10 | richtig ängstlich | richtig ängstlich | richtig ängstlich |
+| Flugangst | Schräglage, Sinken, Turbulenz | Wolken, Sicht |
+|---|---|---|
+| 0–2 | Abenteuerlust 7–10 begeistert, 4–6 amüsiert, 0–3 nichts | nur die Wetterbemerkung (Sicht) |
+| 3–4 | kurz erschrocken, dann amüsiert | mulmig |
+| 5–7 | mulmig | mulmig |
+| 8–10 | richtig ängstlich | richtig ängstlich |
 
-- Bei 0–2 gelten die Schwellen von Stufe 5, ab 3 die eigenen. Damit braucht es bei 3–4 etwas mehr als bei 0–2: Sie erschrickt erst, wenn es heftiger wird. Der trockene Satz zur Landung hängt nur am Humor, nicht an der Abenteuerlust.
+- Bei 0–2 gelten die Schwellen von Stufe 5, ab 3 die eigenen. Damit braucht es bei 3–4 etwas mehr als bei 0–2: Sie erschrickt erst, wenn es heftiger wird.
 - Spaß fragt nie und bittet nicht um mehr. Budget, Höhe, Stille und Vorrang sind dieselben wie bei der Angst, es bleibt die Art `fear`.
 - Übelkeit geht vor: Solange ihr übel ist, entfallen Spaß und Lachen in Meldung, Klang und Auskunft. Wer kurz erschrocken wäre, ist dann nur mulmig.
 - Klang über `ttsStyle` je Stimmung: ihre eigene Meldung immer, ihre Antworten noch 1 min nach dem Erkennen und 1 min nach ihrer Meldung. Nach dem Schreck klingen Antworten amüsiert, nach dem trockenen Satz normal.
 - Profilwechsel: Ändert sich die Stimmung, ist das alte Gefühl weg; der laufende Anlass wird nicht noch einmal gemeldet.
 - Schreibt das Modell eine Regieanweisung in Sternchen in den Satz (Live-Probe), entfernt der Kern sie vor dem Sprechen.
 - Hörproben: 12 von 12 genehmigten Gemini-Abrufen verbraucht, 5 Aufnahmen lokal unter `analysis/maren-stimmungen-20261222/`. „Amüsiert“ und die Frageform sind nicht live geprüft.
-- Klang vom User abgenommen (22.12.2026), der trockene Satz zur harten Landung ausdrücklich. **Wunsch dazu:** Der Passagier soll sich beim Aufsetzen melden, abgestuft nach Härte; bisher kommt nur bei harter Landung etwas. Eigener Schritt, noch nicht geplant.
+- Klang vom User abgenommen (22.12.2026), der trockene Satz zur harten Landung ausdrücklich. Daraus entstand der Landungskommentar (unten).
 - Offen: Feldtest. Schnelle Flugzeuge sinken planmäßig mit 2000 ft/min und mehr; dort schlägt „Sinken“ ab Stufe 5 an.
 - Arbeitsteilung: Erkenner und Testreihe von Sonnet (rund 2,5 min, 15 Tests), Rest von Opus. Ohne Nacharbeit übernommen bis auf eine Stelle, die der Bericht selbst nannte (Sichtbezug über Boden und Lücke hinweg). Gelohnt hat es sich, weil die Vorgabe vollständig war; sie zu schreiben war der größte Teil der Arbeit, die Prüfung kam dazu.
+
+**Landungskommentar, abgestuft nach Härte (User 22.12.2026): gebaut, geprüft und mit Tracker v742 Alpha ausgeliefert.**
+- Ein Satz je Landung. Stufe nach Aufsetzrate (Betrag), Stimmung aus Flugangst und Humor, beides legt der Code fest. Das Modell bekommt die Stufe in Worten, keine Zahl:
+
+| Flugangst, Humor | unter 200 ft/min: ehrliches Lob | 200 bis unter 350: zufrieden | 350 bis 500: etwas unsanft | über 500: hart |
+|---|---|---|---|---|
+| 0–2, Humor ab 4 | zufrieden | zufrieden | Augenzwinkern | trockener Satz (abgenommene Vorgabe, unverändert) |
+| 3–7, Humor ab 4 | zufrieden | zufrieden | Augenzwinkern | mulmig |
+| 0–7, Humor 0–3 | sachlich | sachlich | sachlich | sachlich, ab Flugangst 3 mulmig |
+| 8–10 | erleichtert, unten zu sein | erleichtert | erleichtert | erschrocken und erleichtert |
+| ihr ist übel | froh, unten zu sein, ohne Scherz, mit ihrem Befinden | ebenso | ebenso | ebenso |
+
+- Der Anlass „harte Landung“ aus I3 geht darin auf. Die Angstschwellen 650 − 40a entfallen: Die Stufe gilt für alle gleich, die Flugangst färbt nur den Ton. Der trockene Satz kommt jetzt ab Humor 4 statt 7. Die Frage „Ist das normal?“ gibt es zur Landung nicht mehr.
+- Erkennung wie in I3: Es zählt nur eine geänderte Rate, bei Hüpfern der härteste Kontakt. Eine neue Landung ist es erst nach 30 s in der Luft (User 22.12.2026); darunter bleibt es ein Hüpfer ohne zweite Meldung, nach Platzrunde oder Touch-and-Go kommt wieder ein Kommentar. Lücke, Slew, neu geladener Flug und Trackerstart im Anflug verwerfen den Stand, eine Pause nicht. Genau dieselbe Rate wie bei der Landung davor ist nicht erkennbar, dann bleibt sie still.
+- Zeitpunkt: ab 40 kt, frühestens nach 2 s ununterbrochen am Boden. Der Satz entsteht erst dann, nicht schon beim Aufsetzen: Späte Rate und Hüpfer könnten die Stufe noch ändern. Zu hören ist sie also um die Erzeugungszeit später. Ändern sich danach Stufe oder Stimmung, hebt das Flugzeug ab oder rollt es schneller als 40 kt, entfällt der Satz.
+- Eigener Rahmen: keine 15-Minuten-Pause, kein Verbrauch am Stundenkontingent. Eigeninitiative 0 bleibt still. Stilleregeln wie sonst, nur reichen nach einem Gespräch 15 s statt 3 min. Stört etwas, wartet sie höchstens 30 s, danach verfällt der Kommentar. Ein abgebrochener Satz wird nicht nachgeholt.
+- Übelkeit: Im Landungssatz erwähnt gilt sie als gesagt, dieselbe Stufe meldet sie danach nicht noch einmal.
+- Auf Nachfrage weiß sie bis zum nächsten Start (30 s in der Luft), wie die Landung war, in Worten. Slew, Versetzen, ein Platz mehr als 5 NM entfernt und Sitzungsende löschen das.
+- Flugabschluss: Der Freiflug endet erst nach 20 s Stillstand. Weder das noch die Gedächtnissicherung bei Motor aus bricht den Satz ab.
+- Hinweistexte, Regler, Profil und Cloud unverändert. Missionen unberührt.
+- Log: `COMPANION_LANDING stage mood`, `COMPANION_REACTION kind=landing change reason level`.
+- Offen: Hörprobe der neuen Töne (zufrieden, sachlich, erleichtert) und Feldtest: kommt sie früh genug, passen die Grenzen zu schweren Mustern?
 
 **Gemeinsam für I2 und I3:** Reaktionen zählen getrennt vom Takt der Bemerkungen (User-Freigabe 22.12.2026): je Art höchstens alle 15 min, zusammen höchstens drei je Stunde, ab Eigeninitiative 1. Treffen Übelkeit und Angst zusammen, spricht nur die Übelkeit. Unter 1000 ft AGL in der Luft keine Reaktion von selbst; die Stimme darf trotzdem angeschlagen klingen.
 
