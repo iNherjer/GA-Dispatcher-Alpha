@@ -21,3 +21,9 @@
 
 - Bei Flüssen kann der Artikel einer gleichnamigen Gemeinde kommen („Gutach“). Manche Kartennamen sagen wenig („Schloß“).
 - Bricht eine Bemerkung vor dem Sprechen ab, zählt sie trotzdem für die Pause.
+
+## Verifikation
+
+- 2.500 Tests bestanden, zwei übersprungen (im sauberen Worktree des Release-Commits). EXE enthält v739, EFB-Webassets 73901 und Paket I1. Unter Windows, im Sim und im MSFS-EFB noch nicht geprüft.
+- Release-Commit `81135836a`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201329949 Bytes · SHA-256 `856621c5d9d46de9b7609012e2e6f4a3f88802eff64f23b476ed61f692598b1b`
