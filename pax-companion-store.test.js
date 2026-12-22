@@ -100,3 +100,50 @@ test('editing a passenger at home leaves the onboard selection revision unchange
     library.save(core.update(maren,{name:'Marie'}));
     assert.ok(library.state.revision>rev);
 });
+test('stomach slider lives beside the profile: default 5, own key per pilot, older data untouched',()=>{
+    const s=storage();
+    s.setItem('ga_saved_id','a');
+    const a=store.open(s), p=a.state.profiles[0];
+    a.save(p,{enabled:true});
+    const revision=a.state.revision;
+    assert.equal(a.stomach(p.id),5);
+    assert.equal('stomach' in a.selection(),false);
+    a.save(p,{stomach:5});
+    assert.equal(a.state.revision,revision,'unchanged value is not a change');
+    a.save(p,{stomach:8});
+    assert.ok(a.state.revision>revision);
+    assert.equal(a.selection().stomach,8);
+    assert.equal(store.open(s).stomach(p.id),8);
+    // The profile and library stay exactly what older versions accept.
+    assert.doesNotMatch(s.getItem(store.storageKey(s)),/stomach/);
+    assert.doesNotMatch(JSON.stringify(a.selection().profile),/stomach/);
+    for (const bad of [11,-1,2.5,'5',NaN]) assert.throws(()=>a.save(p,{stomach:bad}),RangeError);
+    s.setItem('ga_saved_id','b');
+    assert.equal(store.open(s).stomach(p.id),5);
+    s.setItem('ga_saved_id','a');
+    const other=core.fromTemplate('lena'), before=a.state.revision;
+    a.save(other,{stomach:2});
+    assert.equal(a.state.revision,before,'not the onboard profile');
+    s.setItem([...s.data.keys()].find(key=>key.includes('stomach')),'{broken');
+    assert.equal(store.open(s).stomach(p.id),5);
+    assert.equal(a.selection().stomach,undefined);
+});
+test('stomach values merge per profile by time, a chosen side wins, invalid rows are dropped',()=>{
+    const [x,y,z]=[1,2,3].map(()=>core.fromTemplate().id);
+    const local={[x]:{value:1,at:10},[y]:{value:2,at:30}}, remote={[x]:{value:9,at:20},[y]:{value:8,at:20},[z]:{value:4,at:5}};
+    const values=map=>[x,y,z].map(id=>map[id]?.value);
+    assert.deepEqual(values(store.mergeStomach(local,remote)),[9,2,4]);
+    assert.deepEqual(store.mergeStomach(local,remote),store.mergeStomach(remote,local));
+    assert.deepEqual(values(store.mergeStomach(local,remote,'remote')),[9,8,4]);
+    assert.deepEqual(values(store.mergeStomach(local,remote,'local')),[1,2,4]);
+    assert.deepEqual(store.mergeStomach({[x]:{value:11,at:1},[y]:{value:1},nope:{value:1,at:1}},null),{});
+});
+test('a failed library write takes the stomach value back',()=>{
+    const s=storage(), a=store.open(s), p=a.state.profiles[0];
+    a.save(p,{stomach:7});
+    const real=s.setItem, key=store.storageKey(s);
+    s.setItem=(k,v)=>{ if (k===key) throw Error('full'); real(k,v); };
+    assert.throws(()=>a.save(core.update(p,{name:'X'}),{stomach:1}),/full/);
+    s.setItem=real;
+    assert.equal(store.open(s).stomach(p.id),7);
+});

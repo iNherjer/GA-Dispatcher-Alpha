@@ -20,6 +20,9 @@ const STAGES = Object.freeze([
 const STAGE_ORDER = Object.freeze(['', 'leicht', 'deutlich', 'elend']);
 const HYSTERESIS = 8; // Stufe faellt erst 8 Punkte unter ihrer Schwelle (kein Flattern)
 const FALLING_AFTER_MS = 2 * 60 * 1000;
+// Dauernde Turbulenz hebt den Wert je Messung nur um Bruchteile. Ob er steigt, zeigt erst der Vergleich ueber 10 s;
+// sonst hiesse es „wird langsam besser“, waehrend es schlimmer wird (22.12.2026). Betrifft nur den Zustandstext.
+const TREND_MS = 10 * 1000;
 const NOD_MAX_AGE_MS = 10 * 60 * 1000;
 const TOLERANCE_FACTOR = Object.freeze({ niedrig: 1.35, mittel: 1, hoch: 0.75 });
 
@@ -62,6 +65,8 @@ function normalizeState(raw) {
     at: Math.max(0, finite(source.at) || 0),
     lastPenalty: Math.max(0, finite(source.lastPenalty) || 0),
     lastRiseAt: Math.max(0, finite(source.lastRiseAt) || 0),
+    markAt: Math.max(0, finite(source.markAt) || 0),
+    markValue: Math.max(0, finite(source.markValue) || 0),
     stage: STAGE_ORDER.includes(source.stage) ? source.stage : '',
     peakStage: STAGE_ORDER.includes(source.peakStage) ? source.peakStage : '',
     episode: Math.max(0, Math.round(finite(source.episode) || 0)),
@@ -71,6 +76,7 @@ function normalizeState(raw) {
 
 /**
  * facts: { now, summary (comfort summary), turbulencePct, onGround, tolerance: { g, bank }, motionProtectionEnabled }
+ * sensitivity (optional): fertiger Faktor statt tolerance, vom Freiflug-Passagier (Regler „Empfindlicher Magen“).
  * Liefert den neuen Zustand; ohne Bewertung (Debug-Slew) bleibt es bei null.
  */
 function observe(previous, facts = {}) {
@@ -80,9 +86,10 @@ function observe(previous, facts = {}) {
   if (penalty == null || !now) return normalizeState(previous);
   const prior = normalizeState(previous);
   // Erster Blick (auch nach Update mitten im Flug): bisherige Ereignisse zaehlen nicht nachtraeglich.
-  const state = prior || { value: 0, at: now, lastPenalty: penalty, lastRiseAt: 0, stage: '', peakStage: '', episode: 0, nod: null };
+  const state = prior || { value: 0, at: now, lastPenalty: penalty, lastRiseAt: 0, markAt: 0, markValue: 0, stage: '', peakStage: '', episode: 0, nod: null };
   const dt = Math.max(0, Math.min(now - state.at, 30 * 60 * 1000));
-  const factor = sensitivity(facts.tolerance);
+  const own = finite(facts.sensitivity);
+  const factor = own != null && own >= 0 ? own : sensitivity(facts.tolerance);
   let value = state.value * Math.exp(-dt / DECAY_TAU_MS);
   // Am Boden steigt nichts (Feldtest 10.12.2026: 83 Wetter-Ereignisse aus Wind am stehenden Flugzeug machten den
   // Pax vor dem Start flau); die Ereignisse zaehlen nur in der Luft.
@@ -93,6 +100,11 @@ function observe(previous, facts = {}) {
   // Ungerundet: bei ~2 Messungen pro Sekunde wuerde Runden das Abklingen bei ~30 anhalten (Durchsicht 09.12.2026).
   const next = { ...state, value, at: now, lastPenalty: penalty };
   if (rise >= 0.5) next.lastRiseAt = now;
+  if (!state.markAt || now - state.markAt >= TREND_MS || now < state.markAt) {
+    if (state.markAt && now >= state.markAt && value > 0 && value >= state.markValue) next.lastRiseAt = now;
+    next.markAt = now;
+    next.markValue = value;
+  }
   const stage = stageFor(next.value, state.stage);
   if (stage !== state.stage) {
     const up = STAGE_ORDER.indexOf(stage) > STAGE_ORDER.indexOf(state.stage);

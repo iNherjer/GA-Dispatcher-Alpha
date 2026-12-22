@@ -187,11 +187,18 @@
             initiative.setAttribute('aria-valuetext',level ? level+' / 10' : t('initiativeOff'));
         };
         for (const key of traitKeys) if (key!=='initiative') field(key,'range');
+        // „Empfindlicher Magen“ steht neben dem Profil (pax-companion-store.js, Umbauplan §23.13), nicht in traits.
+        const stomach=field('stomach','range');
+        const stomachHint=element('small',stomach.parentElement,t('stomachHint'));
+        stomachHint.id='fc-stomach-hint';
+        stomach.parentElement.classList.add('fc-wide');
+        stomach.setAttribute('aria-label',t('stomach'));
+        stomach.setAttribute('aria-describedby',stomachHint.id);
         const tools=element('div',editor,undefined,'fc-actions fc-wide');
         const copy=button(tools,'copy',()=>{
             if (!mayDiscard()) return;
             const name=Array.from(draft.name).slice(0,55).join('')+' · '+t('suffix');
-            show(core.update(core.duplicate(draft),{name}),true);
+            show(core.update(core.duplicate(draft),{name}),true,store.stomach(draft.id));
         });
         const download=button(tools,'export',()=>{
             const link=document.createElement('a');
@@ -219,7 +226,7 @@
         }
         function failure(error) { report(error.message==='companion_conflict'?'conflict':'writeError',true); }
         function selected() { return store.state.profiles.find(p=>p.id===store.state.defaultId); }
-        function show(profile, navigate=false) {
+        function show(profile, navigate=false, stomachLevel) {
             draft=profile;
             const {profiles,defaultId,enabled}=store.state;
             const existing=profiles.some(p=>p.id===profile?.id);
@@ -253,6 +260,8 @@
                 controls[key].value=profile.traits[key];
                 controls[key].oninput();
             }
+            stomach.value=stomachLevel ?? store.stomach(profile.id);
+            stomach.oninput();
             if (navigate && matchMedia('(max-width:767px)').matches) {
                 scroll.scrollTop=editor.getBoundingClientRect().top-scroll.getBoundingClientRect().top;
             }
@@ -276,7 +285,7 @@
                     traits:Object.fromEntries(traitKeys.map(key=>[key,Number(values[key])]))
                 });
             } catch { report('invalid',true); return; }
-            try { store.save(next,{makeDefault:controls.preferred.checked,enabled:controls.enabled.checked}); }
+            try { store.save(next,{makeDefault:controls.preferred.checked,enabled:controls.enabled.checked,stomach:Number(values.stomach)}); }
             catch (error) { failure(error); return; }
             show(next);
             window.dispatchEvent(new Event('gacompanionsaved'));

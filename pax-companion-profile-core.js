@@ -202,6 +202,14 @@
         };
     }
 
+    // „Empfindlicher Magen“ (Umbauplan §23.13, I2) steht bewusst neben dem Profil: restore() älterer Web- und
+    // Trackerstände lehnt unbekannte Regler ab. Er reist als eigenes Feld, das ältere Stände übergehen.
+    // null: kein gültiger Wert bekannt; dann gilt stomachDefault (mittlere Missions-Toleranz).
+    const stomachDefault = 5;
+    function stomachValue(value) {
+        return Number.isInteger(value) && value>=0 && value<=10 ? value : null;
+    }
+
     // Shared by the editor and tracker. Limits are ceilings for actual attempts,
     // including failed or interrupted ones, never a schedule for speaking.
     const pacing = Object.freeze([
@@ -224,5 +232,6 @@
     }
 
     return Object.freeze({schema, memoryKeys:Object.freeze(Object.keys(memoryDefaults)), templateIds:Object.freeze(Object.keys(templates)),
-        create, fromTemplate, restore, update, duplicate, intercom, speechFields, voiceOptions, initiativePacing});
+        create, fromTemplate, restore, update, duplicate, intercom, speechFields, voiceOptions, initiativePacing,
+        stomachDefault, stomachValue});
 });

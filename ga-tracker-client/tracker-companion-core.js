@@ -16,6 +16,7 @@ const {createTrackerVoiceService} = require('./tracker-voice-service');
 const {createDialogState, same} = require('./tracker-companion-dialog');
 const {runTurn} = require('./tracker-companion-turn');
 const {limits} = require('./tracker-companion-initiative');
+const nausea = require('./tracker-pax-nausea-core');
 
 const failure = error => ({ok: false, error});
 const maxGap = 5000;
@@ -127,8 +128,10 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     // own: Kennungen der eigenen Teile, damit eine Bemerkung ihren eigenen Ton nicht für fremden hält.
     async function synthesize(service, text, signal, own) {
         const fields = profiles.speechFields(profile, voice.provider);
+        // Übelkeit hört man an der Stimme, nicht nur an den Worten (§23.13); ohne Stufe bleibt der Abruf unverändert.
+        const stage = voiceStage();
         if (typeof streamSpeech === 'function' && voice.apiKey) {
-            const parts = streamSpeech({fetchRemote: voice.fetchRemote, apiKey: voice.apiKey, text, ...fields, signal, log: diagnostics});
+            const parts = streamSpeech({fetchRemote: voice.fetchRemote, apiKey: voice.apiKey, text, ...fields, ...(stage ? {ttsStyle: nausea.ttsStyle(stage)} : {}), signal, log: diagnostics});
             const wrap = item => {
                 if (!item) return null;
                 const id = 'companion:' + randomUUID();
@@ -141,7 +144,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         }
         const effectId = 'companion:' + randomUUID();
         own?.add(effectId);
-        service.request({effectId, text, deferPlayback: true, ...fields});
+        service.request({effectId, text, deferPlayback: true, ...fields, ...(stage ? {nauseaStage: stage} : {})});
         const ready = await service.wait(effectId);
         return {audio: ready?.status === 'ready' && service.getAudio(effectId), rest: Promise.resolve(null), effectId};
     }
@@ -183,6 +186,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             signal.removeEventListener('abort', stop);
         }
     }
+
+    function voiceStage() { try { return toolbox?.voiceStage?.() || ''; } catch { return ''; } }
 
     function blocked() {
         if (!profile) return 'disabled';
@@ -248,11 +253,14 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         let next = null;
         try { if (selection.enabled) next = profiles.restore(selection.profile); }
         catch { return failure('invalid_profile'); }
+        // „Empfindlicher Magen“ kommt neben dem Profil (§23.13); unbekannt heißt mittlerer Wert.
+        const setStomach = () => { if (next) toolbox?.setStomach?.(selection.stomach); };
         // Anderer Reglerwert im selben Profil (Umbauplan §23.6): Werte übernehmen, Gespräch und Sitzung laufen weiter.
         if (next && profile && next.id === profile.id && JSON.stringify(next) !== JSON.stringify(profile)) {
             profile = next;
             recall?.setProfile(next);
             toolbox?.setProfile?.(next);
+            setStomach();
             return {ok: true};
         }
         if (JSON.stringify(next) !== JSON.stringify(profile)) {
@@ -265,6 +273,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             toolbox?.setProfile?.(next);
             muted = false;
         }
+        setStomach();
         return {ok: true};
     }
 
@@ -567,6 +576,16 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             task: 'Du siehst gerade draußen ein anderes Flugzeug. Sag es dem Piloten sofort, knapp mit Uhrzeit-Richtung und Höhe, als Daten:',
             fixed: facts => `Da ist Verkehr auf ${facts.uhr} Uhr, ${facts.hoehe}.`
         },
+        // Übelkeit (Umbauplan §23.13, I2): Verschlechterung ab „deutlich“ oder Erholung, das legt der Code fest.
+        nausea: {
+            gentle: true,
+            task: event => (event.change === 'better'
+                ? 'Dir war vorhin vom Fliegen übel, das hat sich gelegt. Sag das dem Piloten von dir aus kurz.'
+                : 'Dir ist vom Fliegen übel geworden. Sag das dem Piloten von dir aus kurz und ehrlich.')
+                + ' Mach ihm keine Vorwürfe und sag ihm nicht, wie er fliegen soll. Dein Befinden, als Daten:',
+            fixed: (facts, event) => event.change === 'better' ? 'Mir geht es übrigens wieder gut.'
+                : event.rank >= nausea.STAGE_ORDER.indexOf('elend') ? 'Du, mir ist gerade richtig übel.' : 'Du, mir ist gerade ziemlich flau im Magen.'
+        },
         // Eigene Bemerkung im Reiseflug (Umbauplan §23.13): Anlass, Fakten und ob es eine Frage wird, legt der Code fest.
         // gentle: spricht nur, solange nichts stört, und bricht sonst ab, ohne es nachzuholen.
         remark: {
@@ -626,7 +645,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 text = String(generated?.text || '').replace(/\s+/g, ' ').trim().slice(0, 400);
             } catch { text = ''; }
             if (!current() || unfit()) { if (!token.byPilot) failed(); return note('aborted', disturbed ? ` reason=${disturbed}` : ''); }
-            if (!text) { text = kind.fixed(event.facts); note('fixed'); }
+            if (!text) { text = kind.fixed(event.facts, event); note('fixed'); }
             // Spätere Aktion (Variante 1): feste Rückfrage vom Werkzeug, erst sein Ja führt sie aus.
             if (event.action?.question) text = `${text} ${event.action.question}`;
             const made = await synthesize(service, text, signal, own.ids);
@@ -660,7 +679,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             clearTimeout(timer);
             unwatch?.();
             // Auch auf ihre eigenen Meldungen (etwa „Wohin?“) darf der Pilot in Ruhe antworten, bevor sie etwas bemerkt.
-            if (!kind.gentle) lastTalk = now();
+            if (event.kind !== 'remark') lastTalk = now();
             // Erinnerungen hält der Werkzeugkasten bis zur vollständigen Wiedergabe; Verkehr merkt sich der Kern.
             if (token.byPilot && event.kind === 'traffic' && interrupted?.event !== event) {
                 interrupted = {event, at: now()};

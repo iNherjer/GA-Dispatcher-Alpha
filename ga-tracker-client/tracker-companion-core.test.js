@@ -1217,3 +1217,65 @@ test('remark: a mission ends it without writing into the cleared history', async
     flightTick(core, state);
     assert.ok((await turn('Hallo')).ok);
 });
+
+// ---- Übelkeit (Umbauplan §23.13, I2) ----
+const NAUSEA = (change = 'worse', rank = 2) => ({kind: 'nausea', change, rank, facts: {befinden: change === 'better' ? 'dir geht es wieder gut' : 'dir ist deutlich flau im Magen'}});
+
+test('nausea: said from the code-made cause, no advice on flying, sick voice in stream and fallback, counts as talk', async () => {
+    const events = [], heard = [], styles = [];
+    const {seen, box} = eventToolbox(events, {fits: () => true, heard: e => heard.push(e.kind), voiceStage: () => 'deutlich'});
+    const play = async (audio, signal, queued, onHeard, onStarted) => { queued?.(); onStarted?.(); return true; };
+    const streamSpeech = options => { styles.push(options.ttsStyle); return {first: Promise.resolve(null)}; };
+    const {core, state, calls} = setup({toolbox: box, play, activity: calmActivity(), streamSpeech, plain: 'Puh, mir ist flau.'});
+    events.push(NAUSEA());
+    flightTick(core, state);
+    await settled(() => seen.done.length);
+    assert.deepEqual(heard, ['nausea']);
+    const prompt = calls.find(c => c.stage === 'text').body.contents[0].parts[0].text;
+    assert.match(prompt, /übel geworden/);
+    assert.match(prompt, /sag ihm nicht, wie er fliegen soll/);
+    assert.match(styles[0], /Klinge deutlich angeschlagen/);
+    assert.match(JSON.stringify(calls.find(c => c.stage === 'tts').body), /Klinge deutlich angeschlagen/);
+    assert.equal(core.dialogState(), 'free');
+    assert.equal(seen.state.silence(), 'recent_talk');
+});
+
+test('nausea: without a stage the speech request is unchanged; without a model sentence the fixed one fits the cause', async () => {
+    for (const [event, words] of [[NAUSEA(), /ziemlich flau im Magen/], [NAUSEA('worse', 3), /richtig übel/], [NAUSEA('better'), /wieder gut/]]) {
+        const events = [], styles = [];
+        const {seen, box} = eventToolbox(events, {fits: () => true, heard() {}, voiceStage: () => ''});
+        const {core, state, calls} = setup({toolbox: box, activity: calmActivity(), plain: '',
+            streamSpeech: options => { styles.push('ttsStyle' in options); return {first: Promise.resolve(null)}; }});
+        events.push(event);
+        flightTick(core, state);
+        await settled(() => seen.done.length);
+        assert.deepEqual(styles, [false]);
+        const body = JSON.stringify(calls.find(c => c.stage === 'tts').body);
+        assert.match(body, words);
+        assert.doesNotMatch(body, /Klinge/);
+    }
+});
+
+test('nausea: a key press or a landing in between stops it before it is spoken', async () => {
+    for (const spoil of ['press', 'outdated']) {
+        const events = [], lines = [], activity = calmActivity();
+        const {seen, box} = eventToolbox(events, {fits: () => { if (spoil === 'press') activity.press(); return spoil !== 'outdated'; }, heard: () => assert.fail('not heard')});
+        const {core, state, plays} = setup({toolbox: box, activity, report: l => lines.push(l)});
+        events.push(NAUSEA());
+        flightTick(core, state);
+        await settled(() => lines.some(l => /kind=nausea event=aborted/.test(l)));
+        assert.equal(plays.length, 0);
+        assert.equal(seen.done.length, 0);
+    }
+});
+
+test('the stomach slider reaches the toolbox beside the profile and keeps the conversation', async () => {
+    const values = [];
+    const {seen, box} = eventToolbox([], {setStomach: value => values.push(value)});
+    const {core, maren} = setup({toolbox: box});
+    const session = core.state().sessionId, resets = seen.reset;
+    core.configure('pilot', {schema: 'ga.companion-selection.v1', enabled: true, profile: maren, stomach: 8});
+    assert.deepEqual(values, [undefined, 8]);
+    assert.equal(core.state().sessionId, session);
+    assert.equal(seen.reset, resets);
+});

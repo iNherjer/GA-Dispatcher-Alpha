@@ -16,6 +16,8 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
   let savedCommand=null, retryAt=0;
   const activity=require('./tracker-companion-activity').createCompanionActivity({now,output});
   let binding, expires=0, revision=0, selected='', used=false;
+  // „Empfindlicher Magen“ je Profil (§23.13): Ein älterer Web-Stand meldet die Auswahl ohne den Wert, dann bleibt der letzte.
+  const stomachs=new Map();
   // The control version is independent of audio preferences and conversation IDs.
   const instance=randomUUID();
   let profileId='', name='', mode='on', quietUntil=0, version=0, status=null;
@@ -112,12 +114,17 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     let command;
     try { command=normalizeCommand(input); } catch { return false; }
     if (command.revision<revision) return false;
-    const value=createHash('sha256').update(JSON.stringify(command.selection)).digest('hex');
+    // Der Magenwert zählt nicht zur Kennung: dieselbe Fassung kommt von älteren Web-Ständen ohne ihn.
+    const {stomach,...identity}=command.selection;
+    const value=createHash('sha256').update(JSON.stringify(identity)).digest('hex');
     if (revision===command.revision && value!==selected) return false;
+    const owned=command.selection.profile?.id;
+    if (owned && stomach===undefined && stomachs.has(owned)) command.selection.stomach=stomachs.get(owned);
     if (revision!==command.revision) runtime?.setTrip(null);
     refresh();
     if (runtime && !runtime.configure(owner,command.selection,command.helpRevision,command.outing).ok) return false;
-    const changedSelection=command.revision!==revision || command.helpRevision!==savedCommand?.helpRevision
+    if (owned && command.selection.stomach!==undefined) stomachs.set(owned,command.selection.stomach);
+    const changedSelection=command.revision!==revision || command.selection.stomach!==savedCommand?.selection.stomach || command.helpRevision!==savedCommand?.helpRevision
       || JSON.stringify(command.outing)!==JSON.stringify(savedCommand?.outing);
     savedCommand=command;
     // A changed selection invalidates old map controls even when the visible

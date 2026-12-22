@@ -815,3 +815,16 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beleg:** Live-Probe R1/R2, 14 Bemerkungen vor der Änderung. Danach mit einem Zusatzsatz, dass Aussehen, Größe, Licht und Betrieb unbekannt sind: 5 Bemerkungen, nur noch „schlängelt sich“ und „alte Festung“.
 - **Konsequenz:** Die Aufgabe nennt, was unbekannt ist, ohne Beispielsätze.
 - **Offene Gegenprobe:** Kleine Stichprobe; im Feldtest mithören, besonders nachts und bei schlechter Sicht.
+
+### 22.12.2026 · Übelkeit und Rauschen in den Missionskernen (Paket I2)
+- **Beobachtung 1:** `mission-comfort-core.js` zählt jede Überschreitung einer Grenze neu und kennt keine Hysterese. Rauscht Schräglage um 34° oder Wind um 24 kt, entstehen aus einem Ereignis viele.
+- **Beleg:** Test „noise around a limit …“ in `tracker-companion-stomach.test.js`. Ohne die Haltezeit im Freiflug-Baustein wird er rot.
+- **Beobachtung 2:** `tracker-pax-nausea-core.js` setzt `lastRiseAt` erst ab 0,5 Punkten je Messung. Dauernde Turbulenz hebt den Wert bei zwei Messungen je Sekunde nur um Bruchteile. `feelingText` sagt dann „es wird langsam besser“, obwohl es schlimmer wird.
+- **Beleg:** Test „steady turbulence …“, ohne die Korrektur im Freiflug-Baustein rot.
+- **Konsequenz:** Beobachtung 2 ist seit Tracker v740 im gemeinsamen Kern behoben, auch für Missionen; Werte und Stufen sind unverändert. Beobachtung 1 ist nur im Freiflug-Baustein behoben und für die Nacharbeit der Missions-Passagiere vorgemerkt, weil sie Bewertung und Debrief ändert.
+- **Offene Gegenprobe:** Missionslog mit anhaltender Turbulenz: Passt `PAX_NAUSEA value` zum Zustandstext?
+
+### 22.12.2026 · Freiflug-Profil: neue Regler neben dem Profil führen (Paket I2)
+- **Beobachtung:** `restore()` lehnt unbekannte Regler ab, in jedem bisher ausgelieferten Web- und Trackerstand. Ältere Web-Stände schreiben die Bibliothek zudem ohne ihnen unbekannte Felder zurück.
+- **Beleg:** `tools/companion-sync-selftest.mjs` mit `OLD_COMPANION_ROOT` gegen entpackte Stände v739 und v710.
+- **Konsequenz:** Neue Regler als eigenes Cloud-Feld und als Zusatz in der Auswahl führen. Beides übergehen ältere Stände, ohne es zu löschen.

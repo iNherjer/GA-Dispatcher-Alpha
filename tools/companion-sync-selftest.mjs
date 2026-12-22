@@ -98,4 +98,53 @@ assert.equal(store.open(pc).state.defaultId,mobile.state.defaultId);
 const remote=(await client.read()).profile;
 for (const k in initial) assert.equal(canonical(remote[k]),canonical(initial[k]));
 assert.equal(remote.companionLibrary.profiles.length,2);
+
+// „Empfindlicher Magen“ (Umbauplan §23.13): eigenes Feld neben der Bibliothek. Ein älterer Web-Stand kennt es nicht,
+// schreibt Bibliothek und Auswahl ohne den Wert zurück und darf ihn trotzdem nirgends verlieren oder daran scheitern.
+// Mit OLD_COMPANION_ROOT=<entpackter alter Stand> läuft der Gegentest gegen echten alten Code.
+const older=process.env.OLD_COMPANION_ROOT;
+const oldStore=older && require(older+'/pax-companion-store.js');
+const oldSync=older ? require(older+'/pax-companion-cloud.js')(oldStore) : null;
+const cloudField=async name=>(await client.read(['field:'+name])).profile?.[name];
+book=store.open(pc);
+const own=book.state.profiles.find(p=>p.id===book.state.defaultId), idle=book.state.profiles.find(p=>p.id!==own.id);
+book.save(own,{enabled:true,stomach:8});
+assert.equal(await match(pc),'synced');
+assert.equal((await cloudField('companionSelection')).selection.stomach,8);
+assert.deepEqual(Object.keys((await cloudField('companionLibrary')).profiles[0].traits).sort(),Object.keys(core.fromTemplate().traits).sort());
+assert.equal(await match(phone),'loaded');
+assert.equal(store.open(phone).stomach(own.id),8);
+// Nicht das gewählte Profil: Bibliothek und Auswahl bleiben gleich, nur das eigene Feld reist.
+book.save(idle,{stomach:0});
+assert.equal(await match(pc),'synced');
+assert.equal((await cloudField('companionStomach'))[idle.id].value,0);
+assert.equal(await match(phone),'synced');
+assert.equal(store.open(phone).stomach(idle.id),0);
+if (oldSync) {
+    const oldWeb=device(), oldMatch=()=>oldSync.reconcile({storage:oldWeb,pilot:'AUDIT',client,current:()=>true});
+    assert.equal(await oldMatch(),'loaded');
+    const oldBook=oldStore.open(oldWeb);
+    oldBook.save(require(older+'/pax-companion-profile-core.js').update(oldBook.state.profiles.find(p=>p.id===own.id),{name:'Alt'}));
+    assert.equal(await oldMatch(),'synced');
+    assert.equal((await cloudField('companionSelection')).selection.stomach,undefined);
+    assert.equal((await cloudField('companionStomach'))[own.id].value,8);
+    const oldTracker=require(older+'/ga-tracker-client/tracker-companion-selection.js');
+    assert.equal(await match(pc),'loaded');
+    book=store.open(pc);
+    assert.equal(book.stomach(own.id),8);
+    assert.equal(book.state.profiles.find(p=>p.id===own.id).name,'Alt');
+    book.save(book.state.profiles.find(p=>p.id===own.id),{stomach:3});
+    assert.equal(await match(pc),'synced');
+    const command=await cloudField('companionSelection');
+    assert.equal(command.selection.stomach,3);
+    const read=oldTracker.normalizeCommand(command);
+    assert.equal(read.selection.profile.name,'Alt');
+    assert.equal(read.selection.stomach,undefined);
+    // Auch der alte Router nimmt sie vollständig an.
+    const oldRouter=require(older+'/ga-tracker-client/tracker-companion-intercom.js').createCompanionIntercom({
+        pilotId:'AUDIT',readRun:()=>null,voice:{provider:'gemini',apiKey:'mock',fetchRemote:()=>assert.fail('unexpected AI call')}});
+    assert.equal(oldRouter.configure('AUDIT',command),true);
+    assert.equal(oldRouter.publicStatus().name,'Alt');
+    console.log('Older web and tracker accepted the profile, stomach value kept');
+}
 console.log('Companion cloud round trip passed');

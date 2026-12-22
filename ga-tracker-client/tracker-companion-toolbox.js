@@ -14,6 +14,8 @@
 //   tracker-companion-reminders     Merken, Erinnern (Zeit, Ort, Überflug)
 //   tracker-companion-navigation    Ziel vorschlagen/setzen/entfernen, Direct-To, ohne Ziel weiter, Frage zu Flugbeginn
 //   tracker-companion-remarks       Eigene Bemerkungen im Reiseflug (ohne Werkzeug, nur Ereignis; §23.13)
+//   tracker-companion-stomach       Empfindlicher Magen: Befinden, Stimmklang, Meldung von selbst (ohne Werkzeug; §23.13)
+//   tracker-companion-reactions     Gemeinsamer Rahmen für Reaktionen auf den Flug (Übelkeit, später Flugangst)
 //   tracker-companion-undo          Zurücknehmen der letzten Karten- oder Ausflugsänderung
 //   tracker-companion-trip-planning Ausflüge (eigener Baustein seit Etappe 7)
 // Eigeninitiative (Erinnerung fällig, Verkehr gesichtet, Frage zu Flugbeginn) liefert observe() als Ereignis; sprechen tut der Kern.
@@ -30,6 +32,8 @@ const {createReminders} = require('./tracker-companion-reminders');
 const {createNavigation} = require('./tracker-companion-navigation');
 const {createUndo} = require('./tracker-companion-undo');
 const {createRemarks} = require('./tracker-companion-remarks');
+const {createReactions} = require('./tracker-companion-reactions');
+const {createStomach} = require('./tracker-companion-stomach');
 
 // Reihenfolge der Deklarationen (fest, wie seit Etappe 3 gewachsen); Ausflüge hängt der Baustein selbst an.
 const ORDER = ['tank_ansehen', 'wetter_ansehen', 'funkliste_ansehen', 'naechste_plaetze', 'position_bestimmen', 'rausschauen', 'nachschlagen',
@@ -87,10 +91,12 @@ function createCompanionToolbox(options = {}) {
         keep: typeof options.keep === 'function' ? options.keep : null});
     const traffic = createTraffic({sample, random: options.random, now, log});
     const remarks = createRemarks({sample, surroundings, places, now, log});
+    const reactions = createReactions({now});
+    const stomach = createStomach({sample, reactions, now, log});
 
     const owners = new Map();
     const definitions = new Map();
-    for (const part of [instruments, radio, position, places, traffic, reminders, navigation, undo, remarks]) {
+    for (const part of [instruments, radio, position, places, traffic, reminders, navigation, undo, remarks, stomach]) {
         for (const tool of part.tools) { owners.set(tool.name, part); definitions.set(tool.name, tool); }
     }
     const TOOLS = ORDER.map(name => definitions.get(name));
@@ -134,12 +140,12 @@ function createCompanionToolbox(options = {}) {
     // Für den Systemtext: Ausflug, Notizen, Erinnerungen, Verkehr, Ziel, Gesehenes und Nachgeschlagenes.
     function promptLines() {
         return [...(tripPlanning?.promptLines() || []), ...reminders.promptLines(), ...traffic.promptLines(),
-            ...navigation.promptLines(), ...places.promptLines()];
+            ...navigation.promptLines(), ...places.promptLines(), ...stomach.promptLines()];
     }
 
     // Telemetrie je Takt. Liefert ein Ereignis für Eigeninitiative oder null.
     // state: {available, quiet, open, reserved, silence()}. Vorrang: fällige Erinnerung, Frage zu Flugbeginn, Ausflug,
-    // Verkehr, eigene Bemerkung. silence() nennt den Grund, warum eine Bemerkung jetzt stören würde ('' = frei).
+    // Verkehr, Übelkeit, eigene Bemerkung. silence() nennt den Grund, warum die beiden letzten jetzt stören würden ('' = frei).
     // Eigeninitiative mit Aktion (Ausflug vorschlagen, zurückstellen): auch sie lässt sich zurücknehmen (undo.wrapEvent).
     function observe(input, state = {}) {
         return undo.wrapEvent(observeEvents(input, state));
@@ -154,6 +160,7 @@ function createCompanionToolbox(options = {}) {
         if (input.completedFlight) { reminders.flightCompleted(); places.flightCompleted(); instruments.reset(); navigation.flightCompleted(); remarks.flightCompleted(); }
         instruments.observe(input, t);
         position.observe(input);
+        stomach.update(input, t);
         surroundings.idle();
         navigation.observe(input);
         const due = reminders.observe(input);
@@ -161,17 +168,21 @@ function createCompanionToolbox(options = {}) {
         const ask = navigation.destinationEvent(state);
         if (ask) return ask;
         if (tripEvent) return tripEvent;
-        return traffic.observe(input, t, state) || remarks.observe(input, t, state);
+        return traffic.observe(input, t, state) || stomach.event(input, t, state.silence) || remarks.observe(input, t, state);
     }
 
+    // Bemerkung und Übelkeit: zu hören gewesen bzw. passt noch kurz vor dem Sprechen.
+    const heard = event => remarks.heard(event) || stomach.heard(event);
+    const fits = event => (event?.kind === 'nausea' ? stomach : remarks).fits(event);
+
     function done(event) {
-        if (remarks.heard(event) || navigation.done(event)) return;
+        if (heard(event) || navigation.done(event)) return;
         if (tripPlanning?.done(event)) return;
         reminders.done(event);
     }
 
     function reset() {
-        reminders.reset(); instruments.reset(); position.reset(); places.reset(); navigation.reset(); undo.clear(); remarks.reset();
+        reminders.reset(); instruments.reset(); position.reset(); places.reset(); navigation.reset(); undo.clear(); remarks.reset(); stomach.reset();
         tripPlanning?.reset();
         surroundings.close();
     }
@@ -198,9 +209,10 @@ function createCompanionToolbox(options = {}) {
         tripPlanning?.setProfile(value);
         navigation.setProfile(value);
         remarks.setProfile(value);
+        reactions.setProfile(value);
     }
     function flush() { tripPlanning?.flush(); }
-    return Object.freeze({declarations, run, flightScoped, promptLines, observe, done, heard: remarks.heard, fits: remarks.fits, failed: navigation.failed, reset, transcriptionNames, setProfile, flush,
+    return Object.freeze({declarations, run, flightScoped, promptLines, observe, done, heard, fits, failed: navigation.failed, reset, transcriptionNames, setProfile, setStomach: stomach.setStomach, voiceStage: stomach.voiceStage, flush,
         forgetNote: reminders.forgetNote});
 }
 

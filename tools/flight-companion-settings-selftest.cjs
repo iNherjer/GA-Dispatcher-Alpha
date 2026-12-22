@@ -64,6 +64,10 @@ async function test(browser, mobile=false) {
     for (const key of ['placeMemory','contextualRecall','knowsMultitool']) assert.equal(await field(key).isVisible(),false,key);
     for (const key of ['flightPreferences','personalPreferences','sharedFlights','fileMemory']) assert.equal(await field(key).isVisible(),true,key);
     assert.equal(await field('talkativeness').inputValue(),'9');
+    // „Empfindlicher Magen“ steht neben dem Profil (§23.13): Vorgabe 5, bleibt über das Neuladen erhalten.
+    assert.equal(await field('stomach').isVisible(),true);
+    assert.equal(await field('stomach').inputValue(),'5');
+    await field('stomach').press('Home');
     await field('name').fill('Mari');
     await field('flightPreferences').check();
     await press('Speichern');
@@ -76,6 +80,7 @@ async function test(browser, mobile=false) {
     });
     await open();
     assert.equal(await field('name').inputValue(),'Mari');
+    assert.equal(await field('stomach').inputValue(),'0');
     assert.equal(await field('initiative').inputValue(),'10');
     assert.equal(await field('knowsMultitool').isChecked(),true,'hidden value kept');
     assert.equal(await field('flightPreferences').isChecked(),true);
@@ -86,11 +91,15 @@ async function test(browser, mobile=false) {
     assert.equal(await field('placeMemory').isChecked(),false);
     await field('fileMemory').check();
     await field('enabled').check();
+    assert.equal(await field('stomach').inputValue(),'5');
+    await field('stomach').press('End');
     await press('Speichern');
     const sent=await page.evaluate(()=>window.sentSelections);
     assert.equal(sent.length,1);
     assert.equal(sent[0].selection.profile.name,'Thomas');
     assert.equal(sent[0].selection.profile.sharedFlights,true);
+    assert.equal(sent[0].selection.stomach,10);
+    assert.equal(sent[0].selection.profile.traits.stomach,undefined);
     assert.equal(sent[0].selection.profile.placeMemory,false);
     assert.doesNotMatch(JSON.stringify(sent),/Mari/);
     const id=sent[0].selection.profile.id;
@@ -101,6 +110,7 @@ async function test(browser, mobile=false) {
     assert.equal(await field('fileMemory').isChecked(),false);
     assert.equal(await field('sharedFlights').isChecked(),false);
     assert.match(await field('name').inputValue(),/Kopie/);
+    assert.equal(await field('stomach').inputValue(),'10');
     await field('name').fill('Tom');
     await press('Speichern');
     assert.equal(await control('.fc-list button').count(),3);
@@ -111,6 +121,7 @@ async function test(browser, mobile=false) {
     const file=await downloading;
     const profile=JSON.parse(fs.readFileSync(await file.path(),'utf8'));
     assert.equal(profile.name,'Thomas');
+    assert.equal(profile.stomach,undefined,'older versions reject unknown fields on import');
     assert.equal(profile.knowsMultitool,false,'Thomas template value survives the hidden field');
     const upload=buffer=>control('input[type=file]').setInputFiles({name:'profile.json',mimeType:'application/json',buffer});
     await upload(Buffer.from('{}'));
@@ -175,7 +186,7 @@ async function test(browser, mobile=false) {
     await page.waitForFunction(()=>window.remote?.companionSelection?.selection.enabled===false);
     assert.equal(await page.locator('#companionChoice option:checked').innerText(),'Mira');
     await open();
-    assert.equal(await control('[name]').count(),30);
+    assert.equal(await control('[name]').count(),31);
     await field('name').fill('Change');
     await page.evaluate(()=>localStorage.setItem('ga_saved_id','new'));
     await press('Save');

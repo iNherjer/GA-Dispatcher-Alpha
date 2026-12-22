@@ -541,3 +541,30 @@ test('own remark from map to speaker: own audio is no disturbance, heard at the 
   assert.doesNotMatch(lines.filter(line=>/REMARK|INITIATIVE/.test(line)).join('\n'),/Testburg|Testfeld/);
   select(null,2);
 });
+
+test('stomach value beside the profile: missing or late values are accepted, kept per profile and survive a restart',()=>{
+  const directory=require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'companion-stomach-'));
+  try {
+    const {router}=fixture(undefined,{selectionDirectory:directory});
+    const {createSelectionStore}=require('./tracker-companion-selection');
+    const saved=()=>createSelectionStore({directory,pilotId:'a'}).load().command.selection;
+    const send=(revision,stomach,profile=maren)=>router.configure('a',{revision,
+      selection:{schema:'ga.companion-selection.v1',enabled:true,profile,...(stomach===undefined?{}:{stomach})}});
+    assert.equal(send(1),true);
+    assert.equal('stomach' in saved(),false);
+    assert.equal(send(1,8),true,'same revision, value arrives later');
+    assert.equal(saved().stomach,8);
+    assert.equal(send(2),true,'older web version');
+    assert.equal(saved().stomach,8);
+    assert.equal(send(3,99),true,'an invalid value never costs the profile');
+    assert.equal(saved().stomach,8);
+    const other=require('../pax-companion-profile-core').fromTemplate('lena');
+    assert.equal(send(4,undefined,other),true);
+    assert.equal('stomach' in saved(),false);
+    assert.equal(send(5),true);
+    assert.equal(saved().stomach,8);
+    const next=fixture(undefined,{selectionDirectory:directory}).router;
+    next.configure('a',{revision:6,selection:{schema:'ga.companion-selection.v1',enabled:true,profile:maren}});
+    assert.equal(saved().stomach,8);
+  } finally { require('node:fs').rmSync(directory,{recursive:true,force:true}); }
+});

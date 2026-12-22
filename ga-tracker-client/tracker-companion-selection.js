@@ -15,7 +15,9 @@ function normalizeCommand(command) {
   }
   const profile=selection.enabled ? profiles.restore(selection.profile) : null;
   const outing=profile && command.outing && require('../pax-companion-outing-core')(command.outing.categories,command.outing.gs);
-  return {revision,...(outing?{outing}:{}),selection:{schema:selection.schema,enabled:selection.enabled,profile},
+  // Eigenes Feld neben dem Profil; fehlt es (älterer Web-Stand), bleibt es unbekannt.
+  const stomach=profile ? profiles.stomachValue(selection.stomach) : null;
+  return {revision,...(outing?{outing}:{}),selection:{schema:selection.schema,enabled:selection.enabled,profile,...(stomach===null?{}:{stomach})},
     helpRevision:typeof helpRevision==='string' && helpRevision.length<=80 ? helpRevision : undefined};
 }
 

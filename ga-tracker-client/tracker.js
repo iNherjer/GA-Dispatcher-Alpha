@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v739';
-const TRACKER_VERSION_CODE = 739;
+const TRACKER_VERSION = 'v740';
+const TRACKER_VERSION_CODE = 740;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -8124,6 +8124,10 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   engRpm: Number.isFinite(raw.engRpm) ? Math.round(raw.engRpm) : null,
                   aglFt: (onGround === 0 || onGround === false) ? agl : null,
                   bankDeg: bank, vsFpm, gsKts: groundSpeedKts,
+                  // Reaktionen auf den Flug (Umbauplan §23.13): Übelkeit, später Flugangst. Fehlt ein Messwert, bleibt er null.
+                  gForce: Number.isFinite(gForce) ? Math.round(gForce * 100) / 100 : null,
+                  turbulencePct: Number.isFinite(turbulencePct) ? Math.round(turbulencePct) : null,
+                  touchdownFpm: Number.isFinite(touchdownFps) ? Math.round(touchdownFps * 60) : null,
                   // Werkzeugkasten des Freiflug-Passagiers (Umbauplan Etappe 3): Tank, Wetter, Verkehr auf Abruf.
                   altFt: Number.isFinite(alt) ? Math.round(alt) : null,
                   indicatedAltFt: Number.isFinite(raw.indicatedAltFt) ? Math.round(raw.indicatedAltFt) : null,

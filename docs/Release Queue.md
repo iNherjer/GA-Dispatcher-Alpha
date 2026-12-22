@@ -29,6 +29,8 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **22.12.2026 · Tracker v740 Alpha · Web v2736:** Paket I2, empfindlicher Magen; Zustandstext bei dauernder Turbulenz auch in Missionen berichtigt. [Release-Doku](Tracker-v740-Release.md)
+
 - **22.12.2026 · Tracker v739 Alpha · Web v2735:** Paket I1, eigene Bemerkungen im Reiseflug. [Release-Doku](Tracker-v739-Release.md)
 
 - 22.12.2026 · [Tracker v738 Alpha](Tracker-v738-Release.md) und [Desktop 1.7.26 Alpha](Tracker-Desktop-1.7.26-Release.md), Web v2733/v2734, EFB-Webassets 73801. Intercom-Aufnahme im Audiothread ohne Tonverlust bei Hängern, Beiträge während der Passagierantwort gehalten, Zielvorschläge nach Persona (Paket H). `latest.yml` unverändert.

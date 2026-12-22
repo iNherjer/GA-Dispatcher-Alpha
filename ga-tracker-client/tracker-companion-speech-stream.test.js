@@ -49,3 +49,13 @@ test('stream: short answer is one part; failure before any sound means fallback 
     assert.equal(await failed.first, null);
     assert.match(lines.join('\n'), /TTS_STREAM failed .*error=http_429/);
 });
+
+test('a style reaches the request, without one it stays as before', async () => {
+    const bodies = [];
+    const fetchRemote = async (url, options) => { bodies.push(JSON.parse(options.body)); return {ok: false, status: 500}; };
+    for (const extra of [{}, {ttsStyle: 'Klinge müde.'}]) {
+        await require('./tracker-companion-speech-stream').streamSpeech({fetchRemote, apiKey: 'mock', text: 'Hallo', speaker: {gender: 'female'}, ...extra}).first;
+    }
+    assert.doesNotMatch(JSON.stringify(bodies[0]), /Klinge/);
+    assert.match(JSON.stringify(bodies[1]), /Klinge müde\./);
+});

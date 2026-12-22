@@ -131,3 +131,18 @@ test('on the ground nothing rises: wind at the parked aircraft makes no pax quea
   const air = core.observe(parked, { now: t + 2000, summary: summary(0, 0, 84, 0), onGround: false });
   assert.equal(air.value, 3);
 });
+
+test('steady turbulence is never described as getting better; calm air is, also with a state from an older version', () => {
+  const none = { pilotEvents: 0, pilotSevere: 0, weatherEvents: 0, weatherSevere: 0 };
+  let now = 1e9;
+  let state = { value: 0, at: now, lastPenalty: 0, lastRiseAt: 0, stage: '', peakStage: '', episode: 0, nod: null };
+  const fly = (minutes, turbulencePct, check) => { for (let i = 0; i < minutes * 120; i++) {
+    now += 500;
+    state = core.observe(state, { now, summary: none, onGround: false, turbulencePct });
+    check?.();
+  } };
+  fly(20, 90, () => assert.doesNotMatch(core.feelingText(state, now), /besser/));
+  assert.notEqual(core.voiceStage(state), '');
+  fly(2.5, 0);
+  assert.match(core.feelingText(state, now), /besser/);
+});

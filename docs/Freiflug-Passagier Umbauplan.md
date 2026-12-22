@@ -755,6 +755,8 @@ Persönlichkeit/Interessen und besuchte Orte in der Zielbewertung, lokale Kachel
 | `tracker-companion-navigation.js` | `ziel_vorschlagen`, `ziel_setzen`, `direct_to`, `ziel_entfernen`, `ohne_ziel_weiter` | Zielauflösung inkl. gleichnamigem Flugplatz, Folgefrage Direct-To, Frage zu Flugbeginn mit zweitem Versuch |
 | `tracker-companion-undo.js` | `rueckgaengig` | `undoable`, `wrapOutcome`, `wrapEvent`, Profilwechsel löscht |
 | `tracker-companion-remarks.js` | keine (nur Ereignis `remark`, §23.13) | `heard`, `fits`, `silence()` aus dem Kern; Takt überdauert Flug-, Sitzungs- und Profilwechsel |
+| `tracker-companion-stomach.js` | keine (nur Ereignis `nausea`, §23.13) | `update` je Takt, `event`, `fits`, `heard`, `voiceStage`; rechnet mit `tracker-pax-nausea-core` und `mission-comfort-core` |
+| `tracker-companion-reactions.js` | keine | gemeinsamer Rahmen für Übelkeit und später Flugangst: Pausen, Stundenlimit, Höhe, Vorrang; überdauert Flug-, Sitzungs- und Profilwechsel |
 
 Eigenständig wie bisher: `tracker-companion-trip-planning.js` (Ausflüge, hängt seine Deklarationen an), `-goals.js`, `-sights.js`, `-dining.js`, `-trip-scout.js`, `tracker-pax-lookups.js`. Einkehr und Ziel brauchen einander (Einkehr am Ziel, Ziel über `locate`); der Werkzeugkasten bindet das spät über zwei Funktionen.
 
@@ -1092,7 +1094,7 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 
 **Ablauf beider Pakete:** Kontrolle der Ergebnisse im Planungschat. Getrennte Dateien, kein Release ohne ausdrückliches OK des Users im jeweiligen Chat.
 
-### 23.13 Paket I: Eigene Bemerkungen, Neugier, Flugangst (User-Freigabe 22.12.2026; I1 gebaut)
+### 23.13 Paket I: Eigene Bemerkungen, Neugier, Flugangst (User-Freigabe 22.12.2026; I1 und I2 ausgeliefert)
 
 **Bestand (am Code geprüft, v738):**
 
@@ -1147,6 +1149,19 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 - Eigener Regler „Empfindlicher Magen“ (0–10): 0 wird nie übel, Mitte wie ein Missions-Passagier mit mittlerer Toleranz, hoch entsprechend früher.
 - Wirkung: Stimme klingt je Stufe angeschlagen, Maren weiß auf Nachfrage, wie es ihr geht, und meldet sich von selbst einmal je Verschlechterung ab „deutlich“ sowie einmal bei Erholung.
 - Neues Profilfeld, am Code geprüft: `restore()` in `pax-companion-profile-core.js` verlangt genau die bekannten Regler und lehnt fehlende wie unbekannte ab. Alte Profile brauchen beim Lesen einen Vorgabewert, und ein neues Web-Profil darf bei einem älteren Tracker nicht scheitern (Feld getrennt mitschicken oder erst nach dem Tracker freischalten).
+
+**Stand I2 (22.12.2026): gebaut, ohne Netz geprüft und mit Tracker v740 Alpha ausgeliefert.**
+- Missionen (User-OK 22.12.2026): Der Zustandstext sagt bei dauernder Turbulenz nicht mehr „wird langsam besser“; die Regel liegt jetzt im gemeinsamen `tracker-pax-nausea-core.js`. **Vorgemerkt für die Nacharbeit der Missions-Passagiere:** `mission-comfort-core.js` zählt Rauschen um eine Grenze mehrfach. Das ändert Bewertung und Debrief, darum hier nicht angefasst.
+- Profil: Der Wert steht neben dem Profil, nicht in `traits`. `restore()` älterer Stände bleibt damit unberührt. Web: eigener Schlüssel `ga.companion-stomach.v1…` und eigenes Cloud-Feld `companionStomach` (je Profil Wert und Zeit, der neuere gewinnt). Tracker: `selection.stomach` in der Auswahl. Fehlt er, gilt der letzte bekannte Wert des Profils, sonst 5.
+- Nachweis mit echtem altem Code (`OLD_COMPANION_ROOT=<entpackter Stand> node tools/companion-sync-selftest.mjs`): Web und Tracker v739 sowie v710 (erster Stand mit Cloud-Profilen) laden, ändern und übernehmen das Profil; der Wert überlebt. Stable v666 kennt keine Flugbegleiter und liest nichts davon.
+- Regler: Faktor Wert/5 auf die Belastung. 5 rechnet genau wie mittlere Missions-Toleranz, 10 doppelt, 0 schaltet ganz ab. Missionen übergeben den Faktor nicht und rechnen unverändert.
+- Rauschen: Eine Überschreitung gilt als dasselbe Ereignis, bis der Wert 5 s (Manöver) oder 60 s (Wetter) darunter war. Steigen/Sinken über 2 s geglättet, 20 s Schonfrist nach Pause, Slew oder Datenlücke. Fehlende Werte lösen nichts aus.
+- Meldungen: einmal je Verschlechterung ab „deutlich“, einmal bei Erholung, wenn sie die Übelkeit vorher gesagt hat. Beides zählt als eine Art, also liegen dazwischen mindestens 15 min. Eine Erholung, die 20 min lang nicht zu sagen war, entfällt. Der Versuch zählt für die Pause, auch wenn er nicht zu hören war.
+- Stille wie bei I1 über `silence()`. In der Luft ab 1000 ft AGL, ohne Messwert nicht. Am Boden erst unter 20 kt.
+- Stimme: Stufe geht in jede Sprachausgabe, gestreamt und am Stück. Ohne Stufe ist der Abruf unverändert.
+- `tracker.js` gibt `gForce`, `turbulencePct` und `touchdownFpm` weiter; die Aufsetzrate nutzt erst I3.
+- Log: `COMPANION_NAUSEA stage value`, `COMPANION_REACTION kind change reason level`.
+- Offen: Hörprobe und Feldtest (Regler 5 und 10). Beim Export fehlt der Wert, weil ältere Stände die Datei sonst ablehnen; ein Import beginnt mit 5. Der alte Kern (OpenAI-Stimme) nutzt den Regler nicht.
 
 **I3: Flugangst (Gefühl, nicht Magen)**
 - Bestand: Der Regler ist im Editor und gespeichert, ein Verhalten dazu gab es weder im alten noch im neuen Kern.

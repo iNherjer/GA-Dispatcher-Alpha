@@ -30,7 +30,7 @@ function findCut(pcm, minBytes = MIN_FIRST_S * BYTES_PER_S, maxBytes = MAX_FIRST
 // Echtzeit kommt, ist er fertig, bevor der vorige ausgesprochen ist (Live-Messung 16.12.2026: mit nur zwei Teilen
 // kam der Rest langer Antworten etwa 1 s zu spät). Geschnitten wird immer in einer Sprechpause.
 // first ist null, wenn der Stream gar keinen Ton brachte: Dann nimmt der Aufrufer den bisherigen Weg.
-function streamSpeech({fetchRemote, apiKey, text, speaker, voiceName, language = 'de', signal, log = () => {}}) {
+function streamSpeech({fetchRemote, apiKey, text, speaker, voiceName, language = 'de', ttsStyle = '', signal, log = () => {}}) {
     const slots = [];
     const slot = index => {
         while (slots.length <= index) { let resolve; const promise = new Promise(r => { resolve = r; }); slots.push({promise, resolve}); }
@@ -53,7 +53,7 @@ function streamSpeech({fetchRemote, apiKey, text, speaker, voiceName, language =
                 method: 'POST', signal,
                 headers: {'Content-Type': 'application/json', 'x-goog-api-key': apiKey},
                 body: JSON.stringify({
-                    contents: [{role: 'user', parts: [boardingVoiceCore.geminiTtsPart(model, text, speaker, '', language)]}],
+                    contents: [{role: 'user', parts: [boardingVoiceCore.geminiTtsPart(model, text, speaker, ttsStyle, language)]}],
                     generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: voice}}}}
                 })
             });
