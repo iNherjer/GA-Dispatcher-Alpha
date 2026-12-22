@@ -22,3 +22,9 @@
 - Landschaftswechsel brauchen mindestens fünfeinhalb Minuten Vorlauf. Wo die Karte kaum Flächen kennt (Alb, Ostschweiz), bleibt er eher still.
 - Beim Einflug nach Deutschland fehlt oft der Landesname.
 - Schreibt ein älterer Tracker die Langzeitdatei, geht der 14-Tage-Vermerk verloren.
+
+## Verifikation
+
+- 2.622 Tracker-Tests bestanden, zwei übersprungen (im sauberen Worktree des Release-Commits), dazu 21 Profil-Tests und der Cloud-Abgleich. Unter Windows, im Sim und im MSFS-EFB noch nicht geprüft.
+- Release-Commit `0e4fe386f`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201416310 Bytes · SHA-256 `299192acf41e06ace31c6d2810947caf01c53606ca1ca060abf22f0089f7fd47`
