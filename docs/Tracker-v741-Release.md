@@ -23,3 +23,9 @@
 
 - Bestehende Profile haben schon einen Wert für Flugangst; er wirkt ab diesem Update.
 - „Amüsiert“ und die Frageform wurden nicht mit echter Stimme angehört. Mit OpenAI-Stimme (alter Kern) wirkt die Reaktion nicht.
+
+## Verifikation
+
+- 2.566 Tracker-Tests bestanden, zwei übersprungen (im sauberen Worktree des Release-Commits), dazu Profil-Tests und Cloud-Abgleich. EXE enthält v741, EFB-Webassets 74101 und Paket I3. Unter Windows, im Sim und im MSFS-EFB noch nicht geprüft.
+- Release-Commit `40a34a4fd`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201376264 Bytes · SHA-256 `b2437e46a186373ba4ea0753cfc74ab2ecef1e6994b3d0d0d9dc72cb2d376eb8`
