@@ -20,3 +20,9 @@
 
 - Ein Touch-and-Go, das nie unter 40 kt kommt, bleibt selbst ohne Kommentar.
 - Genau dieselbe Aufsetzrate wie bei der Landung davor ist nicht erkennbar, dann bleibt er still.
+
+## Verifikation
+
+- 2.583 Tracker-Tests bestanden, zwei übersprungen (im sauberen Worktree des Release-Commits). `tracker-mission-fire-process.test.js` fiel im ersten Lauf unter Last einmal mit `mission_revision_conflict` (feste 40 ms Wartezeit im Test), im zweiten Lauf der Gruppe bestanden. Dazu Profil-Tests und Cloud-Abgleich. Unter Windows, im Sim und im MSFS-EFB noch nicht geprüft.
+- Release-Commit `380310799`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201386695 Bytes · SHA-256 `7114e998054bba96c1bfcc9d918428999f2b836ba61956d22704fb1c62794399`
