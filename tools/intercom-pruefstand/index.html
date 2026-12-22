@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Intercom-Prüfstand</title>
+<style>
+:root{color-scheme:light dark}
+body{font:17px system-ui;max-width:760px;margin:28px auto;padding:0 18px;line-height:1.45}
+button,select{font:inherit;padding:9px 14px}label{display:block;margin:10px 0}
+#sentence{font-size:30px;font-weight:600;margin:6px 0 18px}#talk{width:100%;padding:26px;font-size:21px;touch-action:none;user-select:none;-webkit-user-select:none}
+#talk.on{background:#b3261e;color:#fff}.row{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.pax-talk-meter{display:block;height:10px;background:#8884;margin:12px 0}.pax-talk-meter[hidden]{display:block;visibility:hidden}.pax-talk-meter span{display:block;height:100%;width:0;background:#2e7d32}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #8886;vertical-align:top}.bad{color:#c5221f;font-weight:600}.dropped{opacity:.5;text-decoration:line-through}
+.small{font-size:14px;opacity:.8}
+</style></head><body>
+<h1>Intercom-Prüfstand</h1>
+<p>Taste halten, Satz sprechen, loslassen. Prüft Aufnahmeweg, Erkennung und deine Stimme. Nicht geprüft werden Logi-Headset, Voicemeeter und Windows.</p>
+<p><button id="open">Mikrofon einschalten</button></p>
+<div id="work" hidden>
+  <label>Mikrofon <select id="paxTalkMic"></select></label>
+  <label>Cockpitgeräusch über Lautsprecher <select id="condition"><option value="ruhig">aus</option><option value="leise">leise</option><option value="laut">laut</option></select></label>
+  <p id="position" class="small"></p><div id="sentence"></div>
+  <button id="talk">Halten und sprechen (oder Leertaste)</button>
+  <span id="paxTalkMeter" class="pax-talk-meter" hidden><span></span></span>
+  <p id="paxTalkStatus" role="status"></p>
+  <div class="row"><button id="drop" disabled>Versprochen, nicht werten</button><button id="again" disabled>Nochmal</button><button id="next">Weiter</button></div>
+  <table><thead><tr><th>Soll</th><th>Verstanden</th><th>Geräusch</th><th>Messwerte</th></tr></thead><tbody id="results"></tbody></table>
+  <p class="small">Doppelt und fehlend sollen 0 sein. Uhr: Uhrzeit gegen Audiozeit, nahe 0 ist gut. Hänger: längste Pause des Fensters, darf vorkommen, kostet jetzt keinen Ton mehr.</p>
+  <p id="calls" class="small"></p>
+</div>
+<!-- Felder, die das echte pax-talk.js erwartet; hier ohne Bedeutung -->
+<div hidden><input id="paxTalkEnabled" type="checkbox"><ul id="paxTalkBindings"></ul><button id="paxTalkLearn"></button><select id="paxTalkLevelMode"><option value="auto"><option value="manual"></select><div id="paxTalkGainRow"><input id="paxTalkGain"><span id="paxTalkGainValue"></span></div><button id="paxTalkMicRefresh"></button><button id="paxTalkTest"></button><p id="paxTalkTestStatus"></p><input id="paxRecordingsCheckbox" type="checkbox"><button id="paxRecordingsFolderButton"></button><select id="paxTalkSttModel"><option value=""></select></div>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const post = async (url, body) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+const b64 = bytes => new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result.split(',')[1]); r.readAsDataURL(new Blob([bytes])); });
+let sentences = [], at = 0, held = false, pressedAt = 0, heldMs = 0, last = null, onRecord = () => {}, onState = () => {};
+const rows = new Map();
+const settings = { enabled: true, bindings: [{ label: 'Prüfstand' }], micDeviceId: '', micLevelMode: 'auto', micGainDb: 0, saveRecordings: true, sttModel: '' };
+window.gaDesktopT = text => text.replace('Windows-Standardmikrofon', 'Standardmikrofon').replace('Intercom-Taste halten', 'Taste halten').replace('In Windows das', 'Das');
+
+// Ersatz für die Desktop-Brücke: Ablage und Erkennung gehen an den lokalen Server statt an den Tracker.
+window.trackerDesktop = {
+  getState: async () => ({ settings: { paxTalk: settings }, tracker: null }),
+  onStateChanged: fn => { onState = fn; }, onPaxTalkRecord: fn => { onRecord = fn; },
+  setPaxTalk: async patch => ({ settings: Object.assign(settings, patch) }),
+  async savePaxRecording(raw, sent) {
+    const sentence = at, condition = el('condition').value;
+    const saved = await post('/save', { raw: await b64(raw), sent: await b64(sent), sentence, condition });
+    if (saved.ok) { last = saved.base; addRow(saved.base, sentences[sentence], condition); }
+    return saved;
+  },
+  async submitPaxSpeech(wav, info) {
+    const row = rows.get(info.recording);
+    if (!row) return { ok: false, error: 'transcription_failed' };
+    const { recording, ...mic } = info;
+    row.tr.children[3].textContent = measured(mic, row.heldMs);
+    const r = await post('/transcribe', { base: recording, wav: await b64(wav), mic, heldMs: row.heldMs });
+    const cell = row.tr.children[1];
+    cell.textContent = r.ok ? r.heard || '(leer)' : r.error === 'limit' ? 'nur gespeichert, Abrufgrenze erreicht' : 'keine Erkennung';
+    cell.className = r.ok && !r.errors ? '' : 'bad';
+    if (r.calls !== undefined) showCalls(r.calls);
+    return r.ok || r.error === 'limit' ? { ok: true, companion: true } : r;
+  },
+  logPaxMic: async info => { console.log('MIC', JSON.stringify(info)); },
+  testPaxSpeech: async () => ({ ok: false }), learnPaxTalkButton: async () => ({}), removePaxTalkButton: async () => ({}), openPaxRecordings: async () => {}
+};
+function addRow(base, text, condition) {
+  const tr = document.createElement('tr');
+  for (const value of [text, 'Erkenne …', condition === 'ruhig' ? 'aus' : condition, '']) { const td = document.createElement('td'); td.textContent = value; tr.append(td); }
+  el('results').prepend(tr); rows.set(base, { tr, heldMs }); el('drop').disabled = el('again').disabled = false;
+}
+const measured = (mic, held) => {
+  const q = mic.quality;
+  return `gehalten ${held} ms · Pegel ${mic.rawPeakDb} dB, verstärkt ${mic.gainDb} dB` + (q ? ` · doppelt ${q.repeatMs} ms · fehlend ${q.missingMs} ms · Uhr ${q.clockMs} ms · Hänger ${q.stallMs} ms` : '');
+};
+let max = 0;
+const showCalls = n => { el('calls').textContent = `${n} von ${max} Abrufen verbraucht`; };
+function show() { el('sentence').textContent = sentences[at]; el('position').textContent = `Satz ${at + 1} von ${sentences.length}`; }
+el('next').onclick = () => { if (held) return; at = (at + 1) % sentences.length; last = null; el('drop').disabled = el('again').disabled = true; show(); };
+el('again').onclick = () => { el('talk').focus(); el('paxTalkStatus').textContent = 'Gleichen Satz noch einmal sprechen. Beide Aufnahmen zählen.'; };
+el('drop').onclick = async () => { const base = last; if (!base) return; last = null; el('drop').disabled = true; if ((await post('/drop', { base })).ok) rows.get(base).tr.classList.add('dropped'); };
+
+function press() { if (held) return; held = true; pressedAt = Date.now(); el('talk').classList.add('on'); onRecord({ active: true, pressedAt }); }
+function release() { if (!held) return; held = false; heldMs = Date.now() - pressedAt; el('talk').classList.remove('on'); onRecord({ active: false, releasedAt: pressedAt + heldMs }); }
+el('talk').onpointerdown = event => { el('talk').setPointerCapture(event.pointerId); press(); };
+el('talk').onpointerup = el('talk').onpointercancel = release;
+addEventListener('keydown', event => { if (event.code !== 'Space' || el('work').hidden || event.target.tagName === 'SELECT') return; event.preventDefault(); if (!event.repeat) press(); });
+addEventListener('keyup', event => { if (event.code === 'Space' && held) { event.preventDefault(); release(); } });
+addEventListener('blur', release);
+
+// Künstliches Cockpitgeräusch: tiefes Rauschen plus Propeller-/Motortöne, als Schleife.
+let noise = null;
+el('condition').onchange = () => {
+  if (!noise) {
+    const ctx = new AudioContext(), n = ctx.sampleRate * 4, buffer = ctx.createBuffer(1, n, ctx.sampleRate), d = buffer.getChannelData(0);
+    let low = 0;
+    for (let i = 0; i < n; i++) {
+      const w = Math.random() * 2 - 1, t = i / ctx.sampleRate; low = 0.95 * low + 0.05 * w;
+      d[i] = 0.9 * low + 0.05 * w; for (const [hz, a] of [[80, .1], [160, .09], [240, .07], [320, .05], [480, .03]]) d[i] += a * Math.sin(2 * Math.PI * hz * t);
+    }
+    const source = ctx.createBufferSource(), gain = ctx.createGain(); source.buffer = buffer; source.loop = true; gain.gain.value = 0;
+    source.connect(gain); gain.connect(ctx.destination); source.start(); noise = { ctx, gain };
+  }
+  noise.ctx.resume(); noise.gain.gain.value = { ruhig: 0, leise: 0.25, laut: 1 }[el('condition').value];
+};
+
+el('open').onclick = async () => {
+  el('open').disabled = true;
+  try {
+    // Nur Freigabe und Gerätenamen; aufgenommen wird allein über den echten Code.
+    const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+    el('paxTalkMicRefresh').click(); setTimeout(() => probe.getTracks().forEach(track => track.stop()), 500);
+  } catch { el('open').disabled = false; el('open').textContent = 'Kein Zugriff aufs Mikrofon. Erlauben und erneut versuchen'; return; }
+  const state = await (await fetch('/state')).json();
+  sentences = state.sentences; max = state.max; showCalls(state.calls); show();
+  el('open').parentNode.hidden = true; el('work').hidden = false;
+  onState({ tracker: { pid: 1 } });
+};
+</script>
+<script src="/ui/pax-talk-capture.js"></script><script src="/ui/pax-talk-queue.js"></script><script src="/ui/pax-talk.js"></script>
+</body></html>

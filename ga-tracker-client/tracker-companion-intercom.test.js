@@ -472,3 +472,24 @@ test('C17 desktop acknowledgement precedes playback and a mission abort cannot r
     assert.doesNotMatch(lines.join(' '),/Maren|Hallo|Wer bist|mock|companion:/i);
   }
 });
+
+test('new core through the router: a recording during the answer is acknowledged and held, the shared model router is passed on (plan §23.12)',async()=>{
+  let shared=0;
+  const real=createTrackerVoiceService({});
+  const output={...real,modelRouter:()=>{shared++;return real.modelRouter();}};
+  const {select,sample,ask,state}=fixture(undefined,{core:'v2',output});
+  select(maren,1); sample();
+  assert.equal((await ask()).ok,true);
+  assert.ok(shared>0);
+  const job=output.getNextPlayback(),claim={clientId:'desktop',effectId:job.effectId};
+  assert.equal(output.claimPlayback(claim).claimed,true);
+  state.now+=1000; sample();
+  const held=await ask();
+  assert.equal(held.ok,true); assert.equal(held.held,true); assert.equal(held.companion,true);
+  output.releasePlayback({...claim,completed:true});
+  let next=null;
+  for (let i=0;i<200 && !next;i++) { await new Promise(resolve=>setTimeout(resolve,5)); next=output.getNextPlayback(); }
+  assert.notEqual(next?.effectId,job.effectId,'the held recording is answered');
+  assert.ok(next);
+  select(null,2);
+});

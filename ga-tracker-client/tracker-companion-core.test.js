@@ -11,13 +11,13 @@ const say = text => ({functionCall: {name: 'sprechen', args: {text}}});
 const fn = (name, args = {}) => ({functionCall: {name, args}});
 
 // turns: list of handlers (body) => parts for each tool-turn request, in order.
-function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren', toolbox, playOk = true, report, play, recall, streamSpeech} = {}) {
+function setup({turns = [], plain = 'Schlichte Antwort.', heard = 'Hallo Maren', toolbox, playOk = true, report, play, recall, streamSpeech, modelRouter} = {}) {
     const data = new Map([['ga_saved_id', 'pilot']]);
     const library = store.open({getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value)});
     const maren = library.state.profiles[0];
     const state = {now: 10000, mission: false, heard, turnFail: 0, audio: {enabled: true, paxEnabled: true}};
     const calls = [], plays = [];
-    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox, recall, streamSpeech,
+    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => state.mission, now: () => state.now, report, toolbox, recall, streamSpeech, modelRouter,
         voice: {provider: 'gemini', apiKey: 'mock', audioControl: {snapshot: () => ({settings: state.audio, target: {deviceId: 'pc'}})},
             fetchRemote: async (url, request) => {
                 const body = JSON.parse(request.body);
@@ -547,7 +547,9 @@ test('streamed speech without sound falls back to the full-file path', async () 
 
 test('recognition gets a spelling aid with the passenger name and the names the toolbox knows', async () => {
     const toolbox = {declarations: () => [], promptLines: () => [], observe: () => null, transcriptionNames: () => ['Junghans', 'Winzeln-Schramberg']};
-    const {turn, calls} = setup({toolbox, turns: [() => [say('Ja.')]]});
+    // Tarif „Standard“: Flash-Lite zuerst; 3 Flash Preview bekommt keine Namen (Umbauplan §23.12).
+    const router = require('./tracker-gemini-model-router.js').createGeminiModelRouter({plan: 'free'});
+    const {turn, calls} = setup({toolbox, modelRouter: () => router, turns: [() => [say('Ja.')]]});
     await turn();
     const stt = calls.find(c => c.stage === 'stt').body.contents[0].parts[0].text;
     assert.match(stt, /SCHREIBHILFE[\s\S]*Maren, Junghans, Winzeln-Schramberg/);
@@ -905,4 +907,143 @@ test('a hanging stream rest ends the reply 3 s after the last part instead of bl
     assert.deepEqual(played, ['A']);
     assert.ok(lines.some(l => /TTS_STREAM rest_late/.test(l)));
     assert.equal((await turn()).ok, true, 'next turn is not busy');
+});
+
+// ---- Umbauplan §23.12, Stufe 2: Beitrag während Marens Antwort -------------------------------
+// Wiedergabe von Hand: end() beendet sie; started ist der belegte Beginn des Tons (sonst unbekannt).
+function manualPlay() {
+    const running = [];
+    const play = (audio, signal, queued, onHeard) => new Promise(resolve => {
+        queued?.();
+        signal.addEventListener('abort', () => resolve(false), {once: true});
+        running.push({end(started) { if (started !== undefined) onHeard?.(started); resolve(true); }});
+    });
+    return {play, running};
+}
+const until = async check => { for (let i = 0; i < 200 && !check(); i++) await new Promise(resolve => setImmediate(resolve)); assert.ok(check(), 'condition reached'); };
+const openId = body => body.systemInstruction.parts[0].text.match(/Offener Vorschlag (v\d+)/)?.[1];
+const sampleAt = state => ({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+const press = (run, capturedAt = run.state.now) => run.core.ask(run.core.state().sessionId, wav, undefined, capturedAt);
+
+test('speaking while Maren answers: the recording waits and is answered afterwards, only the newest counts', async () => {
+    const {play, running} = manualPlay(), lines = [];
+    const run = setup({play, report: l => lines.push(l), turns: [() => [say('Erste Antwort.')], () => [say('Zweite Antwort.')]]});
+    const first = run.turn();
+    await until(() => running.length === 1);
+    assert.deepEqual(await press(run), {ok: true, held: true});
+    assert.deepEqual(await press(run), {ok: true, held: true});
+    assert.equal(run.calls.filter(c => c.stage === 'stt').length, 1, 'nothing recognised while she speaks');
+    run.state.heard = 'Neueste Frage';
+    running[0].end();
+    assert.equal((await first).ok, true);
+    await until(() => running.length === 2);
+    assert.equal(run.calls.filter(c => c.stage === 'stt').length, 2, 'one waiting recording, not two');
+    assert.equal(turnBodies(run.calls)[1].contents.at(-1).parts[0].text, 'Neueste Frage');
+    running[1].end();
+    await until(() => !run.core.state().busy);
+    assert.ok(lines.some(l => /event=waiting .*replaced=1/.test(l)));
+});
+
+test('a waiting recording is dropped when it is too old, on mission start and on a profile change', async () => {
+    for (const change of ['old', 'mission', 'profile']) {
+        const {play, running} = manualPlay(), lines = [];
+        const run = setup({play, report: l => lines.push(l), turns: [() => [say('Antwort.')], () => [say('Darf nicht kommen.')]]});
+        const first = run.turn();
+        await until(() => running.length === 1);
+        assert.equal((await press(run)).held, true);
+        if (change === 'old') { for (let i = 0; i < 16; i++) { run.state.now += 4000; run.core.observe(sampleAt(run.state)); } }
+        if (change === 'mission') { run.state.mission = true; run.core.state(); run.state.mission = false; run.core.observe(sampleAt(run.state)); }
+        if (change === 'profile') {
+            const lena = require('../pax-companion-profile-core').fromTemplate('lena');
+            run.core.configure('pilot', {schema: 'ga.companion-selection.v1', enabled: true, profile: lena});
+            run.core.observe(sampleAt(run.state));
+        }
+        running[0].end();
+        await first;
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(run.calls.filter(c => c.stage === 'stt').length, 1, change);
+        assert.equal(running.length, 1, change);
+        assert.equal(run.core.state().busy, false, change);
+        assert.equal(lines.some(l => /waiting_dropped reason=old/.test(l)), change === 'old');
+    }
+});
+
+test('a yes counts only if the question was audibly running when the pilot pressed; otherwise she asks again', async () => {
+    const question = 'Soll ich dir 118.505 ins Standby drehen?';
+    // press: Drücken relativ zum Beginn der Wiedergabe, started: belegter Beginn oder undefined.
+    for (const {name, offset, proven, accepted} of [
+        {name: 'during the question', offset: 500, proven: true, accepted: true},
+        {name: 'before the question', offset: -500, proven: true, accepted: false},
+        {name: 'start not proven', offset: 500, proven: false, accepted: false}
+    ]) {
+        const {play, running} = manualPlay(), applied = [];
+        const yes = body => [fn('bestaetigen', {id: openId(body)}), say('Steht im Standby.')];
+        const run = setup({play, toolbox: standbyToolbox(applied), turns: [() => [fn('set_standby', {frequenz: '118.505'})], yes, yes]});
+        const first = run.turn();
+        await until(() => running.length === 1);
+        const started = run.state.now;
+        run.state.now += 1000; run.core.observe(sampleAt(run.state));
+        run.state.heard = 'Ja';
+        assert.equal((await press(run, started + offset)).held, true, name);
+        run.state.now += 1000; run.core.observe(sampleAt(run.state));
+        running[0].end(proven ? started : undefined);
+        await first;
+        await until(() => running.length === 2);
+        assert.deepEqual(applied, accepted ? ['118.505'] : [], name);
+        const spoken = ttsTexts(run.calls).at(-1);
+        assert.equal(spoken.includes(question), !accepted, name);
+        if (accepted) { running[1].end(); continue; }
+        // Die wiederholte Frage beginnt mit der Wiedergabe: Ein Ja mitten darin gilt jetzt.
+        const again = run.state.now;
+        run.state.now += 1000; run.core.observe(sampleAt(run.state));
+        assert.equal((await press(run)).held, true);
+        running[1].end(again);
+        await until(() => running.length === 3);
+        assert.deepEqual(applied, ['118.505'], name + ', second yes');
+        running[2].end();
+    }
+});
+
+test('a question behind other words has no proven start: a yes during the playback is asked again', async () => {
+    const {play, running} = manualPlay(), applied = [];
+    const yes = body => [fn('bestaetigen', {id: openId(body)}), say('Ist drin.')];
+    const run = setup({play, toolbox: standbyToolbox(applied), turns: [() => [fn('set_standby', {frequenz: '118.505'})], () => [fn('ruhe')], yes]});
+    const first = run.turn();
+    await until(() => running.length === 1);
+    running[0].end(run.state.now);
+    await first;
+    const second = run.turn(); // fester Ruhe-Satz, danach die offene Frage
+    await until(() => running.length === 2);
+    const started = run.state.now;
+    run.state.now += 1000; run.core.observe(sampleAt(run.state));
+    assert.equal((await press(run)).held, true);
+    run.state.now += 1000; run.core.observe(sampleAt(run.state));
+    running[1].end(started);
+    await second;
+    await until(() => running.length === 3);
+    assert.deepEqual(applied, []);
+    running[2].end();
+});
+
+test('the shared model router reaches the free flight: a failed model is remembered across turns, log lines keep their prefix', async () => {
+    const {createGeminiModelRouter} = require('./tracker-gemini-model-router');
+    const lines = [], shared = createGeminiModelRouter({plan: 'paid', sttPin: 'lite'}), models = [];
+    let fail = '';
+    const core = createCompanionCore({pilotId: 'pilot', missionActive: () => false, now: () => 10000, report: l => lines.push(l), modelRouter: () => shared,
+        play: async () => true, voice: {provider: 'gemini', apiKey: 'mock', fetchRemote: async (url, request) => {
+            const body = JSON.parse(request.body), model = /models\/([^:]+)/.exec(url)[1];
+            if (!body.contents[0].parts.some(p => p.inline_data)) return {ok: false, status: 400};
+            models.push(model);
+            return model === fail ? {ok: false, status: 503, json: async () => ({})} : ok([{text: 'Hallo'}]);
+        }}});
+    core.configure('pilot', {schema: 'ga.companion-selection.v1', enabled: true, profile: require('../pax-companion-profile-core').fromTemplate()});
+    core.observe({observedAt: 10000, lat: 48, lon: 8, onGround: false, simPaused: false, inMenuOrMap: false});
+    const hear = async () => { models.length = 0; await core.ask(core.state().sessionId, wav, undefined, 10000); return [...models]; };
+    assert.deepEqual(await hear(), ['gemini-3.5-flash-lite'], 'test switch applies');
+    shared.setSttPin('');
+    fail = 'gemini-3-flash-preview';
+    assert.equal((await hear())[0], fail);
+    assert.ok(!(await hear()).includes(fail), 'second turn does not ask the failed model again');
+    assert.ok(shared.fallenBack().includes(fail), 'same memory as the missions');
+    assert.ok(lines.some(l => /^COMPANION_API PAX_STT model=/.test(l)));
 });

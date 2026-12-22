@@ -452,6 +452,7 @@
       "Der Tracker kennt das Intercom noch nicht (Update nötig).": "The tracker doesn't know the intercom yet (update needed).",
       "Diese Frage ist gerade nicht möglich.": "This question isn't possible right now.",
       "Kein Zugriff aufs Mikrofon.": "No access to the microphone.",
+      "Die Aufnahme konnte nicht gestartet werden. Bitte die App neu starten.": "Recording could not be started. Please restart the app.",
       "Das gewählte Mikrofon wurde nicht gefunden. Windows-Standardmikrofon wird verwendet.": "The chosen microphone was not found. Using the Windows default microphone.",
       "Windows-Standardmikrofon": "Windows default microphone",
       "Gespeichertes Mikrofon": "Saved microphone",

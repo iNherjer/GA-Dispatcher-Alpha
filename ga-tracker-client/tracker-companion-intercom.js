@@ -50,7 +50,9 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     missionActive:()=>now()>=expires || !!readRun(),
     // Gestreamte Sprachausgabe in zwei Teilen (Etappe 2b, Umbauplan §18).
     streamSpeech:require('./tracker-companion-speech-stream').streamSpeech,
-    play:(audio,signal,onQueued)=>output.playCompanion(audio,signal,onQueued)
+    // Derselbe Modell-Router wie bei Missionen: Testschalter und gemerkte Ausfälle gelten auch hier (§23.12).
+    modelRouter:()=>output?.modelRouter?.() || null,
+    play:(audio,signal,onQueued,onHeard)=>output.playCompanion(audio,signal,onQueued,onHeard)
   }) : createCompanionRuntime({
     pilotId, voice, memory, ideas, plannerProcess, now, lookout, desktop:activity, random, report:previewLog,
     currentPlan:()=>output?.geminiPlan?.() ?? voice.geminiPlan,

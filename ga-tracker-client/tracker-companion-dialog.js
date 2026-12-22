@@ -20,7 +20,7 @@ const same = (a, b) => stable(a ?? {}) === stable(b ?? {});
 
 function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS, quietMs = QUIET_MS} = {}) {
     let quietUntil = 0;
-    let proposal = null; // {id, kind, args, label, armed, expires}
+    let proposal = null; // {id, kind, args, label, armed, expires, askedAt}
     let sequence = 0;
     let history = [];    // [{user, model, at}]
 
@@ -31,23 +31,26 @@ function createDialogState({now = Date.now, proposalTtlMs = PROPOSAL_TTL_MS, qui
 
     // Registers a not yet asked proposal. It replaces any open one: a new request supersedes.
     function propose(kind, args, label) {
-        proposal = {id: 'v' + (++sequence), kind, args: args ?? {}, label: String(label || kind).slice(0, 160), armed: false, expires: 0};
+        proposal = {id: 'v' + (++sequence), kind, args: args ?? {}, label: String(label || kind).slice(0, 160), armed: false, expires: 0, askedAt: 0};
         return proposal;
     }
 
-    // Called after the question was played completely.
-    function arm(id) {
+    // Called after the question was played completely. askedAt: proven latest start of the audible question,
+    // without proof the end of the playback (§23.12).
+    function arm(id, askedAt = now()) {
         if (!proposal || proposal.id !== id || proposal.armed) return false;
         proposal.armed = true;
+        proposal.askedAt = askedAt;
         proposal.expires = now() + proposalTtlMs;
         return true;
     }
 
     // The question of a still open proposal was asked again (§23.5): its time runs from now.
-    function extend(id) {
+    function extend(id, askedAt = now()) {
         const open = pending();
         if (!open || open.id !== id) return false;
         open.expires = now() + proposalTtlMs;
+        open.askedAt = askedAt;
         return true;
     }
 

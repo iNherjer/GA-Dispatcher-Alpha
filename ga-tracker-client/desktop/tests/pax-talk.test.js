@@ -39,7 +39,7 @@ test('dead microphone handling: reopen on tracker restart, periodically, on sile
   const script = read('ui/pax-talk.js'), main = read('main.js');
   assert.match(script, /MIC_REFRESH_MS = 15 \* 60 \* 1000/);
   for (const reason of ['tracker_restart', 'periodic', 'silent_stream', 'silent_recording', 'no_blocks', 'silent_test', 'ended', 'muted']) assert.match(script, new RegExp(`reopenMic\\('${reason}'`), reason);
-  const stop = script.slice(script.indexOf('async function stop()'), script.indexOf('// Probe abspielen'));
+  const stop = script.slice(script.indexOf('async function stop('), script.indexOf('// Probe abspielen'));
   assert.ok(stop.indexOf("reopenMic('silent_recording'") < stop.indexOf('queue.push'), 'a silent recording is never sent');
   assert.match(main, /ipcMain\.handle\('pax-talk:mic-event'/);
   assert.match(main, /INTERCOM MIC_\$\{event\}/);
@@ -58,7 +58,7 @@ test('pax talk is wired from window to main process, microphone stays audio-only
   assert.match(main, /paxTalkInput\.close\(\)/);
   assert.match(html, /pax-talk-queue\.js"><\/script>\s*<script src="\.\/pax-talk-capture\.js"><\/script>\s*<script src="\.\/pax-talk\.js">/);
   assert.match(script, /MIC_IDLE_MS = 10 \* 60 \* 1000/);
-  assert.doesNotMatch(script.slice(script.indexOf('async function start()'), script.indexOf('async function stop()')), /talkSound\.open/,
+  assert.doesNotMatch(script.slice(script.indexOf('async function start('), script.indexOf('async function stop(')), /talkSound\.open/,
     'the hiss is not played on the key press, only once the microphone delivers sound');
 });
 
@@ -185,7 +185,22 @@ test('PTT release stops the microphone (Desktop 1.7.18 regression, 14.12.2026): 
   const declarations = script.match(/\b(?:let|const|var)\s+recording\b/g) || [];
   assert.equal(declarations.length, 1, 'only the module flag `let recording` may exist');
   for (const name of ['stop', 'runTest']) {
-    const body = script.slice(script.indexOf(`async function ${name}()`), script.indexOf('\n  }\n', script.indexOf(`async function ${name}()`)));
+    const body = script.slice(script.indexOf(`async function ${name}(`), script.indexOf('\n  }\n', script.indexOf(`async function ${name}(`)));
     assert.doesNotMatch(body, /\b(?:let|const|var)\s+recording\b/, name);
   }
+});
+
+test('recording runs in the audio thread, a failed load is reported and never falls back silently (plan §23.12)', () => {
+  const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+  const script = read('ui/pax-talk.js'), main = read('main.js');
+  assert.match(script, /MIN_MS = 300,/, '300 ms are enough');
+  assert.doesNotMatch(script + read('ui/pax-talk-capture.js'), /createScriptProcessor|lowpass/);
+  assert.match(script, /new URL\('pax-talk-worklet\.js', document\.currentScript\.src\)/);
+  assert.match(read('ui/index.html'), /script-src 'self'/, 'the worklet is a file next to the script, no blob');
+  assert.ok(JSON.parse(read('package.json')).build.files.includes('ui/**/*'), 'the worklet is packaged');
+  assert.match(script, /micEvent\('WORKLET_FAILED'/);
+  assert.ok(read('ui/i18n-en.js').includes(JSON.stringify('Die Aufnahme konnte nicht gestartet werden. Bitte die App neu starten.') + ':'));
+  assert.match(main, /active: false, releasedAt/, 'release time is taken in the main process');
+  assert.match(script, /stop\(state && state\.releasedAt\)/);
+  for (const key of ['audioMs', 'repeatMs', 'missingMs', 'clockMs', 'stallMs']) assert.ok(main.includes(`'${key}'`), key);
 });

@@ -69,7 +69,7 @@ function createGeminiModelRouter(options = {}) {
     return purpose === 'pax' ? paxAttemptMs : purpose === 'other' ? otherAttemptMs : 0;
   }
 
-  function report(model, status, ms, purpose = 'other') {
+  function report(log, model, status, ms, purpose = 'other') {
     const code = String(status || 'error');
     const tag = purpose === 'pax' ? 'PAX_TEXT' : purpose === 'stt' ? 'PAX_STT' : 'VOICE_TEXT_ATTEMPT';
     if (purpose !== 'other' || code !== '200') log(`${tag} model=${model} status=${code} ms=${Math.max(0, Math.round(Number(ms) || 0))}`);
@@ -94,8 +94,11 @@ function createGeminiModelRouter(options = {}) {
     return sttPin;
   }
 
-  return Object.freeze({ order, attemptTimeoutMs, report, setPlan, setSttPin, plan: () => plan, sttPin: () => sttPin,
+  // Gleicher Zustand (Tarif, Testschalter, gemerkte Ausfaelle), eigenes Log: so nutzt der Freiflug-Kern
+  // denselben Router wie die Missionen (Umbauplan §23.12).
+  const view = target => Object.freeze({ order, attemptTimeoutMs, report: (...args) => report(target, ...args), withLog: view, setPlan, setSttPin, plan: () => plan, sttPin: () => sttPin,
     fallenBack: () => [...fallenBack.keys()].filter(isFallenBack) });
+  return view(log);
 }
 
 module.exports = { createGeminiModelRouter, normalizeGeminiPlan, normalizeSttPin, GEMINI_PLANS, LITE_MODEL, PAX_TEXT_ATTEMPT_MS, OTHER_TEXT_ATTEMPT_MS, FALLBACK_HOLD_MS };

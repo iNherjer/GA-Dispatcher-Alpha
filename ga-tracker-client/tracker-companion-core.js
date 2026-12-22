@@ -19,6 +19,8 @@ const {runTurn} = require('./tracker-companion-turn');
 const failure = error => ({ok: false, error});
 const maxGap = 5000;
 const REST_WAIT_MS = 3000;
+// Beitrag während Marens Antwort: höchstens so alt darf er bei Beantwortung sein (wie die Grenze im Intercom, §23.12).
+const HELD_MAX_MS = 60000;
 const S = (properties = {}, required = []) => ({type: 'object', properties, required});
 const QUIET_SENTENCE = 'Alles klar, ich halte mich die nächsten zehn Minuten zurück. Wenn du mich was fragst, antworte ich natürlich.';
 const idParam = S({id: {type: 'string', description: 'ID des offenen Vorschlags'}}, ['id']);
@@ -63,7 +65,7 @@ function situation(sample) {
     return `Jetzt: Ihr seid in der Luft${msl}${agl}${gs}.`;
 }
 
-function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox, recall, streamSpeech}) {
+function createCompanionCore({pilotId, missionActive, now = Date.now, voice, currentPlan, play, report, toolbox, recall, streamSpeech, modelRouter}) {
     if (typeof pilotId !== 'string' || !pilotId.trim() || typeof missionActive !== 'function'
         || typeof play !== 'function' || typeof voice?.fetchRemote !== 'function' || voice.provider !== 'gemini') {
         throw new TypeError('Invalid companion core dependencies');
@@ -77,6 +79,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     }
     let profile = null, sample = null, session = null, pending = null, muted = false, latest = -Infinity, trip = null;
     let turnNumber = 0, announcing = null, interrupted = null;
+    let held = null; // höchstens ein wartender Beitrag {sessionId, input, capturedAt, at}, der neueste zählt
     // Vom Piloten unterbrochene Verkehrsmeldung: wird nachgeholt, solange die Uhrzeit-Angabe noch stimmt.
     const INTERRUPTED_TTL_MS = 20000;
     const dialog = createDialogState({now});
@@ -97,8 +100,10 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     }
 
     function voiceFor(signal, current) {
+        const shared = modelRouter?.();
         return createTrackerVoiceService({
             provider: voice.provider, apiKey: voice.apiKey, geminiPlan: currentPlan?.() ?? voice.geminiPlan,
+            ...(shared ? {modelRouter: shared.withLog(diagnostics)} : {}),
             audioControl: voice.audioControl, audioCueDirectory: false, log: diagnostics,
             fetchRemote: async (url, options) => {
                 if (!current()) throw Error('stale_turn');
@@ -138,7 +143,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     // Scheitert ein Teil, fallen die folgenden weg.
     // Kommt der nächste Teil nach dem Ende des vorigen nicht binnen REST_WAIT_MS (Stream hängt), endet die Antwort
     // dort, statt den Zug bis zum Ablauf zu blockieren (Umbauplan §23.8, Zug 63).
-    async function playParts({audio, rest}, signal, queued) {
+    // onHeard: Beginn des ersten Teils, also des gesprochenen Satzanfangs.
+    async function playParts({audio, rest}, signal, queued, onHeard) {
         const later = new AbortController();
         const stop = () => later.abort();
         signal.addEventListener('abort', stop, {once: true});
@@ -162,7 +168,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             let headDone;
             const headPlayed = new Promise(resolve => { headDone = resolve; });
             const tail = chain(rest, headPlayed);
-            const head = await Promise.resolve(play(audio, signal, queued)).finally(() => headDone());
+            const head = await Promise.resolve(play(audio, signal, queued, onHeard)).finally(() => headDone());
             if (head !== true) { later.abort(); await tail; return head; }
             return await tail;
         } finally {
@@ -199,6 +205,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         // Intercom ausgeschaltet: wie ein Sitzungsende (Umbauplan §23.6). Ohne Inhalt tut das nichts.
         if (reason === 'audio_disabled') { try { recall?.sessionEnd('intercom_off'); } catch { /* Gedächtnis darf nie stören. */ } }
         announcing?.abort();
+        held = null;
         if (!session && !pending) return;
         session = null;
         const old = pending;
@@ -318,7 +325,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     }
 
     // ---- Werkzeuge des Zugs: Zustand des Dialogs plus optionaler Werkzeugkasten -------------
-    function turnTools(effects) {
+    function turnTools(effects, capturedAt) {
         const quiet = dialog.quiet();
         const open = dialog.pending();
         const ctx = {sample, trip, now, session};
@@ -372,6 +379,12 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                     && other?.name !== 'bestaetigen' && foreign(other))))) {
                     effects.held = open.id;
                     return {response: {status: 'nicht ausgeführt', grund: 'anderes Anliegen im selben Beitrag', vorschlag: 'bleibt offen, die Frage kommt am Ende noch einmal'}, final: true};
+                }
+                // Zustimmung nur, wenn die Rückfrage beim Drücken schon hörbar begonnen hatte (§23.12). Sonst galt das Ja
+                // etwas anderem: Der Vorschlag bleibt offen, Maren stellt genau diese Frage noch einmal.
+                if (name === 'bestaetigen' && String(args?.id || '') === open.id && !(capturedAt >= open.askedAt)) {
+                    effects.held = open.id;
+                    return {response: {status: 'nicht ausgeführt', grund: 'vor der Rückfrage gesprochen'}, final: true, speak: questionOf(open)};
                 }
                 const taken = dialog.take(String(args?.id || ''));
                 if (!taken) return {response: {fehler: 'kein offener Vorschlag mit dieser ID'}, final: false};
@@ -480,6 +493,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         }
         return {declarations: () => declarations, run};
     }
+
+    const questionOf = proposal => questions.get(proposal.id) || `Soll ich das machen: ${proposal.label}?`;
 
     // Ergebnis eines ausgeführten Werkzeugs, knapp und ohne Hinweise ans Modell. flight: gilt nur für diesen Flug.
     function fact(name, raw, flight = false) {
@@ -631,12 +646,17 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         if (reason || sessionId !== session) return fail(reason || 'stale_session');
         // Spricht der Pilot, während der Pax sich von selbst meldet, hat der Pilot Vorrang.
         if (announcing) { announcing.byPilot = true; announcing.abort(); }
-        if (pending) return fail('busy');
         if (guard.silent(sessionId)) return fail('silent');
         const spoken = typeof input !== 'string';
         if (spoken) {
             const error = recordingError(input);
             if (error) return fail(error);
+        }
+        // Maren antwortet noch: Beitrag halten und danach beantworten statt verwerfen (§23.12).
+        if (pending) {
+            trace('waiting', held ? ' replaced=1' : '');
+            held = {sessionId, input, capturedAt, at: Number.isFinite(capturedAt) ? capturedAt : started};
+            return {ok: true, held: true};
         }
         const token = new AbortController();
         const {signal} = token;
@@ -665,7 +685,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (guard.check(sessionId, question).verdict !== 'ok') return fail('guarded');
             trace('recognized', ` state=${dialog.state()}`);
             const history = dialog.recent();
-            const tools = turnTools(effects);
+            const tools = turnTools(effects, spoken ? capturedAt : capturedAt ?? started);
             const answer = await untilStopped(runTurn({fetchRemote: (url, options) => {
                 if (!current()) throw Error('stale_turn');
                 return voice.fetchRemote(url, options);
@@ -708,10 +728,10 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (!reply) return fail('invalid_reply');
             // Zustimmung zurückgehalten (§23.5): Steht der Vorschlag noch, kommt seine feste Frage hinter die Antwort,
             // damit der Pilot nicht glaubt, es sei schon erledigt.
-            const held = effects.held && !effects.proposal ? dialog.pending() : null;
-            const heldQuestion = held && held.id === effects.held ? questions.get(held.id) || `Soll ich das machen: ${held.label}?` : '';
+            const kept = effects.held && !effects.proposal ? dialog.pending() : null;
+            const heldQuestion = kept && kept.id === effects.held ? questionOf(kept) : '';
             if (heldQuestion && !reply.includes(heldQuestion)) reply = `${reply} ${heldQuestion}`.slice(0, 900);
-            if (heldQuestion) trace('held', ` proposal=${held.id}`);
+            if (heldQuestion) trace('held', ` proposal=${kept.id}`);
             const tools_ = (answer?.calls || []).map(c => c.name).join('+') || '-';
             trace('reply_ready', ` route=${answer?.fixed ? 'fixed' : route} steps=${answer?.steps || 0} tools=${tools_} model=${answer?.model || '-'}`);
             const made = await untilStopped(synthesize(service, reply, signal));
@@ -728,7 +748,11 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             trace('audio_ready');
             // Ruhe gilt, sobald der Pilot sie verlangt hat, auch wenn die Wiedergabe scheitert.
             if (effects.quiet !== undefined) dialog.setQuiet(effects.quiet);
-            const completed = await untilStopped(playParts(made, signal, queued));
+            // Beginnt die Antwort mit der Rückfrage, war sie ab dem Beginn der Wiedergabe hörbar. Steht sie weiter hinten,
+            // ist ihr Beginn nicht belegt; dann zählt erst das Ende der Wiedergabe.
+            let heardFrom;
+            const completed = await untilStopped(playParts(made, signal, queued, at => { heardFrom = at; }));
+            const askedAt = question => (question && Number.isFinite(heardFrom) && reply.startsWith(question.replace(/\s+/g, ' ').trim()) ? heardFrom : undefined);
             if (!current() || completed !== true) {
                 if (effects.proposal) { dialog.drop(effects.proposal); appliers.delete(effects.proposal); }
                 return fail(current() ? 'playback_failed' : 'stale_turn');
@@ -741,8 +765,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             const stale = dialog.pending();
             const lookedOnly = (effects.looked || effects.calm) && !effects.other;
             if (stale && !effects.resolved && !lookedOnly) { dialog.drop(stale.id); appliers.delete(stale.id); }
-            if (effects.proposal) dialog.arm(effects.proposal);
-            else if (heldQuestion) dialog.extend(held.id); // Frage eben neu gestellt: die Frist läuft von vorn
+            if (effects.proposal) dialog.arm(effects.proposal, askedAt(questions.get(effects.proposal)));
+            else if (heldQuestion) dialog.extend(kept.id, askedAt(heldQuestion)); // Frage eben neu gestellt: die Frist läuft von vorn
             dialog.remember(question, reply);
             // Gedächtnis erst nach vollständig gehörter Antwort, still im Hintergrund.
             try { recall?.afterTurn(question, reply, effects.facts, {memory: effects.memory, flight: effects.flight}); } catch { /* Gedächtnis darf die Antwort nie stören. */ }
@@ -754,10 +778,21 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         } finally {
             clearTimeout(expiry);
             clearInterval(watchdog);
-            if (pending === token) pending = null;
+            const mine = pending === token;
+            if (mine) pending = null;
             token.abort();
             if (effectId) service?.cancel(effectId);
+            if (mine) answerHeld();
         }
+    }
+
+    // Wartenden Beitrag beantworten. Sitzung, Mission und Profil prüft ask selbst; end() verwirft ihn schon vorher.
+    function answerHeld() {
+        const next = held;
+        held = null;
+        if (!next) return;
+        if (now() - next.at > HELD_MAX_MS) { try { report?.('COMPANION_TURN event=waiting_dropped reason=old core=2'); } catch { /* ignore */ } return; }
+        void ask(next.sessionId, next.input, undefined, next.capturedAt);
     }
 
     return Object.freeze({configure, observe, pause, disconnect, mute, state, ask, setTrip, close, unsaved, removeIdea() {},

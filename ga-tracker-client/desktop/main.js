@@ -86,8 +86,9 @@ paxTalkInput.on('down', () => {
   sendPaxTalk('pax-talk:record', { active: true, pressedAt });
 });
 paxTalkInput.on('up', () => {
+  const releasedAt = Date.now();
   trackerProcess?.notifyPaxActivity();
-  sendPaxTalk('pax-talk:record', { active: false });
+  sendPaxTalk('pax-talk:record', { active: false, releasedAt });
 });
 function configurePaxTalk(settings) {
   radioHoldLog(`INTERCOM SETTINGS enabled=${settings.enabled} inputs=${settings.bindings.length ? settings.bindings.map(binding => binding.label).join(' | ') : 'none'}`);
@@ -657,7 +658,7 @@ function registerIpc() {
     if (!event) return { ok: false };
     const extra = [info?.reason ? ` reason=${clean(info.reason, 30).replace(/[^a-z_]/g, '')}` : '',
       Number.isFinite(info?.heldMs) ? ` heldMs=${Math.round(info.heldMs)}` : '', info?.test ? ' test=1' : '',
-      Number.isFinite(info?.blocks) ? ` blocks=${Math.round(info.blocks)}` : ''].join('');
+      ...['blocks', 'audioMs', 'repeatMs', 'missingMs', 'clockMs', 'stallMs'].map(key => Number.isFinite(info?.[key]) ? ` ${key}=${Math.round(info[key])}` : '')].join('');
     radioHoldLog(`INTERCOM MIC_${event}${extra} device="${clean(info?.device, 80).replace(/"/g, "'")}"`);
     return { ok: true };
   });

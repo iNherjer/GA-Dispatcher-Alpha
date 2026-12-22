@@ -1020,4 +1020,72 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 **Modelle:** die vorhandenen Gemini-Modelle. OpenAI (Aufnahmen gehen an einen weiteren Anbieter) und lokales Whisper (Download) erst nach eigener Freigabe des Users.
 **Stufe 2:** nur belegte Verbesserungen einbauen, nach Abstimmung im Planungschat.
 
+**Stand Stufe 1 (22.12.2026, gemessen, kein Produktcode geändert):** 115 Gemini-Abrufe mit künstlichen Sätzen und Cockpitgeräusch, dazu Prüfungen ohne Netz am echten Code. Echte Aufnahmen fehlen noch. Werkzeug `tools/intercom-stt-compare.cjs`, Anleitung in `docs/Intercom Test Protocol.md`. Ein in der Erkennung verlorenes „Ja“ ließ sich nicht nachstellen.
+1. **„Ja“, während Maren noch spricht, geht immer verloren.** Der Kern weist es mit `busy` ab, bevor erkannt wird. Im Sim ist die Meldung nicht zu sehen. Ebenso immer verworfen: Tastendruck unter 400 ms. Wie oft beides im Flug vorkommt, ist offen.
+2. **Nur bei Intercom-Modell „Qualität“: 3 Flash Preview erfindet mit Namensliste bei kurzen Antworten ganze Funksprüche:** 13 von 15 Aufnahmen („Ja“, „Nein“, „Okay, danke“). Ohne Liste 0 von 6, Flash-Lite mit Liste 0 von 6. Die Längenprüfung fing alle ab, Flash-Lite lieferte danach das richtige Wort. Folge: etwa 3,5 statt 1,5 s. „Standard“ (Tarif `free`, Voreinstellung seit Desktop 1.7.9) nutzt zuerst Flash-Lite und ist nicht betroffen.
+3. **Fehlt ein Ortsname in der Liste, wird er falsch:** „Tettnang“ wurde mit Liste dreimal zu einem Listennamen (Tannheim, Tengen), ohne Liste zweimal zu einem anderen Ort.
+4. **Rauschsperre vor dem Mikrofon:** 19 von 21 Wörtern falsch (grob nachgebildet). Ob Voicemeeter oder Headset so sperren, zeigen erst echte Aufnahmen.
+5. **Heruntertakten ohne Tiefpass:** bestätigt, Töne über 8 kHz kommen ungedämpft gespiegelt an. Bei starkem Zischen 18 statt 11 von 21 Wörtern falsch, bei normalem Cockpitgeräusch keine messbare Wirkung. Bei 44,1 kHz (Testsystem) gilt dasselbe, gespiegelte Töne sind nur 1 bis 3 dB leiser.
+6. **Schalter und gemerkte Ausfälle:** bestätigt, beide wirken im Freiflug nicht. Bei „Qualität“ wird ein ausgefallenes Modell in jedem Zug neu gefragt (Zeitlimit 7 s). Bei „Standard“ ändert der Schalter nichts, Flash-Lite ist dort ohnehin vorn.
+7. **Fehlendes Ende:** im Mittel 43 ms, höchstens 85 ms (44,1 kHz: 46 und 93 ms). Kein kurzes Wort ging dadurch verloren.
+8. **Ohne messbaren Nutzen:** Pegel nach Sprache statt Spitze (ein Klick macht die Sprache rund 20 dB leiser, die Erkennung verkraftet es), Rauschunterdrückung (19 statt 18 von 21 falsch), offene Rückfrage als Hinweis (Preview erfand in 2 von 2).
+
+**Testsystem (Bericht der dortigen Sitzung, 63 Aufnahmen, Desktop 1.7.23):** Logi-Headset ohne `MIC_SILENT` und ohne Kaltstart, Spitze −21 bis −4 dB, Verstärkung höchstens 18 dB. Alle 62 Erkennungen direkt mit Flash-Lite. Das passt zum Tarif `free`, denn nur er stellt Flash-Lite ohne Fehlversuch nach vorn (Gegenprobe: `VOICE_GEMINI_PLAN` im Log). Damit erklären Punkt 2 und 6 die ungenauen Transkripte dort nicht. 20 echte Aufnahmen vom 18.12. liegen lokal vor (alle 44,1 kHz). Kein Satz ist am Anfang oder Ende abgeschnitten, die Spitze liegt immer in der Sprache und nicht auf einem Tastenklick. Der Vergleich wartet auf die vom User berichtigte Vorlage.
+
+**Prüfstand am Mac (22.12.2026):** `node tools/intercom-pruefstand/server.cjs`, dann `http://localhost:8912`. Lädt den echten Aufnahmecode des Desktops, zeigt die festen Sätze, legt Aufnahmen im Format des Vergleichswerkzeugs ab. Feste Grenze 80 Abrufe. Mit künstlichem Mikrofon geprüft, eingesprochen ist noch nichts. Prüft Aufnahmeweg, Erkennung und Stimme, nicht Logi-Headset, Voicemeeter oder Windows; das Intercom-Rauschen beim Drücken ist dort aus.
+
+**Vorschlag Stufe 2 (Freigabe offen, a und b nur für „Qualität“ von Nutzen):**
+- a) `tracker-voice-service.js`: Namensliste nicht mehr an 3 Flash Preview geben, Flash-Lite behält sie. Betrifft auch Missionen. Vorher mit echten Aufnahmen prüfen, ob bekannte Ortsnamen ohne Liste schlechter werden.
+- b) `tracker-companion-core.js`, `tracker-companion-intercom.js`: gemeinsamen Modell-Router durchreichen.
+- c) dieselben Dateien: Aufnahme während Marens Antwort bis zum Ende halten, wie es Missionen schon tun, statt sie zu verwerfen. Zu klären: Ein „Ja“, das vor dem Ende der Rückfrage fällt, darf nur gelten, wenn die Frage schon hörbar war. Erst nach Paket H, dort sind Dateien in Arbeit.
+- d) `desktop/ui/pax-talk.js`: Tiefpass vor dem Heruntertakten und Mindestdauer 300 statt 400 ms. Nachlauf nur, wenn echte Aufnahmen abgeschnittene Enden zeigen.
+
+**Echte Aufnahmen gemessen (22.12.2026, 73 von 80 Abrufen, Tarif `free`, alles Flash-Lite, keine Fehlversuche):** 19 Sätze, 96 Wörter, je ein Durchgang. Die Vorlage stammt teils aus der alten Erkennung und ist kein unabhängiger Sollwert.
+
+| Variante | Wortfehler | Ja richtig |
+|---|---|---|
+| heute | 14 von 96 | 5 von 5 |
+| mit Tiefpass | 17 von 96 | 5 von 5 |
+| ohne Namensliste | 8 von 96 | 5 von 5 |
+
+- Die Unterschiede sind klein und schwanken zwischen Durchgängen; ein Nutzen des Tiefpasses ist mit echten Aufnahmen nicht belegt. Ohne Namensliste war es nicht schlechter, die Liste enthielt aber die gesprochenen Orte nicht. Für Punkt a (3 Flash Preview) sagt die Messung nichts, das Modell kam nicht vor.
+- **Aufnahmeverlust belegt:** In 9 der 20 Rohaufnahmen fehlen Tonstücke von 6 bis 366 ms (zusammen 0,89 s): 5-mal im Satz, 3-mal direkt am Rand eines Worts, einmal nur davor. An ihrer Stelle steht bitgleich der Ton von zwei Blöcken später. Ursache: `ScriptProcessor` mit 4096 Werten im Hauptthread; hängt dieser länger als etwa einen Block (93 ms), überschreibt der Audiothread den Puffer. Im Electron 43.2 der Desktop-App nachgestellt: bis 90 ms Hänger kein Verlust, ab 120 ms Verlust mit derselben Spur, AudioWorklet daneben immer 0 ms. Was den Hauptthread am Testsystem anhält, ist offen.
+- **Klick am Satzanfang** ist etwas anderes: Er liegt bis 40 dB über dem Grundrauschen, das ein fehlender Block in der Stille nicht erzeugen kann. Klick herausschneiden half der Erkennung nicht (4 Aufnahmen, je 2 Durchgänge).
+- **Folge:** Aufnahme auf `AudioWorklet` umgestellt, siehe „Aufnahme im Audiothread“.
+
+**Stand Stufe 2 (22.12.2026, a bis d gebaut und getestet, in Tracker v738 Alpha und Desktop 1.7.26 Alpha; a siehe unten):**
+- **b) Router:** Der Freiflug-Kern nutzt denselben Modell-Router wie Missionen. Testschalter und gemerkte Ausfälle gelten jetzt in beide Richtungen; Logzeilen behalten `COMPANION_API`.
+- **c) Halten statt `busy`:** Ein Beitrag während Marens Antwort wartet bis zu ihrem Ende und wird dann erkannt und beantwortet. Höchstens einer, der neueste zählt. Verworfen wird er nach 60 s ab Aufnahmebeginn sowie bei Missionsstart, Profilwechsel, Pause oder Stummschaltung. Log: `COMPANION_TURN event=waiting`, `event=waiting_dropped`. Der Desktop bekommt sofort eine Bestätigung; der erkannte Text steht bei gehaltenen Beiträgen deshalb nicht in `-erkannt.txt`.
+- **Zustimmung:** `bestaetigen` gilt nur, wenn der Aufnahmebeginn (`capturedAt`, mit bis zu etwa 0,4 s Vorlauf) nicht vor dem belegten Beginn der Rückfrage liegt. Beleg: gemeldetes Ende der Wiedergabe minus Tondauer. Beginnt die Antwort nicht mit der Rückfrage oder ist das Ende nur angenommen, zählt erst das Ende der Wiedergabe. Sonst bleibt der Vorschlag offen und Maren stellt nur die Frage noch einmal; ein Ja mitten in dieser Wiederholung gilt. Keine Wortlisten.
+- **d) Desktop:** Mindestdauer 300 statt 400 ms. Der Tracker lag schon bei 300 ms. Kein Nachlauf. Der Tiefpass ist wieder entfernt (kein Nutzen in echten Aufnahmen); im Vergleichswerkzeug bleibt er als Variante.
+- **Nicht geändert:** Meldet Maren sich von selbst und der Pilot spricht hinein, bricht ihre Meldung wie bisher ab. Eine Rückfrage am Ende einer solchen Meldung (z. B. Funk-Erinnerung) ist dann nicht gestellt, ein „Ja“ dazu bewirkt nichts.
+- **Offen:** Feldtest im Sim.
+
+**Aufnahme im Audiothread (User-Freigabe 22.12.2026, in Desktop 1.7.26 Alpha):**
+- **Weg:** `desktop/ui/pax-talk-worklet.js` nummeriert Blöcke zu 2048 Werten und stempelt sie mit der Uhrzeit. Gilt für Taste, Bereitschaft und Mikrofontest. `pax-talk-capture.js` schneidet nach dieser Audiouhr von „Drücken minus 300 ms“ bis „Loslassen“, unabhängig von der Ankunft der Blöcke. Druck- und Loslasszeit kommen aus dem Hauptprozess. Das Ende wartet auf den passenden Block, höchstens rund 0,45 s. Der Vorlauf beginnt nie vor dem Ende der vorigen Aufnahme.
+- **Lädt das Worklet nicht:** Meldung im Fenster und eine Logzeile `INTERCOM MIC_WORKLET_FAILED`. Bewusst kein Rückfall auf `ScriptProcessor`, der unbemerkt Ton verliert.
+- **Log je Aufnahme:** `INTERCOM MIC_RECORDING heldMs audioMs repeatMs missingMs clockMs stallMs`. `repeatMs` bitgleich wiederholter Ton, `missingMs` Lücken der Audiouhr, `clockMs` Uhrzeit minus Audiozeit (Aussetzer im Treiber), `stallMs` längster Hänger des Fensters auf einen Block (rund 45 ms) genau. Im Leerlauf keine Zeilen.
+- **Nachweis** mit dem echten Desktop-Code als asar-Paket in Electron 43.2 am Mac, bekanntes Rauschen statt Mikrofon:
+
+| Fall | Ton verloren vorher | nachher |
+|---|---|---|
+| 6 Hänger je 90 ms | 0 ms | 0 ms |
+| 6 Hänger je 200 ms | 349 ms | 0 ms |
+| 6 Hänger je 500 ms | 2107 ms | 0 ms |
+| Drücken und Loslassen mitten in 500 ms Hänger | 314 ms, falsch geschnitten | 0 ms, Schnitt richtig |
+| Drücken und Loslassen im selben Hänger (1,3 s) | keine Aufnahme | vollständig |
+| Zwei schnelle Aufnahmen, 900 ms Hänger dazwischen | 737 ms, die zweite fehlt | beide vollständig und getrennt |
+
+- **Was den Hauptthread anhält (nur Befund):** Jede einzelne Tracker-Logzeile löst einen vollen Neuaufbau der Oberfläche samt 160 Logzeilen aus (`addLog` → `emitState` → `state:changed`). Gemessen mindestens 6 ms je Zeile am Mac, 14 ms bei vierfach gedrosselter CPU; ein Schwall von zehn Zeilen reicht für einen Hänger über 90 ms. Dazu liest der Hauptprozess je Zeile die Einstellungen synchron von der Platte. Der Funkton kostet beim ersten Drücken einmalig rund 14 ms. Ob das die Verluste am Testsystem ausgelöst hat, zeigt erst `stallMs` dort. Statusmeldungen zu bündeln wäre eine eigene, kleine Änderung.
+- **Offen:** Lauf unter Windows mit echtem Headset.
+
+**Am Prüfstand eingesprochen (22.12.2026, Mac, neuer Aufnahmeweg, ohne Cockpitgeräusch):** 13 Aufnahmen, davon 3 vom Piloten gestrichen. Je ein Durchgang, Tarif `free`.
+- **Aufnahmeweg sauber:** alle 13 mit `repeatMs=0`, `missingMs=0`, `clockMs` höchstens ±1; die Gegenprobe an den Rohdateien findet ebenfalls keine Wiederholung. Kein Satz vorn oder hinten abgeschnitten. Hänger gab es dabei nicht (`stallMs` höchstens 2), der Lauf belegt also nur den Normalfall.
+- **Erkennung:** 7 der 10 gewerteten Sätze wortgleich, 6 von 41 Wörtern falsch. Beide „Ja“ und beide „Nein“ richtig. Der einzige Sinnfehler: „Okay, danke.“ wurde „Okay, dann gehen wir.“
+- **Drei Problemsätze wiederholt (32 Abrufe, 2 bis 3 je Fall):** Dieselbe Aufnahme ergibt bei Flash-Lite wechselnde Texte, die Schwäche liegt hier in der Erkennung und nicht in der Aufnahme. „Okay, danke.“ in 8 von 10 Läufen falsch. Die Frequenz 118,3 war bei Flash-Lite immer richtig, 3 Flash Preview machte daraus viermal 118,31.
+- **Zu Punkt a:** Mit Namensliste machte 3 Flash Preview aus Tettnang beide Male Tengen (ein Listenname), ohne Liste beide Male richtig. Bei „Okay, danke.“ erfand es mit und ohne Liste ganze Sätze (je 2 von 2, alle abgefangen). Die Liste wegzulassen hilft also bei Namen, beseitigt das Erfinden aber nicht.
+- **a) gebaut (User-Freigabe 22.12.2026, in Tracker v738 Alpha):** 3 Flash Preview bekommt keine Namensliste mehr, Flash-Lite und OpenAI behalten sie. Gilt auch für Missionen, wirkt nur bei „Qualität“. Gegenprobe mit Listennamen (22 Abrufe, je 1 Durchgang: 5 echte Aufnahmen mit Friedrichshafen, 1 mit Tettnang, 5 künstliche mit anderen Orten): Friedrichshafen 5 von 5, Mengen-Hohentengen, Tannheim, Tengen und Biberach ohne Liste ebenso richtig. Einziger Verlust die Schreibweise: „Leutkirch unter Zeil“, „Tetnang“. Schwierige Namen können also anders geschrieben ankommen.
+- **Zweiter Durchgang mit Geräusch auf „laut“ (10 Sätze, Tarif `free`):** 1 von 41 Wörtern falsch („Guck mit“ statt „Flieg mit“, laut Pilot vernuschelt), auch „Okay, danke.“ und 118,3 richtig. Aufnahmeweg wieder ohne Wiederholung oder Lücke. Das Geräusch kam aber kaum ins Mikrofon (Grundpegel rund −60 dB, Sprache rund −34 dB), der Pilot sprach lauter als im ruhigen Durchgang. Das ist kein Beleg für Cockpitlärm.
+- **Kein lokales Whisper (User-Entscheidung 22.12.2026):** Es bleibt bei der Google-Spracherkennung. Rund 1,3 GB Grafikspeicher (fremde Messung, large-v3-turbo verkleinert) wären für die meisten Nutzer zu viel, weil Grafikspeicher im MSFS ohnehin der Engpass ist.
+
 **Ablauf beider Pakete:** Kontrolle der Ergebnisse im Planungschat. Getrennte Dateien, kein Release ohne ausdrückliches OK des Users im jeweiligen Chat.

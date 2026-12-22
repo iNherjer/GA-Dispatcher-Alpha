@@ -1317,3 +1317,21 @@ test('companion playback counts as finished after the expected WAV time once cla
   controller.abort();
   assert.equal(await waiting, false);
 });
+
+test('companion playback proves its audible start only from a reported end, never from an assumed one (plan §23.12)', async () => {
+  const { pcmToWav } = require('./tracker-voice-service');
+  const body = pcmToWav(Buffer.alloc(4800)); // 100 ms
+  for (const reported of [true, false]) {
+    const service = createTrackerVoiceService({ companionPlaybackGraceMs: 30 });
+    const effectId = 'companion:heard-' + reported, starts = [];
+    const playing = service.playCompanion({ effectId, body, contentType: 'audio/wav' }, new AbortController().signal, null, at => starts.push(at));
+    const claim = { effectId, clientId: 'desktop' };
+    assert.equal(service.claimPlayback(claim).claimed, true);
+    const claimedAt = Date.now();
+    await new Promise(resolve => setTimeout(resolve, 105));
+    if (reported) service.releasePlayback({ ...claim, completed: true });
+    assert.equal(await playing, true);
+    assert.equal(starts.length, reported ? 1 : 0);
+    if (reported) assert.ok(starts[0] >= claimedAt && starts[0] <= Date.now() - 100, `${starts[0] - claimedAt} ms after the claim`);
+  }
+});

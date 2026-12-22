@@ -287,14 +287,16 @@ test('recognition gets only the names it needs, never cargo, sights or aviation 
  await make(()=>new Promise(()=>{})).handle(wav(1200));
  assert.deepEqual(seen,['Passagier: Sophie','','']);
 });
-test('voice service puts the hints into the Gemini prompt and the OpenAI prompt field',async()=>{
+test('voice service puts the hints into the Flash-Lite and OpenAI prompt, never into 3 Flash Preview (plan §23.12)',async()=>{
  const calls=[];
- const gemini=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,fetchRemote:async(url,init)=>{calls.push(JSON.parse(init.body));
-  return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'Hallo Sophie'}]}}]})};}});
+ const gemini=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,fetchRemote:async(url,init)=>{calls.push({url,...JSON.parse(init.body)});
+  return url.includes('gemini-3-flash-preview')?{ok:false,status:503}:{ok:true,json:async()=>({candidates:[{content:{parts:[{text:'Hallo Sophie'}]}}]})};}});
  await gemini.transcribe({audio:wav(1000),language:'de',hints:'Passagier: Sophie'});
- assert.match(calls[0].contents[0].parts[0].text,/SCHREIBHILFE[^]*Passagier: Sophie\n/);
+ assert.match(calls[0].url,/gemini-3-flash-preview/);assert.doesNotMatch(calls[0].contents[0].parts[0].text,/SCHREIBHILFE|Sophie/);
+ assert.match(calls[1].url,/gemini-3\.5-flash-lite/);
+ assert.match(calls[1].contents[0].parts[0].text,/SCHREIBHILFE[^]*Passagier: Sophie\n/);
  await gemini.transcribe({audio:wav(1000),language:'de'});
- assert.doesNotMatch(calls[1].contents[0].parts[0].text,/SCHREIBHILFE/);
+ assert.doesNotMatch(calls.at(-1).contents[0].parts[0].text,/SCHREIBHILFE/);
  const forms=[];
  const openai=createTrackerVoiceService({provider:'openai',apiKey:'k',audioCueDirectory:false,fetchRemote:async(url,init)=>{forms.push(init.body);
   return {ok:true,json:async()=>({text:'Hi'})};}});

@@ -389,8 +389,10 @@ const OPENAI_TRANSCRIBE_MODELS = Object.freeze(['gpt-4o-mini-transcribe', 'whisp
 // Eigene Reihenfolge fuer die Erkennung (Testerbefund 06.12.2026: mit Gratis-Schluessel brauchte
 // 3.8 Flash 90-135 s, der Desktop gibt nach 25 s auf). Woertliches Abschreiben braucht kein
 // Nachdenken: 3 Flash Preview ohne Denken, dann Flash-Lite, 3.8 Flash nur noch als Rueckfall.
+// hints: false (gemessen 22.12.2026, Umbauplan §23.12): Mit Namensliste erfand 3 Flash Preview bei kurzen Antworten
+// Funksprueche und machte aus fehlenden Orten Listennamen. Bekannte Orte erkannte es auch ohne Liste.
 const GEMINI_TRANSCRIBE_MODELS = Object.freeze([
-  Object.freeze({ model: 'gemini-3-flash-preview', thinkingLevel: 'minimal' }),
+  Object.freeze({ model: 'gemini-3-flash-preview', thinkingLevel: 'minimal', hints: false }),
   Object.freeze({ model: 'gemini-3.5-flash-lite', thinkingLevel: '' }),
   Object.freeze({ model: 'gemini-3.8-flash', thinkingLevel: 'low' })
 ]);
@@ -510,7 +512,7 @@ async function transcribeGemini({ apiKey, audio, language, hints = '', models = 
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: transcribePrompt(language, hints) }, { inline_data: { mime_type: 'audio/wav', data: Buffer.from(audio).toString('base64') } }] }],
+            contents: [{ parts: [{ text: transcribePrompt(language, entry.hints === false ? '' : hints) }, { inline_data: { mime_type: 'audio/wav', data: Buffer.from(audio).toString('base64') } }] }],
             generationConfig
           }),
           signal
@@ -1650,8 +1652,10 @@ function createTrackerVoiceService(options = {}) {
     }
   }
 
+  // onHeard(startedBy): spätester Zeitpunkt, zu dem der Ton hörbar begonnen hatte. Nur bei gemeldetem Ende,
+  // belegt aus Ende minus Dauer; ein angenommenes Ende (VOICE_PLAYBACK_END_ASSUMED) belegt nichts (Umbauplan §23.12).
   // Only ready audio crosses the session boundary. Never persist companion clips or text.
-  async function playCompanion({effectId,body,contentType,privateAudio},signal,onQueued) {
+  async function playCompanion({effectId,body,contentType,privateAudio},signal,onQueued,onHeard) {
     const localOutput=()=>audioControl?.snapshot().target?.deviceId==='pc';
     if (privateAudio && !localOutput()) return false;
     if (signal.aborted || !effectId.startsWith('companion:') || records.has(effectId)
@@ -1683,7 +1687,10 @@ function createTrackerVoiceService(options = {}) {
       const assumed=new Promise(resolve=>{timer=setTimeout(()=>resolve('assumed'),expectedMs+graceMs);});
       try {
         const outcome=await Promise.race([finished,assumed]);
-        if (outcome!=='assumed') return outcome.completed;
+        if (outcome!=='assumed') {
+          if (outcome.completed===true) onHeard?.(now()-expectedMs);
+          return outcome.completed;
+        }
         log(`VOICE_PLAYBACK_END_ASSUMED effectId=${effectId} expectedMs=${expectedMs} waitedMs=${now()-claimedAt}`);
         return true;
       } finally { clearTimeout(timer); }
@@ -2064,6 +2071,7 @@ function createTrackerVoiceService(options = {}) {
     setGeminiPlan: plan => modelRouter.setPlan(plan),
     setSttPin: value => (typeof modelRouter.setSttPin === 'function' ? modelRouter.setSttPin(value) : ''),
     geminiPlan: () => modelRouter.plan(),
+    modelRouter: () => modelRouter,
     sttPin: () => (typeof modelRouter.sttPin === 'function' ? modelRouter.sttPin() : ''),
     transcribe,
     activatePlayback,

@@ -776,3 +776,30 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Ursache der Wiederholung.** `createGoalStore` hielt Gesagtes nur bis zum Flugende. Mit echten Wikidata-Daten ergab der alte Code ab Winzeln an sieben simulierten Tagen jedes Mal Rheinfall, Rottweil-Zepfenhahn und Burg Hohenzollern. Mit Verlauf je Profil kommen dieselben Ziele erst nach 14 Tagen wieder nach vorn. Rangfolgen und offene Punkte in §23.11 des Umbauplans. Gegenprobe im Feld offen.
 - **Profil erreichte die Zielauswahl nicht.** Der Werkzeugkasten gab `setProfile` nur an Zurücknehmen und Ausflüge weiter. Neue Bausteine mit Profilbezug dort eintragen.
 - **Wikidata 429.** Nach acht Abrufen der Vergleichsmessung lehnte Wikidata die nächste Umkreisabfrage ab. Der Vorschlag bestand dann nur aus Flugplatz und geplantem Ausflug. Messungen mit gespeicherten Antworten wiederholen.
+
+## 22.12.2026 · Intercom-Spracherkennung, Stufe 1 (Umbauplan §23.12) · Basis c6d79ed14
+
+- **Beobachtung.** Transkripte sind ungenau, kurze Antworten gehen verloren. Geprüft mit künstlichen Sätzen (macOS-Stimmen, Cockpitgeräusch), echtem Aufnahmepuffer, echter Erkennung und 115 Gemini-Abrufen. Das belegt den Aufnahmeweg, nicht die Güte der Modelle bei echter Stimme.
+- **Verlust vor der Erkennung.** Während der Passagier spricht, liefert `ask` in `tracker-companion-core.js` `busy`, es findet keine Erkennung statt (nachgestellt). Missionen halten die Aufnahme dagegen zurück (`tracker-pax-speech.js`). Unter 400 ms Tastendruck verwirft schon die Desktop-App.
+- **Erfundener Text, nur Intercom-Modell „Qualität“.** Bei „Standard“ (`free`, Voreinstellung) läuft zuerst Flash-Lite. 3 Flash Preview mit Namensliste: 13 von 15 kurzen Aufnahmen verworfen (`implausible`), Inhalt waren Funksprüche aus der Namensliste. Ohne Liste 0 von 6, Flash-Lite mit Liste 0 von 6. Der Test vom 07.12. (0 von 80 erfunden) enthielt fast nur lange Sätze. Die Längenprüfung lässt bis 40 Zeichen immer durch, kürzere Erfindungen fielen also nicht auf.
+- **Aufnahmeweg.** `encodeWav` spiegelt Anteile über 8 kHz ungedämpft, messbar nur bei starkem Zischen. Bei 44,1 kHz sind gespiegelte Töne nur 1 bis 3 dB leiser. Ende fehlt um 0 bis 85 ms (44,1 kHz: bis 93 ms). Pegel nach Spitze ohne messbare Wirkung.
+- **Schalter.** `sttPin` und gemerkte Modellausfälle erreichen den Freiflug-Kern nicht (nachgestellt mit 503 in zwei Zügen).
+- **Konsequenz.** Vorschlag für Stufe 2 in §23.12. **Offene Gegenprobe:** im Sim-Log `PAX_STT … status=implausible` und `COMPANION_TURN … event=aborted … reason=busy` zählen, echte Aufnahmen nach `docs/Intercom Test Protocol.md`.
+
+### 22.12.2026 · Beginn der hörbaren Wiedergabe ist im Tracker belegbar, das Ende allein nicht immer
+- **Beobachtung:** Das Abspielgerät meldet Abholen, Verlängern und Ende, aber keinen eigenen Beginn. `VOICE_PLAYBACK_END_ASSUMED` setzt das Ende nur an.
+- **Beleg:** `tracker-voice-service.js` (`playCompanion`), Test „companion playback proves its audible start only from a reported end“.
+- **Konsequenz:** Spätester Beginn = gemeldetes Ende minus Tondauer (`onHeard`). Zustimmungen im Freiflug stützen sich darauf; ohne gemeldetes Ende gilt der Beginn als unbelegt.
+- **Offene Gegenprobe:** Verspätete Endmeldungen unter Last (bis 24 s am 10.12.2026) machen ein frühes „Ja“ unbelegt, Maren fragt dann noch einmal. Wie oft das im Flug vorkommt, zeigt `event=held` direkt nach `event=waiting`.
+
+### 22.12.2026 · Intercom-Aufnahme verliert Tonstücke, wenn der Hauptthread hängt
+- **Beobachtung:** In 9 von 20 echten Rohaufnahmen (Desktop, 44,1 kHz) steht ein Stück von 6 bis 186 ms bitgleich doppelt, immer genau zwei 4096er-Blöcke versetzt, ab Blockgrenze, Länge ein Vielfaches von 128 (einmal zusätzlich vier Blöcke). Die frühere Stelle ist die falsche, dort fehlt der echte Ton. Zusammen 0,89 s. Die Gesamtlänge bleibt gleich.
+- **Beleg:** Nahtprüfung an beiden Stellen (früh Median 0,92/0,98, spät 0,41/0,41; 1 = Bruch). Nachgestellt mit Zählsignal in Electron 43.2: Hänger bis 90 ms ohne Verlust, 6 × 120 ms: 29 ms, 6 × 200 ms: 354 ms, 6 × 500 ms: 2090 ms. AudioWorklet im selben Lauf: 0 ms.
+- **Konsequenz:** `ScriptProcessor` in `desktop/ui/pax-talk.js` war die Ursache, nicht Mikrofon oder Erkennung. Aufnahme läuft jetzt im AudioWorklet und wird nach der Audiouhr geschnitten (§23.12). Gleicher Test mit echtem Desktop-Code: 6 × 500 ms Hänger vorher 2107 ms Verlust, nachher 0 ms. Haltezeit gegen Dauer zeigt den Fehler nicht, darum `repeatMs`, `missingMs`, `clockMs`, `stallMs` je Aufnahme im Log.
+- **Offene Gegenprobe:** `stallMs` und `clockMs` am Testsystem mit echtem Headset.
+
+### 22.12.2026 · Jede Tracker-Logzeile baut die Desktop-Oberfläche komplett neu auf
+- **Beobachtung:** `addLog` in `desktop/lib/tracker-process.js` meldet je Zeile den ganzen Zustand; `state:changed` rendert alles neu, auch die Anzeige der 160 Logzeilen. Der Hauptprozess liest dafür je Zeile die Einstellungen synchron von der Platte.
+- **Beleg:** Echte Oberfläche in Electron 43.2 mit künstlichem Zustand: Median 6 ms je Zeile, bei vierfach gedrosselter CPU 14 ms. Untergrenze, weil ein Teil der Empfänger mit dem künstlichen Zustand abbrach.
+- **Konsequenz:** Schwälle von Logzeilen halten das Fenster über 90 ms an. Die Intercom-Aufnahme verträgt das jetzt. Bündeln der Meldungen wäre eine eigene Änderung, nicht gebaut.
+- **Offene Gegenprobe:** Ob das am Testsystem der Auslöser war, ist nicht belegt.

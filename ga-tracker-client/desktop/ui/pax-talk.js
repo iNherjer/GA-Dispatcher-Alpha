@@ -9,23 +9,25 @@
   // Mikrofon-Test: 4 s aufnehmen, vorspielen, Erkennung zeigen (ohne Frage an den Pax).
   const _dT = text => (window.gaDesktopT ? window.gaDesktopT(text) : window.GAI18n ? window.GAI18n.phrase(text) : text);
   const api = window.trackerDesktop;
+  // Neben dieser Datei: im Paket ui/, im Pruefstand /ui/.
+  const WORKLET_URL = new URL('pax-talk-worklet.js', document.currentScript.src).href;
   const $ = id => document.getElementById(id);
   if (!api || !api.setPaxTalk || !$('paxTalkEnabled')) return;
 
   const talkSound = window.GAPaxTalkSound ? window.GAPaxTalkSound.createPaxTalkSound({
     getOutputDeviceId: () => (window.GADesktopAudioOutputId ? window.GADesktopAudioOutputId() : '') }) : null;
-  const TARGET_RATE = 16000, MAX_SECONDS = 15, MIN_MS = 400, MIC_IDLE_MS = 10 * 60 * 1000, TEST_MS = 4000;
+  const TARGET_RATE = 16000, MAX_SECONDS = 15, MIN_MS = 300, MIC_IDLE_MS = 10 * 60 * 1000, TEST_MS = 4000;
   // Desktop 1.7.15 (Testflug 07.12.2026): Das dauerhaft offene Mikrofon lieferte nach Stunden (Tracker-Update
   // dazwischen) nur noch Nullen, ohne Fehlermeldung. Darum neu oeffnen: bei Tracker-Neustart, im Leerlauf alle
   // 15 min, nach 5 s reiner Nullen, wenn der Kanal stumm/beendet meldet und nach einer stillen Aufnahme.
   const MIC_REFRESH_MS = 15 * 60 * 1000, MIC_DEAD_MS = 5000, MIC_AUTO_REOPEN_GAP_MS = 30000;
   let openedAt = 0, zeroSince = 0, lastDeadReopenAt = 0, lastAutoReopenAt = 0, lastPressAt = 0, trackerPid = null, pendingReopen = '';
   let settings = null, learning = false, message = '', busy = false, testing = false, testMessage = '';
-  let stream = null, context = null, source = null, processor = null, idleTimer = null, openedFor = null;
-  let recording = false, chunks = [], frames = 0, level = 0, meterTimer = null;
+  let stream = null, context = null, source = null, recorder = null, idleTimer = null, openedFor = null;
+  let recording = false, level = 0, meterTimer = null, workletFailed = false;
   // Aufnahme ueber die Taste: Vorlauf, Bereitsignal und Messwerte (Mikro-Wartezeit, Kaltstart).
   const capture = window.GAPaxTalkCapture.createPaxTalkCapture({
-    onReady: () => { try { talkSound && talkSound.open(); } catch (_) {} render(); }
+    onReady: () => { if (testing) return; try { talkSound && talkSound.open(); } catch (_) {} render(); }
   });
   // Fragen nacheinander an den Tracker; die Taste bleibt waehrenddessen bereit.
   const queue = window.GAPaxTalkQueue.createPaxTalkQueue({
@@ -64,6 +66,7 @@
     tracker_too_old: 'Der Tracker kennt das Intercom noch nicht (Update nötig).',
     mission_intent_not_allowed: 'Diese Frage ist gerade nicht möglich.',
     mic_denied: 'Kein Zugriff aufs Mikrofon.',
+    mic_recorder: 'Die Aufnahme konnte nicht gestartet werden. Bitte die App neu starten.',
     mic_not_ready: 'Das Mikrofon war noch nicht bereit – erst nach dem Rauschen sprechen.',
     mic_missing: 'Das gewählte Mikrofon wurde nicht gefunden. Windows-Standardmikrofon wird verwendet.',
     mic_silent: 'Das Mikrofon lieferte keinen Ton und wird neu geöffnet. Bitte nochmal sprechen.',
@@ -163,11 +166,11 @@
 
   function closeMic() {
     clearTimeout(idleTimer); idleTimer = null;
-    try { processor && processor.disconnect(); source && source.disconnect(); } catch (_) {}
+    try { if (recorder) { recorder.port.onmessage = null; recorder.disconnect(); } source && source.disconnect(); } catch (_) {}
     if (stream) stream.getTracks().forEach(track => track.stop());
     capture.reset();
     if (context) context.close().catch(() => {});
-    stream = context = source = processor = null; openedFor = null; level = 0;
+    stream = context = source = recorder = null; openedFor = null; level = 0;
   }
   async function getStream(deviceId) {
     // Ohne Browser-Automatik (startete leise, regelte bis an den Anschlag); gepegelt wird je Aufnahme (levelAudio).
@@ -240,40 +243,44 @@
       track.onended = () => { if (stream === mine) reopenMic('ended'); };
       track.onmute = () => { if (stream === mine) reopenMic('muted'); };
     }
-    context = new AudioContext();
-    source = context.createMediaStreamSource(stream);
-    processor = context.createScriptProcessor(4096, 1, 1);
-    processor.onaudioprocess = event => {
-      const data = event.inputBuffer.getChannelData(0);
-      // Taste: Vorlauf und Aufnahme in capture; Mikrofon-Test sammelt selbst.
-      if (!testing) capture.feed(data, context.sampleRate);
-      if (!recording && !testing) {
-        // Bereitschaft: laenger als 5 s exakt 0 = toter Kanal (echtes Grundrauschen ist nie 0).
-        if (window.GAPaxTalkCapture.hasSignal(data)) zeroSince = 0;
-        else if (!zeroSince) zeroSince = Date.now();
-        // Hoechstens alle 5 min: Headsets mit Rauschsperre liefern im Leerlauf ebenfalls exakt 0.
-        else if (Date.now() - zeroSince > MIC_DEAD_MS && Date.now() - lastDeadReopenAt > 5 * 60 * 1000) {
-          zeroSince = 0; lastDeadReopenAt = Date.now(); setTimeout(() => reopenMic('silent_stream'), 0);
-        }
-        return;
+    const audio = context = new AudioContext();
+    try { await audio.audioWorklet.addModule(WORKLET_URL); }
+    catch (error) {
+      if (context !== audio) return;
+      // Kein Rueckfall auf den ScriptProcessor: der verliert unbemerkt Ton. Einmal melden, nicht bei jedem Versuch.
+      if (!workletFailed) micEvent('WORKLET_FAILED', { reason: String(error && error.name || 'error').toLowerCase() });
+      workletFailed = true;
+      throw Object.assign(new Error('worklet'), { code: 'mic_recorder' });
+    }
+    if (context !== audio) return; // inzwischen geschlossen
+    workletFailed = false;
+    source = audio.createMediaStreamSource(stream);
+    const node = recorder = new AudioWorkletNode(audio, 'pax-talk-recorder', { channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1] });
+    node.port.onmessage = event => { if (recorder === node) takeBlock(event.data, audio.sampleRate); };
+    source.connect(node); node.connect(audio.destination);
+  }
+  // Ein Block aus dem Audiothread (pax-talk-worklet.js); at = Uhrzeit am Blockende.
+  function takeBlock({ data, frame, at }, rate) {
+    capture.feed(data, rate, at, frame);
+    if (!recording && !testing) {
+      // Bereitschaft: laenger als 5 s exakt 0 = toter Kanal (echtes Grundrauschen ist nie 0).
+      if (window.GAPaxTalkCapture.hasSignal(data)) zeroSince = 0;
+      else if (!zeroSince) zeroSince = at;
+      // Hoechstens alle 5 min: Headsets mit Rauschsperre liefern im Leerlauf ebenfalls exakt 0.
+      else if (at - zeroSince > MIC_DEAD_MS && Date.now() - lastDeadReopenAt > 5 * 60 * 1000) {
+        zeroSince = 0; lastDeadReopenAt = Date.now(); setTimeout(() => reopenMic('silent_stream'), 0);
       }
-      let peak = 0;
-      for (let i = 0; i < data.length; i++) { const value = Math.abs(data[i]); if (value > peak) peak = value; }
-      level = Math.max(peak, level * 0.6);
-      if (testing) { chunks.push(new Float32Array(data)); frames += data.length; }
-      if (recording && capture.frames > context.sampleRate * MAX_SECONDS) stop();
-    };
-    source.connect(processor); processor.connect(context.destination);
+      return;
+    }
+    let peak = 0;
+    for (let i = 0; i < data.length; i++) { const value = Math.abs(data[i]); if (value > peak) peak = value; }
+    // Abfall je Zeit, unabhaengig von der Blockgroesse (0,6 je 4096 Werte).
+    level = Math.max(peak, level * Math.pow(0.6, data.length / 4096));
+    const end = recording ? capture.limit(MAX_SECONDS * 1000) : null;
+    if (end !== null) stop(end);
   }
 
   // Lineares Heruntertakten auf 16 kHz, 16 bit PCM, WAV-Kopf.
-  function collect() {
-    const input = new Float32Array(frames);
-    let offset = 0;
-    for (const chunk of chunks) { input.set(chunk, offset); offset += chunk.length; }
-    chunks = []; frames = 0;
-    return input;
-  }
   function encodeWav(input, sampleRate) {
     const ratio = sampleRate / TARGET_RATE, length = Math.floor(input.length / ratio);
     const buffer = new ArrayBuffer(44 + length * 2), view = new DataView(buffer);
@@ -291,43 +298,52 @@
   function startMeter() { clearInterval(meterTimer); meterTimer = setInterval(() => { level *= 0.85; renderMeter(); }, 80); }
   function stopMeter() { clearInterval(meterTimer); meterTimer = null; level = 0; renderMeter(); }
 
-  let capturedAt;
+  const openError = error => errorText(error && error.code === 'mic_recorder' ? 'mic_recorder' : 'mic_denied');
+  // Eine Zeile je Aufnahme, nur Zahlen (Umbauplan §23.12).
+  function logShot(shot, rate, extra) {
+    if (shot.quality) micEvent('RECORDING', { heldMs: shot.heldMs, audioMs: Math.round(shot.frames * 1000 / rate), ...shot.quality, ...extra });
+  }
+  // pressedAt/releasedAt: Uhrzeit der Taste aus dem Hauptprozess; hier kommt sie bei einem Haenger verspaetet an.
   async function start(pressedAt = Date.now()) {
     if (!settings || !settings.enabled || recording || testing) return;
     const wanted = (settings && settings.micDeviceId) || '';
     message = ''; recording = true; lastPressAt = Date.now();
     // Hoerbare Rueckmeldung erst mit dem ersten Mikrofonton (capture onReady), nicht schon beim Druecken.
-    capturedAt = Math.min(pressedAt, capture.start(Boolean(stream) && openedFor === wanted));
+    capture.start(Boolean(recorder) && openedFor === wanted, pressedAt);
     startMeter(); render();
     try { await openMic(); }
-    catch (_) { recording = false; stopMeter(); try { talkSound && talkSound.close(); } catch (__) {} message = errorText('mic_denied'); closeMic(); render(); }
+    catch (error) { recording = false; stopMeter(); try { talkSound && talkSound.close(); } catch (__) {} message = openError(error); closeMic(); capture.reset(true); render(); }
   }
-  async function stop() {
+  async function stop(releasedAt = Date.now()) {
     if (!recording) return;
     recording = false; stopMeter();
     try { talkSound && talkSound.close(); } catch (_) {}
     const rate = context ? context.sampleRate : 48000;
-    const shot = capture.stop();
     clearTimeout(idleTimer); idleTimer = setTimeout(idleClose, MIC_IDLE_MS);
+    render();
+    const shot = await capture.stop(releasedAt);
+    logShot(shot, rate);
+    // Waehrend des Wartens kann schon die naechste Aufnahme laufen; deren Anzeige bleibt stehen.
+    const say = code => { if (!recording) message = errorText(code); render(); };
     // Bloecke kamen, aber nur Nullen: Mikrofon tot. Nicht senden (die Erkennung erfindet sonst Saetze), neu oeffnen.
     if (!shot.ready && shot.frames > 0 && shot.heldMs >= MIN_MS) {
-      micEvent('SILENT', { heldMs: shot.heldMs }); message = errorText('mic_silent'); render(); reopenMic('silent_recording', false); return;
+      micEvent('SILENT', { heldMs: shot.heldMs }); say('mic_silent'); reopenMic('silent_recording', false); return;
     }
     // Offenes Mikrofon, aber gar keine Bloecke trotz langem Druecken: ebenfalls tot.
     if (!shot.ready && !shot.cold && shot.frames === 0 && shot.heldMs >= 1500) {
-      micEvent('SILENT', { heldMs: shot.heldMs, blocks: 0 }); message = errorText('mic_silent'); render(); reopenMic('no_blocks', false); return;
+      micEvent('SILENT', { heldMs: shot.heldMs, blocks: 0 }); say('mic_silent'); reopenMic('no_blocks', false); return;
     }
-    if (!shot.ready) { message = errorText('mic_not_ready'); render(); afterUse(); return; }
-    if (shot.heldMs < MIN_MS || shot.frames < rate * MIN_MS / 1000) { message = errorText('audio_too_short'); render(); afterUse(); return; }
+    if (!shot.ready) { say('mic_not_ready'); afterUse(); return; }
+    if (shot.heldMs < MIN_MS || shot.frames < rate * MIN_MS / 1000) { say('audio_too_short'); afterUse(); return; }
     const options = levelOptions();
     const level = window.GAPaxTalkCapture.levelAudio(shot.input, options);
     if (level.rawPeakDb <= -90) {
-      micEvent('SILENT', { heldMs: shot.heldMs }); message = errorText('mic_silent'); render(); reopenMic('silent_recording', false); return;
+      micEvent('SILENT', { heldMs: shot.heldMs }); say('mic_silent'); reopenMic('silent_recording', false); return;
     }
     const wav = encodeWav(level.output, rate);
     const saved = keepRecording(shot.input, wav, rate, false);
-    message = '';
-    queue.push({ wav, recording: saved, mic: { capturedAt, waitMs: shot.micWaitMs, cold: shot.cold, gainDb: level.gainDb, rawPeakDb: level.rawPeakDb, levelMode: options.mode } });
+    if (!recording) message = '';
+    queue.push({ wav, recording: saved, mic: { capturedAt: shot.capturedAt, quality: shot.quality, waitMs: shot.micWaitMs, cold: shot.cold, gainDb: level.gainDb, rawPeakDb: level.rawPeakDb, levelMode: options.mode } });
     afterUse();
   }
 
@@ -343,13 +359,15 @@
   }
   async function runTest() {
     if (testing || recording || busy) return;
-    testing = true; testMessage = _dT('Bitte jetzt 4 Sekunden sprechen, zum Beispiel „Wie lange noch?“'); chunks = []; frames = 0; startMeter(); render();
+    testing = true; testMessage = _dT('Bitte jetzt 4 Sekunden sprechen, zum Beispiel „Wie lange noch?“'); startMeter(); render();
     try { await openMic(); }
-    catch (_) { testing = false; stopMeter(); testMessage = errorText('mic_denied'); closeMic(); render(); return; }
+    catch (error) { testing = false; stopMeter(); testMessage = openError(error); closeMic(); render(); return; }
+    capture.start(true, Date.now(), 0);
     await new Promise(resolve => setTimeout(resolve, TEST_MS));
     const rate = context ? context.sampleRate : 48000;
-    const raw = collect();
+    const shot = await capture.stop(), raw = shot.input;
     testing = false; stopMeter();
+    logShot(shot, rate, { test: 1 });
     clearTimeout(idleTimer); idleTimer = setTimeout(idleClose, MIC_IDLE_MS);
     if (!(window.GAPaxTalkCapture.hasSignal(raw))) { micEvent('SILENT', { test: 1 }); testMessage = errorText('mic_silent'); render(); reopenMic('silent_test', false); return; }
     afterUse();
@@ -423,7 +441,7 @@
     } catch (error) { message = error.message; }
     learning = false; render();
   };
-  api.onPaxTalkRecord(state => { if (state && state.active) start(state.pressedAt); else stop(); });
+  api.onPaxTalkRecord(state => { if (state && state.active) start(state.pressedAt); else stop(state && state.releasedAt); });
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => refreshMics(false));
   window.addEventListener('pagehide', closeMic);
   if (window.GAI18n) window.GAI18n.onChange(() => { refreshMics(false); render(); });
