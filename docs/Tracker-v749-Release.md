@@ -21,3 +21,5 @@ Schwellen und Vergleich: [Umbauplan §26.16](Freiflug-Passagier%20Umbauplan.md).
 
 - 3.158 Tests bestanden, zwei übersprungen (Tracker, Hauptordner, Flugbewertung).
 - Unter Windows und im Sim noch nicht geprüft.
+- Release-Commit `466f4b497`. Öffentlicher Download bytegenau geprüft. Web v2745 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 201514329 Bytes · SHA-256 `218ca49c1c728109a9031a088d9c7a924c30976b71443e812f1508b39e8f0d2b`
