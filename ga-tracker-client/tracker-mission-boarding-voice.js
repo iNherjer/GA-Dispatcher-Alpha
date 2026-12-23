@@ -13,6 +13,7 @@ const prematureTaxiCore = require('./tracker-mission-premature-taxi-core.js');
 const { buildApproachPrompt } = require('./tracker-mission-approach-voice.js');
 const { recordGeneratedText } = require('./tracker-mission-poi-voice.js');
 const paxIntentCore = require('../mission-pax-intent-core.js');
+const { trainingContext } = require('./tracker-mission-landing-voice-core.js');
 const nauseaCore = require('./tracker-pax-nausea-core.js');
 const COMFORT_SKIP_PROFILES = new Set(['instructor_calm_precise_v1']);
 
@@ -166,10 +167,13 @@ function createTrackerMissionBoardingVoice(options = {}) {
     }
     if (request.effect?.type === 'voice.flight' && !prematureTaxi) {
       let payload = object(request.effect.payload);
+      // Flugplatz-Training hat keinen Flugkontext; nur der Landungssatz darf hier durch (Umbauplan §26.14).
+      const landingContext = !flightContext && payload.kind === 'landing_roll'
+        ? trainingContext(run.resumeBundle?.executionTrainingRecipe) : null;
       if (payload.kind === 'cargo_event' && flightContext?.supported) {
         payload = observeFlightVoice(flightContext, {}, { cargoEvent: { type: 'dropped_required', item: payload.item } }).effects[0] || {};
       }
-      if (!flightContext?.supported || !['comfort', 'wrong_start', 'off_destination', 'landing_roll', 'cargo_event', 'route_story', 'private_return_departure', 'pax_query', 'bush_story', 'weather_preset', 'time_shift', 'pax_distress', 'cargo_distress'].includes(payload.kind) || (!payload.prompt && !payload.fallbackText)) return completed(request);
+      if ((!flightContext?.supported && !landingContext) || !['comfort', 'wrong_start', 'off_destination', 'landing_roll', 'cargo_event', 'route_story', 'private_return_departure', 'pax_query', 'bush_story', 'weather_preset', 'time_shift', 'pax_distress', 'cargo_distress'].includes(payload.kind) || (!payload.prompt && !payload.fallbackText)) return completed(request);
       await new Promise(resolve => setTimeout(resolve, Math.max(0, Number(payload.delayMs) || 0)));
       const current = authorityManager.getExecutionSnapshot?.();
       // Vor dem Start spricht der sitzende Pax nur auf freie Fragen und faellige Aufgaben (die Mission hat sie schon
@@ -193,7 +197,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
           payload = { ...payload, prompt: '', fallbackText: answer };
         }
       }
-      recipe = { ...recipe, ...flightContext, enabled: true, kind: payload.kind, ...(payload.kind === 'pax_query' ? { paxMenuRequest: true } : {}),
+      recipe = { ...recipe, ...(landingContext || flightContext), enabled: true, kind: payload.kind, ...(payload.kind === 'pax_query' ? { paxMenuRequest: true } : {}),
         ...(payload.kind === 'pax_query' && Array.isArray(payload.paxActions) && payload.paxActions.length ? { paxActions: payload.paxActions } : {}),
         ...(payload.kind === 'pax_query' && typeof payload.taskProbe === 'string' && payload.taskProbe ? { taskProbe: payload.taskProbe } : {}),
         ...(payload.kind === 'pax_query' && typeof payload.storedPhrase === 'string' && payload.storedPhrase ? { storedPhrase: payload.storedPhrase } : {}), prompt: payload.prompt, fallbackText: payload.fallbackText || '', label: payload.label, playCue: false,

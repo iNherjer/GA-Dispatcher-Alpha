@@ -362,11 +362,11 @@ test('ordinary farewell does not inherit specialized conversation histories', as
 
 test('APT prewarm survives minor changes until deboarding, but not a different outcome or landing', async () => {
   const context = authorityContext();
-  const touchdown = { record: { durationSec: 1200, distanceNm: 40.2, maxAltFt: 5000, maxBankDeg: 21.4, maxGForce: 1.21, touchdownVsFpm: -240 },
+  const touchdown = { record: { durationSec: 1200, distanceNm: 40.2, maxAltFt: 5000, maxBankDeg: 21.4, maxGForce: 1.21, landingHint: "Die Landung war ordentlich." },
     cargoOutcome: { failed: false }, liveWeather: { windKts: 8, windDeg: 250, tempC: 14 } };
-  const minor = { record: { durationSec: 1260, distanceNm: 40.6, maxAltFt: 5000, maxBankDeg: 22.9, maxGForce: 1.27, touchdownVsFpm: -310 },
+  const minor = { record: { durationSec: 1260, distanceNm: 40.6, maxAltFt: 5000, maxBankDeg: 22.9, maxGForce: 1.27, landingHint: "Die Landung war ordentlich." },
     cargoOutcome: { failed: false }, liveWeather: { windKts: 11, windDeg: 260, tempC: 15 } };
-  const hardLanding = { ...minor, record: { ...minor.record, touchdownVsFpm: -720 } };
+  const hardLanding = { ...minor, record: { ...minor.record, landingHint: "Die Landung war hart." } };
   const failedDelivery = { ...minor, cargoOutcome: { failed: true, notDeliveredRequired: ['Koffer'] }, missionFailed: true };
   for (const [dynamic, reused] of [[minor, true], [hardLanding, false], [failedDelivery, false]]) {
     const jobs = new Map(), requests = [], cancelled = [], activated = [];

@@ -14,9 +14,13 @@ const WAIT_MS = 30000;
 const NO_VALUE_MS = 8000;
 // Nach einer langen Unterbrechung ist die Ankunftsansage überholt.
 const ROLL_MAX_MS = 120000;
+// Flugtraining: erst wenn sie wirklich ausgerollt ist. Durchstarten und Touch-and-Go bleiben so ohne Kommentar.
+const CALM_KTS = 20, CALM_MS = 5000;
 
 const finite = value => (value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
-const blank = () => ({at: null, lat: null, lon: null, det: fresh(), voiceId: '', landed: null, waiting: false, roll: null, said: false});
+const blank = () => ({at: null, lat: null, lon: null, det: fresh(), voiceId: '', landed: null, waiting: false, roll: null, said: false, still: 0, mute: false,
+  // Stufe der letzten Landung für die Verabschiedung: {stage, said, value}; value = Aufsetzwert, zu dem sie gehört.
+  last: null});
 
 /**
  * Ein Takt. facts:
@@ -24,6 +28,7 @@ const blank = () => ({at: null, lat: null, lon: null, det: fresh(), voiceId: '',
  *   lastVoiceId      jüngster Voice-Effekt der Mission; ein neuer seit dem Aufsetzen verdrängt den Kommentar
  *   arrival          Aufsetzen am APT-Ziel, für das die Ankunftsansage noch aussteht
  *   aboard, voiceOn, protectedMotion, ending, busy
+ *   calm             Flugtraining: Kommentar erst nach dem Ausrollen
  *   offDestinationDue  der Hinweis „woanders gelandet“ kommt gleich beim Stehen
  * Liefert {state, request: null | {form, stage, at}, reason}.
  */
@@ -38,27 +43,39 @@ function observe(previous, facts) {
   if (moved || sample.slewActive === true || sample.isSlewActive === true) state = blank();
   else if (gap) Object.assign(state, {det: fresh(), landed: null, waiting: false});
   const dt = gap || state.at === null ? 0 : now - seenAt;
-  Object.assign(state, {at: now, lat, lon});
+  Object.assign(state, {at: now, lat, lon, mute: !facts.voiceOn});
   if (sample.slewActive === true || sample.isSlewActive === true) return {state, request: null, reason: ''};
 
   const seen = follow(structuredClone(state.det), sample, dt);
   state.det = seen.land;
-  if (seen.event === 'flying') Object.assign(state, {landed: null, waiting: false, roll: null, said: false});
+  if (seen.event === 'flying') Object.assign(state, {landed: null, waiting: false, roll: null, said: false, last: null});
   // Bis zum ersten Kontakt mitlaufen lassen: was danach kommt, gehört zu dieser Landung.
   if (sample.onGround === false && !state.det.touched) state.voiceId = facts.lastVoiceId || '';
   if (seen.event === 'landed') Object.assign(state, {landed: {at: now, peak: seen.peak}, waiting: !state.said});
   if (seen.event === 'harder' && state.landed) state.landed = {...state.landed, peak: seen.peak};
 
+  const value = finite(sample.touchdownFpm);
+  if (seen.event === 'landed' || seen.event === 'harder') {
+    // Nach dem Kommentar bleibt seine Stufe stehen, auch wenn ein Hüpfer härter war: Die Verabschiedung widerspricht ihm nicht.
+    if (!facts.protectedMotion) state.last = {stage: state.last?.said ? state.last.stage : stageFor(seen.peak), said: state.last?.said === true, value: value ?? state.last?.value ?? null};
+  } else if (state.last && (gap && sample.onGround !== true || sample.onGround === true && value !== null && value !== state.last.value)) {
+    // Ein anderer Kontakt, der nicht als Landung erkannt wurde (kurzer Hopser, Datenlücke): kein Urteil mehr.
+    state.last = null;
+  }
+
   if (facts.arrival) state.roll = {at: now, ground: 0};
   if (state.roll) state.roll = {...state.roll, ground: sample.onGround === true ? state.roll.ground + dt : 0};
   if (state.roll && (facts.ending || !facts.aboard || now - state.roll.at > ROLL_MAX_MS)) state.roll = null;
 
-  const slow = sample.onGround === true && finite(sample.gsKts) !== null && sample.gsKts <= SPEAK_KTS;
+  const kts = sample.onGround === true ? finite(sample.gsKts) : null;
+  state.still = kts !== null && kts <= CALM_KTS ? state.still + dt : 0;
+  const slow = kts !== null && kts <= SPEAK_KTS && (!facts.calm || state.still >= CALM_MS);
   const stage = state.landed && !facts.protectedMotion ? stageFor(state.landed.peak) : '';
   const none = reason => ({state, request: null, reason});
   const say = form => {
     const request = {form, stage, at: state.landed?.at ?? state.roll.at};
     Object.assign(state, {waiting: false, roll: null, said: true});
+    if (stage && state.last) state.last = {...state.last, said: true};
     return {state, request, reason: 'spoken'};
   };
 
@@ -81,6 +98,9 @@ function observe(previous, facts) {
   return say('comment');
 }
 
+// Steht fest, was die Verabschiedung über die Landung wissen wird? Vorher lohnt sich ihre Vorbereitung nicht.
+const settled = state => !state || !!state.last || !state.det?.touched;
+
 const instructor = person => /^(training|club_training_basic|club_training_advanced)$/.test(String(person?.taskDomain || ''))
   || String(person?.roleProfile || '').toLowerCase() === 'instructor_calm_precise_v1';
 
@@ -90,7 +110,21 @@ function feelingOf(context, nausea, now) {
   return nauseaCore.feelingText(nausea, now);
 }
 
+const training = context => /^(training|club_training_basic|club_training_advanced)$/.test(String(context?.taskDomain || context?.passenger?.taskDomain || ''));
+
+// Flugplatz-Training hat keinen Flugkontext (`voice.approach`), und das bleibt so: Er schaltete Anflug, falschen Platz, Komfort
+// und Wetter frei. Der Landungssatz bekommt nur diese Felder aus dem Trainingsrezept.
+function trainingContext(recipe) {
+  const source = recipe?.voiceContext;
+  if (!source?.passenger || !String(source.baseContext || '').trim()) return null;
+  const pick = ['missionId', 'taskDomain', 'baseContext', 'passenger', 'audioEnabled', 'textModels', 'ttsModels', 'ttsHedgeEnabled', 'ttsHedgeDelayMs'];
+  return {...Object.fromEntries(pick.filter(key => source[key] !== undefined).map(key => [key, source[key]])),
+    speaker: source.trainingSpeaker || source.speaker, motionProtectionEnabled: source.landingProtectionEnabled === true};
+}
+
 const TONE = 'Triff den Ton deiner Rolle und der Lage an Bord.';
+const FACTUAL = 'Sprich sachlich wie im Unterricht.';
+const toneFor = context => (instructor(context?.passenger) || instructor(context) ? FACTUAL : TONE);
 const RULES = 'Mach dem Piloten keine Vorwürfe, gib ihm keine Flugtipps und nenne keine Zahlen.';
 const SICK = feeling => ` Dein Befinden: ${feeling}. Du bist froh, am Boden zu sein, und dir ist nicht nach Scherzen.`;
 
@@ -104,11 +138,21 @@ function commentPrompt(context, stage, feeling = '') {
   const base = String(context?.baseContext || '').trim();
   if (!base || !STAGES[stage]) return null;
   return `${base}\n\nMoment: Ihr seid gerade gelandet. Die Landung war ${STAGES[stage].word}.\n`
-    + `Sag dem Piloten in einem kurzen Satz ehrlich, wie du die Landung fandest. ${TONE} ${RULES}`
+    + `Sag dem Piloten in einem kurzen Satz ehrlich, wie du die Landung fandest. ${toneFor(context)} ${RULES}`
     + ` Es geht nur um die Landung, nicht um den weiteren Ablauf, und du stellst keine Frage.${context.toneHint ? ' ' + context.toneHint : ''}${feeling ? SICK(feeling) : ''}`;
 }
 
 // Fester Satz, wenn die KI nichts liefert; ohne Stufe keiner.
-const fallbackText = (stage, feeling = '') => (STAGES[stage] ? landingFixed({stage, mood: feeling ? 'queasy' : 'plain'}) : '');
+const fallbackText = (stage, feeling = '', context = null) => (!STAGES[stage] ? ''
+  : toneFor(context) === FACTUAL ? `Die Landung war ${STAGES[stage].word}.` : landingFixed({stage, mood: feeling ? 'queasy' : 'plain'}));
 
-module.exports = {observe, feelingOf, rollFacts, commentPrompt, fallbackText, WAIT_MS, NO_VALUE_MS, ROLL_MAX_MS};
+// Was die Verabschiedung über die letzte Landung weiß; '' = nichts Sicheres, dann urteilt sie nicht.
+// Ein Kommentar, der noch ansteht und hörbar wird, zählt als gesagt: So kann ihre Vorbereitung vor ihm beginnen.
+const farewellHint = state => farewellHintFor(state?.last?.stage, !!(state?.last?.said || !state?.mute && (state?.waiting || state?.roll)));
+function farewellHintFor(stage, said) {
+  if (!STAGES[stage]) return '';
+  return `Die Landung war ${STAGES[stage].word}. ` + (said ? 'Dazu hast du schon etwas gesagt: Bewerte sie nicht noch einmal.'
+    : 'Wenn du sie erwähnst, dann ehrlich, kurz und ohne Vorwurf oder Zahl.');
+}
+
+module.exports = {observe, settled, training, trainingContext, farewellHint, farewellHintFor, feelingOf, rollFacts, commentPrompt, fallbackText, WAIT_MS, NO_VALUE_MS, ROLL_MAX_MS};

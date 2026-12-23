@@ -1692,11 +1692,48 @@ Nur der letzte Fall weicht vom bisherigen Verhalten ab. Er betrifft die wenigen 
 **Tests:** Volle Suite 3094 Tests, 3092 bestanden, 2 übersprungen, 0 fehlgeschlagen (drei Dateien im Hauptordner laufen nur von dort). Neu `tracker-mission-landing-voice.test.js` mit 17 Tests: Regel allein und durch die echte Missionslaufzeit für APT, POI und Bush-Abholung, dazu Neustart, alter und verspäteter Aufsetzwert, Hüpfer, Durchstarten, Slew, Pause, Versetzen, Übelkeit und KI ohne Antwort.
 
 **Offen**
-1. **APT-Training und SAR-Heli bleiben stumm.** Sie haben keinen Flugkontext für Ansagen (`voice.approach` ohne `supported`), der Stimmweg verwirft den Satz. Vorschlag: `sync.js` gibt dem APT-Training denselben Flugkontext wie POI-Missionen. Das berührt die Missionserzeugung und braucht eine Freigabe; bei SAR-Heli würde ich es lassen.
-2. **Verabschiedung urteilt noch nach der Rohzahl:** `mission-farewell-voice-core.js` sagt unter 200 ft/min „richtig sanft“ und über 500 „mit … ft/min etwas holprig“. Der Wert kann von einem anderen Kontakt stammen und dem Kommentar widersprechen. Vorschlag: gespeicherte Stufe übernehmen oder den Teil streichen. Betrifft alle Missionen mit Verabschiedung.
+1. SAR-Heli bleibt ohne Landungssatz (so entschieden). APT-Training: erledigt, siehe Nachtrag.
+2. Verabschiedung nach der Rohzahl: erledigt, siehe Nachtrag.
 3. Hebt das Flugzeug kurz nach dem Aufsetzen wieder ab, während der Satz schon erzeugt wird, kommt er noch in der Luft.
 4. Vor dem Web-Update erzeugte Missionen tragen den alten Rollhinweis mit „kurzes Feedback zur Landung“ in sich. Ohne Aufsetzwert ist ein Urteil dort noch möglich.
 5. Feldtest: Zeitpunkt des Satzes, Verhalten bei Hüpfern und Durchstarten mit echten Werten.
+6. Wer im Training nach dem Abbremsen länger als 25 s schneller als 20 kt rollt, hört keinen Landungssatz (Frist 30 s wie überall).
+7. Ein Tracker-Neustart in den wenigen Sekunden zwischen Aufsetzen und Vorbereitung lässt die Vorbereitung aus. Die Verabschiedung kommt trotzdem, dann mit normaler Erzeugungszeit.
+
+#### Nachtrag: Verabschiedung und APT-Training (23.12.2026)
+
+**Stand:** Code und Tests fertig, mit Tracker v746 Alpha ausgeliefert. Feldtest offen. Web-Dateien betroffen: `passenger-voice.js`, `mission-farewell-voice-core.js`, `mission-poi-voice-core.js` (beim Release `?v=` und `sw.js` erhöhen).
+
+**Verabschiedung**
+- Sie bekommt vom Tracker denselben Satz wie der Landungskommentar („Die Landung war hart.“), nie die Zahl. Kam der Kommentar schon, soll sie die Landung nicht noch einmal bewerten. Sonst darf sie sie ehrlich, kurz und ohne Vorwurf erwähnen.
+- Ohne sicheren Wert, mit Slew-Schutz, bei alten Missionen ohne Stand, ohne Flugkontext und in der Web-Laufzeit steht dort „Bewerte die Landung nicht.“
+- Ein härterer Hüpfer zählt bis zum Kommentar. Danach bleibt die ausgesprochene Stufe stehen.
+- Der Stand übersteht einen Neustart am Boden. Er verfällt nach 30 s Flug, Slew, Versetzen und sobald ein anderer Aufsetzwert gemeldet wird.
+- Bewertung, Flugbuch und die übrigen Sätze (G, Bank, Sinkflug, Wetter) sind unverändert. Der Sinkflug nennt weiter ft/min.
+
+| Missionsart | Landung in der Verabschiedung |
+|---|---|
+| APT, Charter, Ausflug, Verein, privater Rückflug | nach dem Kommentar keine neue Bewertung, sonst nach Stufe |
+| POI, SAR-Suche, Brandwache | ebenso. SAR und Brand werden weiter nicht vorbereitet, weil ihr Bericht erst am Ende feststeht |
+| Bush | ebenso. Bei der Abholung zählt nur die Landung mit der abgeholten Person |
+| Flugtraining (APT und POI) | ebenso |
+| SAR-Heli | keine Landungserkennung, kein Urteil |
+| Fracht, gescheiterte Missionen | feste oder eigene Texte ohne Landung, unverändert |
+
+**Vorbereitung**
+- Sie beginnt nicht mehr beim Aufsetzen, sondern sobald die Stufe feststeht: ab 2 s am Boden und unter 40 kt. Auf den Kommentar wartet sie nicht. Kommt kein Wert, endet das Warten nach dem Ausrollen (3 s unter 20 kt), beim Abschließen der Mission sofort, spätestens nach 30 s.
+- Fällt der anstehende Kommentar aus, wird die vorbereitete Verabschiedung trotzdem genutzt, denn sie urteilt nicht. Das gilt für APT-Missionen; bei POI und Training zählt wie bisher der ganze Prompt.
+- Nach einer weiteren Landung wird sie sofort erneuert statt erst an der Tür.
+- Passt sie an der Tür nicht mehr, wird sie ersetzt und einmal gesprochen, auch gestreamt und nach 30 Minuten (§26.15). Neu abgesichert: Nach einem Neustart wird eine ersetzte Verabschiedung nicht ein zweites Mal gesprochen.
+
+**APT-Training**
+- Ein kurzer Landungssatz, sonst nichts. Der Flugkontext aus dem ersten Vorschlag wird nicht gesetzt: Er hätte Anflug, falschen Platz, Komfort und Wetter freigeschaltet. Die Laufzeit nutzt nur die Landungserkennung, der Stimmweg lässt nur `landing_roll` durch. `sync.js` ist unverändert, auch schon erzeugte Missionen bekommen den Satz.
+- Er kommt erst nach 5 s unter 20 kt. Touch-and-Go und Platzrunden bleiben still. Kam seit dem Aufsetzen eine Übungsansage, entfällt er.
+- Ton „sachlich wie im Unterricht“, fester Ersatzsatz „Die Landung war etwas unsanft.“ statt „Hoppla …“.
+- **POI-Training** hatte den Satz schon in v745. Neu sind dort nur der sachliche Ton samt Ersatzsatz und die 5 s unter 20 kt (vorher ab 40 kt, also auch beim Touch-and-Go).
+
+**Tests:** `tracker-mission-landing-farewell.test.js` (31 Tests) mit dem gemeinsamen Flug `tracker-mission-landing-fixture.js`. 17 gezielt eingebaute Fehler werden jeweils erkannt. Volle Suite: 3125 Tests, 3123 bestanden, 2 übersprungen, 0 fehlgeschlagen. Keine Live-Abrufe, der Wortlaut mit echtem Modell ist also ungeprüft.
+`tools/mission-poi-lifecycle-differential-selftest.mjs` war schon in v745 rot: Seit Tracker v695 heißt es im Prompt „fällt fair aus; deine Stimmung zum Auftrag darf mitklingen“ statt „schließ positiv ab“, die eingefrorene Vorlage vom 15.09. kennt nur den alten Satz. Die Landung ist jetzt eine zweite, gewollte Abweichung. Vorlage nicht angepasst. Ebenfalls schon in v745 rot: `mission-deboarding-command-app-differential-selftest.mjs`, `mission-charter-ideas.test.cjs`, `mission-grounded-events.test.cjs`.
 
 ### 26.15 Ergebnis M7: Marens Textmodelle für Antworten und Reaktionen (23.12.2026)
 

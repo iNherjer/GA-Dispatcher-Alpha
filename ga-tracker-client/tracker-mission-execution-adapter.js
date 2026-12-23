@@ -29,6 +29,7 @@ const farewellVoiceCore = require('../mission-farewell-voice-core.js');
 const boardingVoiceCore = require('../mission-boarding-voice-core.js');
 const flightRecorderCore = require('../mission-flight-recorder-core.js');
 const distressVoiceCore = require('./tracker-mission-distress-voice-core.js');
+const landingVoiceCore = require('./tracker-mission-landing-voice-core.js');
 const poiLifecycleCore = require('../mission-poi-lifecycle-core.js');
 const poiRuntime = require('./tracker-mission-poi-runtime.js');
 const sarSearchCore=require('../mission-sar-search-core.js');
@@ -465,6 +466,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     if (latest.onGround===true && options.anticipateDelivery!==true && snapshot.state.poiTask?.fireState) record.fireWatchSummary=fireWatchCore.completionSummary(snapshot.state.poiTask.fireState.scenario);
     record.missionCargoOutcome = cargoOutcome;
     record.missionFailed = cargoOutcome.failed === true;
+    // Dieselbe Stufe wie der Landungskommentar, nie die rohe Aufsetzrate (Umbauplan §26.14).
+    record.landingHint = landingVoiceCore.farewellHint(observations.flightVoiceState?.landing);
+    record.landingStage = observations.flightVoiceState?.landing?.last?.stage || '';
     // SAR search / fire watch summaries only exist after deboarding: a touchdown prewarm could never match.
     const summaryAtDeboarding = options.anticipateDelivery === true
       && !!(snapshot.state.poiTask?.sarSearchState || snapshot.state.poiTask?.fireState);

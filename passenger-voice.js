@@ -9722,7 +9722,6 @@ function _farewellPrompt(record) {
     const distanceNm = Number.isFinite(Number(rec.distanceNm)) ? Number(rec.distanceNm) : null;
     const maxAltFt = Number.isFinite(Number(rec.maxAltFt)) ? Math.round(Number(rec.maxAltFt)) : null;
     const isSimRecord = !!rec.simulated || durationSec == null;
-    const td = (!motionProtectionEnabled && !isSimRecord && rec.touchdownVsFpm != null) ? `${Math.abs(rec.touchdownVsFpm)} ft/min` : null;
     const bank = (Number(rec.maxBankDeg) || 0).toFixed(1);
     const maxG = (Number(rec.maxGForce) || 1.0).toFixed(2);
     const wx   = _weatherContext(window.lastLiveFlightData);
@@ -9733,8 +9732,8 @@ function _farewellPrompt(record) {
     if (!motionProtectionEnabled && !isSimRecord && Number.isFinite(Number(rec.maxDescentFpm)) && Number(rec.maxDescentFpm) <= -1500) {
         highlights += ` Der Sinkflug mit ${Math.abs(Math.round(Number(rec.maxDescentFpm)))} ft/min ging etwas auf Ohren und Magen.`;
     }
-    if (td && Math.abs(Number(rec.touchdownVsFpm)) < 200) highlights += ' Die Landung war richtig sanft — Kompliment!';
-    if (td && Math.abs(Number(rec.touchdownVsFpm)) > 500) highlights += ` Die Landung mit ${Math.abs(Number(rec.touchdownVsFpm))} ft/min war etwas holprig.`;
+    // Die Stufe kommt vom Tracker, dieselbe wie im Landungskommentar. Ohne sie (auch in der Web-Laufzeit) kein Urteil.
+    highlights += ` ${(!motionProtectionEnabled && !isSimRecord && rec.landingHint) || 'Bewerte die Landung nicht.'}`;
     const cargoOutcome = rec?.missionCargoOutcome
         || ((typeof currentMissionData !== 'undefined' && currentMissionData) ? currentMissionData.cargoOutcome : null)
         || window.activeMissionContract?.cargoOutcome
@@ -10668,6 +10667,8 @@ window.paxVoiceBuildTrainingAuthorityContext = function(missionId) {
         baseContext: _baseContext(), passenger: { ...pax },
         trainingRecipe, trainingPlan,
         trainingSpeaker: _speakerSnapshotForMissionVoice('training-procedure'),
+        // Debug-Slew-Schutz, hier nur für die Landung; die übrige Trainingsauswertung bleibt davon unberührt.
+        landingProtectionEnabled: _paxDebugMotionProtectionEnabled(),
         speaker: _speakerSnapshotForActivePax(), audioEnabled: !!_paxVoiceEnabled,
         routeWaypoints: wps, departure, target, home: departure,
         textModels: { gemini: modelIds('gemini'), openai: modelIds('openai') },

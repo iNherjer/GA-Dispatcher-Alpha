@@ -8,6 +8,7 @@ const { missionVoiceScope, createMissionVoiceScopeGuard } = require('./tracker-m
 const farewellVoiceCore = require('../mission-farewell-voice-core.js');
 const poiVoiceCore = require('../mission-poi-voice-core.js');
 const training = require('./tracker-mission-training-runtime.js');
+const { farewellHintFor } = require('./tracker-mission-landing-voice-core.js');
 
 function cleanString(value, maxLength = 180) {
   return String(value || '').trim().slice(0, maxLength);
@@ -51,20 +52,19 @@ function voiceOutcome(recipe, values = {}) {
 // What a touchdown-prewarmed APT passenger farewell must still agree with at deboarding. Exact
 // numbers, live weather and speech that finished during taxi are not material; outcome, landing
 // band, motion highlights, speaker and audio are. null = compare the full prompt (training, POI).
-function farewellMaterialKey(run, request, recipe) {
+function farewellMaterialKey(run, request, recipe, landingHint) {
   const effectPlan = object(object(object(run?.resumeBundle?.executionEffectPlan).effects)['voice.farewell']);
   if (run?.executionRecipe !== 'apt' || effectPlan.trainingContextRef === true || effectPlan.poiContextRef === true || !recipe) return null;
   const dynamic = object(request?.farewellDynamicContext);
   const record = object(dynamic.record);
   const cargo = object(dynamic.cargoOutcome);
-  const touchdown = Math.abs(Number(record.touchdownVsFpm));
   return JSON.stringify({
     failed: dynamic.missionFailed === true || cargo.failed === true || record.missionFailed === true,
     fixedText: !!recipe.text && !recipe.prompt,
     audio: recipe.audioEnabled === true,
     cue: recipe.playCue === true,
     speaker: cleanString(recipe.speaker?.name, 80),
-    landing: Number.isFinite(touchdown) && record.touchdownVsFpm != null ? (touchdown < 200 ? 'soft' : (touchdown > 500 ? 'hard' : 'normal')) : '',
+    landing: cleanString(landingHint ?? record.landingHint, 300),
     highG: Number(record.maxGForce || 1) > 1.6,
     steepBank: Math.abs(Number(record.maxBankDeg || 0)) > 34,
     steepDescent: Number(record.maxDescentFpm || 0) <= -1500,
@@ -194,9 +194,17 @@ function createTrackerMissionFarewellVoice(options = {}) {
       return { ok: true, status: 'voice_not_configured', sideEffect: false };
     }
     const effectId = preloadEffectId(run.runId);
+    const materialKey = farewellMaterialKey(run, request, recipe);
+    const prepareJob = () => voiceService.request(voiceRequest(effectId, recipe, true, missionVoiceScope(request), true));
     try {
-      const job = voiceService.request(voiceRequest(effectId, recipe, true, missionVoiceScope(request), true));
-      const materialKey = farewellMaterialKey(run, request, recipe);
+      let job;
+      try { job = prepareJob(); } catch (error) {
+        if (error?.code !== 'effect_id_conflict') throw error;
+        // Noch eine Landung nach der Vorbereitung: Gilt sie nicht mehr, jetzt erneuern statt erst beim Aussteigen.
+        if (materialKey && prewarmKeys.get(run.runId) === materialKey) return { ok: true, status: 'kept', sideEffect: false, effectId };
+        voiceService.cancel?.(effectId, 'farewell_preload_stale');
+        job = prepareJob();
+      }
       if (materialKey) prewarmKeys.set(run.runId, materialKey); else prewarmKeys.delete(run.runId);
       log(`MISSION_FAREWELL_VOICE_PREWARM effect=${effectId} status=${job?.status || 'pending'}`);
       return { ok: true, status: job?.status || 'pending', sideEffect: true, effectId };
@@ -242,13 +250,19 @@ function createTrackerMissionFarewellVoice(options = {}) {
     let voiceEffectId = effectId;
     try {
       const preparedEffectId = preloadEffectId(run.runId);
-      try {
+      // Schon vor einem Neustart neu erzeugt: dieselbe Ansage fortsetzen, nicht noch einmal sprechen.
+      const earlier = voiceService.get?.(effectId);
+      if (earlier && ['pending', 'ready'].includes(earlier.status) && (!recipe.audioEnabled || earlier.audioAvailable || earlier.streamed === true)) {
+        log(`MISSION_FAREWELL_VOICE_RESUMED effect=${effectId} status=${earlier.status}`);
+      } else try {
         const prepared = voiceService.get?.(preparedEffectId);
         // streamed ohne Ton: Der Abschied war vor einem Neustart schon zu hören. Nicht neu sprechen, normal abschließen.
         const heard = prepared?.status === 'ready' && prepared.streamed === true;
         const needsAudio = prepared?.status === 'ready' && recipe.audioEnabled && !prepared.audioAvailable && !heard;
-        const materialKey = farewellMaterialKey(run, request, recipe);
-        if (heard || materialKey && prewarmKeys.get(run.runId) === materialKey && !needsAudio
+        // Vorbereitet, als der Landungskommentar noch anstand: gilt auch, wenn er dann ausfiel, denn sie urteilt nicht.
+        const stage = object(object(request.farewellDynamicContext).record).landingStage;
+        const materialKeys = [undefined, ...(stage ? [farewellHintFor(stage, true)] : [])].map(hint => farewellMaterialKey(run, request, recipe, hint)).filter(Boolean);
+        if (heard || materialKeys.includes(prewarmKeys.get(run.runId)) && !needsAudio
             && ['pending', 'ready'].includes(prepared?.status)) {
           // Same outcome and landing as at touchdown: play the prepared farewell without regenerating.
           log(`MISSION_FAREWELL_VOICE_PREWARM_REUSED effect=${preparedEffectId} status=${prepared.status}`);

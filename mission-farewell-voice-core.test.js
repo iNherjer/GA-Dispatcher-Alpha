@@ -66,7 +66,7 @@ test('tracker-owned passenger context combines current flight, weather and App t
       maxBankDeg: 39.2,
       maxGForce: 1.71,
       maxDescentFpm: -1650,
-      touchdownVsFpm: -160
+      touchdownVsFpm: -160, landingHint: "Die Landung war sehr weich."
     },
     liveWeather: { windKts: 18, windDeg: 120, visKm: 10 }
   });
@@ -74,7 +74,7 @@ test('tracker-owned passenger context combines current flight, weather and App t
   assert.match(recipe.prompt, /30 min, 82\.1 NM, max 6500 ft/);
   assert.match(recipe.prompt, /Etwas viel G/);
   assert.match(recipe.prompt, /Kurven waren schon sportlich/);
-  assert.match(recipe.prompt, /Landung war richtig sanft/);
+  assert.match(recipe.prompt, /Die Landung war sehr weich/);
   assert.match(recipe.prompt, /Wetter fühlt sich gerade deutlich anders an/);
   assert.match(recipe.prompt, /ANSCHLUSS-HINWEIS/);
   assert.equal(recipe.cue.id, 'deboarding_pax');

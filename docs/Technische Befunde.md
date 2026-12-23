@@ -925,10 +925,19 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beobachtung 4:** Die Frist vorbereiteter Ansagen zählte ab der Erzeugung. **Konsequenz:** Sie zählt jetzt ab dem Abruf. Nie abgerufene brauchen dafür eine eigene Höchstdauer (6 Stunden), sonst blieben sie bei gleichbleibendem Missionslauf liegen.
 - **Offene Gegenprobe:** Feldtest mit `VOICE_REACTION_TEXT` und `PAX_TEXT` im Log; nach langem Rollen kein `VOICE_PLAYBACK_EXPIRED` für die Verabschiedung.
 
+## 23.12.2026 – Verabschiedung nach Landungsstufe, Landungssatz im APT-Training (Folge zu M6)
+
+- **Beobachtung 1:** Die Verabschiedung wurde beim Aufsetzen vorbereitet, die Landungsstufe steht aber erst rund 2 s später fest. **Beleg:** Laufzeittests mit verspätetem Wert. **Konsequenz:** Vorbereitung ab bekannter Stufe. Ein noch anstehender Kommentar zählt dabei als gesagt, sonst müsste man auf ihn warten oder doppelt erzeugen.
+- **Beobachtung 2:** Wurde eine veraltete Vorbereitung an der Tür ersetzt und startete der Tracker danach neu, wäre die Verabschiedung ein zweites Mal gesprochen worden. **Beleg:** Test mit dem echten Sprachdienst, ohne die neue Prüfung rot. **Konsequenz:** Vor dem Vorbereiteten zuerst nach der ersetzten Ansage suchen.
+- **Beobachtung 3:** Der Flugkontext `voice.approach` ist ein Sammelschalter: Er gibt alle Flugansagen auf einmal frei. **Beleg:** Test mit demselben Flug, einmal mit und einmal ohne Kontext. **Konsequenz:** Einzelne Ansagen gezielt durchlassen statt den Kontext zu setzen.
+- **Beobachtung 4:** `tools/mission-poi-lifecycle-differential-selftest.mjs` ist seit Tracker v695 rot, weil die Vorlage einen alten Satz einfriert. **Beleg:** Lauf auf 8f04c6894 in einer sauberen Kopie. **Konsequenz:** Kein Hinweis auf einen neuen Fehler; Vorlage bei Gelegenheit erneuern.
+- **Beobachtung 5:** Beim normalen Beenden setzt die Mission `unloadConfirmed`, `closingPending` bleibt dabei aus. **Beleg:** Laufzeittest über `confirm_unload`. **Konsequenz:** Wer auf das Beenden reagieren will, muss beide prüfen.
+- **Offene Gegenprobe:** Feldtest: schnell am Platz stehen und sofort beenden. Im Log sollten `MISSION_FAREWELL_VOICE_PREWARM` und an der Tür `PREWARM_REUSED` stehen.
+
 ## 23.12.2026 – Landungskommentar in Missionen (Paket M6)
 
 - **Beobachtung 1:** Die Ankunftsansage bekam die rohe Aufsetzrate beim ersten Bodenkontakt und „Positiv bleiben“. Harte Landungen wurden schöngeredet, und der Wert war oft noch der vom vorigen Kontakt. **Beleg:** Codelesung und Tests mit verspätetem und stehen gebliebenem Wert. **Konsequenz:** Aufsetzwerte nur verwenden, wenn sie sich seit dem Flug geändert haben. Erkennung liegt in `tracker-landing-core.js` für Maren und Missionen.
-- **Beobachtung 2:** `mission-farewell-voice-core.js` urteilt weiter nach der Rohzahl. **Beleg:** Codelesung. **Konsequenz:** Die Verabschiedung kann dem Landungskommentar widersprechen (Umbauplan §26.14, Offen 2).
+- **Beobachtung 2:** `mission-farewell-voice-core.js` urteilt weiter nach der Rohzahl. **Beleg:** Codelesung. **Konsequenz:** Die Verabschiedung konnte dem Landungskommentar widersprechen; am selben Tag behoben, siehe oben.
 - **Beobachtung 3:** Missionen ohne bekannte Entfernung zum Ziel zählen jeden Aufsetzer als „am Ziel“, weil `Number(null)` 0 ergibt (`touchdownAtDestination` in `tracker-mission-execution-runtime.js`). **Beleg:** Codelesung. **Konsequenz:** Unverändert gelassen; der Landungskommentar prüft auf einen vorhandenen Wert.
 - **Beobachtung 4:** Fehlt eine Tatsache, genügt „sag dazu nichts“ nicht immer: Flash-Lite erfand ein Rütteln. Mit genau einem Satz und festem Thema blieb es aus. **Beleg:** je ein Live-Abruf. **Konsequenz:** Bei fehlenden Daten auch die Zahl der Sätze begrenzen.
 - **Beobachtung 5:** Der Test zu Charter-Veranstaltungen (`tools/mission-charter-ideas.test.cjs`, „two-week window“) scheitert auch auf cd70e1e5f. **Ursache:** nicht untersucht.

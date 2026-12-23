@@ -115,7 +115,7 @@
             maxBankDeg: number('maxBankDeg'),
             maxGForce: number('maxGForce'),
             maxDescentFpm: number('maxDescentFpm'),
-            touchdownVsFpm: number('touchdownVsFpm'),
+            landingHint: text(source.landingHint, 300),
             missionFailed: source.missionFailed === true,
             poiAborted: source.poiAborted === true,
             poiNeedsRideHome: source.poiNeedsRideHome === true,
@@ -277,9 +277,6 @@
         var durationSec = record.durationSec;
         var minutes = durationSec == null ? null : Math.max(1, Math.round(durationSec / 60));
         var isSimRecord = record.simulated || durationSec == null;
-        var touchdown = !context.motionProtectionEnabled && !isSimRecord && record.touchdownVsFpm != null
-            ? Math.abs(record.touchdownVsFpm) + ' ft/min'
-            : null;
         var bank = Number(record.maxBankDeg || 0).toFixed(1);
         var maxG = Number(record.maxGForce || 1).toFixed(2);
         var liveWeather = normalizeWeather(dynamic.liveWeather);
@@ -294,8 +291,8 @@
         if (!context.motionProtectionEnabled && !isSimRecord && record.maxDescentFpm != null && record.maxDescentFpm <= -1500) {
             highlights += ' Der Sinkflug mit ' + Math.abs(Math.round(record.maxDescentFpm)) + ' ft/min ging etwas auf Ohren und Magen.';
         }
-        if (touchdown && Math.abs(record.touchdownVsFpm) < 200) highlights += ' Die Landung war richtig sanft — Kompliment!';
-        if (touchdown && Math.abs(record.touchdownVsFpm) > 500) highlights += ' Die Landung mit ' + Math.abs(record.touchdownVsFpm) + ' ft/min war etwas holprig.';
+        // Die Stufe kommt vom Tracker, dieselbe wie im Landungskommentar. Ohne sie kein Urteil.
+        highlights += ' ' + (!context.motionProtectionEnabled && !isSimRecord && record.landingHint || 'Bewerte die Landung nicht.');
         if (isSimRecord) highlights += ' Hinweis: Sim-Modus aktiv, Landebewertung nur eingeschränkt belastbar.';
         if (wx) highlights += ' ' + wx;
         highlights += weatherMismatchHint(context, liveWeather);
