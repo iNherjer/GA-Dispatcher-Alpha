@@ -12,11 +12,10 @@ const {limits} = require('./tracker-companion-initiative');
 const {AFTER_TALK_MS} = require('./tracker-companion-reactions');
 const {finite} = require('./tracker-companion-tool-base');
 
-// Die Flugbewertung zählt jede Überschreitung neu. Rauscht ein Wert um seine Grenze, bleibt es dasselbe Ereignis,
-// bis er so lange darunter war.
-const PILOT_HOLD_MS = 5 * 1000, WEATHER_HOLD_MS = 60 * 1000;
-const HOLD_MS = {g: PILOT_HOLD_MS, bank: PILOT_HOLD_MS, descent: PILOT_HOLD_MS,
-    wind: WEATHER_HOLD_MS, gust: WEATHER_HOLD_MS, turb: WEATHER_HOLD_MS, precip: WEATHER_HOLD_MS};
+// Rauschen um eine Grenze und die Minute Ruhe beim Wetter regelt die Flugbewertung selbst. Hier zusätzlich:
+// Manöver mit weniger als 5 s Abstand (Kurvenwechsel) belasten nur einmal.
+const PILOT_HOLD_MS = 5 * 1000;
+const PILOT_KEYS = ['g', 'bank', 'descent'];
 // Nach Pause, Slew oder Datenlücke setzt sich das Flugzeug erst; wie die Schonfrist der Missionen.
 const GRACE_MS = 20 * 1000;
 const VS_SMOOTH_MS = 2 * 1000;
@@ -43,11 +42,11 @@ function createStomach({sample, reactions, now = Date.now, log = () => {}} = {})
     function evaluate(input, t, dt) {
         const raw = finite(input.vsFpm);
         vs = raw === null ? null : vs === null ? raw : vs + (raw - vs) * (1 - Math.exp(-dt / VS_SMOOTH_MS));
-        if (score) for (const key of Object.keys(active)) if (t - active[key] < HOLD_MS[key]) score.flags[key] = true;
+        if (score) for (const key of PILOT_KEYS) if (t - active[key] < PILOT_HOLD_MS) score.flags[key] = true;
         const result = comfort.evaluate(score, {gForce: finite(input.gForce), bankDeg: finite(input.bankDeg), vsFpm: vs,
             windKts: finite(input.windKts), windGustKts: finite(input.windGustKts), turbulencePct: finite(input.turbulencePct)}, {}, t);
         score = result.state;
-        for (const [key, on] of Object.entries(score.flags)) if (on) active[key] = t;
+        for (const key of PILOT_KEYS) if (score.flags[key]) active[key] = t;
         return result.summary;
     }
 

@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **23.12.2026 · Tracker v749 Alpha, Web v2744/v2745:** Flugbewertung zählt einen Vorgang nur einmal, wenn ein Wert um seine Grenze pendelt; wird er schwer, zählt das einmal dazu. [Release-Doku](Tracker-v749-Release.md)
 - **23.12.2026 · Tracker v748 Alpha, Web v2742/v2743:** Landungskommentar mit Hüpfer und Bahnmitte, Lob erst unter 120 ft/min, auch in Missionen; eigene Bemerkungen nach 45 s ruhigem Flug; schnelles Sprechen wird nicht mehr verworfen. [Release-Doku](Tracker-v748-Release.md)
 - **23.12.2026 · Tracker v747 Alpha, Desktop 1.7.27 für alle, Web v2740/v2741:** Antwort des Freiflug-Passagiers direkt nach dem Funken, Übelkeit und Flugangst schon 15 s nach einem Gespräch. [Tracker](Tracker-v747-Release.md), [Desktop](Tracker-Desktop-1.7.27-Release.md)
 - **23.12.2026 · Tracker v746 Alpha, Web v2739:** Verabschiedung urteilt nach derselben Landungsstufe wie der Landungskommentar, Flugplatz-Training mit Landungssatz. [Release-Doku](Tracker-v746-Release.md)

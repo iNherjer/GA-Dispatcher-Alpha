@@ -1799,3 +1799,80 @@ Reserve (3 Flash Preview, Denken `minimal`): 0,8–2,0 s. Der Gewinn bei den Ant
 1. Ton auf der Vergleichsseite beurteilen, vor allem Spucktüte, POI-Stand und zu frühes Rollen. Feldtest.
 2. Nicht geänderte Bremsen, nur Vorschläge: zwei Erzeugungsplätze für alle Ansagen zusammen (ein eigener Platz für Antworten hülfe, wenn zwei Geschichten laufen), feste Wartezeiten vor manchen Ansagen (Anflug 2 s, POI bis 2 s) und der Übersetzungsabruf für feste Sätze in englischen Missionen.
 3. Der Prompt zum Ladungsschaden enthält die Prozentzahl, sagt aber nicht, dass sie nicht gesprochen werden soll. Die Menüfrage zur Ladung verbietet Zahlen, dort hielt sich Flash-Lite daran. Er liegt in `passenger-voice.js` und wurde nicht angefasst.
+
+### 26.16 Ergebnis M5: Flugbewertung zählt einen Vorgang einmal (23.12.2026)
+
+**Stand:** ausgeliefert mit Tracker v749 Alpha und Web v2744. Der User hat die Zählung nach dem Vergleich angenommen und die Hochstufung auf „schwer“ dazu freigegeben. Betroffen sind Web und Tracker.
+
+**Regel:** Ein Ereignis endet erst deutlich unter der Grenze. Einstiegsgrenzen, Schweregrenzen und Strafpunkte sind unverändert.
+
+| Messwert | beginnt | endet | Begründung |
+|---|---|---|---|
+| g-Kraft | ab 1,6 | unter 1,3 | Etwa der Wert einer 40°-Kurve. Eine gehaltene Steilkurve bleibt ein Ereignis |
+| Schräglage | ab 34° | unter 25° | Übliche Kurven liegen darunter, Schwanken von Hand um einige Grad bleibt darüber |
+| Sinkrate | ab 1.600 ft/min | unter 1.000 ft/min | Normaler Sinkflug |
+| Wind | ab 24 kt | unter 19 kt | Mehr als das übliche Schwanken um 2 bis 4 kt |
+| Böen über Wind | ab 16 kt | unter 10 kt | Der Tracker meldet Böen ab 5 kt, kleine zählen als ruhig |
+| Turbulenz | ab 55 % | unter 40 % | Unter der Stufe „spürbar“ (60 %) mit Abstand |
+| Niederschlag | ja | nein | Nur ja oder nein, keine Schwelle möglich |
+
+**Mindestzeit nur beim Wetter:** Dort muss die letzte Überschreitung zusätzlich 60 s her sein. Die Schwelle allein reicht nicht, denn Böen, Turbulenz und Schauer fallen auch mitten im Vorgang auf null. An der Spitze einer Bö ist der Abstand zwischen Bö und Wind sogar null. 60 s galten bei Marens Magen schon vorher. Manöver brauchen keine Mindestzeit.
+
+**Fehlende Messwerte** beginnen und beenden nichts. Bisher galten sie als ruhig, nach einer Lücke zählte derselbe Vorgang noch einmal.
+
+**Hochstufung auf „schwer“:** Überschreitet ein laufendes Ereignis später die Schweregrenze, kommt der Schwere-Anteil genau einmal dazu, bei Fracht auch der fehlende Teil des Ladungsrisikos. Der Endstand ist derselbe, als wäre es von Anfang an schwer gewesen. Bisher zählte „schwer“ nur, wenn schon die erste Messung über der Schweregrenze lag, wer langsam auf 50° einrollte, bekam es nie. Pendeln um 34° oder 45° bleibt ein Ereignis mit höchstens einer Hochstufung.
+
+**Vergleich v748 gegen fertigen Stand:** nachgestellte Flüge von 30 min mit zwei Messungen je Sekunde. „Echt“ sind zwei lokale Aufzeichnungen aus dem Simulator (7 und 10 min, ohne Mission, nur Zahlen ausgewertet). „Fracht“ heißt ohne Passagier, dort kommt je Manöver das Ladungsrisiko dazu. Die Spalte „nur Zählung“ ist der Zwischenstand ohne Hochstufung.
+
+| Flug | An Bord | Ereignisse v748 → fertig | davon schwer | Befinden v748 | nur Zählung | fertig | Bewertung v748 → fertig |
+|---|---|---|---|---|---|---|---|
+| ruhig | Passagier | 0 → 0 | 0 → 0 | 100 | 100 | 100 | sehr zufrieden, gleich |
+| ruhig | Fracht | 0 → 0 | 0 → 0 | 100 | 100 | 100 | sehr zufrieden, gleich |
+| ein steiles Manöver (50°) | Passagier | 1 → 1 | 0 → 1 | 91 | 91 | 81 | sehr zufrieden → zufrieden |
+| ein steiles Manöver (50°) | Fracht | 1 → 1 | 0 → 1 | 83 | 83 | 65 | zufrieden → etwas angespannt |
+| vier getrennte Manöver (50°) | Passagier | 4 → 4 | 0 → 4 | 64 | 64 | 24 | etwas angespannt → ziemlich durchgeschüttelt |
+| vier getrennte Manöver (50°) | Fracht | 4 → 4 | 0 → 4 | 32 | 32 | 0 | ziemlich durchgeschüttelt, gleich |
+| Schräglage pendelt um 34° (2 min) | Passagier | 63 → 1 | 0 → 0 | 0 | 91 | 91 | ziemlich durchgeschüttelt → sehr zufrieden |
+| Schräglage pendelt um 34° (2 min) | Fracht | 63 → 1 | 0 → 0 | 0 | 83 | 83 | ziemlich durchgeschüttelt → zufrieden |
+| Schräglage pendelt um 45° (2 min) | Passagier | 1 → 1 | 0 → 1 | 91 | 91 | 81 | sehr zufrieden → zufrieden |
+| Schräglage pendelt um 45° (2 min) | Fracht | 1 → 1 | 0 → 1 | 83 | 83 | 65 | zufrieden → etwas angespannt |
+| Wind pendelt um 24 kt (10 min) | Passagier | 307 → 1 | 0 → 0 | 0 | 97 | 97 | ziemlich durchgeschüttelt → sehr zufrieden |
+| Wind pendelt um 24 kt (10 min) | Fracht | 307 → 1 | 0 → 0 | 0 | 97 | 97 | ziemlich durchgeschüttelt → sehr zufrieden |
+| böiger Wind mit Turbulenz (15 min) | Passagier | 121 → 8 | 0 → 1 | 0 | 76 | 71 | ziemlich durchgeschüttelt → etwas angespannt |
+| böiger Wind mit Turbulenz (15 min) | Fracht | 121 → 8 | 0 → 1 | 0 | 76 | 71 | ziemlich durchgeschüttelt → etwas angespannt |
+| Regenschauer mit kurzen Lücken (5 min) | Passagier | 15 → 1 | 0 → 0 | 55 | 97 | 97 | etwas angespannt → sehr zufrieden |
+| Regenschauer mit kurzen Lücken (5 min) | Fracht | 15 → 1 | 0 → 0 | 55 | 97 | 97 | etwas angespannt → sehr zufrieden |
+| echt 1 | Passagier | 5 → 4 | 1 → 2 | 45 | 54 | 44 | unzufrieden, gleich |
+| echt 1 | Fracht | 5 → 4 | 1 → 2 | 0 | 14 | 0 | ziemlich durchgeschüttelt, gleich |
+| echt 2 | Passagier | 4 → 3 | 1 → 1 | 54 | 63 | 63 | unzufrieden → etwas angespannt |
+| echt 2 | Fracht | 4 → 3 | 1 → 1 | 14 | 31 | 31 | ziemlich durchgeschüttelt, gleich |
+
+In den echten Aufzeichnungen fiel je ein doppelt gezähltes Abfangen weg (g-Kraft kurz unter 1,6, dann wieder darüber). Im böigen Flug bleiben ein Windereignis und sieben Turbulenzphasen mit mehr als einer Minute Abstand.
+
+**Übelkeit, Höchstwert und höchste Stufe, v748 → fertig**
+
+| Flug | Missionspassagier (mittlere Toleranz) | Maren, Regler 5 | Maren, Regler 10 |
+|---|---|---|---|
+| ruhig | 0 → 0 | 0 → 0 | 0 → 0 |
+| ein steiles Manöver (50°) | 9 → 19 | 9 → 19 | 18 → 38 leicht |
+| vier getrennte Manöver (50°) | 18 → 38 leicht | 18 → 38 leicht | 36 leicht → 76 deutlich |
+| Schräglage pendelt um 34° | 100 elend → 9 | 9 → 9 | 18 → 18 |
+| Schräglage pendelt um 45° | 9 → 19 | 9 → 19 | 18 → 38 leicht |
+| Wind pendelt um 24 kt | 100 elend → 3 | 3 → 3 | 6 → 6 |
+| böiger Wind mit Turbulenz | 100 elend → 15 | 13 → 15 | 27 → 29 |
+| Regenschauer mit kurzen Lücken | 29 → 3 | 0 → 0 | 0 → 0 |
+| echt 1 | 51 deutlich → 52 deutlich | 33 leicht → 52 deutlich | 65 deutlich → 100 elend |
+| echt 2 | 44 leicht → 35 leicht | 25 → 35 leicht | 51 deutlich → 71 deutlich |
+
+**Wirkung auf die Nutzer der Bewertung**
+- **Übelkeit der Missions-Passagiere** (`tracker-pax-nausea-core.js`, Code unverändert) steigt mit denselben Ereignissen. Bei Pendeln wird sie viel schwächer, bei wirklich steilen Manövern stärker als in v748. Dauernde Turbulenz belastet weiter eigens je Minute.
+- **Übelkeitsansagen und Spucktüte** hängen an diesem Wert und verschieben sich mit.
+- **Marens Magen** (`tracker-companion-stomach.js`) wird durch die Hochstufung empfindlicher als in v748, bei Regler 10 deutlich. Ihr Pendeln war schon vorher abgefangen, sie bekommt also nur die strengere Seite. Die eigene Minute beim Wetter ist entfernt, sonst hätte sie sich mit der neuen auf zwei Minuten addiert. Die 5 s Abstand bei Manövern bleiben: Eine zweite Kurve in dieser Zeit gehört zum gehaltenen Ereignis und stuft es höchstens einmal hoch.
+- **Ladungsrisiko** folgt den Ereignissen, ein schweres zählt wie bisher doppelt. **Der Frachtschaden** ändert sich nicht, er rechnet mit den Höchstwerten des Flugschreibers.
+- **Abschied, Menüfragen, Gesprächskontext und Logbuch** lesen nur die Summen, ihr Code ist unverändert.
+
+**Alte Läufe:** Der gespeicherte Zustand bekommt zwei Felder dazu, `lastActiveAt` und `severeCounted`. Fehlt das erste, zählt die Minute Ruhe ab dem Fortsetzen. Fehlt das zweite, wird ein schon laufendes Ereignis nicht hochgestuft, denn es kann bereits als schwer gezählt sein. Ab dem nächsten Ereignis gilt alles normal. Schon gezählte Ereignisse bleiben.
+
+**Tests:** `tools/mission-comfort-events.test.cjs` mit 14 Tests. Suite: Tracker 2867 Tests, 2864 bestanden, 2 übersprungen, 1 rot. Hauptordner 271 von 271 bestanden. Rot ist „warning sequence …“ in `tracker-navigation-audio.test.js`, mit derselben Abweichung auch ohne die Änderung. Allein gestartet war der Test achtmal grün.
+
+**Nicht geprüft:** Sim-Flug, echte Missionsflüge mit Wind und Turbulenz (lokal liegen keine), Zusammenspiel im Browser.

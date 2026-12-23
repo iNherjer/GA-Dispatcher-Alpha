@@ -957,3 +957,13 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Landungskommentar zu freundlich:** Gemessen 160 ft/min, ein Kontakt, 3,8 m rechts der Mitte bei 16 m Bahnbreite (knapp die Hälfte des Wegs zur Kante), 294 m ab Bahnanfang. Die Stufe `soft` war nach der Regel richtig, die Ablage kennt der Passagier aber nicht. **Konsequenz (v748):** Lob erst unter 120 ft/min, Hüpfer und Ablage kommen dazu ([Baustein](../ga-tracker-client/tracker-landing-touch.js)). **Offene Gegenprobe:** Landung mit Hüpfer im Sim.
 - **Eigene Bemerkungen in 30 min nie gesprochen:** alle protokollierten Zeilen `maneuver` oder `settling`. Verlangt werden 2 min am Stück ruhiger Flug (über 1500 ft über Grund, höchstens 250 ft/min und 10° Schräglage, geglättet); jede Unterbrechung beginnt von vorn. **Konsequenz (v748):** 45 s statt 2 min. **Offen:** Welche Grenze jeweils riss, steht nicht im Log.
 - **Ein Beitrag nicht verstanden:** 3751 ms Aufnahme, drei Modelle liefern 96 bis 105 Zeichen, alle `implausible`. **Beleg:** `plausibleTranscript` in `tracker-voice-service.js`. **Konsequenz (v748):** Grenze 35 statt 25 Zeichen je Sekunde; belegte Erfindungen lagen ab 104. Drei Modelle mit fast gleicher Länge sprechen für echten Text, der Wortlaut ist nicht geprüft.
+
+## 23.12.2026 – Flugbewertung: Rückfallschwelle statt Neuzählen (Paket M5)
+
+- **Beobachtung 1:** Beim Wetter reicht eine Rückfallschwelle nicht. Der Böenabstand ist an der Spitze der Bö null, Turbulenz und Niederschlag springen auf null zurück.
+- **Beleg:** `tools/mission-comfort-events.test.cjs`, nachgestellter böiger Flug mit dem echten Böen-Baustein: 121 Ereignisse vorher, 8 mit Schwelle und einer Minute Ruhe.
+- **Beobachtung 2:** Ein fehlender Messwert galt als ruhig und beendete das laufende Ereignis.
+- **Konsequenz:** Manöver enden an der Rückfallschwelle, Wetter zusätzlich erst 60 s nach der letzten Überschreitung, fehlende Werte ändern nichts. Schwellen, Vergleich und Nebenwirkung auf die Übelkeit stehen im Umbauplan §26.16.
+- **Beobachtung 3:** „Schwer“ zählte nur, wenn die erste Messung eines Ereignisses schon über der Schweregrenze lag. Langsames Einrollen auf 50° blieb leicht. Behoben: Ein laufendes Ereignis wird einmal hochgestuft. Folge: Steile Manöver werden strenger bewertet als in v748, und Marens Magen reagiert stärker, bei Regler 10 deutlich.
+- **Beobachtung 4:** `tools/generate-mission-pax-query-core.mjs --check` meldet schon auf `7c44238c1` eine Abweichung zwischen `passenger-voice.js` und `mission-pax-query-core.js`. Ursache nicht untersucht.
+- **Offene Gegenprobe:** Missionsflug mit Wind um 24 kt oder Turbulenz, Ereigniszahl und `PAX_NAUSEA` im Log vergleichen.

@@ -47,7 +47,9 @@ function _createMissionComfortScore() {
         maxGustSpreadKts: 0,
         maxTurbulencePct: 0,
         maxPrecipRate: null,
-        flags: {}
+        flags: {},
+        severeCounted: {},
+        lastActiveAt: {}
     };
 }
 function _missionComfortScoreState() {
@@ -67,23 +69,44 @@ function _cargoMissionFocus() {
         || cat === 'cargo'
         || /(fracht|ladung|cargo|box|kiste|sensor|scanner|kamera|gimbal|medizin|probe|equipment|ausruest|ausrüst|werkzeug|material)/i.test(cargo);
 }
-function _missionScoreRegisterEvent(key, active, severe = false, bucket = 'pilot') {
+function _missionScoreRegisterEvent(key, active, severe = false, bucket = 'pilot', ended = !active) {
     const score = _missionComfortScoreState();
     const flags = score.flags || (score.flags = {});
-    if (active && !flags[key]) {
-        if (bucket === 'weather') {
-            score.weatherEvents += 1;
-            if (severe) score.weatherSevere += 1;
-        } else {
+    const lastActiveAt = score.lastActiveAt || (score.lastActiveAt = {});
+    const severeCounted = score.severeCounted || (score.severeCounted = {});
+    const starts = active && !flags[key];
+    const turnsSevere = active && severe && (starts || severeCounted[key] === false);
+    if (starts) {
+        severeCounted[key] = false;
+        if (bucket === 'weather') score.weatherEvents += 1;
+        else {
             score.pilotEvents += 1;
-            if (severe) score.pilotSevere += 1;
             if (key === 'g') score.gEvents += 1;
             if (key === 'bank') score.bankEvents += 1;
             if (key === 'descent') score.descentEvents += 1;
-            if (_cargoMissionFocus()) score.cargoRiskEvents += severe ? 2 : 1;
+            if (_cargoMissionFocus()) score.cargoRiskEvents += 1;
         }
     }
-    flags[key] = !!active;
+    if (turnsSevere) {
+        severeCounted[key] = true;
+        if (bucket === 'weather') score.weatherSevere += 1;
+        else {
+            score.pilotSevere += 1;
+            if (_cargoMissionFocus()) score.cargoRiskEvents += 1;
+        }
+    }
+    if (active) {
+        flags[key] = true;
+        if (bucket === 'weather') lastActiveAt[key] = Date.now();
+        return;
+    }
+    if (!ended || !flags[key]) return;
+    if (bucket === 'weather') {
+        // Laeufe aus aelteren Versionen kennen den Zeitpunkt nicht: ab jetzt zaehlen.
+        if (!lastActiveAt[key]) lastActiveAt[key] = Date.now();
+        if (Date.now() - lastActiveAt[key] < 60000) return;
+    }
+    flags[key] = false;
 }
 function _recordMissionComfortSample(flightData) {
     if (!flightData || _paxDebugMotionProtectionEnabled()) return;
@@ -107,13 +130,16 @@ function _recordMissionComfortSample(flightData) {
     // No precipitation intensity penalty without a verified rate/timebase.
     score.maxPrecipRate = null;
 
-    _missionScoreRegisterEvent('g', g >= 1.6, g >= 1.85, 'pilot');
-    _missionScoreRegisterEvent('bank', bank >= 34, bank >= 45, 'pilot');
-    _missionScoreRegisterEvent('descent', vs <= -1600, vs <= -2400, 'pilot');
-    _missionScoreRegisterEvent('wind', wind >= 24, wind >= 34, 'weather');
-    _missionScoreRegisterEvent('gust', gustSpread >= 16, gustSpread >= 24, 'weather');
-    _missionScoreRegisterEvent('turb', turb >= 55, turb >= 75, 'weather');
-    _missionScoreRegisterEvent('precip', precip.precipActive === true, false, 'weather');
+    // Letzter Wert je Zeile: Rueckfallschwelle, ab der das Ereignis zu Ende ist.
+    const known = value => value != null && value !== '' && Number.isFinite(Number(value));
+    _missionScoreRegisterEvent('g', g >= 1.6, g >= 1.85, 'pilot', known(flightData.gForce) && g < 1.3);
+    _missionScoreRegisterEvent('bank', bank >= 34, bank >= 45, 'pilot', known(flightData.bankDeg) && bank < 25);
+    _missionScoreRegisterEvent('descent', vs <= -1600, vs <= -2400, 'pilot', (known(flightData.vsFpm) || known(flightData.vs)) && vs > -1000);
+    _missionScoreRegisterEvent('wind', wind >= 24, wind >= 34, 'weather', known(flightData.windKts) && wind < 19);
+    // Kein Boeenwert bei bekanntem Wind heisst: gerade keine Boee.
+    _missionScoreRegisterEvent('gust', gustSpread >= 16, gustSpread >= 24, 'weather', known(flightData.windKts) && gustSpread < 10);
+    _missionScoreRegisterEvent('turb', turb >= 55, turb >= 75, 'weather', known(flightData.turbulencePct) && turb < 40);
+    _missionScoreRegisterEvent('precip', precip.precipActive === true, false, 'weather', precip.precipActive === false);
 }
 function _missionComfortSummary() {
     const score = _missionComfortScoreState();
