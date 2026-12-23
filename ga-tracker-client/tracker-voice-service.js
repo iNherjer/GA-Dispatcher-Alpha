@@ -437,11 +437,11 @@ function cleanTranscript(value) {
   return String(value || '').replace(/[\u0000-\u001f]+/g, ' ').replace(/^["'„“”\s]+|["'„“”\s]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, TRANSCRIPT_MAX_CHARS);
 }
 // Laengenpruefung (Testflug 07.12.2026): Preview schrieb nach dem echten Satz Text aus dem Flugkontext weiter
-// (104-180 Zeichen je Sekunde Aufnahme, echte Sprache hoechstens 15). Zu viel Text fuer die Aufnahmedauer gilt
+// (104-180 Zeichen je Sekunde Aufnahme, echte Sprache meist hoechstens 15; am 23.12.2026 fielen aber 26-28 bei allen drei Modellen durch). Zu viel Text fuer die Aufnahmedauer gilt
 // als erfunden: verwerfen und das naechste Modell fragen. Gemessen wird das Tempo, nicht die Laenge, damit
 // auch 15 s Dauerreden durchgeht.
 const TRANSCRIPT_MAX_CHARS = 450;
-const TRANSCRIPT_MAX_CHARS_PER_SECOND = 25;
+const TRANSCRIPT_MAX_CHARS_PER_SECOND = 35;
 const TRANSCRIPT_MIN_ALLOWED_CHARS = 40;
 function wavSeconds(audio) {
   const bytes = Buffer.isBuffer(audio) ? audio : Buffer.from(audio || []);

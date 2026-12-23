@@ -15,7 +15,8 @@ const ROLLOUT_KTS = 20, ROLLOUT_MS = 3 * SEC;
 const SAME_PLACE_NM = 5;
 
 const finite = value => (value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
-const stageFor = fpm => (fpm < 200 ? 'soft' : fpm < 350 ? 'smooth' : fpm <= 500 ? 'firm' : 'hard');
+// Ein Lob gibt es erst unter 120 ft/min und nur ohne Hüpfer (User 23.12.2026).
+const stageFor = (fpm, hop = false) => (fpm < 120 && !hop ? 'soft' : fpm < 350 ? 'smooth' : fpm <= 500 ? 'firm' : 'hard');
 
 // air: Flugzeit; clock: Zeit ohne Pausen; base: Aufsetzwert vor dem Anflug; known: letzter lesbarer Wert; recent:
 // Änderungen, die noch zum Aufsetzen gehören können; peak: härtester Kontakt; down/up: Zeit am Boden/wieder in der Luft.

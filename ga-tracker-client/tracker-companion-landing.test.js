@@ -42,7 +42,7 @@ function rig({silence = () => '', sick = false, ...traits} = {}) {
 }
 
 test('stages: exact limits, sign does not matter, one comment each', () => {
-    for (const [fpm, stage] of [[1, 'soft'], [199, 'soft'], [200, 'smooth'], [349, 'smooth'], [350, 'firm'], [500, 'firm'], [501, 'hard'], [1500, 'hard']]) {
+    for (const [fpm, stage] of [[1, 'soft'], [119, 'soft'], [120, 'smooth'], [349, 'smooth'], [350, 'firm'], [500, 'firm'], [501, 'hard'], [1500, 'hard']]) {
         assert.equal(stageFor(fpm), stage);
         for (const rate of [-fpm, fpm]) assert.deepEqual(rig().land(rate).map(e => [e.kind, e.stage]), [['landing', stage]], String(rate));
     }
@@ -102,8 +102,8 @@ test('only a changed rate counts; late, between two samples, gaps in the value, 
     assert.deepEqual(late.slow(-900, 2500), [], 'still the old rate');
     assert.deepEqual(late.slow(-300).map(e => e.stage), ['smooth']);
     const between = rig();
-    between.approach(); between.air(5 * SEC, -700); between.roll(-150);
-    assert.deepEqual(between.slow(-150).map(e => e.stage), ['hard']);
+    between.approach(); between.air(5 * SEC, -700); between.roll(-110);
+    assert.deepEqual(between.slow(-110).map(e => e.stage), ['hard']);
     const nulls = rig();
     nulls.approach(); nulls.air(SEC, null); nulls.roll(-900); nulls.roll(null, SEC); nulls.slow(-900);
     assert.deepEqual(nulls.events, []);
@@ -118,13 +118,13 @@ test('only a changed rate counts; late, between two samples, gaps in the value, 
 
 test('hops are one landing and the hardest contact counts', () => {
     const run = rig();
-    run.approach(); run.roll(-150, SEC); run.air(3 * SEC, -150); run.roll(-450, SEC); run.air(2 * SEC, -450); run.roll(-250);
+    run.approach(); run.roll(-110, SEC); run.air(3 * SEC, -110); run.roll(-450, SEC); run.air(2 * SEC, -450); run.roll(-250);
     assert.deepEqual(run.slow(-250).map(e => e.stage), ['firm']);
     // Hüpfer nach dem Kommentar: kein zweiter, der vorbereitete Satz passt nicht mehr, die Auskunft schon.
     const after = rig();
-    const [event] = after.land(-150);
+    const [event] = after.land(-110);
     assert.equal(after.part.fits(event), true);
-    after.air(SEC, -150);
+    after.air(SEC, -110);
     assert.equal(after.part.fits(event), false, 'in the air');
     after.slow(-300, 2 * SEC);
     assert.equal(after.part.fits(event), false, 'another stage, same mood');
@@ -137,8 +137,8 @@ test('go-around and touch-and-go stay silent and do not count for the landing th
     const run = rig();
     run.approach(); run.roll(-700);
     assert.deepEqual(run.air(3 * MIN, -700), []);
-    run.roll(-120);
-    assert.deepEqual(run.slow(-120).map(e => e.stage), ['soft']);
+    run.roll(-100);
+    assert.deepEqual(run.slow(-100).map(e => e.stage), ['soft']);
     // Beim Aufsetzen kurz unter 40 kt, dann wieder Gas: der Satz fällt weg.
     const go = rig();
     const [event] = go.land(-300);
@@ -157,7 +157,7 @@ test('30 s in the air make a new landing: a bounce does not, pattern and slow to
     // Voll ausgerollt, neu gestartet.
     const again = rig();
     again.land(-300); again.slow(-300, 5 * SEC, 0);
-    again.air(35 * SEC, -300); again.roll(-120); again.slow(-120);
+    again.air(35 * SEC, -300); again.roll(-100); again.slow(-100);
     assert.deepEqual(again.events.map(e => e.stage), ['smooth', 'soft']);
 });
 
@@ -165,10 +165,10 @@ test('every landing gets its comment: several within 15 minutes, budget untouche
     const run = rig();
     for (let i = 0; i < 3; i++) run.reactions.take('fear');
     let before = -900;
-    for (const fpm of [-150, -300, -450, -600, -151]) { assert.equal(run.land(fpm, before).length, 1, String(fpm)); run.slow(fpm, 5 * SEC, 0); before = fpm; }
+    for (const fpm of [-110, -300, -450, -600, -111]) { assert.equal(run.land(fpm, before).length, 1, String(fpm)); run.slow(fpm, 5 * SEC, 0); before = fpm; }
     assert.equal(run.events.length, 5);
     const free = rig();
-    free.land(-150);
+    free.land(-110);
     assert.equal(free.reactions.blocked('fear', {...AIR}), '', 'takes nothing from the shared budget');
 });
 
@@ -182,24 +182,24 @@ test('initiative 0 says nothing, but knows it when asked', () => {
 
 test('something disturbs: waits up to 30 s, then never; asks for the short pause after talking', () => {
     const run = rig({silence: () => 'radio'});
-    assert.deepEqual(run.land(-150), []);
+    assert.deepEqual(run.land(-110), []);
     run.state.silence = () => '';
-    assert.equal(run.slow(-150, SEC).length, 1);
+    assert.equal(run.slow(-110, SEC).length, 1);
     assert.deepEqual(run.asked[0], [null, 15 * SEC]);
     const long = rig({silence: () => 'talking'});
-    long.land(-150); long.slow(-150, 25 * SEC, 10);
+    long.land(-110); long.slow(-110, 25 * SEC, 10);
     long.state.silence = () => '';
-    assert.deepEqual(long.slow(-150, 5 * MIN, 0), []);
+    assert.deepEqual(long.slow(-110, 5 * MIN, 0), []);
     assert.equal(long.lines.filter(l => /reason=expired/.test(l)).length, 1);
     assert.equal(long.lines.filter(l => /reason=talking/.test(l)).length, 1, 'one line per reason');
     const gap = rig({silence: () => 'radio'});
-    gap.land(-150);
+    gap.land(-110);
     gap.state.t += 6 * SEC;
     gap.state.silence = () => '';
-    assert.deepEqual(gap.slow(-150, 5 * SEC), [], 'not after a data gap');
+    assert.deepEqual(gap.slow(-110, 5 * SEC), [], 'not after a data gap');
     const unknown = rig({silence: null});
-    assert.deepEqual(unknown.land(-150), []);
-    assert.doesNotMatch(run.lines.join('\n') + long.lines.join('\n'), /150|weich/);
+    assert.deepEqual(unknown.land(-110), []);
+    assert.doesNotMatch(run.lines.join('\n') + long.lines.join('\n'), /110|weich/);
 });
 
 test('fits(): same landing, stage and mood, still rolling out, not too late', () => {
@@ -262,7 +262,7 @@ test('asked later: known until the next takeoff, forgotten after slew, reload el
     for (const leave of [r => r.run(500, {...GROUND, slewActive: true}), r => r.run(500, {...GROUND, gsKts: 0, lat: 48.2}),
         r => r.run(500, {...GROUND, completedFlight: {endReason: 'reposition'}}), r => r.part.forget(), r => r.part.reset()]) {
         const other = rig();
-        other.land(-150);
+        other.land(-110);
         assert.match(other.part.promptLines()[0], /danach fragt: sehr weich\. /);
         leave(other);
         assert.deepEqual(other.part.promptLines(), []);
@@ -291,7 +291,7 @@ function boxRig(traits = {}, stomach = 0) {
 }
 
 test('toolbox: one reaction per landing for calm and anxious alike, no second one from fear; flight end keeps the answer', () => {
-    for (const anxiety of [0, 5, 10]) for (const fpm of [-150, -300, -450, -700]) {
+    for (const anxiety of [0, 5, 10]) for (const fpm of [-110, -300, -450, -700]) {
         const {box, run, rollout, landingLine} = boxRig({anxiety});
         run(3 * MIN, {});
         assert.deepEqual(rollout(fpm).map(e => e.kind), ['landing'], `${anxiety} ${fpm}`);

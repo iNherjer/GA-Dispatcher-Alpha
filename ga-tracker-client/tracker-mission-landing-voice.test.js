@@ -11,7 +11,7 @@ const {STAGES} = require('./tracker-companion-mood.js');
 // ---- Die Regel allein, 2 Takte je Sekunde ----
 function rig(base = {}) {
   let state, now = 1e6, asked = [], reasons = [], facts = {aboard: true, voiceOn: true, lastVoiceId: 'approach', ...base};
-  const at = {lat: 48, lon: 8, touchdownFpm: -150};
+  const at = {lat: 48, lon: 8, touchdownFpm: -110};
   return {
     asked, reasons, set: patch => Object.assign(facts, patch), place: patch => Object.assign(at, patch),
     get state() { return state; },
@@ -34,12 +34,12 @@ function rig(base = {}) {
 }
 
 test('same stages as the free-flight passenger, once per landing', () => {
-  for (const [fpm, stage] of [[-199, 'soft'], [-200, 'smooth'], [-349, 'smooth'], [-350, 'firm'], [-500, 'firm'], [-501, 'hard']])
+  for (const [fpm, stage] of [[-119, 'soft'], [-120, 'smooth'], [-349, 'smooth'], [-350, 'firm'], [-500, 'firm'], [-501, 'hard']])
     assert.deepEqual(rig().fly().land(fpm, 60).asked, [`comment:${stage}`]);
 });
 
 test('stale, late, missing and implausible touchdown values', () => {
-  assert.deepEqual(rig().fly().land(-150, 40).asked, [], 'value of the previous contact');
+  assert.deepEqual(rig().fly().land(-110, 40).asked, [], 'value of the previous contact');
   const late = rig().fly(); late.run(3, {onGround: true, gsKts: 30}); assert.deepEqual(late.asked, []);
   assert.deepEqual(late.land(-420, 5).asked, ['comment:firm'], 'the value arrives a few packets later');
   assert.deepEqual(rig().fly().land(null, 40).asked, []);
@@ -49,16 +49,16 @@ test('stale, late, missing and implausible touchdown values', () => {
 test('bounces are one landing, 30 s of flight make a new one', () => {
   const r = rig().fly().land(-300, 1).fly(6).land(-560, 20);
   assert.deepEqual(r.asked, ['comment:hard'], 'hardest contact of the bounce');
-  r.fly(29).land(-120, 20); assert.equal(r.asked.length, 1, 'less than 30 s in the air');
-  r.fly(31).land(-120.5, 20); assert.deepEqual(r.asked, ['comment:hard', 'comment:soft'], 'after a circuit');
+  r.fly(29).land(-100, 20); assert.equal(r.asked.length, 1, 'less than 30 s in the air');
+  r.fly(31).land(-100.5, 20); assert.deepEqual(r.asked, ['comment:hard', 'comment:soft'], 'after a circuit');
   assert.deepEqual(rig().fly(20).land(-300, 40).asked, [], 'counter-check: only 20 s flown');
 });
 
 test('arrival: one common announcement, with a judgement only when it is known', () => {
   const arrival = {arrival: true};
   assert.deepEqual(rig().fly().land(-420, 40, arrival).asked, ['roll:firm']);
-  const unknown = rig().fly(); unknown.land(-150, 7, arrival); assert.deepEqual(unknown.asked, []);
-  unknown.land(-150, 40); assert.deepEqual(unknown.asked, ['roll:']);
+  const unknown = rig().fly(); unknown.land(-110, 7, arrival); assert.deepEqual(unknown.asked, []);
+  unknown.land(-110, 40); assert.deepEqual(unknown.asked, ['roll:']);
   unknown.land(-420, 40); assert.deepEqual(unknown.asked, ['roll:'], 'a value after the announcement brings no second one');
   assert.deepEqual(rig({protectedMotion: true}).fly().land(-700, 40, arrival).asked, ['roll:']);
   assert.deepEqual(rig({voiceOn: false}).fly().land(-700, 40, arrival).asked, []);
@@ -131,7 +131,7 @@ test('APT: arrival announcement with the honest stage, no second one after a res
   assert.equal(payload.fallbackText, STAGES.hard.fixed);
   await h.restart(); await h.land(AWAY, -620, 1, 15);
   assert.deepEqual(h.voices(), ['roll:hard']);
-  await h.fly(AWAY, 45); await h.land(AWAY, -120);
+  await h.fly(AWAY, 45); await h.land(AWAY, -100);
   assert.deepEqual(h.voices(), ['roll:hard', 'comment:soft'], 'a further landing gets one sentence, not the parking announcement again');
 });
 
@@ -190,7 +190,7 @@ test('bush pickup: silent before the pickup, one sentence with the picked-up pas
   const command = h.commands.findLast(entry => entry.type === 'mission_scene_boarding');
   h.bridge.handleAck({type: 'mission_scene_boarding_ack', commandId: command.commandId, status: 'ok'}); await settle();
   await h.intent('set_manifest_item', {itemId: 'pickup-cargo', action: 'load'}); await h.intent('sign_manifest'); await h.intent('confirm_pickup');
-  await h.fly(HOME); await h.land(HOME, -180);
+  await h.fly(HOME); await h.land(HOME, -105);
   assert.deepEqual(h.voices().filter(kind => /:/.test(kind)), ['comment:soft']);
 });
 

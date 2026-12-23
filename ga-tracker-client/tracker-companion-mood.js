@@ -94,6 +94,14 @@ const LANDING = Object.freeze({
     scared: {task: ' Du hast dabei richtig Angst bekommen und bist erleichtert, wieder am Boden zu sein.', fixed: 'Das hat mich richtig erschreckt. Gut, dass wir unten sind.'},
     queasy: {task: ' Dir geht es vom Fliegen noch nicht gut, und du bist froh, wieder am Boden zu sein. Mach keinen Scherz.', fixed: 'Gut, dass wir unten sind. Mir geht es noch nicht so gut.'}
 });
+// touch = {hop, off: {side, far}} aus tracker-landing-touch, null = nichts Auffälliges.
+const offWords = off => `${off.far ? 'deutlich' : 'etwas'} ${off.side} der Bahnmitte`;
+const stageWord = (stage, touch) => [STAGES[stage].word, ...(touch?.hop ? ['mit einem Hüpfer'] : []), ...(touch?.off ? [offWords(touch.off)] : [])].join(', ');
+function touchTask(touch) {
+    const seen = [...(touch?.hop ? ['nach dem Aufsetzen noch einmal hochgehüpft'] : []), ...(touch?.off ? [offWords(touch.off) + ' aufgekommen'] : [])];
+    return seen.length ? ` Dabei seid ihr ${seen.join(' und ')}. Erwähne das kurz mit.` : '';
+}
+const touchFixed = touch => (touch?.hop ? ' Ein kleiner Hüpfer war auch dabei.' : '') + (touch?.off ? ` Wir waren ${offWords(touch.off)}.` : '');
 const LANDING_RULES = ' Mach ihm keine Vorwürfe, sag ihm nicht, wie er fliegen soll, und nenn keine Zahlen. Du weißt nur den Anlass, als Daten:';
 
 function landingMood(profile, stage, sick) {
@@ -104,8 +112,8 @@ function landingMood(profile, stage, sick) {
     if (plain) return 'plain';
     return stage === 'hard' ? 'dry' : stage === 'firm' ? 'amused' : 'pleased';
 }
-const landingTask = ({stage, mood}) => (LANDING[mood] ? STAGES[stage].task + LANDING[mood].task + NO_QUESTION + LANDING_RULES : MOODS[mood].task + RULES);
-const landingFixed = ({stage, mood}) => (LANDING[mood] ? LANDING[mood].fixed || STAGES[stage].fixed : MOODS[mood].fixed);
+const landingTask = ({stage, mood, touch}) => (LANDING[mood] ? STAGES[stage].task + touchTask(touch) + LANDING[mood].task + NO_QUESTION + LANDING_RULES : MOODS[mood].task + touchTask(touch) + RULES);
+const landingFixed = ({stage, mood, touch}) => (LANDING[mood] ? LANDING[mood].fixed || STAGES[stage].fixed : MOODS[mood].fixed) + touchFixed(touch);
 
 // Reglerstufe für die Schwellen im Erkenner.
 const triggerLevel = profile => trait(profile, 'anxiety') <= SPORTY_MAX ? SPORTY_LEVEL : trait(profile, 'anxiety');
@@ -114,4 +122,4 @@ const taskFor = event => (event.question ? MOODS[event.mood].ask : MOODS[event.m
 const fixedFor = event => MOODS[event.mood].fixed + (event.question ? ' Ist das normal?' : '');
 const ttsStyle = mood => (MOODS[mood] ? `Sprich auf Deutsch natürlich wie im Gespräch im Cockpit. ${MOODS[mood].style} Nicht übertrieben spielen. Wortlaut beibehalten; diese Regieanweisung nicht mitsprechen.` : '');
 
-module.exports = {MOODS, STAGES, moodFor, landingMood, triggerLevel, taskFor, fixedFor, landingTask, landingFixed, ttsStyle};
+module.exports = {MOODS, STAGES, stageWord, moodFor, landingMood, triggerLevel, taskFor, fixedFor, landingTask, landingFixed, ttsStyle};

@@ -18,7 +18,7 @@ const SAID = /Dazu hast du schon etwas gesagt/, OPEN = /Wenn du sie erwähnst/, 
 // ---- Der Stand für die Verabschiedung, Regel allein ----
 function rig(base = {}) {
   let state, now = 1e6;
-  const facts = {aboard: true, voiceOn: true, lastVoiceId: '', ...base}, at = {lat: 48, lon: 8, touchdownFpm: -150}, asked = [];
+  const facts = {aboard: true, voiceOn: true, lastVoiceId: '', ...base}, at = {lat: 48, lon: 8, touchdownFpm: -110}, asked = [];
   return {asked, facts, at, get state() { return state; }, hint: () => core.farewellHint(state), jump(ms) { now += ms; },
     restart(ms = 20000) { state = JSON.parse(JSON.stringify(state)); now += ms; },
     run(sec, sample) { for (let i = 0; i < sec * 2; i++) { now += 500; const out = core.observe(structuredClone(state), {...facts, now, sample: {...at, ...sample}}); state = out.state; if (out.request) asked.push(out.request.stage); } return this; },
@@ -37,21 +37,21 @@ test('stage: a bounce counts until the comment, afterwards the farewell keeps th
 
 test('no judgement without a safe value, under slew protection, after a slew or for another contact', () => {
   assert.equal(rig().hint(), ''); assert.equal(core.farewellHint(undefined), ''); assert.equal(core.farewellHint({said: true}), '', 'state of an older tracker');
-  assert.equal(rig().fly().land(-150, 20).hint(), '', 'value of the previous contact');
+  assert.equal(rig().fly().land(-110, 20).hint(), '', 'value of the previous contact');
   assert.equal(rig().fly().land(null, 20).hint(), '');
   assert.equal(rig({protectedMotion: true}).fly().land(-600, 20).hint(), '');
   const slew = rig().fly().land(-600, 10); assert.notEqual(slew.hint(), ''); slew.run(1, {onGround: true, gsKts: 0, slewActive: true}); assert.equal(slew.hint(), '');
   const moved = rig().fly().land(-600, 10); moved.at.lat = 49; assert.equal(moved.run(1, {onGround: true, gsKts: 0}).hint(), '');
-  const hop = rig().fly().land(-600, 5).land(-600, 5, 5); assert.notEqual(hop.hint(), ''); hop.fly(10).land(-120, 10); assert.equal(hop.hint(), '', 'short hop after the rollout');
-  const again = rig().fly().land(-600, 10).fly(31); assert.equal(again.hint(), '', 'airborne again'); assert.match(again.land(-120, 10).hint(), /sehr weich/);
+  const hop = rig().fly().land(-600, 5).land(-600, 5, 5); assert.notEqual(hop.hint(), ''); hop.fly(10).land(-100, 10); assert.equal(hop.hint(), '', 'short hop after the rollout');
+  const again = rig().fly().land(-600, 10).fly(31); assert.equal(again.hint(), '', 'airborne again'); assert.match(again.land(-100, 10).hint(), /sehr weich/);
 });
 
 test('late value and tracker restart', () => {
-  const late = rig().fly().land(-150, 3); assert.equal(late.hint(), ''); assert.equal(core.settled(late.state), false);
+  const late = rig().fly().land(-110, 3); assert.equal(late.hint(), ''); assert.equal(core.settled(late.state), false);
   late.land(-420, 1); assert.match(late.hint(), /etwas unsanft/); assert.equal(core.settled(late.state), true);
   const r = rig().fly().land(-600, 10); r.restart(); assert.match(r.land(-600, 10, 0).hint(), /war hart\. Dazu/);
-  const changed = rig().fly().land(-600, 10); changed.restart(); assert.equal(changed.land(-130, 10, 0).hint(), '', 'flown while the tracker was off');
-  const never = rig().fly().land(-150, 3).land(-150, 4, 10); assert.equal(core.settled(never.state), true, 'rolled out without a value: nothing left to wait for');
+  const changed = rig().fly().land(-600, 10); changed.restart(); assert.equal(changed.land(-108, 10, 0).hint(), '', 'flown while the tracker was off');
+  const never = rig().fly().land(-110, 3).land(-110, 4, 10); assert.equal(core.settled(never.state), true, 'rolled out without a value: nothing left to wait for');
 });
 
 // ---- Durch die echte Missionslaufzeit bis zur Tür ----
@@ -71,14 +71,14 @@ const aptFull = patch => {
 
 for (const [name, make, patch, fpm, expected] of [
   ['APT after the arrival announcement', aptFull, {}, -620, /war hart\. Dazu hast du schon/],
-  ['APT without a safe value', aptFull, {}, -150, NEUTRAL],
+  ['APT without a safe value', aptFull, {}, -110, NEUTRAL],
   ['APT with slew protection', aptFull, {motionProtectionEnabled: true}, -620, NEUTRAL],
   ['POI after the comment', poiBundle, {}, -420, /war etwas unsanft\. Dazu hast du schon/]
 ]) test(`farewell at the door: ${name}`, async t => {
   const b = make(patch), h = await flight(t, b, withRun(b)); await h.fly(AWAY); await h.land(AWAY, fpm, 6, 8); await h.end();
   assert.equal(h.farewells.length, 1);
   const prompt = promptOf(h.farewells[0]);
-  assert.match(prompt, expected); assert.doesNotMatch(prompt, /Landung mit|Kompliment|\b(620|420|150) ft/);
+  assert.match(prompt, expected); assert.doesNotMatch(prompt, /Landung mit|Kompliment|\b(620|420|110) ft/);
   assert.equal(h.farewells[0].farewellDynamicContext.record.touchdownVsFpm, fpm, 'logbook and evaluation keep the raw value');
 });
 
@@ -101,18 +101,18 @@ test('preparation: starts with the stage, at most two seconds after a short land
 });
 
 test('preparation: late value waits, no value ends the wait at rollout, at the latest after 30 s', async t => {
-  const late = await flight(t, aptFull()); await late.fly(AWAY); await late.land(AWAY, -150, 4, 0); assert.equal(late.prepares.length, 0);
+  const late = await flight(t, aptFull()); await late.fly(AWAY); await late.land(AWAY, -110, 4, 0); assert.equal(late.prepares.length, 0);
   await late.land(AWAY, -420, 1, 0); assert.match(late.prepareHints().join(), /etwas unsanft/);
-  const none = await flight(t, aptFull()); await none.fly(AWAY); await none.land(AWAY, -150, 1, 5); assert.deepEqual(none.prepareHints(), ['']);
+  const none = await flight(t, aptFull()); await none.fly(AWAY); await none.land(AWAY, -110, 1, 5); assert.deepEqual(none.prepareHints(), ['']);
   const rolling = await flight(t, aptFull()); await rolling.fly(AWAY); const touchdown = rolling.now + 1000;
   await rolling.run(40, {...AWAY, onGround: true, gsKts: 55}); assert.deepEqual(rolling.prepares.map(entry => entry.at - touchdown), [30000]);
 });
 
 test('preparation: closing at once does not wait, a further landing is prepared again, a go-around is not', async t => {
-  const quick = await flight(t, aptFull()); await quick.fly(AWAY); await quick.land(AWAY, -150, 0, 2); assert.equal(quick.prepares.length, 0);
+  const quick = await flight(t, aptFull()); await quick.fly(AWAY); await quick.land(AWAY, -110, 0, 2); assert.equal(quick.prepares.length, 0);
   await quick.intent('sign_manifest'); await quick.intent('confirm_unload'); await quick.run(1, {...AWAY, onGround: true, gsKts: 0, observedAt: quick.now + 200});
   assert.equal(quick.prepares.length, 1, 'the preparation starts while the door opens');
-  const more = await flight(t, aptFull()); await more.fly(AWAY); await more.land(AWAY, -620); await more.fly(AWAY); await more.land(AWAY, -120);
+  const more = await flight(t, aptFull()); await more.fly(AWAY); await more.land(AWAY, -620); await more.fly(AWAY); await more.land(AWAY, -100);
   assert.deepEqual(more.prepareHints().map(hint => /hart|sehr weich/.exec(hint)?.[0]), ['hart', 'sehr weich']);
   const around = await flight(t, aptFull()); await around.fly(AWAY); await around.run(2, {...AWAY, onGround: true, gsKts: 60}); await around.fly(AWAY, 60);
   assert.equal(around.prepares.length, 0);
@@ -132,7 +132,7 @@ test('bush pickup: the farewell knows the landing with the picked-up passenger, 
   await h.fly(AWAY); await h.land(AWAY, -620, 6, 6); await h.intent('request_pax_interaction', {action: 'load', itemId: 'pickup-person'});
   h.bridge.handleAck({type: 'mission_scene_boarding_ack', commandId: h.commands.findLast(entry => entry.type === 'mission_scene_boarding').commandId, status: 'ok'}); await settle();
   await h.intent('set_manifest_item', {itemId: 'pickup-cargo', action: 'load'}); await h.intent('sign_manifest'); await h.intent('confirm_pickup');
-  await h.fly(HOME); await h.land(HOME, -180);
+  await h.fly(HOME); await h.land(HOME, -105);
   assert.match(h.prepareHints().at(-1), /sehr weich\. Dazu/);
 });
 
@@ -265,7 +265,7 @@ test('APT training: nothing else is unlocked, counter-check with a flight contex
 test('APT training: touch and go and taxiing back stay silent until the full stop', async t => {
   const h = await trainingFlight(t); await h.fly(FOREIGN);
   for (let i = 0; i < 3; i++) { await h.run(0, {}); await h.land(FOREIGN, -300 - i, 4, 0); await h.fly(FOREIGN, 45); }
-  assert.deepEqual(h.voices(), []); await h.land(FOREIGN, -190, 6, 8); assert.deepEqual(h.voices(), ['comment:soft']);
+  assert.deepEqual(h.voices(), []); await h.land(FOREIGN, -115, 6, 8); assert.deepEqual(h.voices(), ['comment:soft']);
   const poi = await flight(t, poiBundle()); await poi.fly(FOREIGN); await poi.land(FOREIGN, -300, 4, 0); assert.deepEqual(poi.voices(), ['comment:smooth'], 'counter-check: other missions speak while rolling');
 });
 

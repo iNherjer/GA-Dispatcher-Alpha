@@ -23,6 +23,8 @@ const {finite} = require('./tracker-companion-tool-base');
 const EVALUATE_MS = 3000;
 const LEAD_MS = 2 * 60 * 1000, SCENERY_LEAD_MS = 12 * 60 * 1000;
 const HISTORY = 11;
+// So lange muss es am Stück ruhig sein. Mit den 2 min des alten Kerns kam in 30 min Flug keine Bemerkung (Feldtest v747).
+const SETTLE_MS = 45 * 1000;
 const MAX_OBJECTS = 96;
 const MAX_PREPARED = 12;
 // Ortswissen vorladen: höchstens vier Objekte je Minute, auf eine laufende Antwort höchstens 10 s warten.
@@ -236,7 +238,7 @@ function createRemarks({sample, surroundings, places, weather = null, scenery = 
         const subject = change ? {id: `${change.what}:${change.at}`, kind: change.what}
             : entry ? {id: `memory:${entry.id}`, kind: memoryKind(entry)} : object;
         if (!subject) return null;
-        const silent = flying !== 'stable' ? 'maneuver' : t - stableSince < limits.stableMs ? 'settling'
+        const silent = flying !== 'stable' ? 'maneuver' : t - stableSince < SETTLE_MS ? 'settling'
             : typeof state.silence === 'function' ? state.silence() : 'activity_unknown';
         if (silent) return rejected(subject, silent);
         if (waitMs(clock) > 0) return rejected(subject, 'cooldown');

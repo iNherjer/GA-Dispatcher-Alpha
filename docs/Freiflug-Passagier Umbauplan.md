@@ -1228,7 +1228,7 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 **Landungskommentar, abgestuft nach Härte (User 22.12.2026): gebaut, geprüft und mit Tracker v742 Alpha ausgeliefert.**
 - Ein Satz je Landung. Stufe nach Aufsetzrate (Betrag), Stimmung aus Flugangst und Humor, beides legt der Code fest. Das Modell bekommt die Stufe in Worten, keine Zahl:
 
-| Flugangst, Humor | unter 200 ft/min: ehrliches Lob | 200 bis unter 350: zufrieden | 350 bis 500: etwas unsanft | über 500: hart |
+| Flugangst, Humor | unter 120 ft/min (bis v747: 200): ehrliches Lob | 120 bis unter 350: zufrieden | 350 bis 500: etwas unsanft | über 500: hart |
 |---|---|---|---|---|
 | 0–2, Humor ab 4 | zufrieden | zufrieden | Augenzwinkern | trockener Satz (abgenommene Vorgabe, unverändert) |
 | 3–7, Humor ab 4 | zufrieden | zufrieden | Augenzwinkern | mulmig |
@@ -1389,6 +1389,21 @@ In der Regenmeldung sagte sie „deine Wettergrenze erreicht“. Das kam aus dem
 **Offen**
 1. Feldtest im Simulator: Regen, Wolken, Wind beim Steigen.
 2. Nach der Landung ist die Erinnerung weg, wie bei Tank und Höhe.
+
+### 23.17 Landung ehrlicher, Bemerkungen früher, schnelles Sprechen (User-Freigabe 23.12.2026, Tracker v748 Alpha)
+
+Anlass war der Flug mit v747: 160 ft/min, 3,8 m neben der Mitte einer 16 m breiten Bahn, und Maren lobte ohne Einschränkung.
+
+- **Lob erst unter 120 ft/min** (vorher 200) und nur ohne Hüpfer. Die übrigen Stufen aus §23.13 bleiben. Mit Hüpfer wird aus „sehr weich“ „ordentlich“.
+- **Hüpfer:** 0,5 bis 10 s in der Luft nach dem ersten Aufsetzen derselben Landung. Kürzer ist ein Federn, länger ein Durchstarten.
+- **Bahnmitte:** ab einem Drittel des Wegs zur Kante „etwas“, ab zwei Dritteln „deutlich“, mindestens 2 m. Es zählt der erste Kontakt. Ohne sicher bekannte Bahn sagt sie dazu nichts.
+- Beides kommt als Tatsache in Worten dazu, nie als Zahl, auch im festen Ersatzsatz und auf Nachfrage.
+- **Missionen:** dieselbe Messung und dieselben Worte für Ankunftsansage, Landungssatz und Verabschiedung. Hat der Passagier die Landung schon kommentiert, bleibt die Verabschiedung bei der bloßen Stufe.
+- Baustein `tracker-landing-touch.js`: eigene Instanz der Kontaktmessung aus dem Flugbuch, weil dessen Rekorder in Missionen ruht. Beide teilen sich eine Bahnabfrage.
+- **Eigene Bemerkungen:** 45 s ruhiger Flug statt 2 min. Pausen, Stundenlimit und die Grenzen für „ruhig“ bleiben.
+- **Spracherkennung:** Als erfunden gilt Text erst ab 35 statt 25 Zeichen je Sekunde Aufnahme. Belegte Erfindungen lagen ab 104.
+- Log: `COMPANION_LANDING … hop off`, `MISSION_LANDING_VOICE … hop off`.
+- Offen: Feldtest: passt das Urteil, werden Hüpfer erkannt, kommen jetzt Bemerkungen und nicht zu viele?
 
 ## 26. Missions-Intercom auf den neuen Gesprächskern (Plan 23.12.2026, M1 gebaut)
 

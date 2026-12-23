@@ -1453,15 +1453,24 @@ test('landing: spoken below 40 kt from the stage alone, no rate in the prompt, k
     const rig = landingRig({turns: [body => { assert.match(JSON.stringify(body.contents), /Schön gelandet/);
         assert.match(body.systemInstruction.parts[0].text, /letzte Landung, nur falls der Pilot danach fragt: sehr weich/); return [say('Weich.')]; }]});
     await rig.fly(2 * 60000);
-    await rig.fly(5000, rig.ground(55, -137));
+    await rig.fly(5000, rig.ground(55, -107));
     assert.equal(rig.prompts().length, 0);
-    await rig.fly(3000, rig.ground(38, -137));
+    await rig.fly(3000, rig.ground(38, -107));
     await settled(() => rig.lines.some(l => /kind=landing event=completed/.test(l)));
     assert.equal(rig.prompts().length, 1);
     assert.match(rig.prompts()[0], /ehrliches Lob/);
-    assert.doesNotMatch(rig.prompts()[0], /137/);
+    assert.doesNotMatch(rig.prompts()[0], /107/);
     rig.state.now += 500;
     assert.ok((await rig.core.ask(rig.core.state().sessionId, 'Und, wie war sie?', undefined, rig.state.now)).ok);
+});
+
+test('landing: a bounce and the distance from the centreline reach the prompt in words', async () => {
+    const rig = landingRig({turns: []}), touch = {hop: true, off: {side: 'rechts', far: false}};
+    await rig.fly(2 * 60000);
+    await rig.fly(5000, {...rig.ground(38, -107), touch});
+    await settled(() => rig.lines.some(l => /kind=landing event=completed/.test(l)));
+    assert.match(rig.prompts()[0], /ordentlich gelandet.*hochgehüpft und etwas rechts der Bahnmitte aufgekommen/);
+    assert.doesNotMatch(rig.prompts()[0], /ehrliches Lob/);
 });
 
 test('landing: a talk shortly before only delays it, three minutes of silence are not needed; radio keeps it back until it is too late', async () => {

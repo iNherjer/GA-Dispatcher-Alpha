@@ -4,7 +4,7 @@
 // roll = die gemeinsame Ansage bei der APT-Ankunft (einmal je Lauf), comment = ein Satz nach jeder anderen Landung.
 // Je Landung höchstens eine Ansage: Alles andere, was seit dem Aufsetzen gesprochen hat, geht vor.
 const {GAP_MS, SPEAK_KTS, SETTLE_MS, SAME_PLACE_NM, stageFor, fresh, follow} = require('./tracker-landing-core');
-const {STAGES, landingFixed} = require('./tracker-companion-mood');
+const {STAGES, stageWord, landingFixed} = require('./tracker-companion-mood');
 const nauseaCore = require('./tracker-pax-nausea-core.js');
 const {haversineNm} = require('../mission-location-core.js');
 
@@ -19,7 +19,7 @@ const CALM_KTS = 20, CALM_MS = 5000;
 
 const finite = value => (value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
 const blank = () => ({at: null, lat: null, lon: null, det: fresh(), voiceId: '', landed: null, waiting: false, roll: null, said: false, still: 0, mute: false,
-  // Stufe der letzten Landung für die Verabschiedung: {stage, said, value}; value = Aufsetzwert, zu dem sie gehört.
+  // Stufe der letzten Landung für die Verabschiedung: {stage, said, value, touch}; touch = Hüpfer und Ablage (tracker-landing-touch); value = Aufsetzwert, zu dem sie gehört.
   last: null});
 
 /**
@@ -30,7 +30,7 @@ const blank = () => ({at: null, lat: null, lon: null, det: fresh(), voiceId: '',
  *   aboard, voiceOn, protectedMotion, ending, busy
  *   calm             Flugtraining: Kommentar erst nach dem Ausrollen
  *   offDestinationDue  der Hinweis „woanders gelandet“ kommt gleich beim Stehen
- * Liefert {state, request: null | {form, stage, at}, reason}.
+ * Liefert {state, request: null | {form, stage, touch, at}, reason}.
  */
 function observe(previous, facts) {
   let state = {...blank(), ...(previous && typeof previous === 'object' ? previous : {})};
@@ -51,13 +51,13 @@ function observe(previous, facts) {
   if (seen.event === 'flying') Object.assign(state, {landed: null, waiting: false, roll: null, said: false, last: null});
   // Bis zum ersten Kontakt mitlaufen lassen: was danach kommt, gehört zu dieser Landung.
   if (sample.onGround === false && !state.det.touched) state.voiceId = facts.lastVoiceId || '';
-  if (seen.event === 'landed') Object.assign(state, {landed: {at: now, peak: seen.peak}, waiting: !state.said});
-  if (seen.event === 'harder' && state.landed) state.landed = {...state.landed, peak: seen.peak};
+  if (seen.event === 'landed') Object.assign(state, {landed: {at: now, peak: seen.peak, touch: sample.touch || null}, waiting: !state.said});
+  if (seen.event === 'harder' && state.landed) state.landed = {...state.landed, peak: seen.peak, touch: sample.touch || null};
 
   const value = finite(sample.touchdownFpm);
   if (seen.event === 'landed' || seen.event === 'harder') {
     // Nach dem Kommentar bleibt seine Stufe stehen, auch wenn ein Hüpfer härter war: Die Verabschiedung widerspricht ihm nicht.
-    if (!facts.protectedMotion) state.last = {stage: state.last?.said ? state.last.stage : stageFor(seen.peak), said: state.last?.said === true, value: value ?? state.last?.value ?? null};
+    if (!facts.protectedMotion) state.last = {stage: state.last?.said ? state.last.stage : stageFor(seen.peak, sample.touch?.hop), touch: sample.touch || null, said: state.last?.said === true, value: value ?? state.last?.value ?? null};
   } else if (state.last && (gap && sample.onGround !== true || sample.onGround === true && value !== null && value !== state.last.value)) {
     // Ein anderer Kontakt, der nicht als Landung erkannt wurde (kurzer Hopser, Datenlücke): kein Urteil mehr.
     state.last = null;
@@ -70,10 +70,10 @@ function observe(previous, facts) {
   const kts = sample.onGround === true ? finite(sample.gsKts) : null;
   state.still = kts !== null && kts <= CALM_KTS ? state.still + dt : 0;
   const slow = kts !== null && kts <= SPEAK_KTS && (!facts.calm || state.still >= CALM_MS);
-  const stage = state.landed && !facts.protectedMotion ? stageFor(state.landed.peak) : '';
+  const stage = state.landed && !facts.protectedMotion ? stageFor(state.landed.peak, state.landed.touch?.hop) : '';
   const none = reason => ({state, request: null, reason});
   const say = form => {
-    const request = {form, stage, at: state.landed?.at ?? state.roll.at};
+    const request = {form, stage, touch: state.landed?.touch || null, at: state.landed?.at ?? state.roll.at};
     Object.assign(state, {waiting: false, roll: null, said: true});
     if (stage && state.last) state.last = {...state.last, said: true};
     return {state, request, reason: 'spoken'};
@@ -129,29 +129,30 @@ const RULES = 'Mach dem Piloten keine Vorwürfe, gib ihm keine Flugtipps und nen
 const SICK = feeling => ` Dein Befinden: ${feeling}. Du bist froh, am Boden zu sein, und dir ist nicht nach Scherzen.`;
 
 // Was die Ankunftsansage (_landingRollPrompt in passenger-voice.js) vom Tracker bekommt; ohne Stufe null.
-function rollFacts(stage, feeling = '') {
+function rollFacts(stage, feeling = '', touch = null) {
   if (!STAGES[stage]) return null;
-  return {fact: `Die Landung war ${STAGES[stage].word}.`, rules: `Sag ehrlich, wie du die Landung fandest. ${TONE} ${RULES}${feeling ? SICK(feeling) : ''}`};
+  return {fact: `Die Landung war ${stageWord(stage, touch)}.`, rules: `Sag ehrlich, wie du die Landung fandest. ${TONE} ${RULES}${feeling ? SICK(feeling) : ''}`};
 }
 
-function commentPrompt(context, stage, feeling = '') {
+function commentPrompt(context, stage, feeling = '', touch = null) {
   const base = String(context?.baseContext || '').trim();
   if (!base || !STAGES[stage]) return null;
-  return `${base}\n\nMoment: Ihr seid gerade gelandet. Die Landung war ${STAGES[stage].word}.\n`
+  return `${base}\n\nMoment: Ihr seid gerade gelandet. Die Landung war ${stageWord(stage, touch)}.\n`
     + `Sag dem Piloten in einem kurzen Satz ehrlich, wie du die Landung fandest. ${toneFor(context)} ${RULES}`
     + ` Es geht nur um die Landung, nicht um den weiteren Ablauf, und du stellst keine Frage.${context.toneHint ? ' ' + context.toneHint : ''}${feeling ? SICK(feeling) : ''}`;
 }
 
 // Fester Satz, wenn die KI nichts liefert; ohne Stufe keiner.
-const fallbackText = (stage, feeling = '', context = null) => (!STAGES[stage] ? ''
-  : toneFor(context) === FACTUAL ? `Die Landung war ${STAGES[stage].word}.` : landingFixed({stage, mood: feeling ? 'queasy' : 'plain'}));
+const fallbackText = (stage, feeling = '', context = null, touch = null) => (!STAGES[stage] ? ''
+  : toneFor(context) === FACTUAL ? `Die Landung war ${stageWord(stage, touch)}.` : landingFixed({stage, touch, mood: feeling ? 'queasy' : 'plain'}));
 
 // Was die Verabschiedung über die letzte Landung weiß; '' = nichts Sicheres, dann urteilt sie nicht.
 // Ein Kommentar, der noch ansteht und hörbar wird, zählt als gesagt: So kann ihre Vorbereitung vor ihm beginnen.
-const farewellHint = state => farewellHintFor(state?.last?.stage, !!(state?.last?.said || !state?.mute && (state?.waiting || state?.roll)));
-function farewellHintFor(stage, said) {
+const farewellHint = state => farewellHintFor(state?.last?.stage, !!(state?.last?.said || !state?.mute && (state?.waiting || state?.roll)), state?.last?.touch);
+// Ist schon etwas gesagt, bleibt es bei der Stufe: Die vorbereitete Verabschiedung passt dann auch zu einer späten Bahnmessung.
+function farewellHintFor(stage, said, touch = null) {
   if (!STAGES[stage]) return '';
-  return `Die Landung war ${STAGES[stage].word}. ` + (said ? 'Dazu hast du schon etwas gesagt: Bewerte sie nicht noch einmal.'
+  return `Die Landung war ${said ? STAGES[stage].word : stageWord(stage, touch)}. ` + (said ? 'Dazu hast du schon etwas gesagt: Bewerte sie nicht noch einmal.'
     : 'Wenn du sie erwähnst, dann ehrlich, kurz und ohne Vorwurf oder Zahl.');
 }
 

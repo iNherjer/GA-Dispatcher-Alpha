@@ -48,7 +48,7 @@ function poiBundle(patch) {
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
 async function flight(t, b, options = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'landing-voice-')); t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
-  let now = 1e6, touchdownFpm = -150, manager, runtime, bridge, n = 0;
+  let now = 1e6, touchdownFpm = -110, manager, runtime, bridge, n = 0;
   const spoken = [], logs = [], commands = [], farewells = [], prepares = [], done = () => ({ok: true, status: 'completed'});
   const open = () => { manager = createMissionAuthorityManager({storageFile: path.join(directory, 'authority.json'), idFactory: () => 'run-m6',
     executionAuthorityEnabled: true, poiExecutionEnabled: true, now: () => now}); };

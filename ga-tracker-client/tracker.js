@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v747';
-const TRACKER_VERSION_CODE = 747;
+const TRACKER_VERSION = 'v748';
+const TRACKER_VERSION_CODE = 748;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -7920,6 +7920,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       // lehnt ein Sim sie ab, rutscht kein frueheres Feld. Rueckfall bleibt PLANE ALTITUDE.
       addOptionalVar('INDICATED ALTITUDE', 'feet', 'indicatedAltFt');
       const lookupLandingRunway = require('./tracker-landing-runways.js').createRunwayLookup(handle);
+      const landingTouch = require('./tracker-landing-touch.js').createLandingTouch();
       teardown.push(lookupLandingRunway.dispose);
 
       handle.requestDataOnSimObject(
@@ -8077,12 +8078,16 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
               });
               const validPosition = currentTelemetryHibernateState.validPosition;
               if (missionTelemetryInMenu || !validPosition) trackerCompanion?.pause();
-              if (isCurrentChain() && simConnectHandle === handle) trackerFreeFlight?.observeLanding({
+              if (isCurrentChain() && simConnectHandle === handle) {
+              const landingSample = {
                 observedAt: now, lat, lon, simPaused,
                 onGround: onGround === 1 || onGround === true ? true : (onGround === 0 || onGround === false ? false : null),
                 inMenuOrMap: missionTelemetryInMenu || !validPosition, slewActive: slew.active,
                 touchdownLat: raw.touchdownLat, touchdownLon: raw.touchdownLon, touchdownFps
-              }, lookupLandingRunway);
+              };
+              trackerFreeFlight?.observeLanding(landingSample, lookupLandingRunway);
+              landingTouch.observe(landingSample, lookupLandingRunway);
+              }
               if (missionExecutionRuntime?.enabled) {
                 missionExecutionRuntime.observeMotionTelemetry?.({ observedAt: now,
                   gForce, bankDeg: bank, vsFpm, pitchDeg, simPaused, inMenuOrMap: missionTelemetryInMenu });
@@ -8159,7 +8164,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   // Reaktionen auf den Flug (Umbauplan §23.13): Übelkeit, Flugangst. Fehlt ein Messwert, bleibt er null.
                   gForce: Number.isFinite(gForce) ? Math.round(gForce * 100) / 100 : null,
                   turbulencePct: Number.isFinite(turbulencePct) ? Math.round(turbulencePct) : null,
-                  touchdownFpm: Number.isFinite(touchdownFps) ? Math.round(touchdownFps * 60) : null,
+                  touchdownFpm: Number.isFinite(touchdownFps) ? Math.round(touchdownFps * 60) : null, touch: landingTouch.current(),
                   // Werkzeugkasten des Freiflug-Passagiers (Umbauplan Etappe 3): Tank, Wetter, Verkehr auf Abruf.
                   altFt: Number.isFinite(alt) ? Math.round(alt) : null,
                   indicatedAltFt: Number.isFinite(raw.indicatedAltFt) ? Math.round(raw.indicatedAltFt) : null,
@@ -8210,7 +8215,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     bankDeg: Number.isFinite(bank) ? Math.round(bank * 10) / 10 : null,
                     gForce: Number.isFinite(gForce) ? Math.round(gForce * 100) / 100 : null,
                     vsFpm: Number.isFinite(vsFpm) ? Math.round(vsFpm) : null,
-                    touchdownFpm: Number.isFinite(touchdownFps) ? Math.round(touchdownFps * 60) : null,
+                    touchdownFpm: Number.isFinite(touchdownFps) ? Math.round(touchdownFps * 60) : null, touch: landingTouch.current(),
                     windKts: Number.isFinite(windKts) ? Math.round(windKts * 10) / 10 : null,
                     windDeg: Number.isFinite(windDeg) ? Math.round(windDeg) : null,
                     windGustKts: Number.isFinite(windGustKts) ? Math.round(windGustKts * 10) / 10 : null,

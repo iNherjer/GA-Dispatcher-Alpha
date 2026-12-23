@@ -335,17 +335,17 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     });
     let triggered = false;
     if (observed.request) {
-      const { form, stage, at } = observed.request;
+      const { form, stage, touch, at } = observed.request;
       const feeling = landingVoiceCore.feelingOf(context, adapter.getDistressInputs?.()?.nausea, triggerAt);
-      const text = form === 'comment' ? { kind: 'landing_roll', label: 'Nach der Landung', prompt: landingVoiceCore.commentPrompt(context, stage, feeling) }
+      const text = form === 'comment' ? { kind: 'landing_roll', label: 'Nach der Landung', prompt: landingVoiceCore.commentPrompt(context, stage, feeling, touch) }
         : observeFlightVoice(context, {}, { now: triggerAt, flightData: sample, motionProtectionEnabled: context.motionProtectionEnabled,
-          landingRoll: { landing: landingVoiceCore.rollFacts(stage, feeling) } }).effects[0];
+          landingRoll: { landing: landingVoiceCore.rollFacts(stage, feeling, touch) } }).effects[0];
       const accepted = text?.prompt ? adapter.applySystemEvent({ missionId: fresh.missionId, runId: fresh.runId, type: 'APT_FLIGHT_VOICE_REQUESTED',
         eventId: `landing:${fresh.runId}:${form}:${at}`, payload: { ...text, delayMs: 0, landing: { form, stage },
-          fallbackText: landingVoiceCore.fallbackText(stage, feeling, context), triggerAt } }) : null;
+          fallbackText: landingVoiceCore.fallbackText(stage, feeling, context, touch), triggerAt } }) : null;
       triggered = accepted?.ok === true;
       if (!triggered && observed.state.last) observed.state.last = { ...observed.state.last, said: false };
-      log(`MISSION_LANDING_VOICE form=${form} stage=${stage || 'unknown'} queasy=${!!feeling} accepted=${triggered}`);
+      log(`MISSION_LANDING_VOICE form=${form} stage=${stage || 'unknown'} queasy=${!!feeling} hop=${touch?.hop ? 1 : 0} off=${touch?.off ? (touch.off.far ? 'far' : 'some') : 'none'} accepted=${triggered}`);
     } else if (observed.reason && observed.reason !== landingReason) log(`MISSION_LANDING_VOICE reason=${observed.reason}`);
     landingReason = observed.request ? '' : observed.reason;
     return { state: observed.state, triggered, form: observed.request?.form || '' };

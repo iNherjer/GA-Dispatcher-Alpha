@@ -76,8 +76,10 @@ test('steady flight only: bank, climb, low height, unknown data and a short sett
     const unknown = fixture();
     assert.deepEqual(await unknown.run(300, {vsFpm: null}), []);
     const calm = fixture();
-    assert.deepEqual(await calm.run(110), []);
-    assert.deepEqual(calm.reasons(), ['settling']);
+    // Nach einer Kurve ist das Objekt schon bewertet, nur die ruhige Zeit fehlt noch (45 s, dazu die Glättung).
+    assert.deepEqual(await calm.run(150, {bankDeg: 25}), []);
+    assert.deepEqual(await calm.run(44), []);
+    assert.deepEqual(calm.reasons(), ['maneuver', 'settling']);
     assert.equal((await calm.run(20)).length, 1);
 });
 
@@ -348,9 +350,9 @@ test('landscape: reported from the areas, goes before objects, obeys silence, ou
 
 test('landscape: far tiles are requested only from twelve minutes before the pause ends', async () => {
     const {run, land, rows} = sceneryFixture({elements: [castle()], traits: {initiative: 5}});
-    assert.equal((await run(150)).length, 1);
+    assert.equal((await run(100)).length, 1);
     rows.elements = [];
-    await run(60);
+    await run(30);
     const after = land.loads;
     await run(2 * 60);
     assert.equal(land.loads, after, 'pause of 16 min: quiet in between');

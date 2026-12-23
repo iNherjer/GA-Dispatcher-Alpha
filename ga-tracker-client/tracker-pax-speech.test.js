@@ -334,6 +334,11 @@ test('a transcription far too long for the recording is discarded and the next m
  const ok=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,
   fetchRemote:async()=>({ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text:long}]}}]})})});
  assert.equal((await ok.transcribe({audio:wav(15000),language:'de'})).text,long);
+ // Schnell gesprochen (Feldtest 23.12.2026): 105 Zeichen in 3751 ms lieferten alle drei Modelle, das ist echt.
+ const quick='x'.repeat(105);
+ const fast=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,
+  fetchRemote:async()=>({ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text:quick}]}}]})})});
+ assert.equal((await fast.transcribe({audio:wav(3751),language:'de'})).text,quick);
  // v688: Verwerfen alle Modelle den Text, gibt es keine Frage (also auch keine Such-Aktion).
  const none=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,
   fetchRemote:async()=>({ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text:invented}]}}]})})});

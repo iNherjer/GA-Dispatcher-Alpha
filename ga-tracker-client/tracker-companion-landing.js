@@ -1,11 +1,11 @@
 'use strict';
 // Landungskommentar des Freiflug-Passagiers (Werkzeugkasten, Umbauplan §23.13). Kein Werkzeug.
-// Ein Satz je Landung, abgestuft nach der Aufsetzrate. Stufe und Stimmung legt der Code fest, das Modell bekommt keine Zahl.
+// Ein Satz je Landung, abgestuft nach der Aufsetzrate; Hüpfer und Ablage von der Bahnmitte kommen aus input.touch dazu. Stufe und Stimmung legt der Code fest, das Modell bekommt keine Zahl.
 // Eigener Rahmen: spricht schon ab 40 kt am Boden, ohne die Pausen und das Stundenkontingent aus
 // tracker-companion-reactions; Eigeninitiative 0 und die Stilleregeln gelten. Ins Log kommen Stufe und Grund, keine Worte.
 
 const {finite, distanceNm} = require('./tracker-companion-tool-base');
-const {MOODS, STAGES, landingMood} = require('./tracker-companion-mood');
+const {MOODS, STAGES, stageWord, landingMood} = require('./tracker-companion-mood');
 const {GAP_MS, SPEAK_KTS, SAME_PLACE_NM, stageFor, fresh, follow: step} = require('./tracker-landing-core');
 
 const SEC = 1000, MIN = 60 * SEC;
@@ -18,12 +18,12 @@ const FEEL_NOW_MS = 5 * MIN, VOICE_MS = MIN;
 // sick/feeling: ihr ist gerade übel, und wie in Worten.
 function createLanding({sample, reactions, feeling = () => '', sick = () => false, now = Date.now, log = () => {}} = {}) {
     let owner = null, lastAt = null, land;
-    let last = null;       // {at, peak, lat, lon}: letzte Landung, bis zum nächsten Start
+    let last = null;       // {at, peak, touch, lat, lon}: letzte Landung, bis zum nächsten Start
     let waiting = false;   // sie ist noch nicht kommentiert
     let logged = '';
 
     const forget = () => { last = null; waiting = false; logged = ''; };
-    const stage = () => stageFor(last.peak);
+    const stage = () => stageFor(last.peak, last.touch?.hop);
     const moodNow = () => landingMood(owner, stage(), sick());
     const write = reason => log(`COMPANION_REACTION kind=landing change=${stage()} reason=${reason} level=${reactions.level()}`);
 
@@ -31,11 +31,11 @@ function createLanding({sample, reactions, feeling = () => '', sick = () => fals
         const seen = step(land, input, dt);
         land = seen.land;
         if (seen.event === 'flying') forget();
-        else if (seen.event === 'harder') { if (last) last.peak = seen.peak; }
+        else if (seen.event === 'harder') { if (last) Object.assign(last, {peak: seen.peak, touch: input.touch || null}); }
         else if (seen.event === 'landed') {
-            last = {at: t, peak: seen.peak, lat: finite(input.lat), lon: finite(input.lon)};
+            last = {at: t, peak: seen.peak, touch: input.touch || null, lat: finite(input.lat), lon: finite(input.lon)};
             waiting = true; logged = '';
-            log(`COMPANION_LANDING stage=${stage()} mood=${moodNow()}`);
+            log(`COMPANION_LANDING stage=${stage()} mood=${moodNow()} hop=${last.touch?.hop ? 1 : 0} off=${last.touch?.off ? (last.touch.off.far ? 'far' : 'some') : 'none'}`);
         }
     }
 
@@ -71,7 +71,7 @@ function createLanding({sample, reactions, feeling = () => '', sick = () => fals
         waiting = false;
         write('spoken');
         const mood = moodNow();
-        return {kind: 'landing', at: last.at, stage: stage(), mood, facts: {anlass: STAGES[stage()].cause, ...(mood === 'queasy' ? {befinden: feeling()} : {})}};
+        return {kind: 'landing', at: last.at, stage: stage(), mood, touch: last.touch, facts: {anlass: STAGES[stage()].cause, ...(mood === 'queasy' ? {befinden: feeling()} : {})}};
     }
 
     // Kurz vor dem Sprechen: noch dieselbe Landung, Stufe und Stimmung, und sie rollen oder stehen.
@@ -88,7 +88,7 @@ function createLanding({sample, reactions, feeling = () => '', sick = () => fals
         if (!last) return [];
         const mood = stage() === 'hard' ? MOODS[moodNow()] : null;
         const feeling = now() - last.at <= FEEL_NOW_MS ? mood?.now : mood?.later;
-        return [`Eure letzte Landung, nur falls der Pilot danach fragt: ${STAGES[stage()].word}${feeling ? `, ${feeling}` : ''}. Zahlen dazu kennst du nicht.`];
+        return [`Eure letzte Landung, nur falls der Pilot danach fragt: ${stageWord(stage(), last.touch)}${feeling ? `, ${feeling}` : ''}. Zahlen dazu kennst du nicht.`];
     }
 
     land = fresh();

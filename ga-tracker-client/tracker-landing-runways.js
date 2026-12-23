@@ -15,7 +15,7 @@ function createRunwayLookup(handle) {
   function end(job, reason) {
     clearTimeout(job.timer);
     for (const id of job.ids) jobs.delete(id);
-    job.done(reason ? undefined : job.rows, reason);
+    for (const done of job.done) done(reason ? undefined : job.rows, reason);
   }
   function listen(event, key, processPacket) {
     const listener = packet => {
@@ -71,9 +71,11 @@ function createRunwayLookup(handle) {
   });
   const lookup = (point, done) => {
     if (disposed) return;
+    // Flugbuch und Landungskommentar fragen denselben Kontakt im selben Paket: eine Abfrage genügt beiden.
+    for (const job of jobs.values()) if (job.point.lat === point.lat && job.point.lon === point.lon) return void job.done.push(done);
     if (jobs.size >= 24) return done(undefined, 'busy');
     if (typeof handle.requestFacilitiesListEx1 !== 'function') return done(undefined, 'unsupported');
-    const job = { point, done, ids: [++seq], pages: new Set(), near: [], open: new Map(), rows: [] };
+    const job = { point, done: [done], ids: [++seq], pages: new Set(), near: [], open: new Map(), rows: [] };
     job.timer = setTimeout(() => end(job, 'timeout'), 8000);
     job.timer.unref();
     try {
