@@ -26,3 +26,7 @@
 
 ## Verifikation
 
+- 3.123 Tests bestanden, zwei übersprungen (Tracker und Hauptordner, in sauberer Kopie des Release-Commits), dazu 213 Desktop-Tests und der Cloud-Abgleich. Fünf ältere Prüfungen in `tools/` sind wie in v745 rot (Umbauplan §26.14, Nachtrag).
+- Unter Windows, im Sim und im MSFS-EFB noch nicht geprüft.
+- Release-Commit `2cd33cecc`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201505772 Bytes · SHA-256 `adb3dd2a6a6f2bfa44917826b835124e7ef944c26edb24e4a441fd4eacd3cfa6`
