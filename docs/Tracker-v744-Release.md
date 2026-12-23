@@ -28,3 +28,5 @@ Im Tracker-Datenordner die Datei `mission-intercom.json` mit dem Inhalt `{"core"
 
 - 2.661 Tracker-Tests bestanden, zwei übersprungen (in sauberer Kopie des Release-Stands), dazu 21 Profil-Tests und der Cloud-Abgleich. Ohne Schalter sind 357 Sprachaufträge aus neun Missionstests gleich wie in v743.
 - Live-Proben mit Gemini: Umbauplan §23.15 und §26.11. Unter Windows, im Sim und im MSFS-EFB noch nicht geprüft.
+- Release-Commit `5f85f826e`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201453957 Bytes · SHA-256 `42ec08d072eaad8a48bb2a77e5a4faa39a1edc82cb4ebbabdd33c1574030f50a`
