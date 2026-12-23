@@ -26,3 +26,6 @@ Einzelheiten und Grenzwerte: [Plan §13 und §14](Training%20Fluglehrer%20Plan.m
 ## Verifikation
 
 - Unter Windows, im Sim und mit echter KI noch nicht geprüft.
+- 3.219 Tests bestanden, zwei übersprungen (sauberer Worktree).
+- Release-Commit `74674055a`. Öffentlicher Download bytegenau geprüft. Web v2747 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 201571663 Bytes · SHA-256 `d78d59f688c0c36e4dfbdabe0a0d4ef4f2dff17c28115ca8bf88aadc96e4481e`
