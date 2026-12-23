@@ -873,3 +873,16 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Konsequenz:** Verglichen wird das Mittel der letzten 75 s mit dem der zehn Minuten davor. Auf 1.404 min echter Kacheln 52 Anlässe an auffälligen Orten.
 - **Nebenbei:** Der Name eines Weihers neben einem Fluss darf nicht für die ganze Wasserfläche stehen; deshalb muss um den Namenspunkt fast nur Wasser liegen.
 - **Offene Gegenprobe:** Feldtest.
+
+## 23.12.2026 – Missionspassagier: Werkzeugregel gehört vor den Missionstext
+
+- **Beobachtung:** Steht die Werkzeugregel hinter dem Missionstext, der „Nur gesprochener Text“ verlangt, sagt Flash-Lite Aufgaben zu, ohne sie auszulösen. Mit der Regel vorn und ohne diese Zeile trat das in der Probe nicht mehr auf.
+- **Beleg:** Live-Probe mit 90 Abrufen und drei echten Missionstexten, Fassung A 25 von 30, Fassung B 17 von 20 (Teilmenge). Einzelheiten im Umbauplan §26.10.
+- **Konsequenz:** Der Missions-Intercom auf dem neuen Kern (Paket M1) nutzt Fassung B.
+- **Offen:** Fassung B mit allen zehn Äußerungen je Rolle und echten Werkzeugen.
+
+## 23.12.2026 – Flugbewertung zählt Pendeln um eine Grenze mehrfach
+
+- **Beobachtung:** `_missionScoreRegisterEvent` in `passenger-voice.js` (daraus erzeugt: `mission-comfort-core.js`) zählt jedes erneute Überschreiten als neues Ereignis, ohne Abstand oder Rückfallschwelle.
+- **Beleg:** Codelesung, kein Flug nachgerechnet.
+- **Konsequenz:** Pendelt ein Wert um die Grenze, sinkt die Bewertung mehrfach. Eine Änderung betrifft alle Missionen mit Passagier oder Fracht und braucht eine eigene Freigabe (Umbauplan §26, M5).

@@ -490,7 +490,7 @@ Hingenommen:
 
 ## 17. Merkliste: Nacharbeit Missions-Intercom (User 16.12.2026)
 
-Die Umbauten des Freiflug-Kerns sollen später auch in den Intercom der Missionen. Dort läuft noch der alte Weg. Zu übernehmen:
+Die Umbauten des Freiflug-Kerns sollen später auch in den Intercom der Missionen. Dort läuft noch der alte Weg. Ausgearbeitet in §26. Zu übernehmen:
 - Werkzeugkern mit festen Rückfragen und Vorschlag mit Ja (statt Absichtserkennung).
 - Erinnerungen nach Zeit, Ort, wiederkehrend und mit späterer Funkaktion.
 - Ortswissen (Nachschlagen, Landessprache, Vorladen beim Rausschauen) und die Rollenzeile „glaubwürdig statt allwissend“.
@@ -1301,3 +1301,119 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 - **Vorlauf:** Fernkacheln jetzt ab 12 min vor dem freien Takt.
 - **Probe:** Zwölf Strecken hin und zurück, 1.404 min, echter Umgebungsspeicher mit z12-Kacheln: 52 Anlässe, im Mittel alle 27 min, alle Namen richtig zugeordnet (Ingolstadt, Nürnberg, Potsdam, Müritz, Bodensee und andere), Stuttgart ohne Namen. Je Auswertung in der Regel unter 1 ms.
 - **Offen:** Feldtest.
+
+## 26. Missions-Intercom auf den neuen Gesprächskern (Plan 23.12.2026, noch nichts gebaut)
+
+**Ziel:** Der Missionspassagier versteht Anliegen so zuverlässig wie Maren, ohne dass sich am Missionsablauf etwas ändert. Der alte Weg bleibt Standard, bis der User den neuen im Sim abgenommen hat.
+
+### 26.1 Wie es heute läuft
+
+1. Sprechtaste (`tracker-pax-speech.js`) oder Textfeld im EFB → Intent `pax_free_question`.
+2. Der Missionsprozess (`tracker-mission-execution-adapter.js`) prüft Tor, Phase und Abwehr, baut den Prompt und fordert eine Stimme an (`voice.flight`, `kind: pax_query`).
+3. Der Hauptprozess (`tracker-mission-boarding-voice.js` → `resolveRequestText` in `tracker-voice-service.js`) holt den Text, spricht ihn und meldet das Ergebnis. Erst dann kommt die Zeile in den gespeicherten Gesprächsverlauf.
+
+Aktionen stehen als Textzeile `[AKTION: …]` in der Antwort. Für einen Blick auf Funkliste, Manifest oder Landschaft folgt ein zweiter Stimmauftrag. Aufgaben brauchen zusätzlich einen Ja/Nein-Abruf und einen Planer-Abruf.
+
+### 26.2 Schnitt
+
+**Getauscht wird nur die Texterzeugung in Schritt 3.** Statt eines Abrufs mit Textaktionen läuft dort `runTurn` (`tracker-companion-turn.js`) mit Werkzeugen. Schritt 1 und 2, Wiedergabe, Verlauf, Speicherstand, Menüknöpfe und Vorrang der Ansagen bleiben, wie sie sind.
+
+- **Warum nicht der ganze Kern:** `createCompanionCore` bringt eigene Sitzung, Wiedergabe, Eigeninitiative und Gedächtnis mit. In der Mission gehören Phase, Verlauf und Wiedergabe dem Missionsprozess. Ein zweiter Besitzer verstieße gegen den Voice-Vertrag.
+- **Warum im Hauptprozess:** Dort liegen Schlüssel, Funk, Plätze, Ortswissen und Telemetrie. Im Missionsprozess bräuchte jedes Werkzeug einen Umweg.
+- **Gemeinsam genutzt:** `runTurn`, `tracker-companion-dialog.js` und die Fachbausteine. Die Zugregeln aus `turnTools` (fremder Beitrag ist kein Ja, Wiederholung führt nichts aus, Ja nur nach hörbarer Rückfrage) in ein gemeinsames Modul ziehen. Maren muss danach unverändert laufen.
+- **Neu:** `tracker-mission-pax-turn.js` stellt für einen Lauf Dialogzustand und Werkzeuge zusammen.
+
+**Regeln am Schnitt:**
+- Zustand hängt an Mission und Lauf. Missionswechsel, Abschied und Ende verwerfen offene Vorschläge.
+- Je `effectId` laufen Werkzeuge höchstens einmal. Nach einem Neustart wird ein offener Stimmauftrag nur noch ohne Werkzeuge beantwortet.
+- Vor jeder Ausführung prüfen, ob der Lauf noch gilt (`isPlaybackAllowed`). Eine Rückfrage zählt erst, wenn sie zu hören war. Dafür geht der Zeitpunkt der Aufnahme mit dem Intent mit.
+- Scheitert der Zug, antwortet der bisherige Prompt ohne Aktionen, danach der feste Ersatzsatz.
+
+### 26.3 Was übernommen wird
+
+| Heute in der Mission | Künftig | Paket |
+|---|---|---|
+| `check_radio`, `check_nearest`, `check_fuel`, `look_outside`, `watch_airspace` | Marens Bausteine Funk, Plätze, Tank, Rausschauen, Verkehr | M1 |
+| Wetterdaten im Prompt | bleiben im Prompt, dazu `wetter_ansehen` | M1 |
+| `check_manifest`, `check_mission_status` | zwei lesende Missionswerkzeuge mit denselben Daten wie heute | M1 |
+| – | `position_bestimmen`, `nachschlagen` (Ortswissen) | M1 |
+| `remember` | `merken`, weiter in den Notizen des Laufs | M1 |
+| Aufgabe per Ja/Nein-Abruf und Planer | M1: ein Werkzeug `aufgabe` gibt an den heutigen Planer weiter. M2: Werkzeuge mit festen Feldern, Planer entfällt | M1/M2 |
+| Standby stellen, sofort | Vorschlag mit fester Rückfrage wie bei Maren | M2 |
+| – | Erinnerung nach Ort und Überflug | M2 |
+| Sprache am Stück | gestreamt | M3 |
+
+**Aufgaben:** `mission-pax-task-engine.js` bleibt der einzige Taktgeber. Er kann mehr als Marens Erinnerungen (Uhrzeit, Wegpunkt, Luftraum, Tankwerte, Wetter, Streckenanteil, Landung) und übersteht einen Tracker-Neustart. Ort und Überflug kommen dort als neue Auslöser dazu. Zwei Erinnerungssysteme nebeneinander gibt es nicht.
+
+### 26.4 Was bei der Mission bleibt
+
+- **Missionsbefehle** (Fund melden, Brandposition, Training, Laden, Start, Ende) nie als Werkzeug, auch nicht mit Rückfrage. Der Pax liest den Auftragsstand nur.
+- **Route und Ziel:** kein `ziel_*`, `direct_to`, `ausflug_*`, `einkehr_suchen`, `ohne_ziel_weiter`. Die Route gehört der Mission.
+- **Eigene Meldungen:** Ankunft, Abschied, Rückblick, Landung, Übelkeit und Ladungsschaden laufen weiter über die Mission. Marens Bemerkungen, Flugangst und Landungskommentare kommen nicht dazu, sonst spräche der Pax doppelt.
+- **Gedächtnis:** nur innerhalb des Laufs. Marens Langzeitdatei bleibt unberührt.
+- Menüknöpfe samt vorbereiteter Antworten, Abwehr von Beleidigungen, „Anweisung wiederholen“, Schweigen ohne Passagier.
+- **Alter Weg dauerhaft** für OpenAI, ohne Schlüssel und mit ausgeschalteter KI. Bei Gemini entfällt er nach der Abnahme.
+
+### 26.5 Schalter
+
+Datei `mission-intercom.json` mit `{"core":"v2"}` im Tracker-Datenordner oder `GA_MISSION_INTERCOM=v2`, wirksam ab dem nächsten Tracker-Start. Ohne Datei, bei Lesefehler und ohne Gemini gilt der alte Weg. Eine Logzeile nennt beim Start den gewählten Weg.
+
+### 26.6 Pakete, je ein eigener Chat
+
+**M0 Probe (kein App-Code).** Die echten Missionstexte der Probe sind höchstens rund 4.000 Zeichen lang, das Feld erlaubt 24.000. In v690 überlas Flash-Lite an seinem Ende die Hinschau-Regel (13 von 18), vorn nicht (18 von 18). Ob Werkzeuge das lösen, ist unbelegt. Probe mit echten Missionskontexten aus drei Rollen und je zehn Äußerungen: Blick nach draußen, Funk, Auftrag, Plaudern, Aufgabe, Verhörer, Ja ohne Vorschlag. Dabei klären, welcher Teil des Kontexts in den Systemtext gehört.
+Fertig, wenn mindestens 9 von 10 Äußerungen je Rolle das richtige Werkzeug oder richtig keines wählen. Sonst erst den Kontext umbauen. Braucht Freigabe für höchstens 90 Abrufe.
+
+**M1 Gespräch und Nachschauen.** Schnitt, Schalter, lesende Werkzeuge, `merken`, Weitergabe von `aufgabe`. Mit eingeschaltetem v2 lädt nur noch der Hauptprozess Landschaftskacheln für das Rausschauen, nicht beide.
+Fertig, wenn ohne Schalter nachweislich dieselben Prompts und Effekte entstehen wie vorher und mit Schalter alle heutigen Fragen beantwortet werden.
+
+**M2 Handeln und Erinnern.** Gemeinsame Zugregeln mit Rückfrage und Ja, Standby, Aufgabenwerkzeuge mit festen Feldern, Auslöser Ort und Überflug.
+Fertig, wenn alle Aufgabenarten aus `docs/Pax Tasks.md` weiter gehen und kein fremder Beitrag etwas auslöst.
+
+**M3 Schneller Ton.** Gestreamte Sprachausgabe für Pax-Antworten. Vorher messen, ob Übersetzung und Vorrang der Ansagen damit zusammengehen.
+
+**M4 Abschluss, erst nach Abnahme im Sim.** v2 wird Standard, danach fallen bei Gemini Textaktionen, Zusatzabruf und Planer weg.
+
+**M5 Flugbewertung, unabhängig.** `mission-comfort-core.js` zählt jedes Über- und Unterschreiten einer Grenze neu. Pendelt ein Wert um die Grenze, wächst die Strafe, ohne dass viel passiert ist. Betroffen sind Befinden, Abschied und Bewertung aller Missionen mit Passagier oder Fracht. Vorschlag: Ein Ereignis endet erst deutlich unter der Grenze. Die Datei entsteht aus `passenger-voice.js`, die Änderung gehört also dorthin. Bewertungen fallen dadurch milder aus, daher eigene Freigabe.
+
+### 26.7 Prüfung
+
+- **Je Paket:** volle Tracker-Suite, dazu dieselben Fälle mit und ohne Schalter.
+- **Missionsarten:** APT-Charter, Vereinsflug, POI mit Passagier, SAR, Brandwache, Training, Bush-Abholung, Mission ohne Passagier.
+- **Störfälle:** Missionswechsel während des Zugs, Neustart mit offenem Auftrag, Abschied während einer Rückfrage, Sprechtaste während der Antwort, Zeitüberschreitung, Schlüssel abgelehnt.
+- **Englische Mission:** Fragen kommen englisch an, Werkzeuge liefern deutsche Daten, feste Rückfragen müssen übersetzt werden. Die Übersetzung fester Sätze gibt es schon, der neue Zug muss die Missionssprache selbst beachten.
+- **Live-Probe** je Paket nach Freigabe, höchstens 40 Abrufe.
+- **Log:** Werkzeugnamen, Dauer und Ergebnisart, keine Gesprächsinhalte.
+
+### 26.8 Risiken
+
+- Längere Zugdauer: bis 11 s im schlechtesten Fall. Die Sprechtaste wartet heute höchstens rund 19 s auf das Ende einer laufenden Antwort. In M1 messen.
+- Die gemeinsamen Zugregeln berühren Maren, deren Versionen v738 bis v743 noch keinen Feldtest hatten. Deshalb erst in M2 herausziehen. M1 braucht sie nicht.
+- Der Tracker-Hauptprozess bekommt während Missionen mehr Arbeit. Werkzeuge rechnen nur auf Anfrage, Takte werden gemessen.
+
+### 26.9 Entscheidungen des Users (23.12.2026)
+
+1. **Standby:** erst nachfragen, wie bei Maren.
+2. **Werkzeuge je Rolle:** alle sprechenden Rollen bekommen dieselben lesenden Werkzeuge. Die Rolle bestimmt Ton und Fachwissen.
+3. **Reihenfolge:** M0 und M1 zuerst, M2 erst, wenn M1 im Sim gelaufen ist. M0 ist mit höchstens 90 Abrufen freigegeben.
+4. **M5:** offen, braucht eigene Freigabe, weil sich Bewertungen ändern.
+
+### 26.10 Ergebnis M0 (23.12.2026)
+
+Skript `tools/mission-intercom-turn-probe.cjs`, Rohdaten lokal in `analysis/mission-intercom-probe-20261223/`. Echter Fragenprompt, echter `runTurn`, Marens Werkzeugtexte, Werkzeugdaten als Attrappen, alle Antworten von Flash-Lite. 90 von 90 Abrufen verbraucht.
+
+| | Begleiter privat | SAR | Inspektion | Summe |
+|---|---|---|---|---|
+| Fassung A: Werkzeugregel hinten | 7/10 | 9/10 | 9/10 | 25/30 |
+| Fassung B: Werkzeugregel vorn, ohne die Zeile „Nur gesprochener Text“ (Teilmenge, Sätze zwischen den Rollen getauscht) | 6/6 | 5/8 | 6/6 | 17/20 |
+
+- **Fassung A** sagte zweimal etwas zu, ohne ein Werkzeug aufzurufen (Höhe, Verkehr), und behauptete eine Fundmeldung an die Leitstelle.
+- **Fassung B** löste jede Bitte wirklich aus (6 von 6) und lehnte Missionsbefehle ehrlich ab (3 von 3, außerhalb der Quote). **M1 baut auf Fassung B.**
+- **Dauer der Texterzeugung mit Attrappen:** ohne Werkzeug im Median rund 0,6 s, mit Werkzeug rund 1,0 s, höchstens 1,6 s. Echte Werkzeuge und Sprachausgabe kommen dazu.
+- **Grenze:** Das Ziel von 9 aus 10 je Rolle ist für Fassung B nicht belegt. Die Teilmenge ist klein, und SAR verfehlte dreimal das erwartete Werkzeug.
+
+**Für M1 daraus:**
+1. **Verkehr und Aufgabe überschneiden sich.** „Meld dich, wenn du ein anderes Flugzeug siehst“ landete bei `aufgabe`, deren Planer keinen Verkehrsauslöser hat. Beide Beschreibungen klar trennen, und `aufgabe` muss ehrlich ablehnen, was der Planer nicht kann.
+2. **Funk über die Position.** „Wen kann ich hier gerade rufen?“ ging beide Male zu `position_bestimmen`. Das liefert die Stelle ohne Frequenz. Die Frequenz dort mitgeben.
+3. **„Ja, mach.“ ohne Vorschlag** löste einmal ein lesendes Werkzeug aus. Harmlos, für wirkende Werkzeuge gelten in M2 die Zugregeln.
+4. **Einheiten:** Der Missionstext nennt Pfund, das Manifest Kilogramm. Aus 7 kg wurden dreimal „sieben Pfund“. Das Ladungswerkzeug soll beide Einheiten ausgeschrieben liefern.
+5. **Abnahme:** alle zehn Äußerungen je Rolle mit Fassung B und echten Werkzeugen wiederholen, im Rahmen der 40 Abrufe für M1 (Freigabe nötig).
