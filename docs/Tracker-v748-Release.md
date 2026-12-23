@@ -18,3 +18,5 @@
 
 - 3.136 Tests bestanden, zwei übersprungen (Tracker und Hauptordner).
 - Unter Windows und im Sim noch nicht geprüft.
+- Release-Commit `0bf0b1cef`. Öffentlicher Download bytegenau geprüft. Web v2743 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 201513013 Bytes · SHA-256 `197f9baff53024a905f5a1c0646d97014c31b8c60e64dc286804a01f20ec35f3`
