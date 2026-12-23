@@ -204,6 +204,8 @@ Gilt fuer Codex, Claude und jeden weiteren Agenten. Stand 03.11.2026, erprobt mi
    - Auf diesem Apple-Silicon-Mac (ohne Rosetta) scheitert der Bytecode-Build mit
      „spawn Unknown system error -86“; deshalb immer mit den Optionen oben.
    - Danach muss `git status` im Worktree sauber sein (der Prebuild-Sync darf nichts aendern).
+   - Tracker zuerst bauen, `desktop/node_modules` erst danach in den Worktree kopieren. Sonst packt
+     `pkg` Desktop-Module mit ein (v747: erster Build 10 MB groesser). Groesse mit der Vorversion vergleichen.
 7. **EXE pruefen:** `file` meldet „PE32+ … x86-64“; Groesse und SHA-256 notieren; in den Bytes
    `const TRACKER_VERSION = 'v<code>'`, die neue Asset-Revision und den eigentlichen Fix suchen.
 8. **Tag und Release:**

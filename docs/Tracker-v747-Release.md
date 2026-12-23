@@ -17,3 +17,5 @@
 
 - 3.127 Tests bestanden, zwei übersprungen (Tracker und Hauptordner), dazu 215 Desktop-Tests.
 - Unter Windows und im Sim noch nicht geprüft.
+- Release-Commit `6e4c39cf2`. Öffentlicher Download bytegenau geprüft. Web v2741 schaltet die Kanäle um.
+- `VFR-Multitool-Tracker.exe` · 201507149 Bytes · SHA-256 `fdc2409ffdd040224d3c7d85ac692ba863ab4416a18459ecd7d431d6b69b66f0`
