@@ -10,6 +10,7 @@ const execution = require('../mission-execution-core.js');
 const poi = require('./tracker-mission-poi-runtime.js');
 const { createMissionAuthorityManager } = require('./mission-authority-core.js');
 const { createTrackerMissionExecutionRuntime } = require('./tracker-mission-execution-runtime.js');
+const { createIntercomV2, assertMissionTurn } = require('./tracker-mission-pax-turn-fixture.js');
 const { createTrackerMissionProcess } = require('./tracker-mission-process.js');
 const { buildCloudMissionCandidate } = require('./tracker-mission-cloud.js');
 const {missionId,bundle} = require('./tracker-mission-sar-fixture.js');
@@ -17,7 +18,7 @@ const {missionId,bundle} = require('./tracker-mission-sar-fixture.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const completed = () => ({ ok: true, status: 'completed', sideEffect: false });
 
-async function harness(t, value = bundle()) {
+async function harness(t, value = bundle(), runtimeOptions = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'training-integration-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const b = value;
@@ -37,7 +38,7 @@ async function harness(t, value = bundle()) {
   const commands = [], farewells = [], prewarms = [];
   const runtime = createTrackerMissionExecutionRuntime({ enabled: true, authorityManager: manager, now,
     payloadSyncBeforeStart: completed, playBoardingVoice: completed, playFarewellVoice: request => {farewells.push(request);return completed();},
-    prepareFarewellVoice: request => { prewarms.push(request); return { ok: true, status: 'skipped', sideEffect: false }; } });
+    prepareFarewellVoice: request => { prewarms.push(request); return { ok: true, status: 'skipped', sideEffect: false }; }, ...runtimeOptions });
   runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.3, lon: 8.5, altFt: 940, hdg: 0 }),
     dispatchCommand: command => { commands.push(command); return completed(); }, syncPayloadManifestState: completed, cleanupMission: completed });
   await tick();
@@ -256,4 +257,10 @@ test('SAR with passenger: intercom answer gets cargo and wellbeing but no search
  const prompt=h.manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question').at(-1).payload.prompt;
  assert.match(prompt,/Ladung: /);assert.match(prompt,/Befinden( bisher)?:/);
  for(const secret of ['Suchanker','48.3','48,3','confirmCoords','8.5'])assert.ok(!prompt.includes(secret),`search anchor leaked: ${secret}`);
+});
+
+test('SAR, intercom v2: tools answer without the search anchor',async t=>{
+ const v2=createIntercomV2(),h=await harness(t,undefined,v2.options);await start(h);
+ await h.sample({observedAt:Date.now()+1000,lat:48.1,lon:8.5});v2.attach(h);
+ await assertMissionTurn(v2,h.intent,{secrets:['Suchanker','confirmCoords']});
 });

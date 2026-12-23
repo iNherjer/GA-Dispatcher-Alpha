@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v743';
-const TRACKER_VERSION_CODE = 743;
+const TRACKER_VERSION = 'v744';
+const TRACKER_VERSION_CODE = 744;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -347,6 +347,8 @@ let credentialsProvidedByDesktop = false;
 // Flights without a mission run (logbook + track). Created in main(), fed from SimConnect.
 let trackerFreeFlight = null;
 let trackerCompanion = null;
+// Missions-Intercom v2 (tracker-mission-pax-turn.js); wie trackerCompanion auf Modulebene, weil die SimConnect-Schleife ihn braucht.
+let missionPaxTurn = null;
 const MISSION_SMOKE_DEFAULT_TITLE = 'Chimney_Smoke_V1';
 const MISSION_FIRE_DEFAULT_TITLE = 'VO_Fire_R1_40';
 const MISSION_SCENE_VEHICLE_TITLE = 'Car Bush Firefighting';
@@ -5262,13 +5264,28 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
   let paxTaskRadio = null;
   const planPaxTask = request => (paxTaskPlanner ? paxTaskPlanner(request) : Promise.resolve({ ok: false, error: 'planner_unavailable' }));
   const tunePaxRadio = payload => (paxTaskRadio ? paxTaskRadio(payload) : Promise.resolve({ ok: false, error: 'radio_unavailable' }));
+  // Missions-Intercom v2 (Umbauplan §26, Paket M1): der Missionspassagier beantwortet freie Fragen im Antwortzug des
+  // Freiflug-Passagiers. Standard bleibt der alte Weg, bis v2 im Sim abgenommen ist. Einschalten: Datei
+  // mission-intercom.json {"core":"v2"} im Tracker-Datenordner oder GA_MISSION_INTERCOM=v2; wirkt ab Tracker-Start.
+  const missionIntercom = (() => {
+    const chosen = require('./tracker-mission-pax-turn.js').readMissionIntercomSwitch(TRACKER_DATA_DIR);
+    const possible = voiceCredentials?.provider === 'gemini' && !!voiceCredentials?.apiKey;
+    debugLog(`MISSION_INTERCOM core=${chosen === 'v2' && possible ? 'v2' : 'legacy'}${chosen === 'v2' && !possible ? ' reason=gemini_required' : ''}`);
+    return chosen === 'v2' && possible ? 'v2' : 'legacy';
+  })();
+  const playFarewellVoice = request => {
+    // Abschied: der Gespraechszustand dieses Laufs ist vorbei.
+    missionPaxTurn?.reset('farewell', { missionId: request?.missionId, runId: request?.runId });
+    return missionFarewellVoice.dispatch(request);
+  };
   const missionProcess = TRACKER_APT_EXECUTION_ENABLED ? await createTrackerMissionProcess({
     authority: authorityOptions, enabled: true, pilotId: syncId, requireCockpitReady: true, independentStartReadiness: true,
     flightLogDirectory: TRACKER_FLIGHT_LOG_DIR,
     getAudioSettings: () => trackerAudioControl?.snapshot().settings || null,
     playBoardingVoice: request => missionBoardingVoice.dispatch(request),
     prepareBoardingVoice: request => missionBoardingVoice.prepare(request),
-    playFarewellVoice: request => missionFarewellVoice.dispatch(request),
+    playFarewellVoice,
+    missionIntercom,
     prepareFarewellVoice: request => prepareFarewellAndRecap(request),
     playComplianceVoice: request => missionComplianceVoice.dispatch(request),
     recordAuthoritySanction: complianceSanctions.record,
@@ -5379,7 +5396,17 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     ? `🔊 Zentrale Voice-Ausgabe bereit (${trackerVoiceState.provider}).`
     : '🔇 Zentrale Voice-Ausgabe nicht konfiguriert; Browser-Fallback bleibt aktiv.');
   let trackerCockpitControl = null;
+  missionPaxTurn = missionIntercom === 'v2' ? require('./tracker-mission-pax-turn.js').createMissionPaxTurn({
+    authorityManager: missionAuthorityManager,
+    radioList: () => readPaxRadioList(),
+    radioCatalog: () => trackerRadioService?.airportCatalog?.() || [],
+    createSurroundings: options => require('./tracker-surroundings.js').createSurroundings({ ...options, log: debugLog }),
+    placeKnowledge: require('./tracker-place-knowledge').createPlaceKnowledge({ fetchRemote: globalThis.fetch, log: debugLog }),
+    fetchRemote: globalThis.fetch,
+    log: debugLog
+  }) : null;
   const missionBoardingVoice = createTrackerMissionBoardingVoice({
+    ...(missionPaxTurn ? { paxTurn: missionPaxTurn } : {}),
     authorityManager: missionAuthorityManager,
     voiceService: trackerVoiceService,
     getAudioSettings: () => trackerAudioControl?.snapshot().settings || null,
@@ -5425,7 +5452,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     enabled: TRACKER_APT_EXECUTION_ENABLED,
     playBoardingVoice: missionBoardingVoice.dispatch,
     prepareBoardingVoice: missionBoardingVoice.prepare,
-    playFarewellVoice: missionFarewellVoice.dispatch,
+    playFarewellVoice,
+    missionIntercom,
     prepareFarewellVoice: request => prepareFarewellAndRecap(request),
     playComplianceVoice: missionComplianceVoice.dispatch,
     recordAuthoritySanction: complianceSanctions.record,
@@ -8119,7 +8147,9 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   inMenuOrMap: missionTelemetryInMenu
                 });
                 const completed = freeFlightResult?.status === 'recorded' ? freeFlightResult.entry : null;
-                trackerCompanion?.observe({ observedAt: now, lat, lon, hdg, onGround: Boolean(onGround), slewActive: slew.active,
+                // Eine Probe fuer beide Passagiere: Freiflug und Missions-Intercom v2.
+                if (trackerCompanion || missionPaxTurn) {
+                const passengerSample = { observedAt: now, lat, lon, hdg, onGround: Boolean(onGround), slewActive: slew.active,
                   // Motor aus nach der Landung: Freiflug abgeschlossen, Gedächtnis sichern (Umbauplan §23.6).
                   engRpm: Number.isFinite(raw.engRpm) ? Math.round(raw.engRpm) : null,
                   aglFt: (onGround === 0 || onGround === false) ? agl : null,
@@ -8147,7 +8177,10 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   completedFlight: completed && { kind: completed.kind, endReason: completed.endReason,
                     startTs: completed.startTs, endTs: completed.endTs, distanceNm: completed.distanceNm,
                     runwayCode: completed.landingAnalysis?.last?.runway?.icao ?? null,
-                    lastContactAt: completed.landingAnalysis?.last?.at ?? null } });
+                    lastContactAt: completed.landingAnalysis?.last?.at ?? null } };
+                trackerCompanion?.observe(passengerSample);
+                missionPaxTurn?.observe(passengerSample);
+                }
                 if (missionExecutionRuntime?.enabled) {
                   const executionTelemetry = missionExecutionRuntime.observeTelemetry({
                     observedAt: now,

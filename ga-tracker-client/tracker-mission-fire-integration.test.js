@@ -13,6 +13,7 @@ const boarding = require('../mission-boarding-voice-core.js');
 const poi = require('./tracker-mission-poi-runtime.js');
 const { createMissionAuthorityManager } = require('./mission-authority-core.js');
 const { createTrackerMissionExecutionRuntime } = require('./tracker-mission-execution-runtime.js');
+const { createIntercomV2, assertMissionTurn } = require('./tracker-mission-pax-turn-fixture.js');
 const { buildCloudMissionCandidate } = require('./tracker-mission-cloud.js');
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -60,7 +61,7 @@ function bundle(truth = 'fire') {
   return value;
 }
 
-async function harness(t, truth = 'fire', configure = null) {
+async function harness(t, truth = 'fire', configure = null, runtimeOptions = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fire-watch-integration-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const b = bundle(truth);
@@ -77,7 +78,7 @@ async function harness(t, truth = 'fire', configure = null) {
     handoffId: prepared.handoff.handoffId }).ok, true);
   const commands = [], farewells=[];
   const runtime = createTrackerMissionExecutionRuntime({ enabled: true, authorityManager: manager,
-    payloadSyncBeforeStart: completed, playBoardingVoice: completed, playFarewellVoice: request => { farewells.push(request); return completed(); } });
+    payloadSyncBeforeStart: completed, playBoardingVoice: completed, playFarewellVoice: request => { farewells.push(request); return completed(); }, ...runtimeOptions });
   runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.3, lon: 8.5, altFt: 940, hdg: 0 }),
     dispatchCommand: command => { commands.push(command); return completed(); }, syncPayloadManifestState: completed, cleanupMission: completed });
   await tick();
@@ -337,4 +338,14 @@ test('Fire Watch with passenger: intercom answer gets cargo and wellbeing, and f
   }
   assert.match(prompts.fire, /Ladung[\s\S]*Befinden|Befinden[\s\S]*Ladung/, 'both blocks compared');
   assert.equal(prompts.fire, prompts.false_alarm, 'cargo and wellbeing blocks do not depend on the hidden truth');
+});
+
+test('Fire Watch, intercom v2: tools answer without giving away the outcome', async t => {
+  for (const truth of ['fire', 'false_alarm']) {
+    const v2 = createIntercomV2(), h = await harness(t, truth, null, v2.options);
+    await start(h);
+    await h.sample({ lat: 48.05, lon: 8.1 });
+    v2.attach(h);
+    await assertMissionTurn(v2, h.intent, { secrets: ['false_alarm', 'Fehlalarm', 'Chimney', 'VO_Fire', 'smoke-1', 'fire-1'] });
+  }
 });

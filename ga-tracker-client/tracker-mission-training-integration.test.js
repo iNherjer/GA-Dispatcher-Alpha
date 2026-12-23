@@ -10,6 +10,7 @@ const execution = require('../mission-execution-core.js');
 const poi = require('./tracker-mission-poi-runtime.js');
 const { createMissionAuthorityManager } = require('./mission-authority-core.js');
 const { createTrackerMissionExecutionRuntime } = require('./tracker-mission-execution-runtime.js');
+const { createIntercomV2, assertMissionTurn } = require('./tracker-mission-pax-turn-fixture.js');
 const { createTrackerMissionProcess } = require('./tracker-mission-process.js');
 const { buildCloudMissionCandidate } = require('./tracker-mission-cloud.js');
 const { missionId, bundle } = require('./tracker-mission-training-fixture.js');
@@ -17,7 +18,7 @@ const { missionId, bundle } = require('./tracker-mission-training-fixture.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const completed = () => ({ ok: true, status: 'completed', sideEffect: false });
 
-async function harness(t) {
+async function harness(t, runtimeOptions = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'training-integration-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const b = bundle();
@@ -35,7 +36,7 @@ async function harness(t) {
   let testNow = Date.now();
   const runtime = createTrackerMissionExecutionRuntime({ enabled: true, authorityManager: manager,
     now: () => testNow,
-    payloadSyncBeforeStart: completed, playBoardingVoice: completed, playFarewellVoice: request => { farewells.push(request); return completed(); } });
+    payloadSyncBeforeStart: completed, playBoardingVoice: completed, playFarewellVoice: request => { farewells.push(request); return completed(); }, ...runtimeOptions });
   runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.3, lon: 8.5, altFt: 940, hdg: 0 }),
     dispatchCommand: command => { commands.push(command); return completed(); }, syncPayloadManifestState: completed, cleanupMission: completed });
   await tick();
@@ -451,4 +452,13 @@ test('a buffered unstable preparation sample prevents manual start', async t => 
   assert.equal(denied.error,'mission_intent_not_allowed_in_state',JSON.stringify(denied));
   const snapshot=h.manager.getExecutionSnapshot();
   assert.equal(snapshot.state.poiTask.trainingState.checkpoint.procedureState.activeState.active,null);
+});
+
+test('training, intercom v2: the instructor answers with tools', async t => {
+  // Der Lauf hat hier eine eigene Uhr; das Modul darf seinen Start nicht dahinter legen.
+  const v2 = createIntercomV2({ turnOptions: { now: () => Date.now() - 60000 } }), h = await harness(t, v2.options);
+  await start(h);
+  await h.sample({ lat: 48.1, lon: 8.2 });
+  v2.attach(h);
+  await assertMissionTurn(v2, h.intent);
 });

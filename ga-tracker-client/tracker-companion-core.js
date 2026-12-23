@@ -498,7 +498,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             else if (response.nachgeschlagen?.name) effects.facts.push({werkzeug: name, gefunden: String(response.nachgeschlagen.name).slice(0, 80)});
             // Fester Satz für Bestätigung oder Fehler, falls das Modell nichts dazu sagt (§23.8).
             const notice = response.fehler ? outcome?.failSpeak : outcome?.confirm;
-            if (typeof notice === 'string' && notice.trim()) effects.notices.push({name, text: notice.trim(), failed: !!response.fehler});
+            if (typeof notice === 'string' && notice.trim()) effects.notices.push({name, text: notice.trim(), failed: !!response.fehler,
+                always: !response.fehler && outcome?.confirmAlways === true});
             return {response, final: outcome?.final === true,
                 ...(!response.fehler && typeof outcome?.confirm === 'string' ? {confirm: outcome.confirm} : {})};
         }
@@ -557,7 +558,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     const INITIATIVE = {
         reminder: {
             task: 'Der Pilot hatte dich gebeten, ihn jetzt zu erinnern. Erinnere ihn kurz und natürlich daran, als Daten:',
-            fixed: facts => facts.hoehe_meldung || `Du wolltest, dass ich dich erinnere: ${facts.worum}.`
+            fixed: facts => facts.hoehe_meldung || facts.tank_meldung || `Du wolltest, dass ich dich erinnere: ${facts.worum}.`
         },
         destination: {
             task: 'Ihr seid am Anfang eures Fluges und es ist noch kein Ziel ausgemacht. Frag den Piloten kurz und natürlich, wohin es heute gehen soll. Schlag selbst noch nichts vor. Als Daten:',
@@ -808,6 +809,15 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             if (!current()) return fail('stale_turn');
             let reply = answer?.ok ? answer.text : '';
             const route = answer?.ok ? 'tools' : 'plain';
+            // Zusage, bei der der Pilot die verstandene Zahl hören muss (erinnern_tank, §23.15): Der feste Satz ersetzt die
+            // Modellworte, wenn der Zug sonst nichts nachgesehen hat, sonst steht er davor.
+            const promised = effects.notices.filter(row => !row.failed);
+            if (reply && !answer?.confirmed && promised.some(row => row.always)) {
+                const fixed = [...new Set(promised.map(row => row.text))].join(' ');
+                const alone = answer.calls.every(call => call.outcome?.confirm || call.outcome?.response?.fehler);
+                reply = (alone ? fixed : `${fixed} ${reply}`).slice(0, 900);
+                trace('notice', ' kind=promise');
+            }
             // Fehlgeschlagenes Werkzeug mit festem Fehlersatz: Der Satz steht immer vor der Antwort, auch wenn das
             // Modell den Fehler gesehen hat und ihn überspielt (Probe F4: „mach ich“). Hat ein späterer Aufruf
             // desselben Werkzeugs im Zug geklappt, entfällt er (Umbauplan §23.8).

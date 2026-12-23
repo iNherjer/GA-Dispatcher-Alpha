@@ -76,7 +76,8 @@ async function createTrackerMissionProcess(options) {
   const initialized = await ipc.request('initialize', {
     authority: options.authority, enabled: options.enabled, pilotId: options.pilotId, requireCockpitReady: options.requireCockpitReady === true,
     independentStartReadiness: options.independentStartReadiness === true,
-    flightLogDirectory: options.flightLogDirectory
+    flightLogDirectory: options.flightLogDirectory,
+    ...(options.missionIntercom === 'v2' ? { missionIntercom: 'v2' } : {})
   }).catch(error => { log(`MISSION_PROCESS_START_ERROR error=${error.message}`); child.kill(); throw error; });
   const authorityManager = {};
   for (const name of initialized.methods) authorityManager[name] = (...args) => ipc.request('authority', name, args);

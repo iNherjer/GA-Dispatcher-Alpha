@@ -1,0 +1,291 @@
+'use strict';
+// Antwortzug des Missionspassagiers (docs/Freiflug-Passagier Umbauplan.md §26, Paket M1): die freie Frage
+// (voice.flight, kind pax_query) bekommt den Function-Calling-Zug des Freiflug-Passagiers mit denselben
+// Fachbausteinen. Lebt im Hauptprozess und ersetzt nur die Texterzeugung: Tore, Abwehr, Verlauf, Wiedergabe
+// und Missionsbefehle bleiben, wo sie sind. Schalter: mission-intercom.json {"core":"v2"} (tracker.js).
+// - Zustand (gesehene Orte, Nachgeschlagenes, Umgebungsspeicher) gilt je Mission und Lauf, sonst nichts.
+// - Werkzeuge laufen je effectId höchstens einmal; Aufträge von vor dem Tracker-Start bekommen keine mehr.
+// - merken, verkehr_beobachten und aufgabe führt weiter der Missionsprozess aus (Notizen, Ausguck, Planer);
+//   hier entsteht nur die Aktion dafür. Missionsbefehle sind nie ein Werkzeug.
+// - Liefert der Zug nichts, antwortet der Aufrufer mit dem bisherigen Prompt ohne Aktionen.
+// Ins Log kommen Werkzeugname, Status und Dauer, nie Worte oder Daten.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const {runTurn} = require('./tracker-companion-turn');
+const {S, finite, createFlightSample, createSurroundingsLease} = require('./tracker-companion-tool-base');
+const {createInstruments} = require('./tracker-companion-instruments');
+const {createRadioTools} = require('./tracker-companion-radio-tools');
+const {createPosition} = require('./tracker-companion-position');
+const {createPlaceTools} = require('./tracker-companion-place-tools');
+const {createTraffic} = require('./tracker-companion-traffic');
+const lookups = require('./tracker-pax-lookups');
+const missionViewCore = require('./tracker-efb-mission-view-core');
+const dataPools = require('../mission-pax-data-pools-core');
+const outputLanguage = require('../mission-output-language');
+
+const TELEMETRY_MAX_AGE_MS = 30000;
+const RUN_CHECK_MS = 2000;
+const USED_MAX = 200;
+const TASK_MARK = 'aufgabe';
+
+// Fassung B (§26.10): die Werkzeugregel steht vor dem Missionstext, dessen Ausgabezeile für diesen Zug entfällt.
+const FRONT = 'Du bist Passagier in einem Kleinflugzeug und sprichst mit dem Piloten über die Bordsprechanlage. '
+    + 'Was du sagst, gibst du mit sprechen aus. Alles, was du nachsehen oder für ihn übernehmen kannst, geht nur über deine Werkzeuge: '
+    + 'Ohne Aufruf ist nichts nachgesehen und nichts übernommen. Bittet er um etwas, wofür du kein Werkzeug hast, sag das ehrlich; '
+    + 'Meldungen, Einträge und das Beenden des Auftrags macht der Pilot selbst im Missionsmenü.';
+
+// Steht der Zustand nicht da, gilt dem Modell „ich halte die Augen offen“ schon als erledigt und das Werkzeug bleibt
+// aus (Probe §26.11: ohne Zustand 0 von 9, mit Zustand 3 von 3; Regel am Ende oder fehlender Blick halfen nicht).
+const WATCH_STATE = {
+    off: 'Deine Ausschau nach anderen Flugzeugen: ausgeschaltet. Erst verkehr_beobachten schaltet sie ein; vorher bekommt der Pilot keine Meldung.',
+    on: 'Deine Ausschau nach anderen Flugzeugen: eingeschaltet, der Pilot bekommt deine Meldungen. verkehr_beobachten verlängert sie.'
+};
+// Der vorab getane Blick (mission-pax-data-pools-core trafficPool) entfällt, wenn verkehr_ansehen angeboten ist.
+const dropGlance = text => text.replace(/\n\nZUSATZDATEN [\s\S]*?(?=\n\n|$)/, block => block.replace(/\n- Verkehr: .*/, ''));
+
+function buildSystem({prompt, question = '', extra = [], language = 'de', glance = true}) {
+    let text = String(prompt || '').replace(/^AUSGABE: Nur gesprochener Text.*(?:\n|$)/m, '');
+    if (!glance) text = dropGlance(text);
+    // Die Äußerung ist die Eingabe des Zugs und steht deshalb nicht noch einmal im Auftrag.
+    const said = `Der Pilot sagt zu dir: „${question}“`, at = question ? text.indexOf(said) : -1;
+    if (at >= 0) text = text.slice(0, at) + text.slice(at + said.length).replace(/^\n/, '').replace(/^\(Gesprochen und/, 'Was der Pilot sagt: (Gesprochen und');
+    return `${FRONT}\n\n${text}${extra.length ? `\n\n${extra.join('\n')}` : ''}${language === 'en' ? outputLanguage.DIRECTIVE : ''}`;
+}
+
+// Ergänzungen in der Mission; Marens Deklarationen bleiben, wie sie sind.
+const DESCRIPTIONS = {
+    position_bestimmen: 'Bestimmt, wo wir sind: nächster Flugplatz mit Entfernung und Richtung vom Platz aus, nächster Ort, Höhe, Kurs, Geschwindigkeit, zuständige Funkstelle mit Frequenz. Fragt er nach der Position für den Funk, gehört die Frequenz der zuständigen Stelle dazu.',
+    verkehr_beobachten: 'Der Pilot bittet dich, die nächsten zehn Minuten nach anderen Flugzeugen Ausschau zu halten und sie ihm zu melden. Einziges Werkzeug dafür.'
+};
+const OWN_TOOLS = [
+    {name: 'auftrag_ansehen', description: 'Schaut auf den Missionsstatus: wie weit euer Auftrag ist, was erledigt ist und was als Nächstes kommt.'},
+    {name: 'ladung_ansehen', description: 'Schaut aufs Ladungsmanifest: was an Ladung, Gepäck und Ausrüstung dabei ist, ob es geladen ist, Zustand und Gewicht.'},
+    {name: 'merken', description: 'Merkt sich etwas, um das der Pilot ausdrücklich bittet.',
+        parameters: S({inhalt: {type: 'string', description: 'Was du dir merken sollst, knapp mit Zusammenhang, über ihn in der dritten Person'}}, ['inhalt'])},
+    {name: 'aufgabe', description: 'Nimmt eine Aufgabe des Piloten für später oder laufend an: erinnern, Bescheid sagen, sobald etwas eintritt, einen Flugwert oder den Tank im Blick behalten, eine Frequenz am Funkgerät vorbereiten; auch ändern oder streichen. Nicht für die Ausschau nach anderen Flugzeugen. Das Werkzeug prüft, ob es geht, und antwortet dem Piloten selbst.',
+        parameters: S({auftrag: {type: 'string', description: 'Was der Pilot will, vollständig mit Zeitpunkt oder Auslöser'}}, ['auftrag'])}
+];
+const SENTENCES = {
+    de: {remember: 'Alles klar, hab ich mir gemerkt.', watch_airspace: 'Mach ich, ich halte die Augen offen und melde mich.'},
+    en: {remember: 'All right, I will remember that.', watch_airspace: 'Will do, I will keep my eyes open and let you know.'}
+};
+
+/** Schalter beim Tracker-Start: 'v2' nur ausdrücklich, sonst und bei jedem Lesefehler der alte Weg. */
+function readMissionIntercomSwitch(directory, {env = process.env, io = fs} = {}) {
+    try {
+        if (env.GA_MISSION_INTERCOM) return env.GA_MISSION_INTERCOM === 'v2' ? 'v2' : 'legacy';
+        const file = path.join(directory, 'mission-intercom.json');
+        if (!io.existsSync(file)) return 'legacy';
+        const stat = io.statSync(file);
+        if (!stat.isFile() || stat.size > 1024) return 'legacy';
+        return JSON.parse(io.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))?.core === 'v2' ? 'v2' : 'legacy';
+    } catch { return 'legacy'; }
+}
+
+/** Gewicht zum Vorlesen: beide Einheiten ausgeschrieben, dann muss das Modell nicht umrechnen. */
+function spokenWeight(lbs) {
+    const kg = Math.max(1, Math.round(lbs * 0.4536)), pounds = Math.max(1, Math.round(lbs));
+    return `${kg} Kilogramm (${pounds} Pfund)`;
+}
+
+/**
+ * authorityManager: Missionsstand (Hauptprozess); radioList(), radioCatalog(): wie beim Freiflug-Passagier;
+ * createSurroundings(options), placeKnowledge, fetchRemote: für rausschauen und nachschlagen.
+ */
+function createMissionPaxTurn({authorityManager, radioList = () => null, radioCatalog = () => [], createSurroundings = null,
+    placeKnowledge = null, fetchRemote = null, now = Date.now, log = () => {}, turn = runTurn} = {}) {
+    if (!authorityManager || typeof authorityManager.getActiveRun !== 'function') throw new TypeError('mission_pax_turn_authority_required');
+    const startedAt = now();
+    const used = new Set();
+    const closedRuns = new Set();
+    let context = null, lastInput = null, lastInputAt = -Infinity, lastRunCheckAt = -Infinity;
+    const keyOf = run => (run?.missionId && run?.runId ? `${run.missionId}|${run.runId}` : '');
+    // Die Bausteine melden sich mit Marens Kürzel; im Log soll erkennbar sein, wer nachgesehen hat.
+    const toolLog = line => log(String(line).replace(/^COMPANION_(TOOL|SIGHTS)/, 'MISSION_PAX_$1'));
+
+    function createContext(key) {
+        const sample = createFlightSample();
+        const surroundings = createSurroundingsLease({createSurroundings, now});
+        const deps = {sample, surroundings, radioList, radioCatalog, now, log: toolLog};
+        const instruments = createInstruments(deps), radio = createRadioTools(deps), position = createPosition(deps),
+            places = createPlaceTools({...deps, placeKnowledge, fetchRemote}), traffic = createTraffic(deps);
+        const owners = new Map();
+        for (const [block, names] of [[instruments, ['tank_ansehen', 'wetter_ansehen']], [radio, ['funkliste_ansehen', 'naechste_plaetze']],
+            [position, ['position_bestimmen']], [places, ['rausschauen', 'nachschlagen']], [traffic, ['verkehr_ansehen', 'verkehr_beobachten']]]) {
+            for (const name of names) owners.set(name, {block, tool: block.tools.find(item => item.name === name)});
+        }
+        return {key, sample, surroundings, instruments, radio, position, places, traffic, owners};
+    }
+
+    function drop(reason) {
+        if (!context) return;
+        context.surroundings.close();
+        context = null;
+        log(`MISSION_PAX_TURN reset=${reason}`);
+    }
+
+    function feed(input, at) {
+        context.sample.set(input);
+        context.instruments.observe(input, finite(input.observedAt) ?? at);
+        context.position.observe(input);
+        context.surroundings.idle();
+    }
+
+    // Telemetrie je Takt; den Lauf nur alle zwei Sekunden prüfen (getActiveRun kopiert).
+    function observe(input) {
+        if (!input || typeof input !== 'object') return;
+        const at = now();
+        lastInput = input; lastInputAt = at;
+        if (at - lastRunCheckAt >= RUN_CHECK_MS) {
+            lastRunCheckAt = at;
+            let key = '';
+            try { key = keyOf(authorityManager.getActiveRun()); } catch { key = ''; }
+            bind(key);
+        }
+        // Hängt in der Telemetrieschleife: ein Fehler hier darf den Missionstakt nie mitreißen.
+        try { if (context) feed(input, at); }
+        catch (error) { drop('error'); log(`MISSION_PAX_TURN observe_error=${String(error?.name || 'error').slice(0, 40)}`); }
+    }
+
+    function bind(key) {
+        if (context && context.key !== key) drop(key ? 'run_changed' : 'run_ended');
+        if (!context && key && !closedRuns.has(key)) context = createContext(key);
+        return context;
+    }
+
+    // Abschied, Hardreset: Zustand weg. Ein verabschiedeter Lauf bekommt keinen neuen mehr.
+    function reset(reason = 'reset', run = null) {
+        const key = keyOf(run) || context?.key || '';
+        if (reason === 'farewell' && key) closedRuns.add(key);
+        if (!key || context?.key === key) drop(reason);
+    }
+
+    const manifestItems = () => {
+        const items = authorityManager.getExecutionSnapshot?.()?.state?.manifest?.items;
+        return Array.isArray(items) ? items : [];
+    };
+    const cargoItems = () => manifestItems().filter(item => item && String(item.itemType || '').toLowerCase() !== 'passenger');
+    function missionStatus(key) {
+        const read = authorityManager.getActiveRunView || authorityManager.getActiveRun;
+        const run = read({includeBundle: true});
+        if (!run || keyOf(run) !== key) return '';
+        return lookups.missionStatusText(missionViewCore.projectTrackerEfbMissionView(run, null, null, authorityManager.getPublicSnapshot?.()?.execution || null));
+    }
+    function cargo() {
+        const items = cargoItems();
+        if (!items.length) return {response: {fehler: 'keine Ladung und keine Ausrüstung eingetragen'}};
+        // Dieselben Daten wie check_manifest; nur die Gewichtszeile kommt ausgeschrieben statt mit Kürzel.
+        const daten = dataPools.manifestPool(items).split('\n').filter(line => !line.startsWith('Gewichte laut Manifest')).join('\n');
+        const weighed = items.slice(0, 24).filter(item => Number(item.weightLbs) > 0);
+        return {response: {daten, ...(weighed.length ? {gewichte: weighed.map(item => ({was: String(item.storyName || item.label || item.id || 'Gegenstand').slice(0, 80), gewicht: spokenWeight(Number(item.weightLbs))})),
+            ...(weighed.length > 1 ? {gewicht_zusammen: spokenWeight(weighed.reduce((sum, item) => sum + Number(item.weightLbs), 0))} : {}),
+            hinweis: 'Gewichte nur nennen, wenn er danach fragt.'} : {})}};
+    }
+
+    // Nur anbieten, wofür es Daten gibt.
+    function offered(ctx, {watch, tasks}) {
+        const last = now() - lastInputAt <= TELEMETRY_MAX_AGE_MS ? ctx.sample.get() : null;
+        const safe = read => { try { return !!read(); } catch { return false; } };
+        const checks = {
+            tank_ansehen: () => last && !ctx.instruments.run('tank_ansehen').response.fehler,
+            wetter_ansehen: () => last && !ctx.instruments.run('wetter_ansehen').response.fehler,
+            funkliste_ansehen: () => !ctx.radio.run('funkliste_ansehen', {}).response.fehler,
+            naechste_plaetze: () => last && !ctx.radio.run('naechste_plaetze', {}).response.fehler,
+            position_bestimmen: () => last && ctx.sample.position(),
+            rausschauen: () => last && ctx.sample.position() && ctx.places.offers('rausschauen'),
+            nachschlagen: () => ctx.places.offers('nachschlagen'),
+            verkehr_ansehen: () => last && ctx.sample.contacts(),
+            verkehr_beobachten: () => watch,
+            auftrag_ansehen: () => missionStatus(ctx.key),
+            ladung_ansehen: () => cargoItems().length,
+            merken: () => true,
+            aufgabe: () => tasks
+        };
+        const list = [];
+        for (const [name, {tool}] of ctx.owners) if (safe(checks[name])) list.push({name, description: DESCRIPTIONS[name] || tool.description, ...(tool.parameters ? {parameters: tool.parameters} : {})});
+        for (const tool of OWN_TOOLS) if (safe(checks[tool.name])) list.push({...tool});
+        return list;
+    }
+
+    /**
+     * Ein Zug für eine freie Frage. Liefert {text, model, actions} oder {task: true, model, actions}
+     * (Entscheidung ohne Text, der Planer antwortet), {stopped: true} (Mission vorbei, nichts mehr sprechen)
+     * oder null: dann antwortet der bisherige Prompt ohne Aktionen.
+     */
+    async function run({missionId, runId, effectId, prompt, question, at, watch = false, watching = false, tasks = false, language = 'de',
+        isAllowed = () => true, apiKey, fetchRemote: fetchModel, signal} = {}) {
+        const key = keyOf({missionId, runId}), started = now();
+        const skip = reason => { log(`MISSION_PAX_TURN skipped=${reason}`); return null; };
+        if (!key || !effectId || !question || !prompt || !apiKey || typeof fetchModel !== 'function') return skip('incomplete');
+        if (closedRuns.has(key)) return skip('closed');
+        if (used.has(effectId)) return skip('repeated');
+        used.add(effectId);
+        if (used.size > USED_MAX) used.delete(used.values().next().value);
+        if (!(Number(at) >= startedAt)) return skip('restart');
+        if (keyOf(authorityManager.getActiveRun()) !== key || !isAllowed()) { skip('stale'); return {stopped: true}; }
+        const fresh = !context || context.key !== key;
+        const ctx = bind(key);
+        if (!ctx) return skip('closed');
+        if (fresh && lastInput) { try { feed(lastInput, lastInputAt); } catch {} }
+        const actions = new Set();
+        let task = false;
+        const declarations = offered(ctx, {watch, tasks});
+        const names = new Set(declarations.map(item => item.name));
+        const sentences = SENTENCES[language === 'en' ? 'en' : 'de'];
+        // Der Lauf muss vor jeder Ausführung noch derselbe sein; sonst endet der Zug über das Abbruchsignal.
+        const stop = new AbortController();
+        const abort = () => stop.abort();
+        if (signal?.aborted) { skip('aborted'); return {stopped: true}; }
+        signal?.addEventListener?.('abort', abort, {once: true});
+        const valid = () => context === ctx && isAllowed();
+
+        async function execute(call) {
+            const name = call?.name, args = call?.args && typeof call.args === 'object' ? call.args : {};
+            if (!names.has(name)) return {response: {fehler: 'gibt es nicht'}};
+            if (name === 'auftrag_ansehen') { const daten = missionStatus(ctx.key); return {response: daten ? {daten} : {fehler: 'kein Missionsstatus verfügbar'}}; }
+            if (name === 'ladung_ansehen') return cargo();
+            if (name === 'merken') { actions.add('remember'); return {response: {status: 'gemerkt'}, final: true, confirm: sentences.remember}; }
+            if (name === 'verkehr_beobachten') {
+                actions.add('watch_airspace');
+                return {response: {status: 'du achtest jetzt zehn Minuten besonders auf Verkehr'}, final: true, confirm: sentences.watch_airspace};
+            }
+            // Der Planer im Missionsprozess entscheidet und spricht selbst: Zusage, Rückfrage oder ehrliche Ablehnung.
+            if (name === 'aufgabe') { task = true; return {response: {status: 'weitergegeben'}, final: true, speak: TASK_MARK}; }
+            const owner = ctx.owners.get(name);
+            return owner.block.run(name, args) || {response: {fehler: 'nicht verfügbar'}};
+        }
+        const tools = {
+            declarations: () => declarations.map(item => ({...item})),
+            run: async call => {
+                if (!valid()) { abort(); return {response: {fehler: 'Mission beendet'}}; }
+                const t0 = now();
+                let outcome;
+                try { outcome = await execute(call); } catch { outcome = {response: {fehler: 'nicht verfügbar'}}; }
+                if (!valid()) abort();
+                log(`MISSION_PAX_TOOL call name=${names.has(call?.name) ? call.name : 'unknown'} status=${outcome?.response?.fehler ? 'empty' : 'ok'} ms=${Math.max(0, now() - t0)}`);
+                return outcome;
+            }
+        };
+        let result;
+        try {
+            result = await turn({fetchRemote: fetchModel, apiKey, input: question, tools, signal: stop.signal, now,
+                system: buildSystem({prompt, question, language, glance: !names.has('verkehr_ansehen'),
+                    extra: [...ctx.places.promptLines(), ...(names.has('verkehr_beobachten') ? [watching ? WATCH_STATE.on : WATCH_STATE.off] : [])]}),
+                log: line => log(String(line).replace('COMPANION_API CORE_TURN', 'MISSION_PAX_TURN api'))});
+        } catch { result = {ok: false, error: 'error'}; }
+        finally { signal?.removeEventListener?.('abort', abort); }
+        const current = valid() && !stop.signal.aborted;
+        log(`MISSION_PAX_TURN ok=${result.ok && current ? 1 : 0}${result.ok ? '' : ` error=${result.error}`}${current ? '' : ' stale=1'} steps=${result.steps ?? '-'} tools=${(result.calls || []).map(item => names.has(item.name) ? item.name : 'unknown').join(',') || '-'} offered=${names.size} ms=${Math.max(0, now() - started)}`);
+        if (!current) return {stopped: true};
+        const list = [...actions];
+        if (task) return {task: true, model: result.model || '', actions: ['task', ...list]};
+        if (result.ok) return {text: result.text, model: result.model || '', actions: list};
+        // Etwas ist schon übernommen, nur die Antwort fehlt: fester Bestätigungssatz statt einer Antwort, die davon nichts weiß.
+        return list.length ? {text: list.map(id => sentences[id]).join(' '), model: '', actions: list} : null;
+    }
+
+    return Object.freeze({observe, run, reset, state: () => ({key: context?.key || '', used: used.size})});
+}
+
+module.exports = {createMissionPaxTurn, readMissionIntercomSwitch, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS, TASK_MARK};

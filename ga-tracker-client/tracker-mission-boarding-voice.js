@@ -62,6 +62,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
     ? options.getAudioPlaybackCandidates
     : () => 0;
   const log = typeof options.log === 'function' ? options.log : () => {};
+  // Antwortzug v2 der freien Frage (tracker-mission-pax-turn.js); ohne ihn gilt der Prompt des Auftrags.
+  const paxTurn = options.paxTurn && typeof options.paxTurn.run === 'function' ? options.paxTurn : null;
   const onPaxTextReady = typeof options.onPaxTextReady === 'function' ? options.onPaxTextReady : null;
   const paxAnswerTable = options.paxAnswerTable !== undefined ? options.paxAnswerTable
     : (typeof voiceService?.generateText === 'function' ? createPaxAnswerTable({ voiceService, log }) : null);
@@ -297,6 +299,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
       if (recipe.prompt && (flightContext?.bushSourceBasis || flightContext?.bushNarrative || plan.bushPickup)) {
         recipe = {...recipe, prompt:recipe.prompt + bushNarrativeCore.sourcePrompt({bushSourceBasis:flightContext?.bushSourceBasis})};
       }
+      const turnMark = paxTurn && recipe.prompt && request.effect?.type === 'voice.flight' && request.effect.payload?.kind === 'pax_query'
+        && request.effect.payload.paxTurn ? object(request.effect.payload.paxTurn) : null;
       const voiceRequest = {
         deferPlayback: request.prepareOnly === true || usePrepared || cancelAtMissionEnd,
         missionScope: scope, isPlaybackAllowed,
@@ -314,9 +318,12 @@ function createTrackerMissionBoardingVoice(options = {}) {
         ...(typeof recipe.taskProbe === 'string' && recipe.taskProbe ? { taskProbe: recipe.taskProbe } : {}),
         ...(typeof recipe.storedPhrase === 'string' && recipe.storedPhrase ? { storedPhrase: recipe.storedPhrase } : {}),
         // Such-Aktion: Die KI-Entscheidung (look_outside) geht sofort an die Mission, die dann die Antwort erzeugt.
-        ...(onPaxTextReady && request.effect?.payload?.kind === 'pax_query' && Array.isArray(recipe.paxActions) && recipe.paxActions.length ? {
+        ...(onPaxTextReady && request.effect?.payload?.kind === 'pax_query' && (turnMark || (Array.isArray(recipe.paxActions) && recipe.paxActions.length)) ? {
           onTextReady: ({ text, actions }) => { if (actions.length) onPaxTextReady({ missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId, text, actions }); }
         } : {}),
+        ...(turnMark ? { paxTurn: turn => paxTurn.run({ ...turn, missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId,
+          prompt: recipe.prompt, question: cleanString(request.effect.payload.question, 600), at: turnMark.at, watch: turnMark.watch === true, watching: turnMark.watching === true,
+          tasks: !!onPaxTextReady, isAllowed: isPlaybackAllowed }) } : {}),
         prompt: recipe.prompt,
         fallbackText: recipe.fallbackText,
         taskDomain: recipe.taskDomain,

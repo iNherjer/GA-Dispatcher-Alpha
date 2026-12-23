@@ -570,6 +570,20 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
       || { text: request.text, textModel: '' };
   }
   let generated = { generatedText: '', textModel: '' };
+  // Missions-Intercom v2 (Umbauplan §26): Antwortzug mit Werkzeugen. Liefert er nichts, gilt der Prompt wie bisher.
+  if (typeof request.paxTurn === 'function' && provider === 'gemini') {
+    let turned = null;
+    try { turned = await request.paxTurn({ apiKey, fetchRemote, language: request.language, signal: request.paxTurnSignal }); } catch (_) {}
+    const actions = Array.isArray(turned?.actions) && turned.actions.length ? turned.actions.slice() : [];
+    if (turned?.task === true && typeof request.onTextReady === 'function') {
+      return { text: '', textModel: turned.model || '', paxActions: actions, decisionOnly: true, discardedText: '' };
+    }
+    // Auch hier nie eine Steuerzeile vorlesen.
+    const turnText = boardingVoiceCore.normalizeSpokenText(paxIntentCore.splitPaxActions(String(turned?.text || ''), []).text);
+    if (turnText) return { text: turnText, textModel: turned.model || '', ...(actions.length ? { paxActions: actions } : {}) };
+    // Mission vorbei oder Auftrag abgebrochen: kein weiterer Abruf und nichts mehr sprechen.
+    if (turned?.stopped === true || request.paxTurnSignal?.aborted) throw voiceError('voice_cancelled', 409, 'Antwort verworfen.');
+  }
   // Geplante Aufgaben: Ja/Nein-Abruf laeuft parallel zur Antwort an (nur Gemini, nur wenn jemand die Entscheidung abnimmt).
   const taskProbe = request.taskProbe && provider !== 'openai' && typeof request.onTextReady === 'function'
     ? detectPaxTaskGemini({ apiKey, prompt: request.taskProbe, fetchRemote }) : null;
@@ -884,6 +898,8 @@ function createTrackerVoiceService(options = {}) {
   function reconcileMissionScopes() {
     for (const record of records.values()) checkPlaybackGuard(record.effectId);
   }
+  // Laufende Antwortzuege (prozesslokal, nie gespeichert): Abbruch des Auftrags beendet auch seine Abrufe.
+  const paxTurnAborts = new WeakMap();
   const providerQueue = [];
   const newJobTimestamps = [];
   const playbackWaiters = new Map();
@@ -1521,6 +1537,7 @@ function createTrackerVoiceService(options = {}) {
     // Process-local authority hooks and already committed recovery text do not
     // alter the immutable prompt fingerprint. Only the POI dispatcher uses them.
     if (typeof rawRequest.onTextReady === 'function') request.onTextReady = rawRequest.onTextReady;
+    if (typeof rawRequest.paxTurn === 'function') request.paxTurn = rawRequest.paxTurn;
     if (request.kind === 'poi' && typeof rawRequest.confirmTextReady === 'function') {
       request.confirmTextReady = rawRequest.confirmTextReady;
       request.resolvedText = String(rawRequest.resolvedText || '').trim().slice(0, 4000);
@@ -1596,6 +1613,11 @@ function createTrackerVoiceService(options = {}) {
       playback: { status: request.deferPlayback ? 'deferred' : 'available', ownerClientId: '', leaseUntil: 0, completedAt: 0 },
       promise: null
     };
+    if (request.paxTurn) {
+      const controller = new AbortController();
+      paxTurnAborts.set(record, controller);
+      request.paxTurnSignal = controller.signal;
+    }
     bindScope(record);
     records.set(record.effectId, record);
     notifyCompetingAudio(record);
@@ -1619,6 +1641,7 @@ function createTrackerVoiceService(options = {}) {
     playbackGuards.delete(normalizedEffectId);
     if (Buffer.isBuffer(record.audio)) totalAudioBytes = Math.max(0, totalAudioBytes - record.audio.length);
     record.cancelled = true;
+    paxTurnAborts.get(record)?.abort();
     record.status = 'cancelled';
     record.error = String(reason || 'voice_cancelled').trim().slice(0, 180);
     record.updatedAt = now();

@@ -137,6 +137,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const random = typeof options.random === 'function' ? options.random : () => Math.random();
   const flightLog = options.flightLog && typeof options.flightLog === 'object' ? options.flightLog : null;
+  // Umbauplan §26 (M1): v2 = freie Fragen beantwortet der Antwortzug im Hauptprozess.
+  const missionIntercomV2 = options.missionIntercom === 'v2';
   // E3b: Kartenabfrage fuer Landschaftsfragen (Tests ersetzen sie). Seit v688 aus dem Umgebungsspeicher
   // (OpenFreeMap-Kacheln, tracker-surroundings.js); Overpass nur noch ohne Speicher.
   const surroundings = options.surroundings && typeof options.surroundings.lookup === 'function' ? options.surroundings : null;
@@ -1035,7 +1037,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       // Such-Aktion (v688, User 07.12.2026): Ob nach draussen gefragt ist, entscheidet nur die KI (look_outside).
       // Mit Position laeuft die Kartensuche schon jetzt im Hintergrund an; die zweite Antwort wartet darauf.
       const hasPosition = Number.isFinite(Number(telemetry.lat)) && Number.isFinite(Number(telemetry.lon));
-      const offerLook = guard.verdict === 'ok' && hasPosition;
+      const offerLook = guard.verdict === 'ok' && hasPosition && !missionIntercomV2;
       const current = authorityManager.getExecutionSnapshot();
       if (!current || current.runId !== snapshot.runId) return errorResult('mission_run_conflict');
       // Intercom Variante B: alle Datenpakete und der Blick des Pax; die KI waehlt, was passt.
@@ -1054,8 +1056,12 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const concernTurn = observations.paxConcernTurn?.runId === snapshot.runId ? observations.paxConcernTurn.count : 0;
       observations.paxConcernTurn = { runId: snapshot.runId, count: concernTurn + 1 };
       // Gezielte Blicke (Katalog, v699) nur anbieten, wenn es Daten dafuer gibt.
-      const lookupIds = guard.verdict === 'ok' ? Object.keys(paxIntentCore.PAX_LOOKUPS).filter(id => paxLookupData(id, current)) : [];
-      const paxActions = (paxIntentCore.fitsState('pax_watch_airspace', flightState) ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : [])
+      const lookupIds = guard.verdict === 'ok' && !missionIntercomV2 ? Object.keys(paxIntentCore.PAX_LOOKUPS).filter(id => paxLookupData(id, current)) : [];
+      // Missions-Intercom v2 (Umbauplan §26, M1): der Hauptprozess antwortet mit Werkzeugen (tracker-mission-pax-turn.js).
+      // Die Frage traegt dann keine Aktionsregeln; ihr Prompt ist zugleich der Rueckfall, wenn der Zug scheitert.
+      const turnV2 = missionIntercomV2 && guard.verdict === 'ok';
+      const canWatch = paxIntentCore.fitsState('pax_watch_airspace', flightState);
+      const paxActions = turnV2 ? [] : (canWatch ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : [])
         .concat(guard.verdict === 'ok' ? ['remember', 'task'] : []).concat(lookupIds);
       const notes = paxNotes.list(snapshot.runId);
       const paxTaskLines = guard.verdict === 'ok' ? paxTasks.listLines(current) : [];
@@ -1069,6 +1075,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if (glance) log(`PAX_TRAFFIC glance=${glance.status} seen=${glance.seen.map(item => `${item.clock}h/${item.relation}/${item.distNm}`).join(',') || '-'}`);
       if (!cue) return errorResult('pax_query_not_available');
       // Geplante Aufgaben: kleiner Ja/Nein-Abruf parallel zur Antwort (tracker-voice-service.js), nur Fragetext und Liste.
+      // Nur die Kennung des Zugs, keine Missionsdaten (Checkpoint): at trennt Auftraege von vor einem Neustart.
+      if (turnV2 && cue.prompt) cue.paxTurn = { at: now(), watch: canWatch === true, watching: trafficSpotter.watching(snapshot.runId, now()) };
       if (paxActions.includes('task')) cue.taskProbe = paxTaskPrompts.detectPrompt({ question, tasks: paxTaskLines });
       const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
       if (result?.ok && guard.verdict === 'ok') observations.paxQuestions = { runId: snapshot.runId, list: recent.concat(question).slice(-3) };
@@ -1893,7 +1901,8 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     };
     // Umgebungsspeicher im Hintergrund fuellen, solange ein Pax an Bord ist (drosselt selbst: 700 m / 20 s).
     // Pax an Bord einmal je Lauf ermitteln (der Kontext ist gross; wie paxTrafficContext), nicht bei jedem Takt.
-    if (surroundings && observations.latestTelemetry.lat != null && observations.latestTelemetry.lon != null) {
+    // Mit dem Missions-Intercom v2 schaut der Hauptprozess hinaus: nur dort Kacheln laden.
+    if (surroundings && !missionIntercomV2 && observations.latestTelemetry.lat != null && observations.latestTelemetry.lon != null) {
       if (observations.surroundingsPax?.runId !== snapshot.runId) {
         let paxAboard = false;
         try { paxAboard = authorityManager.getExecutionPaxQueryContext?.()?.hasPassenger === true; } catch (_) {}
@@ -2172,6 +2181,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
           const pending = observations.paxLookup && observations.paxLookup.runId === snapshot.runId ? observations.paxLookup : null;
           paxTasks.decide(snapshot, { effectId: info.effectId, question, cueQuestion: question, action: paxIntentCore.FREE_QUESTION, spoken: pending?.spoken === true })
             .catch(error => log(`PAX_TASK error=${cleanString(error?.message, 120)}`));
+          // Antwortzug v2: weitere Aktionen im selben Zug haengen sonst am gesprochenen Text, den es hier nicht gibt.
+          if (effect.payload.paxTurn) {
+            if (actions.includes('watch_airspace')) trafficSpotter.watch(snapshot.runId, now());
+            if (actions.includes('remember')) paxNotes.add(snapshot.runId, { question, answer: '', at: now() });
+          }
           return { ok: true, status: 'accepted' };
         }
         // Beides gleichzeitig: der Blick hinaus hat Vorrang (die Frage gilt dann meist draussen).

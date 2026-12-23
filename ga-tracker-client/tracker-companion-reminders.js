@@ -7,6 +7,11 @@
 // - erinnern_hoehe (direct): unter/über einer Höhe oder Höhe halten (±Band, Standard 100 ft) aus der Telemetrie,
 //   Standard über dem Meer (MSL), über Grund (AGL) nur auf ausdrücklichen Wunsch (Umbauplan §23.8). Bleibt bis zum
 //   Beenden oder zur Landung; nach einer Meldung erst wieder, wenn die Höhe zurück im erlaubten Bereich war.
+// - erinnern_tank (direct): Tankstand unter einer Menge, gesamt oder je Tank (Umbauplan §23.15). Einmal je Unterschreiten,
+//   nach dem Nachtanken neu scharf. Gilt auch am Boden und verfällt nicht, wenn sie länger nicht sprechen kann:
+//   Anders als die Höhe kommt der Sprit nicht von selbst zurück.
+// - wert_nicht_ueberwachbar (direct): stellt nichts, sagt fest ab. Jeder Zug muss ein Werkzeug wählen; ohne dieses Ziel
+//   landete „langsamer als achtzig Knoten“ als 80 Fuß in erinnern_hoehe (Live-Probe §23.15).
 // - erinnerung_beenden (direct).
 // Ergebnisse tragen einen festen Bestätigungssatz (confirm) bzw. einen hörbaren Fehlersatz (failSpeak); der Kern
 // nimmt ihn, wenn das Modell selbst nichts dazu sagt (§23.8).
@@ -14,7 +19,8 @@
 // Notizen und Erinnerungen enthalten Worte des Piloten: nie in Logs.
 
 const {norm: placeNorm} = require('./tracker-place-knowledge');
-const {S, finite, clean, distanceNm, KIND_WORDS, KIND_LIST} = require('./tracker-companion-tool-base');
+const {S, finite, clean, distanceNm, KIND_WORDS, KIND_LIST, decimal} = require('./tracker-companion-tool-base');
+const {fuelAmounts, L_PER_GAL} = require('./tracker-companion-instruments');
 
 const MAX_NOTES = 12;
 const MAX_REMINDERS = 5;
@@ -36,6 +42,11 @@ const ALTITUDE_REARM_FT = 20; // Rückkehr zählt erst so weit innerhalb des erl
 const ALTITUDE_BAND_FT = 100;
 const ft = value => `${Math.round(value)} ft`;
 const feet = value => `${Math.round(value)} Fuß`;
+// Tankerinnerung: so lange muss der Stand am Stück darunter liegen (Schwappen, Ausreißer; wie bei den Missionsaufgaben).
+const FUEL_HOLD_MS = 10000;
+const FUEL_REARM_GAL = 1; // Nachgetankt zählt erst so weit über der Grenze
+const FUEL_UNITS = {gallonen: 'Gallonen', liter: 'Liter', prozent: 'Prozent'};
+const FUEL_TANKS = {gesamt: 'insgesamt', links: 'im linken Tank', rechts: 'im rechten Tank'};
 
 const TOOLS = [
     {name: 'merken', kind: 'direct', description: 'Merkt sich etwas, um das der Pilot ausdrücklich bittet.',
@@ -53,12 +64,18 @@ const TOOLS = [
             minuten_vorher: {type: 'integer', description: 'So viele Minuten vor Erreichen des Orts, 1 bis 60; leer heißt beim Überfliegen'},
             worum: {type: 'string', description: 'Woran du erinnern sollst'},
             funk: {type: 'string', description: 'Welche Stelle du dort ins Standby drehen sollst, falls er das möchte'}}, ['ort', 'worum'])},
-    {name: 'erinnern_hoehe', kind: 'direct', flight: true, description: 'Passt auf die Höhe auf und meldet sich: wenn ihr unter oder über eine Höhe kommt, oder wenn der Pilot die Höhe nicht hält (mehr als band_ft darüber oder darunter). Bleibt bis zum Beenden oder zur Landung.',
+    {name: 'erinnern_hoehe', kind: 'direct', flight: true, description: 'Passt auf die Flughöhe auf, nur auf die Höhe in Fuß und auf keinen anderen Wert, und meldet sich: wenn ihr unter oder über eine Höhe kommt, oder wenn der Pilot die Höhe nicht hält (mehr als band_ft darüber oder darunter). Bleibt bis zum Beenden oder zur Landung.',
         parameters: S({art: {type: 'string', enum: ['unter', 'ueber', 'halten'], description: 'unter oder über einer Höhe, oder Höhe halten'},
             hoehe_ft: {type: 'integer', description: 'Höhe in Fuß; bei halten leer für die jetzige Höhe'},
             band_ft: {type: 'integer', description: 'Bei halten: erlaubte Abweichung nach oben und unten, Standard 100'},
             bezug: {type: 'string', enum: ['msl', 'agl'], description: 'msl (über dem Meer, Höhenmesser) ist Standard; agl nur, wenn er ausdrücklich über Grund sagt'},
             worum: {type: 'string', description: 'Woran du dann erinnern sollst, falls er etwas dazu sagt'}}, ['art'])},
+    {name: 'erinnern_tank', kind: 'direct', flight: true, description: 'Passt auf die Tankanzeige auf und meldet sich, wenn die Spritmenge unter einen Wert fällt, insgesamt oder in einem Tank. Kennt nur Mengen, keine Restflugzeit und keinen Unterschied zwischen den Tanks. Bleibt bis zum Beenden oder zur Landung.',
+        parameters: S({menge: {type: 'number', description: 'Grenze als Zahl in der genannten Einheit'},
+            einheit: {type: 'string', enum: Object.keys(FUEL_UNITS), description: 'Einheit, die er nennt; prozent heißt Prozent der Tankgröße'},
+            tank: {type: 'string', enum: Object.keys(FUEL_TANKS), description: 'gesamt ist Standard; links oder rechts nur, wenn er einen einzelnen Tank nennt'},
+            worum: {type: 'string', description: 'Woran du dann erinnern sollst, falls er etwas dazu sagt'}}, ['menge', 'einheit'])},
+    {name: 'wert_nicht_ueberwachbar', kind: 'direct', flight: true, description: 'Für die Bitte, sich bei einem Messwert zu melden, der weder Flughöhe noch Spritmenge ist: Geschwindigkeit, Steig- oder Sinkrate, Restflugzeit oder Reichweite, Unterschied zwischen den Tanks, Motorwerte. Solche Werte kannst du nicht überwachen, das Werkzeug sagt es ihm.'},
     {name: 'erinnerung_beenden', kind: 'direct', flight: true, description: 'Beendet eine offene Erinnerung, auch eine wiederkehrende.',
         parameters: S({id: {type: 'integer', description: 'Nummer der Erinnerung aus den offenen Erinnerungen'}}, ['id'])}
 ];
@@ -78,13 +95,14 @@ function createReminders({sample, surroundings, locate = async () => null, radio
 
     function addReminder(row) {
         reminders.push({id: ++reminderId, ...row});
-        const kind = row.altitude ? `altitude mode=${row.altitude.mode} ref=${row.altitude.ref}` : row.line ? 'line' : row.place ? 'place' : row.every ? 'repeat' : 'time';
+        const kind = row.fuel ? `fuel unit=${row.fuel.unit} tank=${row.fuel.tank}` : row.altitude ? `altitude mode=${row.altitude.mode} ref=${row.altitude.ref}` : row.line ? 'line' : row.place ? 'place' : row.every ? 'repeat' : 'time';
         log(`COMPANION_TOOL reminder kind=${kind}${row.radio ? ' radio=1' : ''} open=${reminders.length}`);
     }
 
     function reminderView(row) {
         const view = {id: row.id, worum: row.topic};
-        if (row.altitude) view.hoehe = altitudeLabel(row.altitude);
+        if (row.fuel) view.tank = fuelLabel(row.fuel);
+        else if (row.altitude) view.hoehe = altitudeLabel(row.altitude);
         else if (row.line) view.ort = row.line.name;
         else if (row.place) {
             view.ort = row.place.title;
@@ -133,6 +151,17 @@ function createReminders({sample, surroundings, locate = async () => null, radio
                 return {response: {status: 'Erinnerung gestellt', hoehe: altitudeLabel(made.row.altitude), worum: made.row.topic,
                     ...(made.now ? {jetzt: made.now} : {})}, final: true, confirm: made.confirm};
             }
+            case 'erinnern_tank': {
+                const made = fuelReminder(a);
+                if (made.fehler) return failed(made.fehler, made.say);
+                addReminder(made.row);
+                // confirmAlways: Der Pilot hört immer Menge und Einheit, auch wenn das Modell selbst zusagt (Hörfehler).
+                return {response: {status: 'Erinnerung gestellt', tank: fuelLabel(made.row.fuel), jetzt: made.now, worum: made.row.topic},
+                    final: true, confirm: made.confirm, confirmAlways: true};
+            }
+            case 'wert_nicht_ueberwachbar':
+                return {response: {status: 'nicht möglich, nichts gestellt'}, final: true, confirmAlways: true,
+                    confirm: 'Darauf kann ich leider nicht von selbst achten, das musst du im Blick behalten.'};
             case 'erinnern_ort': {
                 const topic = clean(a.worum, 160);
                 const name = clean(a.ort, 80);
@@ -166,9 +195,9 @@ function createReminders({sample, surroundings, locate = async () => null, radio
 
     // Fehler eines Erinnerungswerkzeugs: ins Log (Feldtest Sim-PC 18.12.2026, Zug 54 ohne Spur) und ein fester,
     // hörbarer Satz für den Fall, dass das Modell nichts dazu sagt.
-    function failed(reason) {
+    function failed(reason, say = '') {
         log(`COMPANION_TOOL reminder_failed reason=${JSON.stringify(String(reason).slice(0, 60))}`);
-        return {response: {fehler: reason}, failSpeak: 'Die Erinnerung konnte ich leider nicht stellen.'};
+        return {response: {fehler: reason}, failSpeak: say || 'Die Erinnerung konnte ich leider nicht stellen.'};
     }
 
     // ---- Höhe (Umbauplan §23.8) ----
@@ -238,6 +267,76 @@ function createReminders({sample, surroundings, locate = async () => null, radio
             alt.since = alt.since || now();
             if (now() - alt.since >= ALTITUDE_HOLD_MS) { row.due = now(); alt.since = 0; }
         }
+    }
+
+    // ---- Tank (Umbauplan §23.15) ----
+    // Menge und Größe in Gallonen, null = nicht ablesbar. Ein Tank mit 0 ohne bekannte Größe heißt: Das Flugzeug meldet
+    // keine einzelnen Tanks.
+    function fuelNow(tank) {
+        const row = fuelAmounts(sample.get())?.[tank];
+        if (!row || row.gal == null || (tank !== 'gesamt' && !(row.gal > 0) && !(row.cap > 0))) return null;
+        return row;
+    }
+    // Grenze in Gallonen; Prozent braucht die Tankgröße.
+    function fuelLimit(fuel, cap) {
+        if (fuel.unit === 'prozent') return cap > 0 ? fuel.target / 100 * cap : null;
+        return fuel.unit === 'liter' ? fuel.target / L_PER_GAL : fuel.target;
+    }
+    const inUnit = (fuel, {gal, cap}) => (fuel.unit === 'prozent' ? gal / cap * 100 : fuel.unit === 'liter' ? gal * L_PER_GAL : gal);
+    // Abgerundet, damit „unter 10“ nie „bei 10“ heißt.
+    const fuelSaid = (fuel, row) => `${decimal(Math.floor(inUnit(fuel, row) * 10 + 1e-6) / 10)} ${FUEL_UNITS[fuel.unit]}`;
+    const fuelLimitSaid = fuel => `${FUEL_TANKS[fuel.tank]} unter ${decimal(fuel.target)} ${FUEL_UNITS[fuel.unit]}`;
+    const fuelLabel = fuel => `Sprit ${fuelLimitSaid(fuel)}`;
+    function fuelReminder(a) {
+        const target = finite(a.menge), unit = Object.hasOwn(FUEL_UNITS, a.einheit) ? a.einheit : '';
+        const tank = Object.hasOwn(FUEL_TANKS, a.tank) ? a.tank : a.tank == null || a.tank === '' ? 'gesamt' : '';
+        if (!(target > 0) || !unit || !tank) return {fehler: 'Menge größer 0, Einheit gallonen, liter oder prozent und Tank gesamt, links oder rechts nötig'};
+        if (reminders.length >= MAX_REMINDERS) return {fehler: 'schon zu viele Erinnerungen offen'};
+        const fuel = {tank, unit, target: Math.round(target * 10) / 10 || target, since: 0, armed: true};
+        const row = fuelNow(tank);
+        if (!row) {
+            return tank !== 'gesamt' && fuelNow('gesamt')
+                ? {fehler: 'nicht gestellt: einzelne Tanks nicht ablesbar, nur die Gesamtmenge', say: 'Die einzelnen Tanks kann ich hier nicht ablesen, nur die Gesamtmenge.'}
+                : {fehler: 'nicht gestellt: keine Tankanzeige verfügbar', say: 'Die Tankanzeige kann ich gerade nicht ablesen, darauf kann ich also nicht achten.'};
+        }
+        const limit = fuelLimit(fuel, row.cap);
+        if (unit === 'prozent' && target > 100) return {fehler: 'nicht gestellt: mehr als 100 Prozent gibt es nicht', say: 'Mehr als 100 Prozent passen nicht in den Tank.'};
+        if (limit == null) return {fehler: 'nicht gestellt: Tankgröße unbekannt, nur Gallonen oder Liter möglich', say: 'Wie groß die Tanks sind, sehe ich hier nicht. Eine Menge in Gallonen oder Litern geht.'};
+        if (row.cap > 0 && limit > row.cap) {
+            const size = `${decimal(Math.floor(inUnit(fuel, {gal: row.cap, cap: row.cap}) * 10 + 1e-6) / 10)} ${FUEL_UNITS[unit]}`;
+            return {fehler: `nicht gestellt: Grenze über der Tankgröße von ${size}`, say: `So viel passt gar nicht hinein, ${FUEL_TANKS[tank]} sind es höchstens ${size}.`};
+        }
+        const now = fuelSaid(fuel, row);
+        if (row.gal < limit) fuel.armed = false;
+        return {row: {topic: clean(a.worum, 160) || fuelLabel(fuel), fuel, due: 0},
+            now: `${now}${fuel.armed ? '' : ', liegt schon darunter: Meldung erst nach dem Nachtanken'}`,
+            confirm: fuel.armed ? `Alles klar, ich sag Bescheid, wenn der Sprit ${fuelLimitSaid(fuel)} fällt.`
+                : `Der Sprit ist jetzt schon ${fuelLimitSaid(fuel)}, bei ${now}. Ich melde mich erst, wenn es nach dem Nachtanken wieder darunter fällt.`};
+    }
+    // Je Takt, auch am Boden. Eine fällige, noch nicht gesprochene Meldung fällt weg, wenn inzwischen nachgetankt ist.
+    function fuelReminders() {
+        for (const row of reminders) {
+            const fuel = row.fuel;
+            if (!fuel) continue;
+            const amount = fuelNow(fuel.tank);
+            const limit = amount && fuelLimit(fuel, amount.cap);
+            if (limit == null) { fuel.since = 0; continue; }
+            const refilled = amount.gal >= (amount.cap > 0 ? Math.min(limit + FUEL_REARM_GAL, amount.cap) : limit + FUEL_REARM_GAL);
+            if (row.due) { if (refilled) row.due = 0; continue; }
+            if (fuel.armed ? amount.gal >= limit : !refilled) { fuel.since = 0; continue; }
+            fuel.since = fuel.since || now();
+            if (now() - fuel.since < FUEL_HOLD_MS) continue;
+            fuel.since = 0;
+            if (fuel.armed) row.due = now(); else fuel.armed = true;
+        }
+    }
+    function fuelFacts(fuel) {
+        const out = {tank_grenze: fuelLabel(fuel)};
+        const amount = fuelNow(fuel.tank);
+        if (!amount || fuelLimit(fuel, amount.cap) == null) return out;
+        out.tank_jetzt = fuelSaid(fuel, amount);
+        out.tank_meldung = `Achtung, der Sprit ist jetzt ${fuelLimitSaid(fuel)}, bei ${out.tank_jetzt}.`;
+        return out;
     }
 
     // Ziel einer Ortserinnerung: Linie (Fluss, Straße, Landesgrenze; ohne Art auch ein gleichnamiger Fluss in den
@@ -385,12 +484,14 @@ function createReminders({sample, surroundings, locate = async () => null, radio
         placeReminders(input);
         lineReminders(input);
         altitudeReminders();
+        fuelReminders();
         // Fällige Erinnerung: zu lange blockiert verfällt sie, statt viel später zu stören. Wiederkehrende
         // springen dann auf den nächsten Termin. Mit der Landung wird ohnehin alles zurückgesetzt.
         reminders = reminders.filter(row => {
             if (!row.due || now() - row.due <= REMINDER_MAX_DELAY_MS) return true;
             if (row.every) { row.due = now() + row.every; return true; }
             if (row.altitude) { row.due = 0; row.altitude.armed = false; return true; }
+            if (row.fuel) return true; // stimmt später noch genauso
             log('COMPANION_TOOL reminder expired');
             return false;
         });
@@ -401,7 +502,7 @@ function createReminders({sample, surroundings, locate = async () => null, radio
     // Funkliste gewählt und als Vorschlag angeboten; ausgeführt wird nur nach seinem Ja.
     function eventFor(row) {
         const facts = {worum: row.topic, ...(row.place ? {ort: row.place.title} : row.line ? {ort: row.line.name} : {}),
-            ...(row.altitude ? altitudeFacts(row.altitude) : {})};
+            ...(row.altitude ? altitudeFacts(row.altitude) : {}), ...(row.fuel ? fuelFacts(row.fuel) : {})};
         if (!row.radio) return {kind: 'reminder', id: row.id, facts};
         const made = radio.standbyProposal(row.radio);
         if (made.fehler) return {kind: 'reminder', id: row.id, facts: {...facts, funk_hinweis: `${made.fehler} (${row.radio})`}};
@@ -426,11 +527,12 @@ function createReminders({sample, surroundings, locate = async () => null, radio
     }
 
     // Erinnerung gesprochen: einmalige fällt heraus, wiederkehrende bekommt den nächsten Termin,
-    // eine Höhenerinnerung wartet auf die Rückkehr in den erlaubten Bereich.
+    // eine Höhenerinnerung wartet auf die Rückkehr in den erlaubten Bereich, eine Tankerinnerung auf das Nachtanken.
     function done(event) {
         if (event?.kind !== 'reminder') return;
         const row = reminders.find(item => item.id === event.id);
         if (row?.altitude) { row.due = 0; row.altitude.armed = false; row.altitude.since = 0; }
+        else if (row?.fuel) { row.due = 0; row.fuel.armed = false; row.fuel.since = 0; }
         else if (row?.every) row.due = now() + row.every;
         else reminders = reminders.filter(item => item.id !== event.id);
     }

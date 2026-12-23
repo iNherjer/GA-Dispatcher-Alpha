@@ -96,6 +96,8 @@ function runMissionWorker() {
         getPilotId: () => options.pilotId, getAudioSettings: () => audioSettings,
         // Umgebungsspeicher fuer Landschaftsfragen (OpenFreeMap-Kacheln statt Overpass, v688).
         surroundings: require('./tracker-surroundings.js').createSurroundings({ log }),
+        // Missions-Intercom v2 (Umbauplan §26): Antwortzug mit Werkzeugen im Hauptprozess.
+        ...(options.missionIntercom === 'v2' ? { missionIntercom: 'v2' } : {}),
         // Szenenobjekte leben im Hauptprozess: hoechstens alle 5 s nachfragen, dazwischen den letzten Stand liefern.
         getSceneObjects: () => {
           const at = Date.now();

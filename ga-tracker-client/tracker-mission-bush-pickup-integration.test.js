@@ -4,13 +4,14 @@ const execution=require('../mission-execution-core.js'),bush=require('../mission
 const {bundle}=require('./tracker-mission-bush-return-fixture.js');
 const {createMissionAuthorityManager}=require('./mission-authority-core.js');
 const {createTrackerMissionExecutionRuntime}=require('./tracker-mission-execution-runtime.js');
+const {createIntercomV2,assertMissionTurn}=require('./tracker-mission-pax-turn-fixture.js');
 const completed=()=>({ok:true,status:'completed',sideEffect:false}); const tick=()=>new Promise(r=>setImmediate(r)); async function settle(){for(let i=0;i<12;i++)await tick();}
 let harnessSerial=0;
 async function harness(t,profile,restartFile=null,options={}){
  const b=bundle(profile),directory=restartFile?path.dirname(restartFile):fs.mkdtempSync(path.join(os.tmpdir(),'bush-pickup-'));const storageFile=restartFile||path.join(directory,'authority.json');if(!restartFile)t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));let now=Date.now();options.configureBundle?.(b);
  const manager=createMissionAuthorityManager({storageFile,executionAuthorityEnabled:true,poiExecutionEnabled:true,now:()=>now,idFactory:()=> 'pickup-run'});
  if(!restartFile){const acquired=manager.acquire({missionId:b.missionId,clientId:'app',stateHash:'web',resumeBundle:b}),run=acquired.activeRun;const prepared=manager.prepareExecutionAuthority({missionId:b.missionId,runId:run.runId,clientId:'app',expectedRevision:run.revision,expectedStateHash:run.stateHash,expectedExecutionStateHash:execution.replay(b.executionReplay).stateHash});assert.equal(prepared.ok,true,JSON.stringify(prepared));assert.equal(manager.commitExecutionAuthority({missionId:b.missionId,runId:run.runId,clientId:'app',expectedRevision:prepared.activeRun.revision,expectedExecutionStateHash:prepared.activeRun.executionStateHash,handoffId:prepared.handoff.handoffId}).ok,true);}
- const commands=[],voices=[],logs=[];const runtime=createTrackerMissionExecutionRuntime({enabled:true,log:line=>logs.push(line),authorityManager:manager,getPilotId:()=> 'PICKUP-PILOT',now:()=>now,payloadSyncBeforeStart:completed,playBoardingVoice:r=>{voices.push(r);return options.playBoardingVoice?.(r) || completed();},playFarewellVoice:r=>{voices.push(r);return completed();}});
+ const commands=[],voices=[],logs=[];const runtime=createTrackerMissionExecutionRuntime({enabled:true,log:line=>logs.push(line),authorityManager:manager,getPilotId:()=> 'PICKUP-PILOT',now:()=>now,payloadSyncBeforeStart:completed,playBoardingVoice:r=>{voices.push(r);return options.playBoardingVoice?.(r) || completed();},playFarewellVoice:r=>{voices.push(r);return completed();},...(options.missionIntercom?{missionIntercom:options.missionIntercom}:{})});
  const bridge=runtime.attachSimulator({getLivePosition:()=>({lat:48,lon:8,altFt:500,hdg:90}),dispatchCommand:c=>{commands.push(c);return c.type==='mission_scene_manual_pax'||c.type==='mission_scene_boarding'||c.type==='mission_scene_deboarding'?{ok:true,status:'pending'}:completed();},syncPayloadManifestState:completed,cleanupMission:completed});await settle();let serial=0;const session=++harnessSerial;
  async function intent(action,payload={},expectedRevision){const r=manager.getActiveRun();const result=await runtime.executeIntent({intent:action,payload,commandId:'pickup-'+session+'-'+(++serial),missionId:r.missionId,runId:r.runId,expectedRevision:expectedRevision??r.revision});await settle();return result;}
  async function sample(patch={}){now+=1000;const out=runtime.observeTelemetry({observedAt:now,lat:48,lon:8,altFt:500,aglFt:0,hdg:90,onGround:true,gsKts:0,slewActive:true,slewMode:true,isSlewActive:true,slewTelemetryStatus:'error',...patch});assert.equal(out.ok,true,JSON.stringify(out));await settle();await runtime.flush();return out;}
@@ -122,4 +123,10 @@ for(const schema of ['charter-idea.v1','apt-news-idea.v1']) test(`${schema} pick
  for(let i=0;i<6;i++)await restored.sample(airborneReturn);
  assert.equal(routeEffects(restored).length,1);
  assert.equal(restored.voices.filter(r=>r.effect.type==='voice.flight'&&r.effect.payload.kind==='route_story').length,0,'completed conversation never repeats after checkpoint restart');
+});
+
+test('bush pickup, intercom v2: the picked-up passenger answers with tools on the way back',async t=>{
+ const v2=createIntercomV2({turnOptions:{now:()=>0}}),h=await harness(t,'bush_pickup_strip',null,v2.options);
+ await start(h);await target(h);await confirmTestPickup(h,'bush_pickup_strip');for(let i=0;i<4;i++)await h.sample(airborneReturn);
+ v2.attach(h);await assertMissionTurn(v2,h.intent);
 });

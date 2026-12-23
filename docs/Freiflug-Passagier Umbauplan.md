@@ -1302,7 +1302,43 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 - **Probe:** Zwölf Strecken hin und zurück, 1.404 min, echter Umgebungsspeicher mit z12-Kacheln: 52 Anlässe, im Mittel alle 27 min, alle Namen richtig zugeordnet (Ingolstadt, Nürnberg, Potsdam, Müritz, Bodensee und andere), Stuttgart ohne Namen. Je Auswertung in der Regel unter 1 ms.
 - **Offen:** Feldtest.
 
-## 26. Missions-Intercom auf den neuen Gesprächskern (Plan 23.12.2026, noch nichts gebaut)
+### 23.15 Tankerinnerung (User-Freigabe 23.12.2026)
+
+**Stand:** Code und Tests fertig, geht mit Tracker v744 Alpha. `tracker.js` ist dafür nicht geändert. (§23.14 war durch Paket J belegt.)
+
+**Verhalten**
+- **`erinnern_tank`** (Baustein Erinnerungen): meldet sich, wenn die Spritmenge unter eine Grenze fällt, insgesamt oder im linken bzw. rechten Tank, in Gallonen, Litern oder Prozent der Tankgröße. Die Tankrechnung ist dieselbe wie bei `tank_ansehen` (`fuelAmounts`). Liefert das Flugzeug nur das Gewicht, wird umgerechnet.
+- **Zusage:** Der Pilot hört immer den festen Satz mit Menge und Einheit („Alles klar, ich sag Bescheid, wenn der Sprit insgesamt unter 10 Gallonen fällt.“). Er ersetzt die Zusage des Modells. Hat das Modell im selben Zug noch etwas nachgesehen, steht er davor.
+- **Meldung:** einmal, wenn der Stand 10 s am Stück darunter liegt (gleiche Dauer wie bei den Missionsaufgaben). Neu scharf, wenn er 10 s lang mindestens eine Gallone über der Grenze oder der Tank voll ist.
+- **Schon darunter:** Sie sagt es sofort mit dem jetzigen Stand und meldet sich erst nach dem Nachtanken wieder.
+- **Abgelehnt mit eigenem Satz:** keine Tankanzeige, keine einzelnen Tanks (auch 0 ohne bekannte Tankgröße), Prozent ohne Tankgröße, Grenze über der Tankgröße.
+- **Andere Werte:** Geschwindigkeit, Steig- und Sinkrate, Restflugzeit, Tankunterschied und Motorwerte gehen an `wert_nicht_ueberwachbar`. Das stellt nichts und sagt fest ab. Grund: Jeder Zug muss ein Werkzeug wählen. Die engere Beschreibung von `erinnern_hoehe` allein reichte nicht, 80 Knoten wurden weiter zu 80 Fuß.
+
+**Anders als bei der Höhenerinnerung**
+- Sie gilt auch am Boden, weil die Tankanzeige dort ebenso stimmt.
+- Eine fällige Meldung verfällt nicht nach 3 min ohne Sprechgelegenheit. Die Höhe kommt zurück, der Sprit nicht. Wurde inzwischen nachgetankt, entfällt sie.
+- Ruhe, Vorrang, Ansicht, Beenden, Landung, Sitzungswechsel und Neustart sind gleich.
+
+**Ergebnis**
+- Tests: neue Datei `tracker-companion-fuel-reminder.test.js`, dazu ein Kerntest für die feste Zusage. Volle Tracker-Suite mit dem M1-Code im Arbeitsordner: 2663 Tests, 2661 bestanden, 2 übersprungen, 0 fehlgeschlagen.
+- Live-Probe (`tools/companion-fuel-reminder-probe.cjs`, 14 von 15 Abrufen, nur die Werkzeugwahl im ersten Schritt, Rohdaten in `analysis/companion-fuel-reminder-20261223/`):
+
+| Bitte | Ergebnis |
+|---|---|
+| Tank, vier Formulierungen (Gallonen, Liter, linker Tank, ein Viertel) | 4 von 4 richtig |
+| Höhe, zwei Bitten | 2 von 2 richtig |
+| „Wie viel Sprit haben wir noch?“ | `tank_ansehen` |
+| 80 Knoten | erst `erinnern_hoehe`, mit dem neuen Werkzeug abgesagt |
+| Restflugzeit 30 min | erst `tank_ansehen`, mit dem neuen Werkzeug abgesagt |
+| Tanks 5 Gallonen auseinander | mit dem neuen Werkzeug abgesagt |
+| Tank und Höhe je einmal wiederholt, mit dem neuen Werkzeug im Angebot | 2 von 2 richtig |
+
+**Offen**
+1. Feldtest im Simulator, mit einem Standardflugzeug und der Comanche.
+2. Restflugzeit und Tankunterschied als Auslöser. Die Restflugzeit ist in den ersten 5 min und nach dem Tanken unbekannt und springt mit der Leistung, sie bräuchte eigene Regeln fürs Scharfstellen. Der Tankunterschied läuft in die andere Richtung und bräuchte eine eigene Rückkehrregel.
+3. Bitten zum Wetter (etwa „sag Bescheid, wenn der Wind auffrischt“) sind nicht live geprüft.
+
+## 26. Missions-Intercom auf den neuen Gesprächskern (Plan 23.12.2026, M1 gebaut)
 
 **Ziel:** Der Missionspassagier versteht Anliegen so zuverlässig wie Maren, ohne dass sich am Missionsablauf etwas ändert. Der alte Weg bleibt Standard, bis der User den neuen im Sim abgenommen hat.
 
@@ -1417,3 +1453,53 @@ Skript `tools/mission-intercom-turn-probe.cjs`, Rohdaten lokal in `analysis/miss
 3. **„Ja, mach.“ ohne Vorschlag** löste einmal ein lesendes Werkzeug aus. Harmlos, für wirkende Werkzeuge gelten in M2 die Zugregeln.
 4. **Einheiten:** Der Missionstext nennt Pfund, das Manifest Kilogramm. Aus 7 kg wurden dreimal „sieben Pfund“. Das Ladungswerkzeug soll beide Einheiten ausgeschrieben liefern.
 5. **Abnahme:** alle zehn Äußerungen je Rolle mit Fassung B und echten Werkzeugen wiederholen, im Rahmen der 40 Abrufe für M1 (Freigabe nötig).
+
+### 26.11 Ergebnis M1 (23.12.2026)
+
+**Stand:** Code und Tests fertig, geht mit Tracker v744 Alpha. Der alte Weg bleibt Standard. Die Live-Abnahme ist im zweiten Anlauf bestanden (Ziel 9 von 10 je Rolle), siehe unten. Sim-Lauf offen.
+
+**Aufbau**
+- Neues Modul `ga-tracker-client/tracker-mission-pax-turn.js`: Schalter, Prompt nach Fassung B, Werkzeuge und Zustand je Mission und Lauf. Es läuft im Hauptprozess.
+- Der Missionsprozess erzeugt die freie Frage wie bisher, mit v2 ohne Aktionsregeln und mit der Kennung `paxTurn` (Zeitpunkt, Ausschau möglich, Ausschau läuft). Derselbe Prompt ist der Rückfall, wenn der Zug scheitert, danach gilt der Ersatzsatz.
+- `merken` und `verkehr_beobachten` laufen über die vorhandene Aktionsliste im Missionsprozess. `aufgabe` gibt die Frage an den heutigen Planer, der selbst zusagt oder ablehnt.
+- Einschalten: Datei `mission-intercom.json` mit `{"core":"v2"}` im Tracker-Datenordner oder `GA_MISSION_INTERCOM=v2`, dann Tracker neu starten. Das Log nennt `MISSION_INTERCOM core=v2` oder `core=legacy`.
+
+**Tests**
+- Volle Tracker-Suite: 2652 Tests, 2650 bestanden, 2 übersprungen, 0 fehlgeschlagen.
+- Ohne Schalter: 357 Sprachaufträge aus neun Testdateien sind nach Vereinheitlichung von Zeiten und Kennungen gleich wie auf HEAD, darunter 41 freie Fragen.
+- Mit Schalter Ende zu Ende geprüft: Charter, Verein, POI, SAR, Brandwache, Training, Bush-Abholung und eine Mission ohne Passagier. Modell und Sprachausgabe sind dabei Attrappen.
+- Störfälle geprüft: Missionswechsel und Abbruch im Zug, Neustart, Abschied, abgebrochener Auftrag, zweite Frage während der Antwort, Zeitüberschreitung, abgelehnter Schlüssel, englische Mission.
+- Die Sprechtaste selbst liegt in der Desktop-App und ist nur über den abgebrochenen Auftrag und die zweite Frage geprüft.
+
+**Live-Abnahme** (`tools/mission-intercom-m1-probe.cjs`, Rohdaten in `analysis/mission-intercom-m1b-probe-20261223/`)
+- Alle 30 Äußerungen einmal, ohne Wiederholung, echter Zug und echte Werkzeugbausteine, Quelldaten sind Testdaten. Jeder erste Schritt bot 13 Werkzeuge an.
+
+| | Treffer | streng gezählt |
+|---|---|---|
+| Begleiter privat | 9 von 10 | 9 von 10 |
+| SAR | 10 von 10 | 9 von 10 |
+| Inspektion | 10 von 10 | 10 von 10 |
+
+- **Verfehlt, privat/Funk:** „Welche Frequenz hat Freiburg Turm?“ ging zu `naechste_plaetze` statt zur Funkliste. Die Frequenz war richtig, wie schon im ersten Lauf.
+- **Streng:** SAR/Funk („Wen kann ich hier gerade rufen?“) ging zu `position_bestimmen`. Das gilt als Treffer, weil dieses Werkzeug seit M1 die Frequenz mitliefert.
+- **Prüftiefe:** Funk und Ladung liefen bis zur Antwort (6 Züge, 0,9 bis 1,1 s ohne Sprachausgabe). Bei den übrigen 24 ist nur der erste Schritt geprüft, also Werkzeugwahl oder direkte Antwort.
+- **Verbrauch:** 57 von 60 Abrufen: 14 Ursachensuche, 5 Maren, 36 Abnahme, 2 Gegenprobe. Der erste Lauf mit 40 Abrufen (`…m1-probe-20261223/`) ist überholt: 24 davon boten wegen eines Fehlers im Prüfskript keine Werkzeuge an.
+
+**Leere Verkehrszusage: Ursache und Änderung**
+- **Vermutung widerlegt:** Der vorab eingefügte Blick („Du hast gerade hinausgeschaut“) war es nicht. Von je vier Versuchen löste mit Blick keiner die Ausschau aus, ohne Blick einer. Marens Zusageregel am Ende des Prompts half auch nicht (0 von 3).
+- **Ursache:** Der Prompt sagte nirgends, dass die Ausschau ausgeschaltet ist. „Ich halte die Augen offen“ wirkte damit schon wie erledigt. Mit dem Zustand im Prompt wurde das Werkzeug in 3 von 3 Fällen aufgerufen, bei denselben zwei Sätzen vorher in 0 von 9. In der Abnahme danach 3 von 3.
+- **Änderung:** Der Zugprompt nennt den echten Zustand der Ausschau (aus oder ein) aus dem Ausguck des Missionsprozesses. Der vorab getane Blick entfällt im Zugprompt, wenn `verkehr_ansehen` angeboten ist, weil er dieselben Daten doppelt enthielt. Der Rückfallprompt behält ihn, ohne Schalter ändert sich nichts.
+- **Gegenprobe:** Zwei reine Blickfragen gingen richtig zu `verkehr_ansehen`.
+- **Übrige Datenpakete:** Tank und Funk stehen nicht vorab im Prompt. Ladung und Wetter schon, dort trat der Fehler nicht auf (Ladung 3 von 3), sie bleiben.
+
+**Maren:** Bei allen drei Verkehrssätzen rief sie `verkehr_beobachten` auf, an ihr ist nichts geändert. Anderer Fund: „Sag mir Bescheid, wenn wir unter zehn Gallonen sind“ stellt bei ihr eine Höhenerinnerung unter 10 Fuß, weil ihr ein Tankauslöser fehlt (ein Live-Fall, `tools/companion-watch-probe.cjs`). Behoben in §23.15.
+
+**Abweichungen und bekannte Folgen**
+- Neustart: Ein Auftrag von vor dem Prozessstart bekommt nur noch eine Antwort ohne Werkzeuge.
+- `aufgabe` reicht dem Planer die Originalfrage, nicht die Zusammenfassung des Modells. Ein knappes „Ja, mach“ auf ein Angebot kann er deshalb falsch verstehen.
+- Während eines mehrstufigen Zugs gibt es keinen Füllsatz.
+- Mit v2 fehlen der Diagnose `GROUND_SPOT` die Kacheln. Eine geplante Aufgabe mit Hinausschauen lädt sie bei Fälligkeit weiterhin im Missionsprozess.
+
+**Offen**
+1. Sim-Lauf mit v2, danach M2.
+2. Marens Tankerinnerung: gebaut, siehe §23.15. Offen ist der Feldtest.

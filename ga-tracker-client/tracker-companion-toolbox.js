@@ -11,7 +11,7 @@
 //   tracker-companion-position      Position bestimmen (Bezug Flugplatz/Ort, Höhe, Kurs, zuständige Stelle; §23.10)
 //   tracker-companion-place-tools   Rausschauen, Nachschlagen, Einkehr, Orte finden
 //   tracker-companion-traffic       Verkehr ansehen und beobachten, Sichtungen
-//   tracker-companion-reminders     Merken, Erinnern (Zeit, Ort, Überflug)
+//   tracker-companion-reminders     Merken, Erinnern (Zeit, Ort, Überflug, Höhe, Tank)
 //   tracker-companion-navigation    Ziel vorschlagen/setzen/entfernen, Direct-To, ohne Ziel weiter, Frage zu Flugbeginn
 //   tracker-companion-remarks       Eigene Bemerkungen im Reiseflug (ohne Werkzeug, nur Ereignis; §23.13)
 //   tracker-companion-stomach       Empfindlicher Magen: Befinden, Stimmklang, Meldung von selbst (ohne Werkzeug; §23.13)
@@ -44,13 +44,13 @@ const {createLandscapeChange} = require('./tracker-companion-landscape-change');
 
 // Reihenfolge der Deklarationen (fest, wie seit Etappe 3 gewachsen); Ausflüge hängt der Baustein selbst an.
 const ORDER = ['tank_ansehen', 'wetter_ansehen', 'funkliste_ansehen', 'naechste_plaetze', 'position_bestimmen', 'rausschauen', 'nachschlagen',
-    'verkehr_ansehen', 'verkehr_beobachten', 'merken', 'erinnern', 'erinnern_ort', 'erinnern_hoehe', 'erinnerung_beenden', 'standby_frequenz',
+    'verkehr_ansehen', 'verkehr_beobachten', 'merken', 'erinnern', 'erinnern_ort', 'erinnern_hoehe', 'erinnern_tank', 'wert_nicht_ueberwachbar', 'erinnerung_beenden', 'standby_frequenz',
     'ziel_vorschlagen', 'ziel_setzen', 'direct_to', 'ziel_entfernen', 'rueckgaengig', 'ohne_ziel_weiter', 'einkehr_suchen'];
 const TRIP_TOOLS = new Set(['ausflug_planen', 'ausflug_ergaenzen', 'ausfluege_ansehen', 'ausflug_verschieben', 'ausflug_starten']);
 
 // Argumente der Orts-, Funk- und Blickwerkzeuge ins Log (Feldtest-Auswertung); keine Gesprächsinhalte wie merken.
 // Erinnern ohne Wortlaut (worum bleibt draußen), damit gescheiterte Aufrufe eine Spur haben (Umbauplan §23.8).
-const LOGGED_ARGS = {position_bestimmen: [], merken: ['dauerhaft'], erinnern: ['minuten', 'alle_minuten', 'funk'], erinnern_hoehe: ['art', 'hoehe_ft', 'band_ft', 'bezug'], erinnerung_beenden: ['id'], rausschauen: ['richtung', 'uhr', 'arten'], nachschlagen: ['ziel', 'name', 'art', 'abschnitt'], erinnern_ort: ['ort', 'art', 'minuten_vorher', 'funk'],
+const LOGGED_ARGS = {position_bestimmen: [], merken: ['dauerhaft'], erinnern: ['minuten', 'alle_minuten', 'funk'], erinnern_hoehe: ['art', 'hoehe_ft', 'band_ft', 'bezug'], erinnern_tank: ['menge', 'einheit', 'tank'], wert_nicht_ueberwachbar: [], erinnerung_beenden: ['id'], rausschauen: ['richtung', 'uhr', 'arten'], nachschlagen: ['ziel', 'name', 'art', 'abschnitt'], erinnern_ort: ['ort', 'art', 'minuten_vorher', 'funk'],
     standby_frequenz: ['station', 'frequenz'], ziel_vorschlagen: ['art', 'richtung'], ziel_setzen: ['nummer', 'ort', 'art'], direct_to: ['nummer', 'ort', 'art'], einkehr_suchen: ['nummer', 'ort', 'art'], ausflug_planen: ['von', 'nach'], ausflug_starten: ['ausflug']};
 
 function createCompanionToolbox(options = {}) {

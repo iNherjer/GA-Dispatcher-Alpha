@@ -10,25 +10,36 @@ const TOOLS = [
     {name: 'wetter_ansehen', kind: 'read', description: 'Liest das Wetter am Flugzeug ab: Wind, Temperatur, Sicht, Niederschlag.'}
 ];
 
+const L_PER_GAL = 3.785;
+
+// Tankmengen und Tankgrößen in Gallonen aus der Telemetrie, null = nicht gemeldet. Standardflugzeuge liefern für die
+// Gesamtmenge nur das Gewicht: umrechnen. Gemeinsame Rechnung für tank_ansehen und erinnern_tank.
+function fuelAmounts(last) {
+    const lbs = finite(last?.fuelWeightLbs);
+    if (lbs == null || lbs <= 0) return null;
+    const perGal = finite(last.fuelWeightPerGallonLbs) || finite(last.fuelDensityLbsPerGal) || 6;
+    return {lbs, gesamt: {gal: finite(last.fuelTotalGallons) ?? lbs / perGal, cap: finite(last.fuelCapacityGal)},
+        links: {gal: finite(last.fuelLeftGal), cap: finite(last.fuelLeftCapacityGal)},
+        rechts: {gal: finite(last.fuelRightGal), cap: finite(last.fuelRightCapacityGal)}};
+}
+
 /** sample: tracker-companion-tool-base createFlightSample. */
 function createInstruments({sample} = {}) {
     let fuelRate = createFuelRate(), lastFuelAt = -Infinity;
 
     function fuelText() {
         const last = sample.get();
-        if (!last) return '';
-        const lbs = finite(last.fuelWeightLbs);
-        if (lbs == null || lbs <= 0) return '';
-        const perGal = finite(last.fuelWeightPerGallonLbs) || finite(last.fuelDensityLbsPerGal) || 6;
-        const gal = finite(last.fuelTotalGallons) ?? lbs / perGal;
+        const fuel = fuelAmounts(last);
+        if (!fuel) return '';
+        const {lbs, gesamt: {gal, cap}, links, rechts} = fuel;
         const pct = (value, cap) => (value != null && cap > 0 ? `, etwa ${Math.round(value / cap * 100)} % voll` : '');
-        const left = finite(last.fuelLeftGal), right = finite(last.fuelRightGal);
+        const left = links.gal, right = rechts.gal;
         const sides = left != null && right != null
-            ? ` Linker Tank ${Math.round(left)} Gallonen${pct(left, finite(last.fuelLeftCapacityGal))}, rechter Tank ${Math.round(right)} Gallonen${pct(right, finite(last.fuelRightCapacityGal))}.` : '';
+            ? ` Linker Tank ${Math.round(left)} Gallonen${pct(left, links.cap)}, rechter Tank ${Math.round(right)} Gallonen${pct(right, rechts.cap)}.` : '';
         const endurance = last.onGround ? null : fuelRate.enduranceMin(lbs);
         const rest = endurance != null ? ` Beim jetzigen Verbrauch reicht das noch etwa ${Math.round(endurance)} Minuten.`
             : ' Wie lange das reicht, lässt sich erst nach einigen Minuten im Flug am Verbrauch ablesen.';
-        return `Tankanzeige: ${Math.round(gal)} Gallonen (${Math.round(gal * 3.785)} Liter)${pct(gal, finite(last.fuelCapacityGal))} an Bord.${sides}${rest}`;
+        return `Tankanzeige: ${Math.round(gal)} Gallonen (${Math.round(gal * L_PER_GAL)} Liter)${pct(gal, cap)} an Bord.${sides}${rest}`;
     }
 
     function weatherText() {
@@ -65,4 +76,4 @@ function createInstruments({sample} = {}) {
     return Object.freeze({tools: TOOLS, offers: () => true, run, observe, reset});
 }
 
-module.exports = {createInstruments, TOOLS};
+module.exports = {createInstruments, fuelAmounts, L_PER_GAL, TOOLS};

@@ -61,6 +61,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     log,
     ...(typeof options.landscapeLookup === 'function' ? { landscapeLookup: options.landscapeLookup } : {}),
     ...(options.surroundings ? { surroundings: options.surroundings } : {}),
+    ...(options.missionIntercom === 'v2' ? { missionIntercom: 'v2' } : {}),
     ...(typeof options.getSceneObjects === 'function' ? { getSceneObjects: options.getSceneObjects } : {}),
     ...(typeof options.getPaxRadioList === 'function' ? { getPaxRadioList: options.getPaxRadioList } : {}),
     ...(typeof options.paxNotesDirectory === 'string' ? { paxNotesDirectory: options.paxNotesDirectory } : {}),

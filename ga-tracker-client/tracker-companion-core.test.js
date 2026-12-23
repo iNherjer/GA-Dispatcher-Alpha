@@ -1501,3 +1501,26 @@ test('landing: pilot talks, or takes off again, while the sentence is made: neve
         assert.equal(plays.length, 0, spoil);
     }
 });
+
+test('fuel reminder: the pilot always hears the fixed promise with amount and unit (plan §23.15)', async () => {
+    const {createCompanionToolbox} = require('./tracker-companion-toolbox');
+    const toolbox = createCompanionToolbox({now: () => 10000});
+    const tank = (args = {}) => fn('erinnern_tank', {menge: 10, einheit: 'gallonen', ...args});
+    const fuel = {observedAt: 10000, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, fuelWeightLbs: 180, fuelCapacityGal: 53};
+    // setup() meldet je Zug Telemetrie ohne Tank: hier zählt die mit Tank.
+    const withFuel = {...toolbox, run: call => { toolbox.observe(fuel, {}); return toolbox.run(call); }};
+    const {turn, calls} = setup({toolbox: withFuel, turns: [
+        () => [tank(), say('Mach ich, ich sag Bescheid!')],
+        () => [tank({menge: 20}), fn('tank_ansehen')],
+        () => [say('Gerade sind es dreißig.')],
+        () => [tank({menge: 99}), say('Mach ich!')]
+    ]});
+    const heard = () => JSON.stringify(calls.filter(c => c.stage === 'tts').pop().body);
+    await turn('Sag Bescheid');
+    assert.match(heard(), /ich sag Bescheid, wenn der Sprit insgesamt unter 10 Gallonen fällt/);
+    assert.doesNotMatch(heard(), /Mach ich/);
+    await turn('Und wie viel haben wir?');
+    assert.match(heard(), /insgesamt unter 20 Gallonen fällt\. Gerade sind es dreißig/);
+    await turn('Zu viel');
+    assert.match(heard(), /So viel passt gar nicht hinein/);
+});

@@ -886,3 +886,18 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beobachtung:** `_missionScoreRegisterEvent` in `passenger-voice.js` (daraus erzeugt: `mission-comfort-core.js`) zählt jedes erneute Überschreiten als neues Ereignis, ohne Abstand oder Rückfallschwelle.
 - **Beleg:** Codelesung, kein Flug nachgerechnet.
 - **Konsequenz:** Pendelt ein Wert um die Grenze, sinkt die Bewertung mehrfach. Eine Änderung betrifft alle Missionen mit Passagier oder Fracht und braucht eine eigene Freigabe (Umbauplan §26, M5).
+
+## 23.12.2026 – Missions-Intercom v2 (Paket M1): vier Funde
+
+- **SimConnect-Schleife sieht keine Namen aus `startTracker()`.** Beobachtung: `missionPaxTurn` war dort lokal angelegt und wurde in der Telemetrieschleife benutzt. Beleg: `tracker-simconnect-scope.test.js` schlug an. Ohne diesen Test wäre im Flug jeder Takt gescheitert, auch bei ausgeschaltetem v2. Konsequenz: Variable auf Modulebene, und Fehler in der Beobachtung reißen den Missionstakt nicht mehr mit.
+- **`runTurn` mit `maxSteps: 1` bietet nie Werkzeuge an.** Beobachtung: Der letzte Schritt ist immer nur zum Sprechen da. Beleg: 24 Live-Abrufe ganz ohne Werkzeug, danach mit normaler Schrittzahl 3 von 4 Aufrufen richtig. Konsequenz: Wer nur die Werkzeugwahl prüfen will, verweigert den zweiten Abruf, statt die Schritte zu begrenzen.
+- **Leere Zusage, wenn der Zustand im Prompt fehlt.** Beobachtung: Auf die Bitte um Verkehrsausschau kam „Mach ich, ich halte die Augen offen“ ohne Werkzeugaufruf. Beleg: 0 von 9 Aufrufe bei zwei Sätzen, mit der Zustandszeile „Ausschau: ausgeschaltet“ 3 von 3, in der Abnahme danach 3 von 3 (Umbauplan §26.11). Der vorab eingefügte Blick und eine Zusageregel am Promptende waren nicht die Ursache. Konsequenz: Kann eine Zusage auch als bloße Haltung verstanden werden, gehört der echte Zustand in den Prompt. Offene Gegenprobe: Sim-Lauf.
+- **Maren stellt für den Tank eine Höhenerinnerung.** Beobachtung: „Sag mir Bescheid, wenn wir unter zehn Gallonen sind“ rief `erinnern_hoehe` mit 10 Fuß auf, der Baustein nimmt das an. Beleg: ein Live-Fall und ein lokaler Aufruf des Werkzeugs. Konsequenz: Der Pilot bekam keine Tankmeldung. Behoben mit `erinnern_tank` (Umbauplan §23.15), Feldtest offen.
+
+## 23.12.2026 – Bitte ohne passendes Werkzeug landet still im ähnlichsten
+
+- **Beobachtung:** „Sag Bescheid, wenn wir langsamer als achtzig Knoten werden“ stellte bei Maren eine Höhenerinnerung unter 80 Fuß, obwohl die Beschreibung schon „nur Höhe in Fuß und kein anderer Wert“ sagte. Dieselbe Ursache hatte die Tankbitte mit 10 Fuß.
+- **Ursache:** Der Gesprächskern zwingt jeden Zug durch die Werkzeugliste (`ANY`). Fehlt ein passendes Werkzeug, nimmt das Modell das nächstliegende.
+- **Beleg:** Live-Probe mit 14 Abrufen (Umbauplan §23.15). Mit dem Werkzeug `wert_nicht_ueberwachbar`, das fest absagt, wurden Geschwindigkeit, Restflugzeit und Tankunterschied richtig abgelehnt (je ein Abruf), Tank und Höhe blieben richtig.
+- **Konsequenz:** Zu einer Gruppe ähnlicher Werkzeuge gehört ein ausdrückliches „geht nicht“. Zahl und Einheit gehören in einen festen Satz, das Modell nennt sie nicht verlässlich.
+- **Offene Gegenprobe:** Feldtest; der Missions-Intercom v2 nutzt denselben Zwang und ist darauf nicht geprüft.

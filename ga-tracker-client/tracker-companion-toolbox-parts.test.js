@@ -29,9 +29,9 @@ test('every tool name belongs to exactly one part, and the toolbox lists them al
         createReminders({sample, surroundings, radio, locate: places.locate}), createNavigation({sample, undo}), undo, createRemarks({sample, surroundings, places}), createStomach({sample}), createFear({sample})];
     const all = parts.flatMap(part => names(part.tools));
     assert.equal(new Set(all).size, all.length);
-    assert.deepEqual([...all].sort(), ['direct_to', 'einkehr_suchen', 'erinnern', 'erinnern_hoehe', 'erinnern_ort', 'erinnerung_beenden', 'funkliste_ansehen',
+    assert.deepEqual([...all].sort(), ['direct_to', 'einkehr_suchen', 'erinnern', 'erinnern_hoehe', 'erinnern_ort', 'erinnern_tank', 'erinnerung_beenden', 'funkliste_ansehen',
         'merken', 'nachschlagen', 'naechste_plaetze', 'ohne_ziel_weiter', 'position_bestimmen', 'rausschauen', 'rueckgaengig', 'standby_frequenz', 'tank_ansehen',
-        'verkehr_ansehen', 'verkehr_beobachten', 'wetter_ansehen', 'ziel_entfernen', 'ziel_setzen', 'ziel_vorschlagen']);
+        'verkehr_ansehen', 'verkehr_beobachten', 'wert_nicht_ueberwachbar', 'wetter_ansehen', 'ziel_entfernen', 'ziel_setzen', 'ziel_vorschlagen']);
     for (const tool of parts.flatMap(part => part.tools)) assert.ok(['read', 'direct', 'act'].includes(tool.kind), tool.name);
 });
 

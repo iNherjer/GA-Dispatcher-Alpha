@@ -13,6 +13,7 @@ const boarding = require('../mission-boarding-voice-core.js');
 const poi = require('./tracker-mission-poi-runtime.js');
 const { createMissionAuthorityManager } = require('./mission-authority-core.js');
 const { createTrackerMissionExecutionRuntime } = require('./tracker-mission-execution-runtime.js');
+const { createIntercomV2, assertMissionTurn } = require('./tracker-mission-pax-turn-fixture.js');
 const { buildCloudMissionCandidate } = require('./tracker-mission-cloud.js');
 const { projectTrackerEfbMissionView } = require('./tracker-efb-mission-view-core.js');
 const { createForCompletedRun } = require('./tracker-mission-followup.js');
@@ -56,7 +57,7 @@ function bundle() {
   return value;
 }
 
-async function harness(t) {
+async function harness(t, runtimeOptions = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'poi-chain-integration-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const b = bundle();
@@ -67,7 +68,7 @@ async function harness(t) {
   const prepared = manager.prepareExecutionAuthority({ missionId: b.missionId, runId: run.runId, clientId: 'app', expectedRevision: run.revision, expectedStateHash: run.stateHash, expectedExecutionStateHash: execution.replay(b.executionReplay).stateHash });
   assert.equal(prepared.ok, true, JSON.stringify(prepared));
   assert.equal(manager.commitExecutionAuthority({ missionId: b.missionId, runId: run.runId, clientId: 'app', expectedRevision: prepared.activeRun.revision, expectedExecutionStateHash: prepared.activeRun.executionStateHash, handoffId: prepared.handoff.handoffId }).ok, true);
-  const runtime = createTrackerMissionExecutionRuntime({ enabled: true, now: () => clock, authorityManager: manager, payloadSyncBeforeStart: completed, playBoardingVoice: completed, playFarewellVoice: completed });
+  const runtime = createTrackerMissionExecutionRuntime({ enabled: true, now: () => clock, authorityManager: manager, payloadSyncBeforeStart: completed, playBoardingVoice: completed, playFarewellVoice: completed, ...runtimeOptions });
   runtime.attachSimulator({ getLivePosition: () => ({ lat: 48, lon: 8, altFt: 500, hdg: 0 }), dispatchCommand: completed, syncPayloadManifestState: completed, cleanupMission: completed });
   await tick();
   let serial = 0;
@@ -210,4 +211,14 @@ test('POI with passenger: the intercom answer gets cargo and wellbeing, never th
   for (const secret of ['Korrosion', 'Isolator', 'corrosion', 'monitor', 'Mast ist', 'infra_recheck']) {
     assert.doesNotMatch(prompt, new RegExp(secret), `hidden outcome leaked: ${secret}`);
   }
+});
+
+test('POI with passenger, intercom v2: tools answer, the hidden inspection finding stays hidden', async t => {
+  // Der Lauf hat hier eine eigene Uhr; ein Auftrag gilt nur als neu, wenn das Modul dieselbe benutzt.
+  const v2 = createIntercomV2({ turnOptions: { now: () => 10000 } }), h = await harness(t, v2.options);
+  for (const [name, payload] of [['prepare_mission'], ['start_boarding'], ['set_manifest_item', { itemId: 'camera', action: 'load' }],
+    ['sign_manifest'], ['confirm_load'], ['start_mission']]) assert.equal((await h.intent(name, payload)).ok, true, name);
+  await h.sample(10000, { lat: 48.2, lon: 8.5 });
+  v2.attach({ manager: h.manager(), runtime: h.runtime });
+  await assertMissionTurn(v2, h.intent, { secrets: ['Korrosion', 'Isolator', 'corrosion', 'infra_recheck'] });
 });
