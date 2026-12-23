@@ -34,3 +34,6 @@ Im Tracker-Datenordner die Datei `mission-intercom.json` mit dem Inhalt `{"core"
 ## Verifikation
 
 - Live-Proben mit Gemini: Umbauplan §23.16 und §26.13 bis §26.15. Unter Windows, im Sim und im MSFS-EFB noch nicht geprüft.
+- 2.842 Tests bestanden, zwei übersprungen (Tracker und Profil, in sauberer Kopie des Release-Commits), dazu der Cloud-Abgleich.
+- Release-Commit `310879ced`. Öffentlicher Download bytegenau geprüft.
+- `VFR-Multitool-Tracker.exe` · 201498572 Bytes · SHA-256 `2cfe0074019f90d3b202b5c07e305e80b24cc25fcdafd57dc1468f9eab5cd8e9`
