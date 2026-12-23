@@ -9,6 +9,7 @@ const comfort = require('../mission-comfort-core');
 const nausea = require('./tracker-pax-nausea-core');
 const {stomachDefault, stomachValue} = require('../pax-companion-profile-core');
 const {limits} = require('./tracker-companion-initiative');
+const {AFTER_TALK_MS} = require('./tracker-companion-reactions');
 const {finite} = require('./tracker-companion-tool-base');
 
 // Die Flugbewertung zählt jede Überschreitung neu. Rauscht ein Wert um seine Grenze, bleibt es dasselbe Ereignis,
@@ -87,7 +88,7 @@ function createStomach({sample, reactions, now = Date.now, log = () => {}} = {})
         if (!state) return null;
         const what = change(t);
         if (!what) { logged = ''; return null; }
-        const reason = reactions.blocked('nausea', input) || (typeof silence === 'function' ? silence() : 'activity_unknown');
+        const reason = reactions.blocked('nausea', input) || (typeof silence === 'function' ? silence(null, AFTER_TALK_MS) : 'activity_unknown');
         if (reason) {
             // Je Anlass und Grund eine Zeile, höchstens alle 30 s.
             const key = `${what}|${reason}`;

@@ -996,6 +996,7 @@ function createTrackerVoiceService(options = {}) {
       ...(Array.isArray(record.paxActions) && record.paxActions.length ? { paxActions: [...record.paxActions] } : {}),
       ...(record.decisionOnly === true ? { decisionOnly: true } : {}),
       ...(record.filler === true ? { filler: true } : {}),
+      ...(record.reply === true ? { reply: true } : {}),
       ...(record.streamed === true ? { streamed: true } : {}),
       speaker: { ...record.speaker },
       cue: {
@@ -1875,7 +1876,7 @@ function createTrackerVoiceService(options = {}) {
   // onHeard(startedBy): spätester Zeitpunkt, zu dem der Ton hörbar begonnen hatte. Nur bei gemeldetem Ende,
   // belegt aus Ende minus Dauer; ein angenommenes Ende (VOICE_PLAYBACK_END_ASSUMED) belegt nichts (Umbauplan §23.12).
   // Only ready audio crosses the session boundary. Never persist companion clips or text.
-  async function playCompanion({effectId,body,contentType,privateAudio},signal,onQueued,onHeard,onStarted) {
+  async function playCompanion({effectId,body,contentType,privateAudio,reply},signal,onQueued,onHeard,onStarted) {
     const localOutput=()=>audioControl?.snapshot().target?.deviceId==='pc';
     if (privateAudio && !localOutput()) return false;
     if (signal.aborted || !effectId.startsWith('companion:') || records.has(effectId)
@@ -1883,7 +1884,7 @@ function createTrackerVoiceService(options = {}) {
     normalizeEffectId(effectId);
     const timestamp=now();
     const stop=()=>cancel(effectId);
-    records.set(effectId,{effectId,kind:'direct',status:'ready',provider,speaker:{},transient:true,privateAudio:privateAudio===true,
+    records.set(effectId,{effectId,kind:'direct',status:'ready',provider,speaker:{},transient:true,privateAudio:privateAudio===true,reply:reply===true,
       audio:body,contentType,createdAt:timestamp,updatedAt:timestamp,
       playback:{status:'available',ownerClientId:'',leaseUntil:0,completedAt:0}});
     if (privateAudio) playbackGuards.set(effectId,localOutput);
@@ -1935,7 +1936,8 @@ function createTrackerVoiceService(options = {}) {
     records.set(effectId, record); notifyCompetingAudio(record); evict();
     return publicRecord(record);
   }
-  function getNextPlayback(clientId = '', deviceId = '') {
+  // repliesOnly: Funkpause am PC, nur die Antwort auf eine eigene Frage des Piloten darf durch.
+  function getNextPlayback(clientId = '', deviceId = '', repliesOnly = false) {
     if (audioControl && audioControl.snapshot().target.deviceId !== deviceId) return null;
     reconcileAudioSettings();
     const timestamp = now();
@@ -1964,6 +1966,7 @@ function createTrackerVoiceService(options = {}) {
       .filter((candidate) => candidate.status === 'ready' && (candidate.clips || Buffer.isBuffer(candidate.audio) || ((audioControl || candidate.kind === 'cargo') && (candidate.cue?.filePath || candidate.cueSequence?.before?.some(cue => cue.filePath) || candidate.cueSequence?.after?.some(cue => cue.filePath)))))
       .filter((candidate) => !clientId || !(candidate.failedPlaybackClients || []).includes(clientId))
       .filter((candidate) => !candidate.requiresScopeBinding && (!candidate.missionScope || isMissionPlaybackAllowed || playbackGuards.has(candidate.effectId)))
+      .filter((candidate) => !repliesOnly || candidate.reply === true)
       .filter((candidate) => candidate.playback?.status !== 'deferred')
       .filter((candidate) => candidate.playback?.status !== 'completed' && candidate.playback?.status !== 'released')
       .filter((candidate) => candidate.playback?.status !== 'claimed' || Number(candidate.playback?.leaseUntil || 0) <= timestamp)

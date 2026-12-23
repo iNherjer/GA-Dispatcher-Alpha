@@ -83,6 +83,7 @@ function sendPaxTalk(channel, payload) {
 paxTalkInput.on('down', () => {
   const pressedAt = Date.now();
   trackerProcess?.notifyPaxActivity();
+  radioHold.address();
   sendPaxTalk('pax-talk:record', { active: true, pressedAt });
 });
 paxTalkInput.on('up', () => {
@@ -118,7 +119,7 @@ radioHold.on('state', state => {
   if (state.reason) {
     radioHoldLog(`HOLD ${state.reason} held=${state.held} pressed=${state.pressed}` + (state.sources.length ? ` programs=${state.sources.join(',')}` : '')
       + (state.resumeAt ? ` resumeIn=${Math.round((state.resumeAt - Date.now()) / 1000)}s` : '')
-      + (state.voice ? ` voice=${state.voice.mode}${state.voice.mode === 'dim' ? ':' + state.voice.factor : ''}` : '')
+      + (state.voice ? ` voice=${state.voice.mode}${state.voice.mode === 'dim' ? ':' + state.voice.factor : state.voice.replies ? ':replies' : ''}` : '')
       + (state.music ? ` music=${state.music.mode}${state.music.mode === 'dim' ? ':' + state.music.factor : ''}` : ''));
   }
   applyMusicHold(state.music); broadcastRadioHold(state);

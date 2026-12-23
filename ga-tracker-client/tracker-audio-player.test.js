@@ -404,3 +404,29 @@ test('radio hold dimming scales the active gain and restores it', async t => {
   player.setHold(null);
   assert.equal(gain.value, 0.8);
 });
+test('after a transmission only the answer to the pilot plays, the rest waits for the end of the hold', async t => {
+  const audioControl = createAudioControl();
+  const service = createTrackerVoiceService({ audioControl });
+  service.request({ effectId: 'cargo:wait', kind: 'cargo', cue: { id: 'cargo_load' } });
+  const fake = fakeAudio(), claimed = [];
+  const pc = createPlayer({ deviceId: 'pc', clientId: 'pc-session', AudioContext: fake.Context,
+    request: async command => { if (command.action === 'claim') claimed.push(command.effectId); return handleVoiceRelay(service, command, audioControl); },
+    fetchClip: async () => new ArrayBuffer(1) });
+  t.after(async () => { await pc.stop(); audioControl.close(); });
+  const snapshot = () => { const audio = audioControl.snapshot(); return { ...audio, settings: { ...audio.settings, audioStyle: 'clear' }, playback: service.publicState() }; };
+  const stop = new AbortController();
+  pc.setHold({ mode: 'pause' });
+  void service.playCompanion({ effectId: 'companion:own', body: Buffer.from('a'), contentType: 'audio/wav' }, stop.signal);
+  void service.playCompanion({ effectId: 'companion:answer', body: Buffer.from('b'), contentType: 'audio/wav', reply: true }, stop.signal);
+  pc.update(snapshot()); await wait(40);
+  assert.deepEqual(claimed, [], 'a plain hold keeps everything');
+  pc.setHold({ mode: 'pause', replies: true }); await wait(40);
+  assert.deepEqual(claimed, ['companion:answer']);
+  assert.equal(fake.running.size, 1);
+  pc.setHold({ mode: 'pause' }); await wait(20);
+  assert.equal(fake.running.size, 0, 'the next transmission interrupts the answer');
+  assert.equal(service.get('companion:answer').playback.status, 'available');
+  pc.setHold(null); await wait(60);
+  assert.equal(claimed[1], 'cargo:wait', 'afterwards the normal order applies');
+  stop.abort();
+});

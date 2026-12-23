@@ -1257,6 +1257,25 @@ test('nausea: without a stage the speech request is unchanged; without a model s
     }
 });
 
+test('nausea and fear: said 20 s after a talk, while a remark still waits three minutes', async () => {
+    const cases = [[NAUSEA(), true], [FEAR(false), true], [REMARK(), false]];
+    for (const [event, spoken] of cases) {
+        const events = [], heard = [];
+        const {seen, box} = eventToolbox(events, {fits: () => true, heard: e => heard.push(e.kind), voiceStage: () => ''});
+        const play = async (audio, signal, queued, onHeard, onStarted) => { queued?.(); onStarted?.(); return true; };
+        const {core, state, turn} = setup({toolbox: box, play, activity: calmActivity(), plain: 'Puh.', turns: [() => [say('Ja?')]]});
+        flightTick(core, state);
+        await turn('Hallo');
+        assert.equal(seen.state.silence(null, 15000), 'recent_talk', 'not right after the talk');
+        for (let i = 0; i < 20; i++) flightTick(core, state);
+        assert.equal(seen.state.silence(), 'recent_talk');
+        events.push(event);
+        flightTick(core, state);
+        await settled(() => seen.done.length);
+        assert.deepEqual(heard, spoken ? [event.kind] : [], event.kind);
+    }
+});
+
 test('nausea: a key press or a landing in between stops it before it is spoken', async () => {
     for (const spoil of ['press', 'outdated']) {
         const events = [], lines = [], activity = calmActivity();

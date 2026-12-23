@@ -7,6 +7,7 @@
 // stehen in tracker-companion-reactions. Ins Log kommen Anlass und Grund, keine Worte.
 
 const {createFearTriggers} = require('./tracker-companion-fear-triggers');
+const {AFTER_TALK_MS} = require('./tracker-companion-reactions');
 const {MOODS, moodFor, triggerLevel} = require('./tracker-companion-mood');
 
 const MIN = 60 * 1000;
@@ -66,7 +67,7 @@ function createFear({sample, reactions, sick = () => false, now = Date.now, log 
         const row = waiting.find(item => item.cause !== 'cloud' || input.inCloud === true);
         if (!row) return null;
         const mood = moodNow(row.cause);
-        const reason = (mood ? '' : 'nausea') || reactions.blocked('fear', input) || (typeof silence === 'function' ? silence() : 'activity_unknown');
+        const reason = (mood ? '' : 'nausea') || reactions.blocked('fear', input) || (typeof silence === 'function' ? silence(null, AFTER_TALK_MS) : 'activity_unknown');
         if (reason) {
             const key = `${row.cause}|${reason}`;
             if (key !== logged && now() - loggedAt >= LOG_GAP_MS) { logged = key; loggedAt = now(); write(row.cause, reason); }

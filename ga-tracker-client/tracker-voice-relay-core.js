@@ -22,7 +22,7 @@ function handleVoiceRelay(service, command = {}, audioControl = null, navigation
       if (!audioControl) throw new Error('audio_control_unavailable');
       return audioControl.update(command);
     case 'next': {
-      const job = service.getNextPlayback(clientId, String(command.deviceId || ''));
+      const job = service.getNextPlayback(clientId, String(command.deviceId || ''), command.repliesOnly === true);
       return { available: Boolean(job), job };
     }
     case 'claim': return service.claimPlayback({ effectId, clientId, deviceId: command.deviceId, leaseMs: audioControl ? 5000 : 120000 });

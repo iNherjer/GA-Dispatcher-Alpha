@@ -185,3 +185,31 @@ test('the trigger delay is chosen per program and independent of the sensitivity
   assert.deepEqual(detectionMeterRules(settings), [
     { name: 'Discord', threshold: 0.01, minMs: 1000 }, { name: 'SayIntentionsAI', threshold: 0.1, minMs: 0 }, { name: 'X', threshold: 0.03, minMs: 300 }]);
 });
+
+test('talking to the passenger while the hold waits lets only the answer through', () => {
+  const { hold, advance, states } = fixture();
+  hold.address(); assert.equal(states.length, 0, 'without a hold nothing changes');
+  hold.press(); hold.address();
+  assert.deepEqual(hold.publicState().voice, { mode: 'pause', factor: 0 }, 'not while transmitting');
+  advance(3000); hold.releasePress();
+  assert.deepEqual(hold.publicState().voice, { mode: 'pause', factor: 0 });
+  const resumeAt = hold.publicState().resumeAt;
+  hold.address();
+  assert.deepEqual(hold.publicState().voice, { mode: 'pause', factor: 0, replies: true });
+  assert.equal(hold.publicState().resumeAt, resumeAt, 'the waiting time for everything else is unchanged');
+  hold.press(); advance(3000); hold.releasePress();
+  assert.deepEqual(hold.publicState().voice, { mode: 'pause', factor: 0 }, 'the next transmission closes it');
+  hold.address(); advance(30000);
+  assert.equal(hold.publicState().voice, null);
+  hold.press(); advance(3000); hold.releasePress();
+  assert.deepEqual(hold.publicState().voice, { mode: 'pause', factor: 0 }, 'a new hold starts closed');
+});
+
+test('an audible radio program holds the answer until it goes quiet', () => {
+  const { hold, advance } = fixture({ detection: { enabled: true, programs: [{ name: 'Radio', mode: 'ptt' }] } });
+  hold.press(); advance(2000); hold.releasePress(); hold.address();
+  hold.audio('Radio', true);
+  assert.equal(hold.publicState().voice.replies, undefined);
+  hold.audio('Radio', false);
+  assert.equal(hold.publicState().voice.replies, true);
+});

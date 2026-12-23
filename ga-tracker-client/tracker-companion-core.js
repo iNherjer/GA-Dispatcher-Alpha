@@ -16,6 +16,7 @@ const {createTrackerVoiceService} = require('./tracker-voice-service');
 const {createDialogState, same} = require('./tracker-companion-dialog');
 const {runTurn} = require('./tracker-companion-turn');
 const {limits} = require('./tracker-companion-initiative');
+const {AFTER_TALK_MS} = require('./tracker-companion-reactions');
 const nausea = require('./tracker-pax-nausea-core');
 const moods = require('./tracker-companion-mood');
 
@@ -157,7 +158,8 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     // Kommt der nächste Teil nach dem Ende des vorigen nicht binnen REST_WAIT_MS (Stream hängt), endet die Antwort
     // dort, statt den Zug bis zum Ablauf zu blockieren (Umbauplan §23.8, Zug 63).
     // onHeard: Beginn des ersten Teils, also des gesprochenen Satzanfangs. onStarted: das Abspielgerät hat ihn abgeholt.
-    async function playParts({audio, rest}, signal, queued, onHeard, onStarted) {
+    // reply: Antwort auf den Piloten; sie darf am PC auch in der Wartezeit nach dem Funken spielen.
+    async function playParts({audio, rest, reply = false}, signal, queued, onHeard, onStarted) {
         const later = new AbortController();
         const stop = () => later.abort();
         signal.addEventListener('abort', stop, {once: true});
@@ -171,7 +173,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             const next = await Promise.race([promise, late(previous), stopped]);
             if (next === 'late') { try { report?.('COMPANION_API TTS_STREAM rest_late'); } catch { /* ignore */ } later.abort(); return true; }
             if (!next || later.signal.aborted) return true;
-            const playing = play(next.audio, later.signal, null);
+            const playing = play({...next.audio, reply}, later.signal, null);
             const following = chain(next.rest, playing);
             const ok = await playing;
             if (ok !== true) later.abort();
@@ -181,7 +183,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             let headDone;
             const headPlayed = new Promise(resolve => { headDone = resolve; });
             const tail = chain(rest, headPlayed);
-            const head = await Promise.resolve(play(audio, signal, queued, onHeard, onStarted)).finally(() => headDone());
+            const head = await Promise.resolve(play({...audio, reply}, signal, queued, onHeard, onStarted)).finally(() => headDone());
             if (head !== true) { later.abort(); await tail; return head; }
             return await tail;
         } finally {
@@ -319,7 +321,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     function blockedNow() { try { return blocked(); } catch { return 'status_unavailable'; } }
     // Grund, warum eine eigene Bemerkung jetzt stören würde, sonst '' (Umbauplan §23.13). Unbekannt heißt still.
     // Erinnerungen und Verkehr fragen das nicht. own: die gerade laufende Bemerkung und ihre Tonteile.
-    // afterTalkMs: Pause nach dem letzten Gespräch, nur für die Landung kürzer.
+    // afterTalkMs: Pause nach dem letzten Gespräch, für Landung, Übelkeit und Flugangst kürzer.
     function silence(own, afterTalkMs = limits.afterTalkMs) {
         const reason = blockedNow();
         if (reason) return reason;
@@ -586,6 +588,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         // Übelkeit (Umbauplan §23.13, I2): Verschlechterung ab „deutlich“ oder Erholung, das legt der Code fest.
         nausea: {
             gentle: true,
+            afterTalkMs: AFTER_TALK_MS,
             task: event => (event.change === 'better'
                 ? 'Dir war vorhin vom Fliegen übel, das hat sich gelegt. Sag das dem Piloten von dir aus kurz.'
                 : 'Dir ist vom Fliegen übel geworden. Sag das dem Piloten von dir aus kurz und ehrlich.')
@@ -596,6 +599,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
         // Gefühl beim Fliegen (Umbauplan §23.13, I3): Anlass, Stimmung und ob es eine Frage wird, legt der Code fest.
         fear: {
             gentle: true,
+            afterTalkMs: AFTER_TALK_MS,
             task: moods.taskFor,
             fixed: (facts, event) => moods.fixedFor(event)
         },
@@ -876,7 +880,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             // Beginnt die Antwort mit der Rückfrage, war sie ab dem Beginn der Wiedergabe hörbar. Steht sie weiter hinten,
             // ist ihr Beginn nicht belegt; dann zählt erst das Ende der Wiedergabe.
             let heardFrom;
-            const completed = await untilStopped(playParts(made, signal, queued, at => { heardFrom = at; }));
+            const completed = await untilStopped(playParts({...made, reply: true}, signal, queued, at => { heardFrom = at; }));
             const askedAt = question => (question && Number.isFinite(heardFrom) && reply.startsWith(question.replace(/\s+/g, ' ').trim()) ? heardFrom : undefined);
             if (!current() || completed !== true) {
                 if (effects.proposal) { dialog.drop(effects.proposal); appliers.delete(effects.proposal); }

@@ -69,6 +69,8 @@ function normalizeRadioHoldSettings(value = {}) {
 // Optionally, a short press during an existing hold resumes immediately.
 // Detected programs (e.g. SayIntentions, Discord) act like a held button while they
 // are audible: "ptt" applies the shared rules, "dim" only lowers everything.
+// Talking to the passenger while the hold only waits for its timer lets the answer through;
+// everything else stays held, and the next press or an audible program closes it again.
 class RadioHold extends EventEmitter {
   constructor({ settings, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
     super();
@@ -79,6 +81,7 @@ class RadioHold extends EventEmitter {
     // Audible programs (name -> mode), programs muted by a manual resume until they go quiet,
     // and whether this hold applies the full rules (PTT or a "ptt" program) or only dims.
     this.sources = new Map(); this.suppressed = new Set(); this.full = false;
+    this.addressed = false;
   }
   get detecting() { return this.settings.enabled && this.settings.detection.enabled && this.settings.detection.programs.length > 0; }
   configure(settings) {
@@ -94,10 +97,15 @@ class RadioHold extends EventEmitter {
   }
   press() {
     if (!this.settings.enabled || this.pressed) return;
-    this.pressed = true; this.pressedAt = this.now(); this.heldBeforePress = this.held;
+    this.pressed = true; this.pressedAt = this.now(); this.heldBeforePress = this.held; this.addressed = false;
     this.cancelTimer();
     this.held = true; this.full = true;
     this.emitState(this.heldBeforePress ? 'transmit' : 'hold');
+  }
+  address() {
+    if (!this.held || this.pressed || this.addressed) return;
+    this.addressed = true;
+    this.emitState('addressed');
   }
   audio(name, active) {
     if (!active) {
@@ -139,7 +147,7 @@ class RadioHold extends EventEmitter {
     this.pressed = false;
     // A manual resume wins over programs that are still talking until they go quiet.
     for (const name of this.sources.keys()) this.suppressed.add(name);
-    this.sources.clear(); this.full = false;
+    this.sources.clear(); this.full = false; this.addressed = false;
     if (!this.held) { this.emitState(); return; }
     this.held = false;
     this.emitState(reason);
@@ -148,7 +156,8 @@ class RadioHold extends EventEmitter {
   publicState() {
     const { settings } = this;
     const voice = !this.held ? null : this.full
-      ? { mode: settings.voiceMode, factor: settings.voiceMode === 'dim' ? settings.voiceDimPercent / 100 : 0 }
+      ? { mode: settings.voiceMode, factor: settings.voiceMode === 'dim' ? settings.voiceDimPercent / 100 : 0,
+        ...(settings.voiceMode === 'pause' && this.addressed && !this.pressed && !this.sources.size ? { replies: true } : {}) }
       : { mode: 'dim', factor: settings.voiceDimPercent / 100 };
     const music = !this.held || settings.musicMode === 'none' ? null
       : { mode: this.full ? settings.musicMode : 'dim', factor: settings.musicDimPercent / 100 };

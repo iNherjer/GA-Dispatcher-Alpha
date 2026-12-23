@@ -257,3 +257,13 @@ test('toolbox: reminders come first, the reaction reaches the core with its own 
     box.reset();
     assert.equal(box.voiceStage(), '');
 });
+
+test('a talk holds the report back for 15 seconds only', () => {
+    const run = rig();
+    let talked = null;
+    run.state.silence = (own, ms = 3 * MIN) => { talked ??= run.state.t; return run.state.t - talked < ms ? 'recent_talk' : ''; };
+    run.turns(6);
+    assert.equal(run.events.length, 1);
+    assert.equal(run.events[0].change, 'worse');
+    assert.ok(run.events[0] && run.state.t - talked < 3 * MIN);
+});

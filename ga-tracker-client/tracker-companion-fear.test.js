@@ -335,3 +335,11 @@ test('poor visibility: the anxious passenger is uneasy about it, the calm one re
         assert.deepEqual(fly(10 * MIN, {visKm: 2}).map(e => e.kind), [kind], String(anxiety));
     }
 });
+
+test('a talk holds the remark on a steep turn back for 15 seconds only', () => {
+    const run = rig({anxiety: 10});
+    let talked = null;
+    run.state.silence = (own, ms = 3 * MIN) => { talked ??= run.state.t; return run.state.t - talked < ms ? 'recent_talk' : ''; };
+    const seen = [...run.fly(10 * SEC, {bankDeg: 65}), ...run.fly(30 * SEC)];
+    assert.deepEqual(seen.map(e => e.cause), ['bank']);
+});

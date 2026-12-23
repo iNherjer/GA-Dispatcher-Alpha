@@ -8,7 +8,9 @@
     var context = null, active = null, state = null, fetching = false, stopped = false;
     var deviceId = options.deviceId, clientId = options.clientId, lastNotice = '', retryTimer = null;
     // Radio hold: { mode: 'pause' } returns the job to the tracker queue, { mode: 'dim', factor } attenuates.
+    // { mode: 'pause', replies: true } still plays the answer to the pilot's own question (job.reply).
     var hold = null;
+    function held(job) { return !!hold && hold.mode === 'pause' && !(hold.replies && (!job || job.reply === true)); }
     function holdFactor() { return hold && hold.mode === 'dim' ? hold.factor : 1; }
     var request = function (payload) { return bounded(Promise.resolve().then(function () {
       return options.request(Object.assign({}, payload, { deviceId: deviceId, clientId: clientId }));
@@ -190,13 +192,13 @@
       if (!current.done) { current.source = null; current.offset = 0; }
     }
     async function pump() {
-      if (stopped || fetching || active || (hold && hold.mode === 'pause') || !state || !state.target || state.target.deviceId !== deviceId || !state.settings.enabled) return;
+      if (stopped || fetching || active || held() || !state || !state.target || state.target.deviceId !== deviceId || !state.settings.enabled) return;
       clearTimeout(retryTimer); retryTimer = null;
       fetching = true;
       var ownsFetch = true;
       try {
-        var next = await request({ action: 'next' });
-        if (!next.job || stopped || !selected(next.job) || (hold && hold.mode === 'pause')) return;
+        var next = await request(hold && hold.replies ? { action: 'next', repliesOnly: true } : { action: 'next' });
+        if (!next.job || stopped || !selected(next.job) || held(next.job)) return;
         if (!(await unlock())) { if (options.onError) options.onError('Audio bitte durch Antippen aktivieren.'); return; }
         var started = Date.now();
         var claim = await request({ action: 'claim', effectId: next.job.effectId });
@@ -207,7 +209,7 @@
         }
         var current = { job: next.job, stage: cursor.stage, offset: cursor.offset, startedAt: 0, done: false };
         active = current;
-        if (stopped || !selected(next.job) || (hold && hold.mode === 'pause') || Date.now() - started > 3000) { current.holdPaused = !!hold; await finish(current, false, true); return; }
+        if (stopped || !selected(next.job) || held(next.job) || Date.now() - started > 3000) { current.holdPaused = !!hold; await finish(current, false, true); return; }
         armLease(current, started); current.renewTimer = setTimeout(function () { renew(current); }, 1000);
         current.watchdog = setTimeout(function () { finish(current, false, false); }, 180000);
         if (options.onPlayback) options.onPlayback(next.job);
@@ -298,19 +300,20 @@
       }
     }
     function setHold(value) {
-      var next = value && value.mode === 'pause' ? { mode: 'pause' }
+      var next = value && value.mode === 'pause' ? { mode: 'pause', replies: value.replies === true }
         : value && value.mode === 'dim' ? { mode: 'dim', factor: Math.max(0, Math.min(1, Number(value.factor) || 0)) } : null;
       var wasPaused = hold && hold.mode === 'pause';
       hold = next;
       if (typeof options.onDiagnostic === 'function') {
         var cursor = active && !active.done ? position(active) : null;
-        try { options.onDiagnostic('hold ' + (next ? next.mode + (next.mode === 'dim' ? ':' + next.factor : '') : 'off')
+        try { options.onDiagnostic('hold ' + (next ? next.mode + (next.mode === 'dim' ? ':' + next.factor : next.replies ? ':replies' : '') : 'off')
           + (cursor ? ' active=' + active.job.effectId + ' kind=' + active.job.kind + ' stage=' + cursor.stage + ' offset=' + cursor.offset.toFixed(2) : ' active=none')
           + (wasPaused && !next ? ' resume=queue' : '')); } catch (_) {}
       }
       if (next && next.mode === 'pause') {
         clearTimeout(retryTimer); retryTimer = null;
-        if (active && !active.done) { active.holdPaused = true; finish(active, false, true); }
+        if (active && !active.done && held(active.job)) { active.holdPaused = true; finish(active, false, true); }
+        if (next.replies && !stopped) pump();
         return;
       }
       if (active && active.gain && state) active.gain.gain.value = state.settings.volume * active.clipGain * holdFactor();

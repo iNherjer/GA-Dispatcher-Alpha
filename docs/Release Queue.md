@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **23.12.2026 · Tracker v747 Alpha, Desktop 1.7.27 für alle, Web v2740/v2741:** Antwort des Freiflug-Passagiers direkt nach dem Funken, Übelkeit und Flugangst schon 15 s nach einem Gespräch. [Tracker](Tracker-v747-Release.md), [Desktop](Tracker-Desktop-1.7.27-Release.md)
 - **23.12.2026 · Tracker v746 Alpha, Web v2739:** Verabschiedung urteilt nach derselben Landungsstufe wie der Landungskommentar, Flugplatz-Training mit Landungssatz. [Release-Doku](Tracker-v746-Release.md)
 - **23.12.2026 · Tracker v745 Alpha, Web v2738:** Missions-Intercom v2 ist Standard, Missionsansagen gestreamt, ehrlicher Landungskommentar nach Rolle, kurze Reaktionen mit Flash-Lite, Frist vorbereiteter Ansagen ab Abruf, Wettererinnerungen im Freiflug. [Release-Doku](Tracker-v745-Release.md)
 - **23.12.2026 · Tracker v744 Alpha:** Freiflug-Passagier achtet auf den Tankstand (gesamt oder je Tank) und sagt bei anderen Messwerten fest ab. Missions-Intercom v2 mit Werkzeugen eingebaut, ausgeschaltet. [Release-Doku](Tracker-v744-Release.md)

@@ -12,6 +12,9 @@ const RANKS = Object.freeze(['nausea', 'fear']);
 const KIND_GAP_MS = 15 * minute, WINDOW_MS = 60 * minute, PER_WINDOW = 3;
 // So lange gilt ein fälliger Anlass der vorderen Art als „trifft zusammen“.
 const MEET_MS = 3 * minute;
+// Pause nach dem letzten Gespräch. Kürzer als bei eigenen Bemerkungen: Übelkeit und Angst sind nach drei Minuten
+// vorbei, bevor sie etwas sagen darf (Feldtest v746, 23.12.2026).
+const AFTER_TALK_MS = 15 * 1000;
 const MIN_AGL_FT = 1000;
 // Am Boden erst nach dem Ausrollen.
 const MAX_GROUND_KTS = 20;
@@ -49,4 +52,4 @@ function createReactions({now = Date.now} = {}) {
     });
 }
 
-module.exports = {createReactions, RANKS, KIND_GAP_MS, WINDOW_MS, PER_WINDOW, MIN_AGL_FT};
+module.exports = {createReactions, RANKS, KIND_GAP_MS, WINDOW_MS, PER_WINDOW, MIN_AGL_FT, AFTER_TALK_MS};
