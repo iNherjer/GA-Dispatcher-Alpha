@@ -30,7 +30,7 @@ const originalFunctions = [
 ].map(name => original(source, name)).concat(original(appSource, '_isPatternFocusItem')).join('\n');
 const triggerStart = source.indexOf('        if (isPoiMission) {', source.indexOf('window.checkPaxPoiProximity ='));
 const aptStart = source.indexOf('        } else {\n            // APT-Training:', triggerStart);
-const evalStart = source.indexOf('    if (trainingPlan && (_aptTrainingBriefDone || _poiTrainingZoneStartDone)) {', aptStart);
+const evalStart = source.indexOf('    if (trainingPlan && (_aptTrainingBriefDone || _trainingEval?.active)) {', aptStart);
 const evalEnd = source.indexOf('    const trainingTaskDomainActive', evalStart);
 assert.ok(triggerStart >= 0 && aptStart >= 0 && evalStart >= 0 && evalEnd >= 0, 'original APT boundaries');
 const originalTriggers = source.slice(triggerStart, evalStart);
@@ -44,6 +44,7 @@ function legacy(context, saved, sample, progress, now) {
         _aptTrainingLandingBriefDone: state.aptLandingBriefDone,
         _poiTrainingPreBriefDone: state.preBriefDone,
         _poiTrainingZoneStartDone: state.zoneStartDone,
+        _poiTrainingHomeMaxNm: state.homeMaxNm,
         _poiTrainingLandingBriefDone: state.landingBriefDone,
         _paxLandingPhaseAnnounced: state.landingPhaseAnnounced,
         _poiTrainingLastDistToDestNm: state.lastDistToDestNm,
@@ -57,7 +58,7 @@ function legacy(context, saved, sample, progress, now) {
         _trainingProcedureSnapshot: () => progress,
         _getDestCoords: () => context.target,
         _paxLog: () => {},
-        _speakAndShow: (prompt, label) => cues.push({ prompt, label }),
+        _speakAndShow: (prompt, label, speaker = null, options = {}) => cues.push({ prompt, label, ...(options.fallbackText ? { fallbackText: options.fallbackText } : {}) }),
         _paxMissionTimeout: (cb, delay) => { const offset = cues.length; cb(); for (let i = offset; i < cues.length; i++) cues[i].notBefore = now + delay; }
     };
     vm.createContext(box);

@@ -66,9 +66,8 @@
                 Object.freeze({ category: 'club', profileId: 'club_utility', weight: 3 })
             ]),
             bush: Object.freeze([]),
-            training: Object.freeze([
-                Object.freeze({ category: 'trn', profileId: 'auto', weight: 3 })
-            ])
+            // Flugtraining gibt es nur im Übungsgebiet (POI), nicht mehr als Flug zu einem Platz.
+            training: Object.freeze([])
         }),
         poi: Object.freeze({
             touring: Object.freeze([
@@ -144,7 +143,7 @@
         if (normalizedProfileId !== 'auto') return null;
         if (normalizedBaseType === 'apt') {
             if (normalizedCategory === 'cargo') return 0;
-            if (['charter', 'trn', 'private', 'club'].includes(normalizedCategory)) return 1;
+            if (['charter', 'private', 'club'].includes(normalizedCategory)) return 1;
         }
         if (normalizedBaseType === 'poi' && normalizedCategory === 'trn') return 1;
         return null;

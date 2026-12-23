@@ -1837,7 +1837,7 @@ function buildPlannerV2Payload(prompt) {
       }
     };
   }
-  const isTraining = (draft.mode === 'apt' || draft.mode === 'poi') && draft.category === 'trn';
+  const isTraining = draft.mode === 'poi' && draft.category === 'trn';
   const taskDomain = isTraining ? 'training' : (draft.profile?.taskDomain || (draft.profile?.id === 'mapping_survey' ? 'mapping_survey' : 'general'));
   const isMapping = taskDomain === 'mapping_survey';
   const isSar = taskDomain === 'search_and_rescue';
@@ -1850,7 +1850,7 @@ function buildPlannerV2Payload(prompt) {
       missionType: draft.mode || 'apt',
       targetCategory: draft.category || '',
       primaryObjective: isTraining
-        ? `Training flight near ${draft.target?.name || draft.route?.targetIcao || 'the practice area'} with two required exercises.`
+        ? `Training flight near ${draft.target?.name || draft.route?.targetIcao || 'the practice area'} with two planned, voluntary exercises.`
         : isMapping
         ? `Survey the target area ${draft.target?.name || ''} with stable repeatable passes.`
         : (isSar ? `Search for a small ground clue near ${draft.target?.name || ''}.` : `Complete the mission to ${draft.target?.name || draft.route?.targetIcao || ''}.`),
@@ -1892,7 +1892,7 @@ function buildPlannerV3Payload(prompt, toolResult = {}) {
   try { draft = JSON.parse(draftRaw || '{}'); } catch (_) {}
   const bundle = normalizePlannerV3ToolResult(toolResult);
   const profile = bundle?.profile?.selected || draft.profile || {};
-  const isTraining = (draft.mode === 'apt' || draft.mode === 'poi') && draft.category === 'trn';
+  const isTraining = draft.mode === 'poi' && draft.category === 'trn';
   const taskDomain = String(isTraining ? 'training' : (profile.taskDomain || draft.profile?.taskDomain || 'general')).toLowerCase();
   const roleProfile = String(isTraining ? 'instructor_calm_precise_v1' : (profile.roleProfile || draft.profile?.roleProfile || 'general_passenger_v1')).toLowerCase();
   const missionType = String(draft.mode || bundle?.route?.mode || 'apt').toLowerCase();
@@ -3212,7 +3212,6 @@ const VARIANT_TARGET_TYPES = [
   'poi:all+science_bio',
   'apt:all+animal_transport',
   'apt:cargo+cargo_fragile',
-  'apt:trn',
   'apt:private+private_outing'
 ];
 

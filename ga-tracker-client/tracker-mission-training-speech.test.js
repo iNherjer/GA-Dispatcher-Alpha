@@ -4,6 +4,8 @@ const runtime=require('./tracker-mission-training-runtime.js');
 const speech=require('./tracker-mission-training-speech.js');
 const core=require('../mission-training-core.js').create({}, {now:()=>0});
 const {bundle}=require('./tracker-mission-training-fixture.js');
+// Die Ansage am Übungsgebiet hat ihren eigenen Test (tracker-mission-training-voluntary).
+const AREA=/im Übungsgebiet/;
 function harness(exercises,mode='POI',domain='training') {
   const recipe=structuredClone(bundle().executionPoiRecipe);
   recipe.missionMode=mode;recipe.taskDomain=domain;
@@ -13,7 +15,7 @@ function harness(exercises,mode='POI',domain='training') {
   let state=runtime.createState(recipe),now=10000;
   const records=[];
   const capture=result=>{
-    for(const voice of result.voices||[])if(voice.resolvedRecipe.fallbackText)records.push({at:now,text:voice.resolvedRecipe.fallbackText,voice});
+    for(const voice of result.voices||[])if(voice.resolvedRecipe.fallbackText&&!AREA.test(voice.resolvedRecipe.fallbackText))records.push({at:now,text:voice.resolvedRecipe.fallbackText,voice});
     return result;
   };
   const observe=(patch={},dt=1000)=>{
@@ -111,11 +113,17 @@ test('the spoken status cannot change the detector or replace visible numeric cr
   assert.match(h.state.guidance.instruction,/±100 ft.*±10°/);
 });
 
-test('safety interruption remains audible and detailed in the banner without reciting numbers',()=>{
+test('low altitude warns first, then the safety interruption is audible and detailed in the banner',()=>{
   const h=harness([{id:'circle',type:'constant_bank_360'}]);start(h);h.records.length=0;
-  h.observe({aglFt:1199});
+  h.observe({aglFt:1195});
+  assert.ok(h.raw.active,'five feet below the minimum is a warning');
+  assert.match(h.records[0].text,/unter der Mindesthöhe/);brief(h.records[0].text);
+  h.records.length=0;
+  for(let i=0;i<9;i++)h.observe({aglFt:1195});
+  assert.ok(h.raw.active);
+  h.observe({aglFt:1195});
   assert.equal(h.raw.active,null);
-  assert.equal(h.records.length,1);
+  h.records.splice(0,h.records.length-1);
   assert.match(h.records[0].text,/mehr Höhe/);brief(h.records[0].text);
   assert.match(h.state.guidance.notice,/1200 ft AGL/);
 });

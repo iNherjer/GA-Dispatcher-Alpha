@@ -169,10 +169,10 @@ function _missionOutcomeApplyPoiProgress(outcome = null, options = {}) {
         // Exercise completion is not a cargo delivery. Keep actual manifest
         // failures intact, but remove the legacy synthetic POI delivery entry.
         base.notDeliveredRequired = notDelivered.filter(entry => !poiFailureMessages.has(String(entry || '').trim()));
-        base.taskFailureReasons = poiResolved ? [] : [progress.aborted
-            ? 'Training wurde abgebrochen.' : 'Pflichtübungen wurden nicht abgeschlossen.'];
+        // Übungen sind freiwillig: keine, eine oder nur ungültige lassen den Auftrag nicht scheitern.
+        base.taskFailureReasons = [];
         base.failed = !!(base.missingRequired?.length || base.droppedRequired?.length
-            || base.damagedRequired?.length || base.notDeliveredRequired.length || base.taskFailureReasons.length);
+            || base.damagedRequired?.length || base.notDeliveredRequired.length);
         base.status = base.failed ? 'failed' : 'completed';
     } else if (poiResolved) {
         base.notDeliveredRequired = notDelivered.filter(entry => !poiFailureMessages.has(String(entry || '').trim()));
@@ -271,19 +271,19 @@ function _missionPoiRuntimeStatus(endReady = null) {
         let detail = '';
         let nextStep = '';
         if (training?.requiredComplete) {
-            detail = `Training Pflichtteil abgeschlossen. Pflichtuebungen: ${Math.min(done, required)}/${required}${optionalLeft ? `, optionale Uebungen offen: ${optionalLeft}` : ''}.`;
+            detail = `Geplante Übungen geflogen: ${Math.min(done, required)}/${required}${optionalLeft ? `, weitere möglich: ${optionalLeft}` : ''}.`;
             nextStep = optionalLeft
-                ? 'Nächster Schritt: Rückkehr fortsetzen oder per Pax-Fenster eine Zusatzuebung anfragen'
+                ? 'Nächster Schritt: Rückkehr fortsetzen oder per Pax-Fenster eine Uebung wiederholen oder dazunehmen'
                 : 'Nächster Schritt: Landung/Heimflug fortsetzen und Debriefing nach der Landung abholen';
         } else if (!ready) {
             detail = readyPrompted
-                ? `Trainingshoehe erreicht. Pflichtuebungen offen: ${Math.min(done, required)}/${required}.`
-                : `Training wartet auf passende Trainingshoehe. Pflichtuebungen offen: ${Math.min(done, required)}/${required}.`;
+                ? `Trainingshoehe erreicht. Geplante Übungen geflogen: ${Math.min(done, required)}/${required}.`
+                : `Training wartet auf passende Trainingshoehe. Geplante Übungen geflogen: ${Math.min(done, required)}/${required}.`;
             nextStep = readyPrompted
                 ? 'Nächster Schritt: im Pax-Fenster "Bereit für Übung" drücken, wenn die Maschine stabil ist'
                 : 'Nächster Schritt: zur Trainingshoehe steigen und Instruktor-Freigabe abwarten';
         } else {
-            detail = `Training offen. Pflichtuebungen abgeschlossen: ${Math.min(done, required)}/${required}${activeLabel ? `, aktuell: ${activeLabel}` : ''}.`;
+            detail = `Training offen. Geplante Übungen geflogen: ${Math.min(done, required)}/${required}${activeLabel ? `, aktuell: ${activeLabel}` : ''}.`;
             nextStep = activeLabel
                 ? `Nächster Schritt: Trainingsuebung fliegen: ${activeLabel}`
                 : 'Nächster Schritt: auf die Instruktor-Ansage warten und Uebung stabil beginnen';

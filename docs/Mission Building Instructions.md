@@ -668,7 +668,11 @@ Typische Erfolgslogik:
 - Deboarding abschliessen
 - danach `closingPending`
 
-### 7.1.4 APT Training
+### 7.1.4 APT Training (nur noch Altbestand)
+
+Seit Dezember 2026 werden keine neuen APT-Trainings mehr erzeugt oder angeboten; Fluglehrer-
+Training gibt es nur im Übungsgebiet (7.2.6). Der Laufzeitcode bleibt vorerst, damit schon
+gespeicherte APT-Trainings lesbar und fliegbar sind. Dieser Abschnitt gilt nur für sie.
 
 Typische Beispiele:
 
@@ -859,6 +863,10 @@ Zusatzregeln:
 
 - Trainingscalls und Instructor-Feedback haben Vorrang vor normalem POI-Passagierdialog
 - keine normale "Arbeitsauftrag erledigt"-Dramaturgie, wenn fachlich ein Uebungsflug gemeint ist
+- Alle Übungen sind freiwillig. Der Lehrer plant zwei ein; keine, eine oder nur ungültige
+  Übungen lassen den Auftrag nicht scheitern. Echte Fehlschläge wie Manifestprobleme bleiben.
+- Jede geflogene Übung lässt sich beliebig oft wiederholen; der beste Versuch zählt.
+- Der Rückflug ist jederzeit möglich, auch ohne das Übungsgebiet erreicht zu haben.
 - Hoehe/Radius/Verweilzeit koennen weiterhin als Uebungsrahmen dienen
 - Trainingsfazit ersetzt den regulaeren Beobachter-/Survey-Abschluss
 - Bei POI- und APT-Training ist Slew kein Freigabe- oder Auswertungsgate. Gültige
@@ -869,12 +877,12 @@ Zusatzregeln:
   abdecken. Bei 1200 ft AGL, 500 ft Sinkflug und ±100 ft sind das 1800 ft AGL.
   Während der Durchführung gilt weiterhin die normale Übungsgrenze. Freigabe,
   Banner und Einweisung verwenden dieselbe Berechnung; freiwillige Sinkübungen
-  erhalten ihre eigene Startreserve, ohne den vorherigen Pflichtteil anzuheben.
+  erhalten ihre eigene Startreserve, ohne die geplanten Übungen davor anzuheben.
 - Stall-Recovery benötigt vor dem Start zusätzlich mindestens 500 ft Reserve
   über der laufenden Stall-Sicherheitshöhe (standardmäßig 3000 statt 2500 ft AGL).
   Rezept, Freigabe, Banner und Ansage verwenden dieselbe Berechnung; während
   des Manövers gilt weiterhin die laufende Sicherheitshöhe. Optionale Stalls
-  erhöhen die Freigabehöhe des vorherigen Pflichtteils nicht.
+  erhöhen die Freigabehöhe der geplanten Übungen davor nicht.
 - Geradeaus-/Höhenwechselübungen verwenden mindestens ±100 ft Höhe, ±10° Kurs,
   Bank ≤10°, IAS ±10 kt und 30 Sekunden Korrekturfrist. Ein Höhenwechsel gilt
   erst nach kontinuierlicher Einhaltung aller Kriterien über die veröffentlichte

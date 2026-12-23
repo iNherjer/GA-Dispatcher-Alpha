@@ -5,7 +5,12 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const core = require('../mission-training-voice-core.js');
 const { prepare } = require('./tracker-mission-training-voice.js');
-const fixture = fs.readFileSync(require.resolve('../tools/fixtures/training-voice-legacy-20260923.js'), 'utf8');
+const fixture = fs.readFileSync(require.resolve('../tools/fixtures/training-voice-legacy-20260923.js'), 'utf8')
+    // Seit T2 sind Übungen freiwillig; nur diese vier Sätze weichen bewusst vom eingefrorenen Stand ab.
+    .replace('Zusatzuebung angenommen. Das ist freiwillig; die vorbereiteten Uebungen sitzen, jetzt fliegen wir sauber weiter.', 'Gern, wir nehmen noch eine Uebung dazu. Jetzt fliegen wir sauber weiter.')
+    .replace('Die zwei vorbereiteten Uebungen sind sauber genug im Kasten, du bist fuer die Rueckkehr frei. Wenn du willst, kannst du noch eine Zusatzuebung anfragen.', 'Die geplanten Uebungen sind geflogen. Du kannst zurueckfliegen, eine Uebung wiederholen oder noch eine weitere anfragen.')
+    .replace('Die vorbereiteten Uebungen sind bereits erledigt. Wenn du noch mehr willst, frag eine Zusatzuebung an.', 'Die geplanten Übungen sind schon geflogen. Du kannst eine Zusatzübung anfragen oder eine wiederholen.')
+    .replace('Erst die zwei vorbereiteten Uebungen sauber abschliessen, danach koennen wir freiwillig erweitern.', 'Zuerst kommen die zwei geplanten Übungen. Danach kannst du weitere anfragen.');
 const context = { missionId: 'training-test', taskDomain: 'training', speaker: { name: 'Instructor' }, audioEnabled: true };
 function legacy(input) {
     const voices = [];

@@ -467,7 +467,10 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     record.missionCargoOutcome = cargoOutcome;
     record.missionFailed = cargoOutcome.failed === true;
     // Dieselbe Stufe wie der Landungskommentar, nie die rohe Aufsetzrate (Umbauplan §26.14).
-    record.landingHint = landingVoiceCore.farewellHint(observations.flightVoiceState?.landing);
+    // Im Flugtraining gehören Endteil und Landung zur Nachbesprechung.
+    record.landingHint = snapshot.state.poiTask?.trainingState || snapshot.state.trainingTask
+      ? landingVoiceCore.trainingHint(observations.flightVoiceState?.landing)
+      : landingVoiceCore.farewellHint(observations.flightVoiceState?.landing);
     record.landingStage = observations.flightVoiceState?.landing?.last?.stage || '';
     // SAR search / fire watch summaries only exist after deboarding: a touchdown prewarm could never match.
     const summaryAtDeboarding = options.anticipateDelivery === true
@@ -1123,20 +1126,22 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       }
       return submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
     }
-    if (snapshot.recipe==='apt' && ['training_ready','training_abort','training_extra','training_repeat_instruction'].includes(intent)) {
+    // Nochmal fliegen: die Uebung steht in der Nutzlast, ohne Angabe die zuletzt geflogene.
+    const trainingChoice = { exerciseId: String(safeObject(request.payload).exerciseId || '').slice(0, 120), restart: safeObject(request.payload).restart === true };
+    if (snapshot.recipe==='apt' && ['training_ready','training_abort','training_extra','training_repeat_exercise','training_repeat_instruction'].includes(intent)) {
       const recipe=authorityManager.getExecutionTrainingRecipe?.();
       if(!recipe || !snapshot.state.trainingTask)return errorResult('training_not_active');
       const sample=observations.latestTelemetry;
       if(intent!=='training_repeat_instruction' && (snapshot.state.trainingTask.suspended || !sample || now()-sample.observedAt>5000
           || sample.simPaused || sample.inMenuOrMap || sample.onGround)) return errorResult('training_suspended');
-      return submitEvent(snapshot,'APT_TRAINING_ACTION_OBSERVED',aptTraining.action(recipe,snapshot.state.trainingTask,intent,now()),`${snapshot.runId}:intent:${commandId}`,`intent:${intent}`);
+      return submitEvent(snapshot,'APT_TRAINING_ACTION_OBSERVED',aptTraining.action(recipe,snapshot.state.trainingTask,intent,now(),trainingChoice),`${snapshot.runId}:intent:${commandId}`,`intent:${intent}`);
     }
-    if (['training_ready','training_abort','training_extra','training_repeat_instruction'].includes(intent) || (intent==='poi_status' && snapshot.state.poiTask?.trainingState)) {
+    if (['training_ready','training_abort','training_extra','training_repeat_exercise','training_repeat_instruction'].includes(intent) || (intent==='poi_status' && snapshot.state.poiTask?.trainingState)) {
       if (!snapshot.state.flags.active || !snapshot.state.poiTask?.trainingState) return errorResult('training_not_active');
       const sample = observations.latestTelemetry;
       if (!['training_repeat_instruction','poi_status'].includes(intent) && (snapshot.state.poiTask.suspendedAt !== null || !sample || !Number.isFinite(sample.observedAt)
           || now() - sample.observedAt > 5000 || sample.simPaused || sample.inMenuOrMap || sample.onGround)) return errorResult('training_suspended');
-      const payload = poiRuntime.trainingAction(authorityManager.getExecutionPoiRecipe(), snapshot.state.poiTask, intent, now());
+      const payload = poiRuntime.trainingAction(authorityManager.getExecutionPoiRecipe(), snapshot.state.poiTask, intent, now(), trainingChoice);
       return submitEvent(snapshot, 'TRAINING_ACTION_OBSERVED', {...payload, action:intent}, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
     }
     if (intent === 'poi_report_found') {

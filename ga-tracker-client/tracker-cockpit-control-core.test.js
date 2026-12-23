@@ -342,13 +342,13 @@ test('training actions reach the tracker executor from web and EFB sessions', as
       return { ok: true, status: 'ok' };
     } });
     const registered = app.control.register({ clientId: role + '-training', role });
-    for (const intent of ['training_ready', 'training_abort', 'training_extra', 'training_repeat_instruction']) {
+    for (const intent of ['training_ready', 'training_abort', 'training_extra', 'training_repeat_instruction', 'training_repeat_exercise']) {
       const result = await app.control.submitIntent({ sessionId: registered.session.sessionId,
         sessionToken: registered.sessionToken, commandId: role + '-' + intent,
         intent, missionId: 'mission-a', runId: 'run-a', expectedRevision: 7 });
       assert.equal(result.ok, true, role + ':' + intent);
     }
-    assert.deepEqual(executed, ['training_ready', 'training_abort', 'training_extra', 'training_repeat_instruction']);
+    assert.deepEqual(executed, ['training_ready', 'training_abort', 'training_extra', 'training_repeat_instruction', 'training_repeat_exercise']);
   }
 });
 

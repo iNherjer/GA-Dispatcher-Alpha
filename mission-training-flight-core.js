@@ -8,6 +8,8 @@ function createState(saved = {}) {
         preBriefDone: !!saved.preBriefDone,
         zoneStartDone: !!saved.zoneStartDone,
         landingBriefDone: !!saved.landingBriefDone,
+        // Staende vor dem freiwilligen Training kennen den Abstand nicht; dort gab das Gebiet den Rueckflug frei.
+        homeMaxNm: saved.homeMaxNm == null ? (saved.zoneStartDone ? 99 : null) : Number(saved.homeMaxNm),
         landingPhaseAnnounced: !!saved.landingPhaseAnnounced,
         lastDistToDestNm: saved.lastDistToDestNm == null ? null : Number(saved.lastDistToDestNm),
         eval: {
@@ -30,6 +32,7 @@ function execute(context = {}, saved = {}, sample = {}, progress = null, now = 0
     let _poiTrainingPreBriefDone = state.preBriefDone;
     let _poiTrainingZoneStartDone = state.zoneStartDone;
     let _poiTrainingLandingBriefDone = state.landingBriefDone;
+    let _poiTrainingHomeMaxNm = state.homeMaxNm;
     let _paxLandingPhaseAnnounced = state.landingPhaseAnnounced;
     let _poiTrainingLastDistToDestNm = state.lastDistToDestNm;
     let _trainingEval = { ...state.eval,
@@ -52,7 +55,7 @@ function execute(context = {}, saved = {}, sample = {}, progress = null, now = 0
         callback();
         for (let i = before; i < cues.length; i++) cues[i].notBefore = Number(now) + delay;
     };
-    const _speakAndShow = (prompt, label) => cues.push({ prompt, label });
+    const _speakAndShow = (prompt, label, speaker = null, options = {}) => cues.push({ prompt, label, ...(options.fallbackText ? { fallbackText: options.fallbackText } : {}) });
 function _trainingEvalBegin() {
     if (!_trainingEval) return;
     if (_trainingEval.active) return;
@@ -109,48 +112,51 @@ function _trainingEvalSummary() {
     return { altVar, bank, maxG, climb, descent, aoaMax, stallEvents, samples: _trainingEval.samples };
 }
 
+function _trainingFlownExercises(snap) {
+    const grades = { good: 'gut', average: 'durchschnittlich', poor: 'schlecht' };
+    const faults = { height: 'Höhe', target_altitude: 'Zielhöhe', heading: 'Kurs', bank: 'Querneigung', speed: 'Fahrt',
+        g_load: 'Belastung', rollout: 'Ausleiten', height_loss: 'Höhenverlust beim Abfangen', recovery: 'Abfangen' };
+    return (Array.isArray(snap?.exercises) ? snap.exercises : [])
+        .filter(ex => ex && (ex.status === 'complete' || grades[ex.grade] || ex.summary?.completedAt))
+        .map(ex => {
+            const reason = ex.grade !== 'good' ? (ex.report?.criteria || []).find(item => item.id === ex.report.reason) : null;
+            const deviation = Number(reason?.maxDeviation);
+            return {
+                label: String(ex.label || ex.id || 'Übung').trim(),
+                grade: grades[ex.grade] || '',
+                fault: reason ? faults[reason.id] || '' : '',
+                detail: reason && Number.isFinite(deviation) && reason.unit ? `Abweichung bis ${deviation} ${reason.unit === 'deg' ? 'Grad' : reason.unit}` : ''
+            };
+        });
+}
+
 function _trainingProcedureDebriefLine() {
     const snap = (typeof window.missionTrainingProcedure?.snapshot === 'function')
         ? window.missionTrainingProcedure.snapshot()
         : null;
     if (!snap || !Array.isArray(snap.exercises) || !snap.exercises.length) return '';
-    const completed = snap.exercises.filter(ex => ex && ex.status === 'complete');
-    if (!completed.length) {
-        const active = snap.activeExercise?.label ? ` Aktive Uebung: ${snap.activeExercise.label}.` : '';
-        return `\nTrainingsprozedur: noch kein sauber abgeschlossener Durchlauf.${active}`;
-    }
-    const bits = completed.slice(0, 6).map(ex => {
-        const s = ex.summary || {};
-        const label = String(ex.label || ex.id || 'Uebung').trim();
-        if (ex.type === 'stall_recovery') {
-            return `${label}: Hoehenverlust ab Break ${Math.round(Number(s.heightLossFt || 0))} ft`;
-        }
-        if (ex.type === 'constant_bank_360' || ex.type === 'turn_180') {
-            const alt = Number.isFinite(Number(s.maxAltitudeDeviationFt)) ? `${Math.round(Number(s.maxAltitudeDeviationFt))} ft Hoehenabweichung` : 'Hoehe n/a';
-            const hdg = Number.isFinite(Number(s.rolloutHeadingErrorDeg)) ? `Rollout ${Number(s.rolloutHeadingErrorDeg).toFixed(1)} Grad` : '';
-            return `${label}: ${[alt, hdg].filter(Boolean).join(', ')}`;
-        }
-        if (ex.type === 'altitude_step_hold') {
-            const alt = Number.isFinite(Number(s.maxAltitudeDeviationFt)) ? `${Math.round(Number(s.maxAltitudeDeviationFt))} ft Hoehenabweichung` : 'Hoehe n/a';
-            const hdg = Number.isFinite(Number(s.maxHeadingDeviationDeg)) ? `Kurs max ${Number(s.maxHeadingDeviationDeg).toFixed(1)} Grad` : '';
-            return `${label}: ${[alt, hdg].filter(Boolean).join(', ')}`;
-        }
-        return `${label}: sauber`;
-    });
-    return `\nTrainingsprozedur: ${completed.length}/${snap.exercises.length} Uebungen sauber abgeschlossen. ${bits.join(' | ')}.`;
+    const flown = _trainingFlownExercises(snap);
+    if (!flown.length) return '\nÜbungen: heute keine gewertet. Das ist in Ordnung, Übungen sind freiwillig.';
+    const bits = flown.slice(0, 8).map(ex => `${ex.label}: ${ex.grade ? `Note ${ex.grade}` : 'geflogen'}`
+        + (ex.fault ? ` (${[ex.fault, ex.detail].filter(Boolean).join(', ')})` : ''));
+    return `\nGeflogene Übungen, es zählt jeweils der beste Versuch: ${bits.join(' | ')}.`;
 }
 
-function _poiTrainingPreZonePrompt(flightData, distNm) {
+function _poiTrainingPreZonePrompt(flightData, distNm, progress = null) {
     const ctx = _baseContext();
     const plan = _activeAptTrainingPlan();
     if (!ctx || !plan) return null;
     const wx = _weatherContext(flightData);
     const focus = plan.focus.length ? plan.focus.join(', ') : 'saubere Kurs-/Höhenführung, Luftraum-Scan und stabile Fluglage';
     const distTxt = Math.max(0.2, Number(distNm || 0)).toFixed(1);
+    const flown = Number(progress?.completedCount || 0) > 0;
     return `${ctx}
 
 Moment: Wir sind noch ca. ${distTxt} NM vor dem Übungsgebiet.${wx ? ' ' + wx : ''}
-Der Prüfer soll jetzt sagen, dass wir gleich im Übungsgebiet sind und der Pilot seine Bereitschaft über „Übung starten“ melden soll, sobald Fluglage und Vertikalgeschwindigkeit stabil sind. Der geplante Fokus ist: ${focus}.
+${flown
+        ? 'Einen Teil der geplanten Übungen haben wir auf dem Weg schon geflogen. Frag den Piloten kurz, ob er hier noch den Rest fliegen möchte.'
+        : `Geübt haben wir noch nicht. Schlag dem Piloten vor, dort mit den Übungen zu beginnen. Der geplante Fokus ist: ${focus}.`}
+Übungen sind freiwillig: kein Druck, kein Vorwurf. Gestartet wird über „Übung starten“, sobald Fluglage und Vertikalgeschwindigkeit stabil sind.
 Keine Objektbeschreibung, kein "in Sicht", noch keine Startanweisung für ein Manöver. Max 2 Sätze.${_toneHint()}`;
 }
 
@@ -299,42 +305,40 @@ function _isPatternFocusItem(text) {
                 : (distToDestNm <= (_poiTrainingLastDistToDestNm + 0.02));
             _poiTrainingLastDistToDestNm = distToDestNm;
 
-            // 1) 4 NM vor Trainingsgebiet: Übungsbeschreibung/Einweisung
+            // 1) 4 NM vor dem Übungsgebiet, einmal je Flug: ohne Übung der Vorschlag, dort zu beginnen; sonst nur die
+            // Frage nach dem Rest. Ist alles Geplante geflogen, schweigt der Lehrer dazu.
             const trainingSnapshot = _trainingProcedureSnapshot();
-            const trainingNotStarted = !trainingSnapshot?.startedAt
-                && !trainingSnapshot?.ready
-                && !trainingSnapshot?.active;
-            if (!_poiTrainingPreBriefDone && trainingNotStarted && approaching && distToDestNm <= 4.0) {
+            const exerciseRunning = trainingSnapshot?.activeExercise?.status === 'active';
+            if (!_poiTrainingPreBriefDone && !exerciseRunning && approaching && distToDestNm <= 4.0) {
                 _poiTrainingPreBriefDone = true;
                 _paxLog(`Training-Trigger poi_prebrief_4nm | distDest ${distToDestNm.toFixed(2)} NM`, 'event');
-                const p = _poiTrainingPreZonePrompt(flightData, distToDestNm);
-                if (p) _paxMissionTimeout(() => _speakAndShow(p, 'Prüfer'), 300);
+                const p = trainingSnapshot?.requiredComplete ? null : _poiTrainingPreZonePrompt(flightData, distToDestNm, trainingSnapshot);
+                const fallbackText = Number(trainingSnapshot?.completedCount || 0) > 0
+                    ? 'Wir sind gleich im Übungsgebiet. Möchtest du hier noch den Rest der Übungen fliegen?'
+                    : 'Wir sind gleich im Übungsgebiet. Wenn du magst, beginnen wir hier mit den Übungen.';
+                if (p) _paxMissionTimeout(() => _speakAndShow(p, 'Instruktor', null, { fallbackText }), 300);
             }
 
-            // 2) Beim Einflug in die Zone nur den Gebietsstatus setzen. Die eigentliche
-            // Uebung startet ausschliesslich per Pilot-Button und kommentiert den POI nicht.
+            // 2) Beim Einflug in die Zone nur den Gebietsstatus setzen. Die Flugauswertung läuft ab der
+            // Freigabe am Startplatz oder ab dem Gebiet, je nachdem, was zuerst kommt.
             const zoneNm = Math.max(1.2, Number(window.activePassenger?.targetRadiusNm || 0) || 0);
             if (!_poiTrainingZoneStartDone && distToDestNm <= zoneNm) {
                 _poiTrainingZoneStartDone = true;
-                _trainingEvalBegin();
                 _paxLog(`Training-Trigger poi_zone_entry | distDest ${distToDestNm.toFixed(2)} NM`, 'event');
             }
+            if (_poiTrainingZoneStartDone || trainingSnapshot?.departureGatePassed) _trainingEvalBegin();
 
-            // 3) Rückanflug: entweder 5 NM (Pattern) oder 4 NM (normale Landung)
-            if (_poiTrainingZoneStartDone && !_poiTrainingLandingBriefDone) {
-                if (trainingPlan.mode === 'pattern' && distNm <= 5.0) {
-                    _poiTrainingLandingBriefDone = true;
-                    _paxLandingPhaseAnnounced = true;
-                    _paxLog(`Training-Trigger poi_landing_pattern_5nm | distHome ${distNm.toFixed(2)} NM`, 'event');
-                    const p = _trainingLandingPrepPrompt(flightData, distNm, 'pattern', 'Startflugplatz');
-                    if (p) _paxMissionTimeout(() => _speakAndShow(p, 'Instruktor'), 300);
-                } else if (trainingPlan.mode !== 'pattern' && distNm <= 4.0) {
-                    _poiTrainingLandingBriefDone = true;
-                    _paxLandingPhaseAnnounced = true;
-                    _paxLog(`Training-Trigger poi_landing_4nm | distHome ${distNm.toFixed(2)} NM`, 'event');
-                    const p = _trainingLandingPrepPrompt(flightData, distNm, 'landing', 'Startflugplatz');
-                    if (p) _paxMissionTimeout(() => _speakAndShow(p, 'Instruktor'), 300);
-                }
+            // 3) Rückanflug bei 5 NM (Pattern) oder 4 NM (normale Landung), auch ohne Gebiet. Erst wenn das Flugzeug
+            // weiter weg war und wieder deutlich näher kommt: Kurz nach dem Start gibt es keine Landevorbereitung.
+            if (Number.isFinite(distNm)) _poiTrainingHomeMaxNm = Math.max(_poiTrainingHomeMaxNm ?? 0, distNm);
+            const landingNm = trainingPlan.mode === 'pattern' ? 5.0 : 4.0;
+            const returning = _poiTrainingHomeMaxNm > landingNm && _poiTrainingHomeMaxNm - distNm >= 1.0;
+            if (returning && !exerciseRunning && !_poiTrainingLandingBriefDone && distNm <= landingNm) {
+                _poiTrainingLandingBriefDone = true;
+                _paxLandingPhaseAnnounced = true;
+                _paxLog(`Training-Trigger poi_landing_${landingNm}nm | distHome ${distNm.toFixed(2)} NM`, 'event');
+                const p = _trainingLandingPrepPrompt(flightData, distNm, trainingPlan.mode === 'pattern' ? 'pattern' : 'landing', 'Startflugplatz');
+                if (p) _paxMissionTimeout(() => _speakAndShow(p, 'Instruktor', null, { fallbackText: 'Wir sind gleich zurück am Startflugplatz. Bereite jetzt die Landung vor.' }), 300);
             }
         } else {
             // APT-Training: identisches Muster wie POI-Training.
@@ -367,7 +371,7 @@ function _isPatternFocusItem(text) {
         }
     }
 
-    if (trainingPlan && (_aptTrainingBriefDone || _poiTrainingZoneStartDone)) {
+    if (trainingPlan && (_aptTrainingBriefDone || _trainingEval?.active)) {
         _trainingEvalBegin();
         _trainingEvalTick(flightData || window.lastLiveFlightData || {});
     }
@@ -379,6 +383,7 @@ function _isPatternFocusItem(text) {
     state.preBriefDone = _poiTrainingPreBriefDone;
     state.zoneStartDone = _poiTrainingZoneStartDone;
     state.landingBriefDone = _poiTrainingLandingBriefDone;
+    state.homeMaxNm = _poiTrainingHomeMaxNm;
     state.landingPhaseAnnounced = _paxLandingPhaseAnnounced;
     state.lastDistToDestNm = _poiTrainingLastDistToDestNm;
     state.eval = { ..._trainingEval,

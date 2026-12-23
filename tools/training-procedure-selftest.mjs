@@ -140,7 +140,7 @@ function testRequiredGateAndOptionalRequest() {
   state = tick(recipe, state, sample({ t: 24, hdg: 180, bank: -5 }));
   state = tick(recipe, state, sample({ t: 26, hdg: 181, bank: -2 }));
   assert.equal(state.requiredComplete, true, 'required part should complete after first exercise');
-  assert.equal(state.satisfied, true, 'mission should be satisfied after required exercises');
+  assert.equal(state.satisfied, true, 'mission should be satisfied after the planned exercises');
   assert.equal(state.activeIndex, 1, 'optional exercise should remain pending');
   state.optionalRequested = true;
   state.ready = false;
@@ -183,7 +183,13 @@ function testFeedbackThrottleAndFailureReset() {
   result = tickState(recipe, state, sample({ t: 14, hdg: 75, bank: -65, alt: 3450 }));
   state = result.state;
   result = tickState(recipe, state, sample({ t: 25, hdg: 85, bank: -65, alt: 3450 }));
-  assert.equal(result.state.active, null, 'an out-of-control exercise should stop instead of looping');
+  assert.ok(result.state.active, 'a deviation no longer ends the attempt');
+  assert.equal(result.events.filter(event => event.type === 'training_abort_recommended').length, 1, 'the instructor recommends to abort');
+  assert.equal(result.state.active.abortRecommended.criterion, 'bank');
+  for (let t = 26; t <= 37 && result.state.active; t++) result = tickState(recipe, result.state, sample({ t, hdg: 85, bank: 0, alt: 3200 }));
+  assert.equal(result.state.active, null, 'levelling off in the middle of the turn ends the attempt');
+  assert.equal(result.state.exercises[0].reports[0].incomplete, 'not_finished');
+  assert.equal(result.state.exercises[0].grade, 'invalid');
   assert.equal(result.state.ready, false, 'a failed exercise must require a new manual start');
   assert.equal(result.state.readyPrompted, false, 'a failed exercise must return to a fresh briefing/setup gate');
 }

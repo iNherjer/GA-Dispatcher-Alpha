@@ -61,6 +61,7 @@
   // Measurement wording inside training rows only (never applied to free text).
   var TRAINING_WORDS = [
     [/(\d+) s Korrekturfrist bei Sollwertabweichung/g, '$1 s to correct deviations'],
+    [/Abweichungen zählen in die Note/g, 'deviations count towards the grade'],
     [/Geschwindigkeit bei Übungsstart (±\d+ kt) halten/g, 'hold the speed at exercise start $1'],
     [/am Ziel ≤350 ft\/min für (\d+) s/g, 'at the target ≤350 ft/min for $1 s'],
     [/Stallwarnung beenden/g, 'end the stall warning'],
@@ -78,6 +79,25 @@
     var out = String(value);
     for (var i = 0; i < TRAINING_WORDS.length; i++) out = out.replace(TRAINING_WORDS[i][0], TRAINING_WORDS[i][1]);
     return capitalise ? out.charAt(0).toUpperCase() + out.slice(1) : out;
+  }
+  var GRADE_PLACES_EN = [['Beim Einleiten', 'While rolling in'], ['In der ersten Hälfte', 'In the first half'], ['In der zweiten Hälfte', 'In the second half'],
+    ['Beim Ausleiten', 'While rolling out'], ['Über die ganze Übung', 'Throughout the exercise'], ['Beim Halten der Ausgangshöhe', 'While holding the starting altitude'],
+    ['Im Steigen', 'In the climb'], ['Im Sinken', 'In the descent'], ['Beim Abfangen auf der Zielhöhe', 'While levelling off'],
+    ['Beim Halten der neuen Höhe', 'While holding the new altitude'], ['Beim Verzögern', 'While slowing down'], ['Kurz vor dem Abkippen', 'Just before the break'],
+    ['Beim Abfangen', 'During the recovery'], ['Unterwegs', 'On the way']];
+  var GRADE_FAULTS_EN = { 'warst du zu hoch': 'you were too high', 'warst du zu tief': 'you were too low',
+    'bist du nach rechts vom Kurs abgekommen': 'you drifted right of the heading', 'bist du nach links vom Kurs abgekommen': 'you drifted left of the heading',
+    'war die Querneigung zu groß': 'the bank was too steep', 'war die Querneigung zu klein': 'the bank was too shallow',
+    'hing die linke Fläche': 'the left wing was low', 'hing die rechte Fläche': 'the right wing was low',
+    'warst du zu schnell': 'you were too fast', 'warst du zu langsam': 'you were too slow', 'war die Belastung zu hoch': 'the load factor was too high' };
+  function gradeReason(german) {
+    var text = String(german);
+    for (var i = 0; i < GRADE_PLACES_EN.length; i++) {
+      var place = GRADE_PLACES_EN[i][0] + ' ';
+      var fault = text.indexOf(place) === 0 ? GRADE_FAULTS_EN[text.slice(place.length).replace(/\.$/, '')] : '';
+      if (fault) return GRADE_PLACES_EN[i][1] + ' ' + fault + '.';
+    }
+    return displayText(text);
   }
   var TASK_LABELS_EN = { 'POI-Auftrag': 'POI task', 'Auftrag im Zielgebiet': 'Task in the target area', 'Recon-/Arbeitsauftrag im Zielgebiet': 'Recon/work task in the target area',
     'Feuerbeobachtung': 'Fire watch', 'Suchauftrag': 'Search task', 'Trainingsaufgabe': 'Training task', 'Flyover-Auftrag': 'Flyover task' };
@@ -176,6 +196,13 @@
     [/^Training wartet auf passende Trainingshoehe\. Pflichtuebungen offen: (\d+)\/(\d+)\.$/, function (m) { return 'Training is waiting for a suitable training altitude. Required exercises open: ' + m[1] + '/' + m[2] + '.'; }],
     [/^Training offen\. Pflichtuebungen abgeschlossen: (\d+)\/(\d+)(?:, aktuell: ([\s\S]+))?\.$/, function (m) {
       return 'Training open. Required exercises complete: ' + m[1] + '/' + m[2] + (m[3] ? ', current: ' + displayText(m[3]) : '') + '.'; }],
+    // Seit die Übungen freiwillig sind; die Pflicht-Texte darüber stehen noch in alten Missionsständen.
+    [/^(Trainingshoehe erreicht\. |Training wartet auf passende Trainingshoehe\. |Training offen\. )?Geplante Übungen geflogen: (\d+)\/(\d+)(?:, (weitere möglich|aktuell): ([\s\S]+))?\.$/, function (m) {
+      var lead = { 'Trainingshoehe erreicht. ': 'Training altitude reached. ', 'Training wartet auf passende Trainingshoehe. ': 'Training is waiting for a suitable training altitude. ', 'Training offen. ': 'Training open. ' }[m[1]] || '';
+      return lead + 'Planned exercises flown: ' + m[2] + '/' + m[3] + (m[4] === 'aktuell' ? ', current: ' + displayText(m[5]) : m[4] ? ', more available: ' + m[5] : '') + '.'; }],
+    [/^Nochmal: ([\s\S]+)$/, function (m) { return 'Again: ' + displayText(m[1]); }],
+    [/^Die geplanten Übungen sind geflogen\. ([\s\S]+?) (?:Weitere Übungen und Wiederholungen|Zusatzübungen) findest du im PAX-Menü\.$/, function (m) {
+      return 'The planned exercises are flown. ' + displayText(m[1]) + ' You find additional exercises in the PAX menu.'; }],
     [/^Nächster Schritt: Trainingsuebung fliegen: ([\s\S]+)$/, function (m) { return 'Next step: fly the training exercise: ' + displayText(m[1]); }],
     [/^Infrastruktur-Kette erfüllt\. Alle (\d+) Punkte sind abgeschlossen\.$/, function (m) { return 'Infrastructure chain done. All ' + m[1] + ' points are complete.'; }],
     [/^Infrastruktur-Kette offen\. Punkte abgeschlossen: (\d+)\/(\d+)\.$/, function (m) { return 'Infrastructure chain open. Points complete: ' + m[1] + '/' + m[2] + '.'; }],
@@ -218,8 +245,23 @@
       return 'Target values left for more than ' + m[1] + ' seconds. Restart this run; completed exercises are kept.'; }],
     [/^Pflichtteil abgeschlossen\. ([\s\S]+?) Verfügbare Zusatzübungen können im PAX-Menü angefragt werden\.$/, function (m) {
       return 'Required part complete. ' + displayText(m[1]) + ' Available extra exercises can be requested in the PAX menu.'; }],
-    [/^(Kurvenauswertung|Stallauswertung|Höhenwechselauswertung) aktualisiert\. Aktuellen Durchgang neu stabilisieren und starten; abgeschlossene Übungen bleiben erhalten\.$/, function (m) {
-      return ({ 'Kurvenauswertung': 'Turn evaluation', 'Stallauswertung': 'Stall evaluation', 'Höhenwechselauswertung': 'Altitude change evaluation' })[m[1]]
+    // Grade and reason (tracker-mission-training-speech.js): a fixed frame around exact phrases.
+    [/^(Letzter Versuch: |Die Übung zählt, )(?:Note (gut|durchschnittlich|schlecht)|zählt nicht)\.(?: ([\s\S]+))?$/, function (m) {
+      var grade = { gut: 'good', durchschnittlich: 'average', schlecht: 'poor' }[m[2]];
+      return (m[1] === 'Letzter Versuch: ' ? 'Last attempt: ' : 'The exercise counts, ') + (grade ? 'grade ' + grade : 'does not count') + '.' + (m[3] ? ' ' + gradeReason(m[3]) : ''); }],
+    [/^Pflichtteil abgeschlossen mit Note (gut|durchschnittlich|schlecht), (Rückkehr frei|weiter zum Zielflugplatz)\.(?: ([\s\S]+))?$/, function (m) {
+      return 'Required part complete with grade ' + { gut: 'good', durchschnittlich: 'average', schlecht: 'poor' }[m[1]] + ', '
+        + (m[2] === 'Rückkehr frei' ? 'clear to return' : 'continue to the destination airfield') + '.' + (m[3] ? ' ' + gradeReason(m[3]) : ''); }],
+    [/^Die geplanten Übungen sind geflogen, zuletzt mit Note (gut|durchschnittlich|schlecht); (weiter zum Zielflugplatz|du kannst zurückfliegen oder wiederholen)\.(?: ([\s\S]+))?$/, function (m) {
+      return 'The planned exercises are flown, the last one with grade ' + { gut: 'good', durchschnittlich: 'average', schlecht: 'poor' }[m[1]] + '; '
+        + (m[2] === 'weiter zum Zielflugplatz' ? 'continue to the destination airfield.' : 'you can fly back or repeat.') + (m[3] ? ' ' + gradeReason(m[3]) : ''); }],
+    [/^Diesmal Note (gut|durchschnittlich|schlecht), deine Note (gut|durchschnittlich|schlecht) bleibt\.(?: ([\s\S]+))?$/, function (m) {
+      var grade = { gut: 'good', durchschnittlich: 'average', schlecht: 'poor' };
+      return 'This time grade ' + grade[m[1]] + ', your grade ' + grade[m[2]] + ' stays.' + (m[3] ? ' ' + gradeReason(m[3]) : ''); }],
+    [/^Der Versuch zählt nicht\. ([\s\S]+)$/, function (m) { return 'The attempt does not count. ' + gradeReason(m[1]); }],
+    [/^([\s\S]+) Brich den Versuch besser ab\.$/, function (m) { return gradeReason(m[1]) + ' Better abort this attempt.'; }],
+    [/^(Kurvenauswertung|Stallauswertung|Höhenwechselauswertung|Trainingsauswertung) aktualisiert\. Aktuellen Durchgang neu stabilisieren und starten; abgeschlossene Übungen bleiben erhalten\.$/, function (m) {
+      return ({ 'Kurvenauswertung': 'Turn evaluation', 'Stallauswertung': 'Stall evaluation', 'Höhenwechselauswertung': 'Altitude change evaluation', 'Trainingsauswertung': 'Training evaluation' })[m[1]]
         + ' updated. Stabilise and start the current run again; completed exercises are kept.'; }],
     [/^Versuch (\d+)$/, function (m) { return 'Attempt ' + m[1]; }],
     [/^Schritt (\d+)$/, function (m) { return 'Step ' + m[1]; }],

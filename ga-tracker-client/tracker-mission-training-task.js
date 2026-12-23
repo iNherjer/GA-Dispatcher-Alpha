@@ -128,9 +128,11 @@ function createAdapter(options = {}) {
         const type = String(intent?.type || intent?.kind || '').toLowerCase();
         let result;
         if (type === 'ready' || type === 'signal_ready') result = core.signalReady(missionData, passenger);
-        else if (type === 'abort' || type === 'abort_exercise') result = core.abortExercise(missionData, passenger);
+        else if (type === 'abort' || type === 'abort_exercise') result = core.abortExercise(missionData, passenger, intent?.reason);
         else if (type === 'optional' || type === 'request_optional' || type === 'request_optional_exercise') {
             result = core.requestOptionalExercise(missionData, passenger);
+        } else if (type === 'repeat') {
+            result = core.requestRepeatExercise(missionData, passenger, intent?.exerciseId);
         } else return { ok: false, reason: 'unknown_intent', state: state || createState(spec) };
         return { ...cloneJson(result), state: stateEnvelope(core, initialized) };
     }

@@ -104,7 +104,7 @@ function _trainingProcedureVoiceText(kind = 'training_started') {
         case 'training_start_available':
             return 'Ausgangslage passt. Wenn du bereit bist, starte jetzt die Übung im Pax-Fenster.';
         case 'training_optional_started':
-            return 'Zusatzuebung angenommen. Das ist freiwillig; die vorbereiteten Uebungen sitzen, jetzt fliegen wir sauber weiter.';
+            return 'Gern, wir nehmen noch eine Uebung dazu. Jetzt fliegen wir sauber weiter.';
         case 'training_instruction_turn_360_30':
             return 'Aufgabe: ein Vollkreis mit dreissig Grad Bank. Hoehe maximal fuenfzig Fuss abweichen lassen und sauber auf Ausgangskurs ausleiten. Nimm zuerst eine ruhige Ausgangslage ein; danach startest du die Übung im Pax-Fenster.';
         case 'training_instruction_turn_360_45':
@@ -156,7 +156,7 @@ function _trainingProcedureVoiceText(kind = 'training_started') {
         case 'stall_good_recovery':
             return 'Saubere Recovery. Break erkannt, Fluegel stabilisiert und der Hoehenverlust bleibt brauchbar.';
         case 'training_required_complete':
-            return 'Die zwei vorbereiteten Uebungen sind sauber genug im Kasten, du bist fuer die Rueckkehr frei. Wenn du willst, kannst du noch eine Zusatzuebung anfragen.';
+            return 'Die geplanten Uebungen sind geflogen. Du kannst zurueckfliegen, eine Uebung wiederholen oder noch eine weitere anfragen.';
         case 'training_caution_altitude':
             return 'Die Hoehe laeuft aus dem Band. Kleine Korrektur, nicht jagen.';
         case 'training_caution_heading':
@@ -298,7 +298,7 @@ function paxTrainingProcedureReady() {
     const text = result?.ok
         ? 'Übung läuft ab jetzt. Ausgangskurs und Ausgangshöhe werden mit dem nächsten Messwert festgelegt.'
         : (result?.reason === 'required_complete'
-            ? 'Die vorbereiteten Uebungen sind bereits erledigt. Wenn du noch mehr willst, frag eine Zusatzuebung an.'
+            ? 'Die geplanten Übungen sind schon geflogen. Du kannst eine Zusatzübung anfragen oder eine wiederholen.'
             : (result?.reason === 'departure_distance'
                 ? 'Noch keine Freigabe. Wir müssen zuerst mindestens fünf nautische Meilen vom Startplatz entfernt sein.'
                 : (result?.reason === 'not_stable'
@@ -321,7 +321,9 @@ function paxTrainingProcedureAbort() {
         (typeof currentMissionData !== 'undefined' ? currentMissionData : null),
         window.activePassenger || null
     );
-    const text = result?.ok
+    const text = result?.repeatEnded
+        ? 'Wiederholung beendet. Deine bisherige Note bleibt.'
+        : result?.ok
         ? 'Übung abgebrochen. Geh zurück in eine ruhige Ausgangslage. Ich erkläre den Durchlauf gleich noch einmal; danach startest du ihn erneut per Knopf.'
         : 'Es läuft gerade keine Übung, die ich abbrechen kann.';
     _trainingProcedureControlSpeak(text, 'Training Abbruch');
@@ -344,7 +346,7 @@ function paxTrainingProcedureRequestExtra() {
     const text = result?.ok
         ? 'Okay, wir nehmen noch eine freiwillige Zusatzuebung dazu. Ich sage sie gleich an.'
         : (result?.reason === 'required_open'
-            ? 'Erst die zwei vorbereiteten Uebungen sauber abschliessen, danach koennen wir freiwillig erweitern.'
+            ? 'Zuerst kommen die zwei geplanten Übungen. Danach kannst du weitere anfragen.'
             : (result?.reason === 'active'
                 ? 'Eine Uebung laeuft gerade schon. Flieg die erst sauber zu Ende.'
                 : 'Fuer heute ist keine weitere Uebung mehr offen. Rueckkehr ist frei.'));

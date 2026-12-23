@@ -15,16 +15,17 @@ function farewell(value) {
   return voice.renderFarewell(value.recipe.voiceContext, {poiProgress:value.progress,cargoOutcome:value.result.outcome,
     record:{missionCargoOutcome:value.result.outcome,missionFailed:value.result.outcome.failed,poiNeedsRideHome:value.result.needsRideHome}});
 }
-test('unfinished training at an alternate airport reports exercises, not missing cargo', () => {
+test('unfinished training at an alternate airport succeeds, exercises are voluntary', () => {
   const value = evaluate(false);
   assert.equal(value.result.canEndHere,true);
   assert.equal(value.result.needsRideHome,true);
-  assert.equal(value.result.outcome.failed,true);
+  assert.equal(value.result.outcome.failed,false);
   assert.deepEqual(value.result.outcome.notDeliveredRequired,[]);
-  assert.deepEqual(value.result.outcome.taskFailureReasons,['Pflichtübungen wurden nicht abgeschlossen.']);
+  assert.deepEqual(value.result.outcome.taskFailureReasons,[]);
   const rendered = farewell(value);
   const text = rendered.text || rendered.fallbackText;
-  assert.match(text,/Pflichtübungen.*nicht abgeschlossen/);
+  assert.match(text,/Übungen haben wir heute nicht gewertet, das ist in Ordnung/);
+  assert.doesNotMatch(text,/Pflicht/);
   assert.match(text,/Startplatz zurück/);
   assert.doesNotMatch(text,/Ladung|Einsatzleitung|Bodenkraefte/);
 });
@@ -37,7 +38,6 @@ test('completed training at another airport succeeds, without changing cargo req
   assert.equal(damaged.result.outcome.failed,true);
   assert.deepEqual(damaged.result.outcome.damagedRequired,['Headset']);
   const text = farewell(damaged).text;
-  assert.match(text,/Pflichtübungen sind abgeschlossen/);
   assert.match(text,/Beschädigte Ausrüstung: Headset/);
   assert.doesNotMatch(text,/Einsatzleitung|Bodenkraefte/);
 });

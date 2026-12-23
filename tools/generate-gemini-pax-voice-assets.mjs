@@ -80,7 +80,7 @@ const TRAINING_CLIPS = [
   },
   {
     key: 'training_optional_started',
-    text: 'Zusatzuebung angenommen. Das ist freiwillig; wir fliegen sie sauber, aber der Pflichtteil ist schon erledigt.'
+    text: 'Gern, wir nehmen noch eine Uebung dazu. Jetzt fliegen wir sauber weiter.'
   },
   {
     key: 'training_instruction_turn_360_30',
@@ -176,7 +176,7 @@ const TRAINING_CLIPS = [
   },
   {
     key: 'training_required_complete',
-    text: 'Pflichtteil abgeschlossen. Zwei Uebungen sind sauber genug im Kasten, du bist fuer die Rueckkehr frei. Wenn du willst, kannst du noch eine Zusatzuebung anfragen.'
+    text: 'Die geplanten Uebungen sind geflogen. Du kannst zurueckfliegen, eine Uebung wiederholen oder noch eine weitere anfragen.'
   },
   {
     key: 'training_caution_altitude',

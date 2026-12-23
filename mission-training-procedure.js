@@ -55,6 +55,64 @@
         }
     };
 
+    // Einzige Stelle fuer Notengrenzen und Fristen (docs/Training Fluglehrer Plan.md, §7 und §7a).
+    // Startwerte: Sie werden an nachgestellten Fluegen und im Simulator eingestellt.
+    // Verhaeltnis = Abweichung / Toleranz der Uebung. Bis limitFactors[0] gut, [1] durchschnittlich,
+    // [2] schlecht, darueber ungueltig.
+    const GRADING = {
+        version: 1,
+        grades: ['good', 'average', 'poor', 'invalid'],
+        // Auch "schlecht" zaehlt als geflogen (Entscheidung des Users vom 23.12.2026).
+        countingGrades: ['good', 'average', 'poor'],
+        limitFactors: [1, 2, 3],
+        // Strenger fuer Kurven: 10 / 15 / 20 Grad bei 10 Grad Toleranz (User 23.12.2026).
+        criterionLimitFactors: {
+            constant_bank_360: { bank: [1, 1.5, 2], rollout: [1, 1.5, 2] },
+            turn_180: { bank: [1, 1.5, 2], rollout: [1, 1.5, 2] }
+        },
+        outlierSec: 3,              // kuerzere Ausreisser am Stueck bleiben folgenlos
+        outlierTotalSec: 10,        // viele kurze Ausreisser zaehlen ab dieser Summe
+        invalidSec: 5,              // so lange ueber der letzten Grenze
+        stallOutlierSec: 8,         // Stroemungsabriss: erst Hinweis (3 s), dann Zeit zum Korrigieren
+        adviseAfterSec: 30,         // im Bereich schlecht oder darueber am Stueck: Abbruch empfehlen
+        gStep: 0.5,                 // G ueber maxG je Notenstufe
+        heightLossFt: 250,          // Stroemungsabriss: Hoehenverlust ab dem Abkippen
+        recoverySec: 12,            // Stroemungsabriss: Zeit bis zur stabilen Lage
+        speedSettleSec: 30,         // Fahrt nach dem Hoehenwechsel erst danach bewerten
+        turbulencePct: 60,          // ab hier spuerbar (tracker-turbulence-gust-core.js)
+        turbulenceShare: 0.1,
+        mainCriteria: {
+            constant_bank_360: ['height', 'bank', 'rollout'],
+            turn_180: ['height', 'bank', 'rollout'],
+            altitude_step_hold: ['height', 'heading', 'target_altitude'],
+            stall_recovery: ['height', 'height_loss', 'recovery']
+        },
+        secondaryCriteria: {
+            constant_bank_360: ['g_load'],
+            turn_180: ['g_load'],
+            altitude_step_hold: ['speed'],
+            stall_recovery: ['heading', 'bank']
+        },
+        referenceAltitudeStepFt: 50,
+        referenceHeadingStepDeg: 5,
+        rolloutWindowDeg: 10,       // Ausleiten zaehlt ab hier vor dem Zielkurs
+        rolloutLeadDeg: 35,         // ab hier darf die Schraeglage zum Ausleiten abnehmen
+        levelConfirmSec: 2,         // zu frueh waagerecht: Ergebnis nach dieser Zeit
+        levelAbandonSec: 10,        // mitten in der Kurve waagerecht: nicht zu Ende geflogen
+        offTargetLevelSec: 10,      // neben der Zielhoehe abgefangen
+        lowAglFt: 100,              // unter der Mindesthoehe (gilt nicht beim Stroemungsabriss)
+        lowAglSec: 10,
+        entrySec: 60,
+        turnStuckSec: 45,
+        rolloutSec: 45,
+        altitudeStuckSec: 120,
+        stallSetupSec: 120,
+        speedStuckSec: 60,          // Stroemungsabriss: laeuft nur, solange die Fahrt nicht sinkt
+        recoveryLimitSec: 60,
+        phaseLimitSec: 600,
+        keepReports: 3
+    };
+
     let activeRecipeKey = '';
     let activeState = null;
 
@@ -313,6 +371,8 @@
             nextInstructionAt: 0,
             optionalRequested: false,
             optionalActive: false,
+            // Wiederholung einer schon geflogenen Uebung: { index, optionalRequested } fuer die Rueckkehr zum Plan.
+            repeat: null,
             lastGateEventAt: {},
             activeIndex: 0,
             active: null,
@@ -322,7 +382,10 @@
                 label: ex.label,
                 status: 'pending',
                 attempts: 0,
-                summary: null
+                summary: null,
+                grade: null,
+                bestAttempt: 0,
+                reports: []
             })),
             lastSample: null,
             events: []
@@ -344,6 +407,7 @@
         state.nextInstructionAt = Number(saved.nextInstructionAt || 0);
         state.optionalRequested = !!saved.optionalRequested;
         state.optionalActive = !!saved.optionalActive;
+        state.repeat = saved.repeat && typeof saved.repeat === 'object' ? { ...saved.repeat } : null;
         state.lastGateEventAt = saved.lastGateEventAt && typeof saved.lastGateEventAt === 'object' ? { ...saved.lastGateEventAt } : {};
         state.activeIndex = Math.max(0, Math.min(state.exercises.length - 1, Math.round(Number(saved.activeIndex || 0))));
         state.active = saved.active && typeof saved.active === 'object' ? { ...saved.active } : null;
@@ -354,11 +418,20 @@
                     ...base,
                     status: ['pending', 'active', 'complete', 'repeat'].includes(String(rec.status || '')) ? String(rec.status) : base.status,
                     attempts: Math.max(0, Math.round(Number(rec.attempts || 0))),
-                    summary: rec.summary && typeof rec.summary === 'object' ? { ...rec.summary } : null
+                    summary: rec.summary && typeof rec.summary === 'object' ? { ...rec.summary } : null,
+                    grade: GRADING.grades.includes(rec.grade) ? rec.grade : null,
+                    bestAttempt: Math.max(0, Math.round(Number(rec.bestAttempt || rec.report?.attempt || 0))),
+                    reports: Array.isArray(rec.reports) ? rec.reports.map(item => ({ ...item }))
+                        : rec.report && typeof rec.report === 'object' ? [{ ...rec.report }] : []
                 } : base;
             });
         }
         return state;
+    }
+
+    // Einmal gezaehlt bleibt gezaehlt, auch waehrend die Uebung noch einmal geflogen wird.
+    function isFlown(rec) {
+        return !!rec && (rec.status === 'complete' || GRADING.countingGrades.includes(rec.grade) || Number(rec.summary?.completedAt) > 0);
     }
 
     function snapshotState(state = activeState) {
@@ -376,9 +449,12 @@
             readyPrompted: !!state.readyPrompted,
             startAvailable: !!state.startAvailable,
             optionalRequested: !!state.optionalRequested,
+            repeating: !!state.repeat,
+            repeatable: !state.active && !state.repeat && Array.isArray(state.exercises)
+                ? state.exercises.filter(isFlown).map(ex => ({ id: ex.id, label: ex.label })) : [],
             optionalAvailable: !!(state.requiredComplete && Number(state.activeIndex || 0) < Number((state.exercises || []).length || 0)),
             activeIndex: Math.max(0, Number(state.activeIndex || 0)),
-            completedCount: Array.isArray(state.exercises) ? state.exercises.filter(ex => ex.status === 'complete').length : 0,
+            completedCount: Array.isArray(state.exercises) ? state.exercises.filter(isFlown).length : 0,
             totalExercises: Array.isArray(state.exercises) ? state.exercises.length : 0,
             requiredCount: Math.max(1, Math.min(
                 Array.isArray(state.exercises) ? state.exercises.length : 1,
@@ -398,7 +474,9 @@
                 label: ex.label,
                 status: ex.status,
                 attempts: ex.attempts,
-                summary: ex.summary
+                summary: ex.summary,
+                grade: ex.grade || null,
+                report: (ex.reports || []).find(report => report.attempt === ex.bestAttempt) || null
             })) : [],
             active: state.active ? {
                 exerciseId: state.active.exerciseId,
@@ -411,7 +489,8 @@
                 maxAltDevFt: Math.round(Number(state.active.maxAltDevFt || 0)),
                 maxHeadingDevDeg: roundNumber(state.active.maxHeadingDevDeg || 0, 1),
                 maxBankDevDeg: roundNumber(state.active.maxBankDevDeg || 0, 1),
-                heightLossFt: Math.round(Number(state.active.heightLossFt || 0))
+                heightLossFt: Math.round(Number(state.active.heightLossFt || 0)),
+                abortRecommended: state.active.abortRecommended || null
             } : null
         };
     }
@@ -435,6 +514,8 @@
             aoaDeg: finiteNumber(flightData.aoaDeg ?? input.aoaDeg, null),
             stallState: toBool(flightData.stallState ?? input.stallState),
             onGround: flightData.onGround === true || input.onGround === true,
+            turbulencePct: finiteNumber(flightData.turbulencePct ?? input.turbulencePct, null),
+            windKts: finiteNumber(flightData.windKts ?? input.windKts, null),
             departureDistanceNm: finiteNumber(input.departureDistanceNm, null),
             nowMs: finiteNumber(input.nowMs ?? Date.now(), Date.now())
         };
@@ -496,7 +577,8 @@
                 maxHeadingDevDeg: 0,
                 maxBankDevDeg: 0,
                 maxG: Number(sample.gForce || 1),
-                turnRates: []
+                turnRateStats: { n: 0, sum: 0, squares: 0 },
+                evaluation: createEvaluation(sample.nowMs)
             };
             state.exercises[state.activeIndex].attempts += 1;
             events.push({
@@ -619,7 +701,222 @@
         events.push({ type: kind, ...extra });
     }
 
-    function repeatExercise(state, ex, sample, events, reason) {
+    // ---- Auswertung (§7a). Reine Rechnung auf dem laufenden Versuch; bleibt klein genug fuer den Checkpoint. ----
+    const DIRECTIONS = {
+        height: ['high', 'low'], target_altitude: ['high', 'low'], heading: ['right', 'left'], bank: ['steep', 'shallow'],
+        speed: ['fast', 'slow'], rollout: ['late', 'early'], g_load: ['high', 'high'], height_loss: ['high', 'high'],
+        recovery: ['slow', 'slow']
+    };
+    const UNITS = { height: 'ft', target_altitude: 'ft', height_loss: 'ft', heading: 'deg', bank: 'deg', rollout: 'deg',
+        speed: 'kt', g_load: 'G', recovery: 's' };
+    const PLACES = {
+        entry: 'beim Einleiten', first_half: 'in der ersten Hälfte', second_half: 'in der zweiten Hälfte',
+        rollout: 'beim Ausleiten', throughout: 'über die ganze Übung', hold_initial: 'beim Halten der Ausgangshöhe',
+        climb: 'im Steigen', descent: 'im Sinken', level_off: 'beim Abfangen auf der Zielhöhe',
+        hold_final: 'beim Halten der neuen Höhe', approach: 'beim Verzögern', hold_to_break: 'kurz vor dem Abkippen',
+        recovery: 'beim Abfangen'
+    };
+
+    function createEvaluation(now) {
+        return { version: GRADING.version, lastAt: Number(now || 0), criteria: {}, points: {}, advised: {},
+            turbulentMs: 0, maxTurbulencePct: 0, windSum: 0, windCount: 0 };
+    }
+
+    function createTrack() {
+        return { max: 0, maxAt: '', over: [false, false, false], run: [0, 0, 0], longest: [0, 0, 0], total: [0, 0, 0], places: {} };
+    }
+
+    // Einmal je Messwert: Zeitabstand und Umstaende fortschreiben.
+    function beginEvaluation(active, sample) {
+        const evaluation = active.evaluation || (active.evaluation = createEvaluation(sample.nowMs));
+        const dt = Math.max(0, Math.min(5000, Number(sample.nowMs) - Number(evaluation.lastAt || sample.nowMs)));
+        evaluation.lastAt = Number(sample.nowMs);
+        if (Number.isFinite(sample.turbulencePct)) {
+            evaluation.maxTurbulencePct = Math.max(evaluation.maxTurbulencePct, Math.round(sample.turbulencePct));
+            if (sample.turbulencePct >= GRADING.turbulencePct) evaluation.turbulentMs += dt;
+        }
+        if (Number.isFinite(sample.windKts)) { evaluation.windSum += sample.windKts; evaluation.windCount += 1; }
+        return dt;
+    }
+
+    function limitFactorsFor(exerciseType, id) {
+        return GRADING.criterionLimitFactors[exerciseType]?.[id] || GRADING.limitFactors;
+    }
+
+    // deviation: positiv = zu hoch / rechts / zu steil / zu schnell. Beide Seiten laufen getrennt, damit ein
+    // einzelner Ausschlag nach oben die laengere Abweichung nach unten nicht ueberdeckt.
+    function measure(active, id, deviation, tolerance, place, dt, ratio = Math.abs(deviation) / tolerance) {
+        if (!Number.isFinite(deviation) || !Number.isFinite(ratio)) return;
+        const both = active.evaluation.criteria[id] || (active.evaluation.criteria[id] = { limit: tolerance, plus: createTrack(), minus: createTrack() });
+        const side = deviation >= 0 ? 'plus' : 'minus';
+        const factors = limitFactorsFor(active.exerciseType, id);
+        for (const key of ['plus', 'minus']) {
+            const track = both[key];
+            const value = key === side ? ratio : 0;
+            for (let k = 0; k < 3; k++) {
+                if (value > factors[k]) {
+                    if (track.over[k]) {
+                        track.run[k] += dt;
+                        track.total[k] += dt;
+                        track.longest[k] = Math.max(track.longest[k], track.run[k]);
+                        if (k === 0) track.places[place] = Number(track.places[place] || 0) + dt;
+                    }
+                    track.over[k] = true;
+                } else {
+                    track.over[k] = false;
+                    track.run[k] = 0;
+                }
+            }
+            if (key === side && Math.abs(deviation) > track.max) { track.max = Math.abs(deviation); track.maxAt = place; }
+        }
+    }
+
+    // Einzelwert am Ende eines Abschnitts (Ausleitkurs, Hoehenverlust ...). Der schlechteste Wert bleibt.
+    function measurePoint(active, id, deviation, tolerance, place, ratio = Math.abs(deviation) / tolerance) {
+        if (!Number.isFinite(deviation) || !Number.isFinite(ratio)) return;
+        const last = active.evaluation.points[id];
+        if (!last || ratio > last.ratio) active.evaluation.points[id] = { deviation, limit: tolerance, ratio, place };
+    }
+
+    function ratioLevel(ratio, factors) {
+        return ratio <= factors[0] ? 0 : ratio <= factors[1] ? 1 : ratio <= factors[2] ? 2 : 3;
+    }
+
+    function trackLevel(track, exerciseType) {
+        const outlierMs = (exerciseType === 'stall_recovery' ? GRADING.stallOutlierSec : GRADING.outlierSec) * 1000;
+        const invalidMs = Math.max(outlierMs, GRADING.invalidSec * 1000);
+        let level = 0;
+        for (let k = 0; k < 3; k++) {
+            if (track.longest[k] >= (k === 2 ? invalidMs : outlierMs) || track.total[k] >= GRADING.outlierTotalSec * 1000) level = k + 1;
+        }
+        return level;
+    }
+
+    function trackPlace(track) {
+        const total = track.total[0];
+        if (!total) return track.maxAt;
+        const places = Object.entries(track.places).sort((a, b) => b[1] - a[1]);
+        const share = place => Number(track.places[place] || 0) / total;
+        if (share('first_half') >= 0.35 && share('second_half') >= 0.35) return 'throughout';
+        return places[0]?.[0] || track.maxAt;
+    }
+
+    function criterionResult(active, id, main) {
+        const both = active.evaluation?.criteria?.[id];
+        const point = active.evaluation?.points?.[id];
+        const factors = limitFactorsFor(active.exerciseType, id);
+        let result = null;
+        if (both) {
+            const sides = ['plus', 'minus'].map((key, index) => ({ track: both[key], index, level: trackLevel(both[key], active.exerciseType) }));
+            sides.sort((a, b) => b.level - a.level || b.track.total[0] - a.track.total[0] || b.track.max - a.track.max);
+            const { track, index, level } = sides[0];
+            result = { level, deviation: track.max, limit: both.limit, direction: DIRECTIONS[id][index],
+                durationSec: Math.round(track.total[0] / 1000), place: trackPlace(track) };
+        }
+        if (point && (!result || ratioLevel(point.ratio, factors) > result.level)) {
+            result = { level: ratioLevel(point.ratio, factors), deviation: Math.abs(point.deviation), limit: point.limit,
+                direction: DIRECTIONS[id][point.deviation >= 0 ? 0 : 1], durationSec: 0, place: point.place };
+        }
+        if (!result) return null;
+        // Beim Stroemungsabriss haengt eine Flaeche nach links oder rechts, eine Sollschraeglage gibt es dort nicht.
+        const direction = id === 'bank' && active.exerciseType === 'stall_recovery'
+            ? (result.direction === 'steep' ? 'left' : 'right') : result.direction;
+        return { id, main, grade: GRADING.grades[result.level], maxDeviation: roundNumber(result.deviation, id === 'g_load' ? 2 : 0),
+            unit: UNITS[id], limit: result.limit, direction, durationSec: result.durationSec, where: result.place, whereText: PLACES[result.place] || '' };
+    }
+
+    const gradeLevel = grade => GRADING.grades.indexOf(grade);
+
+    function buildAttemptReport(active, attempt, now, incomplete = '') {
+        const type = active.exerciseType;
+        const criteria = [
+            ...(GRADING.mainCriteria[type] || []).map(id => criterionResult(active, id, true)),
+            ...(GRADING.secondaryCriteria[type] || []).map(id => criterionResult(active, id, false))
+        ].filter(Boolean);
+        const worst = main => criteria.filter(item => item.main === main).reduce((a, b) => {
+            if (!a) return b;
+            const diff = gradeLevel(b.grade) - gradeLevel(a.grade);
+            return diff > 0 || (diff === 0 && b.maxDeviation / b.limit > a.maxDeviation / a.limit) ? b : a;
+        }, null);
+        const main = worst(true), secondary = worst(false);
+        let level = main ? gradeLevel(main.grade) : 0;
+        let decisive = main;
+        // Ein Nebenkriterium zieht hoechstens eine Stufe ab und macht allein keinen Versuch ungueltig.
+        if (secondary && gradeLevel(secondary.grade) > level && level < 2) { level += 1; decisive = secondary; }
+        if (incomplete) level = 3;
+        const evaluation = active.evaluation;
+        const durationMs = Math.max(0, Number(now) - Number(active.startedAt || now));
+        return {
+            schema: 'ga.trainingAttemptReport.v1',
+            exerciseId: active.exerciseId,
+            exerciseType: type,
+            attempt,
+            startedAt: Number(active.startedAt || 0),
+            endedAt: Number(now),
+            durationSec: Math.round(durationMs / 1000),
+            startAltFt: Math.round(Number(active.startAltFt || 0)),
+            startHeadingDeg: Math.round(Number(active.startHeadingDeg || 0)) % 360,
+            grade: GRADING.grades[level],
+            reason: incomplete || (level > 0 && decisive ? decisive.id : ''),
+            incomplete: incomplete || null,
+            criteria,
+            conditions: {
+                turbulent: evaluation.turbulentMs >= Math.max(1000, durationMs * GRADING.turbulenceShare),
+                maxTurbulencePct: evaluation.maxTurbulencePct,
+                windKts: evaluation.windCount ? Math.round(evaluation.windSum / evaluation.windCount) : null
+            }
+        };
+    }
+
+    // Der beste Versuch je Uebung zaehlt; bei gleicher Note der spaetere.
+    function storeReport(rec, report) {
+        if (!rec) return;
+        const reports = [...(Array.isArray(rec.reports) ? rec.reports : []), report];
+        const best = reports.reduce((a, b) => !a || gradeLevel(b.grade) <= gradeLevel(a.grade) ? b : a, null);
+        while (reports.length > GRADING.keepReports) reports.splice(reports[0] === best ? 1 : 0, 1);
+        rec.reports = reports;
+        rec.grade = best.grade;
+        rec.bestAttempt = best.attempt;
+    }
+
+    function finishAttempt(recipe, state, ex, sample, events, summary = {}, incomplete = '') {
+        const rec = state.exercises[state.activeIndex];
+        if (!state.active.evaluation) state.active.evaluation = createEvaluation(sample.nowMs);
+        const report = buildAttemptReport(state.active, Number(rec?.attempts || 1), sample.nowMs, incomplete);
+        storeReport(rec, report);
+        if (GRADING.countingGrades.includes(report.grade)) completeExercise(recipe, state, ex, sample, events, summary, report);
+        else repeatExercise(state, ex, sample, events, report.reason, report);
+    }
+
+    // Der Versuch laeuft weiter. Der Lehrer empfiehlt den Abbruch einmal je Hauptkriterium und nennt den Grund.
+    function adviseAbort(active, events) {
+        for (const id of GRADING.mainCriteria[active.exerciseType] || []) {
+            const both = active.evaluation.criteria[id];
+            if (!both || active.evaluation.advised[id]) continue;
+            for (const [index, key] of ['plus', 'minus'].entries()) {
+                const track = both[key];
+                if (trackLevel(track, active.exerciseType) < 3 && track.run[1] < GRADING.adviseAfterSec * 1000) continue;
+                active.evaluation.advised[id] = true;
+                active.abortRecommended = { criterion: id, direction: DIRECTIONS[id][index] };
+                events.push({ type: 'training_abort_recommended', exerciseId: active.exerciseId, exerciseType: active.exerciseType,
+                    label: active.label, ...active.abortRecommended });
+                break;
+            }
+        }
+    }
+
+    // Fortschritt ohne Fortschritt: Zeit seit der letzten spuerbaren Verbesserung.
+    function stuckFor(active, metric, now, minGain = 0.5) {
+        const key = active.phase;
+        if (active.progressKey !== key || !Number.isFinite(active.bestMetric) || metric > active.bestMetric + minGain) {
+            active.progressKey = key;
+            active.bestMetric = metric;
+            active.progressAt = now;
+        }
+        return now - Number(active.progressAt || now);
+    }
+
+    function repeatExercise(state, ex, sample, events, reason, report = null) {
         const rec = state.exercises[state.activeIndex];
         if (rec) rec.status = 'repeat';
         const active = state.active || {};
@@ -629,6 +926,8 @@
             exerciseType: ex.type,
             label: ex.label,
             reason: String(reason || 'criteria'),
+            grade: report?.grade || 'invalid',
+            report,
             attempts: rec?.attempts || 1,
             maxAltDevFt: Math.round(Number(active.maxAltDevFt || 0)),
             maxHeadingDevDeg: roundNumber(active.maxHeadingDevDeg || 0, 1)
@@ -641,11 +940,25 @@
         resetExerciseStartGate(state, sample.nowMs, 8000);
     }
 
-    function completeExercise(recipe, state, ex, sample, events, summary = {}) {
+    // Zurueck zum Plan. Die wiederholte Uebung bleibt geflogen, ihr bester Versuch zaehlt.
+    function endRepeat(state) {
+        const back = state.repeat;
+        if (!back) return false;
+        const rec = state.exercises[state.activeIndex];
+        if (rec) rec.status = 'complete';
+        state.activeIndex = Math.max(0, Math.min(state.exercises.length, Math.round(Number(back.index || 0))));
+        state.optionalRequested = !!back.optionalRequested;
+        state.optionalActive = false;
+        state.repeat = null;
+        return true;
+    }
+
+    function completeExercise(recipe, state, ex, sample, events, summary = {}, report = null) {
         const rec = state.exercises[state.activeIndex];
         if (rec) {
             rec.status = 'complete';
-            rec.summary = {
+            // Ein schwaecherer Wiederholungsversuch ersetzt die Werte des besten nicht.
+            if (!rec.summary || !report || report.attempt === rec.bestAttempt) rec.summary = {
                 ...summary,
                 completedAt: sample.nowMs
             };
@@ -657,11 +970,19 @@
             label: ex.label,
             index: state.activeIndex + 1,
             total: recipe.exercises.length,
-            summary
+            summary,
+            grade: report?.grade || null,
+            bestGrade: rec?.grade || null,
+            repeated: !!state.repeat,
+            report
         });
-        state.activeIndex += 1;
         state.active = null;
         state.lastSample = null;
+        if (endRepeat(state)) {
+            resetExerciseStartGate(state, sample.nowMs);
+            return;
+        }
+        state.activeIndex += 1;
         state.optionalActive = false;
         const requiredCount = Math.max(1, Math.min(recipe.exercises.length, Math.round(Number(recipe.requiredCount || DEFAULTS.requiredExerciseCount))));
         if (!state.requiredComplete && state.activeIndex >= requiredCount) {
@@ -669,7 +990,7 @@
             state.satisfied = true;
             events.push({
                 type: 'training_required_complete',
-                completedCount: state.exercises.filter(item => item.status === 'complete').length,
+                completedCount: state.exercises.filter(isFlown).length,
                 requiredCount,
                 remainingOptional: Math.max(0, recipe.exercises.length - state.activeIndex)
             });
@@ -710,87 +1031,121 @@
             && Math.abs(sample.iasKts - active.refIasKts) <= ex.speedToleranceKts);
         const levelVsOk = Number.isFinite(sample.vsFpm) && Math.abs(sample.vsFpm) <= 350;
         const changeVsOk = Number.isFinite(sample.vsFpm) && Math.abs(sample.vsFpm) <= ex.maxVsFpm + 250;
+        // Im Steigen und Sinken zaehlt die Fahrt nicht. Der Abschnitt endet mit gehaltener Zielhoehe;
+        // Kurs und Schraeglage gehen in Anzeige und Note ein, halten ihn aber nicht auf.
         return { height: heightOk, heading: headingOk, bank: bankOk, speed: speedOk,
-            change: headingOk && bankOk && speedOk && changeVsOk,
-            levelOff: heightOk && headingOk && bankOk && speedOk && levelVsOk };
+            change: headingOk && bankOk && changeVsOk,
+            levelOff: heightOk && levelVsOk };
+    }
+
+    const roundTo = (value, step) => Math.round(Number(value || 0) / step) * step;
+
+    // Hoehe auf 50 ft, Kurs auf 5 Grad: Werte, die ein Lehrer ansagt und ein Pilot abliest.
+    function captureReference(active, sample) {
+        active.startAltFt = roundTo(sample.altFt, GRADING.referenceAltitudeStepFt);
+        active.startHeadingDeg = normalizeHeading(roundTo(sample.headingDeg, GRADING.referenceHeadingStepDeg));
+    }
+
+    function phaseSeconds(active, now) {
+        return (now - Number(active.phaseStartedAt || now)) / 1000;
     }
 
     function tickAltitudeStep(recipe, state, ex, sample, events) {
         const active = state.active;
         const now = sample.nowMs;
         updateCommonMetrics(active, sample);
+        const dir = ex.direction === 'descent' ? -1 : 1;
         if (active.phase === 'setup') {
             active.altitudeStepRulesVersion = 2;
-            active.startAltFt = Math.round(Number(sample.altFt || 0));
-            active.startHeadingDeg = normalizeHeading(sample.headingDeg || 0);
+            captureReference(active, sample);
             active.refIasKts = Number.isFinite(sample.iasKts) ? sample.iasKts : null;
-            const dir = ex.direction === 'descent' ? -1 : 1;
             active.targetAltFt = active.startAltFt + dir * Number(ex.altitudeStepFt || 500);
             setPhase(active, 'hold_initial', now, events, { targetAltFt: active.startAltFt });
             return;
         }
-        const headingDev = angleDiffAbs(sample.headingDeg, active.startHeadingDeg);
+        const dt = beginEvaluation(active, sample);
+        const signedHeading = signedAngleDelta(active.startHeadingDeg, sample.headingDeg);
+        const headingDev = Math.abs(signedHeading);
         const bank = Math.abs(Number(sample.bankDeg || 0));
-        const altTarget = active.phase === 'hold_final' ? active.targetAltFt : active.startAltFt;
-        const altDev = Math.abs(Number(sample.altFt || 0) - Number(altTarget || 0));
         const criteria = altitudeStepChecks(ex, active, sample);
-        const speedBad = !criteria.speed;
-        const courseBad = !criteria.heading || !criteria.bank;
+        const summary = () => ({
+            maxAltitudeDeviationFt: Math.round(Number(active.maxTargetAltDevFt || active.maxAltDevFt || 0)),
+            maxHeadingDeviationDeg: roundNumber(active.maxHeadingDevDeg || 0, 1),
+            speedReferenceKts: Number.isFinite(active.refIasKts) ? roundNumber(active.refIasKts, 1) : null
+        });
         if (active.phase === 'hold_initial' || active.phase === 'hold_final') {
-            const bad = altDev > Number(ex.maxAltitudeDeltaFt || 50) || courseBad || speedBad;
-            const reason = altDev > Number(ex.maxAltitudeDeltaFt || 50) ? 'altitude' : (headingDev > Number(ex.maxHeadingDeltaDeg || 5) ? 'heading' : (speedBad ? 'speed' : 'bank'));
-            updateValueFeedback(active, events, !bad, now, {
-                altDevFt: Math.round(altDev),
+            const altDev = sample.altFt - (active.phase === 'hold_final' ? active.targetAltFt : active.startAltFt);
+            measure(active, 'height', altDev, ex.maxAltitudeDeltaFt, active.phase, dt);
+            measure(active, 'heading', signedHeading, ex.maxHeadingDeltaDeg, active.phase, dt);
+            // Nach dem Hoehenwechsel braucht das Flugzeug Zeit, die alte Fahrt wieder aufzubauen.
+            const settled = active.phase === 'hold_initial'
+                || phaseSeconds(active, now) >= Math.min(GRADING.speedSettleSec, Number(ex.holdSec || 60) / 2);
+            if (settled && Number.isFinite(active.refIasKts) && Number.isFinite(sample.iasKts)) {
+                measure(active, 'speed', sample.iasKts - active.refIasKts, ex.speedToleranceKts, active.phase, dt);
+            }
+            adviseAbort(active, events);
+            updateValueFeedback(active, events, criteria.height && criteria.heading && criteria.bank && criteria.speed, now, {
+                altDevFt: Math.round(Math.abs(altDev)),
                 headingDevDeg: roundNumber(headingDev, 1),
                 bankDeg: roundNumber(bank, 1)
             });
-            const severe = altDev > Math.max(200, Number(ex.maxAltitudeDeltaFt || 50) * 4)
-                || headingDev > Math.max(30, Number(ex.maxHeadingDeltaDeg || 5) * 5)
-                || bank > 35;
-            if (badFor(active, severe, now, Math.max(10, Number(ex.violationGraceSec || 0)))) {
-                repeatExercise(state, ex, sample, events, reason);
-                return;
-            }
-            if ((now - Number(active.phaseStartedAt || now)) >= Number(ex.holdSec || 60) * 1000) {
-                if (active.phase === 'hold_initial') {
-                    setPhase(active, 'altitude_change', now, events, { targetAltFt: active.targetAltFt });
-                } else {
-                    completeExercise(recipe, state, ex, sample, events, {
-                        maxAltitudeDeviationFt: Math.round(Number(active.maxTargetAltDevFt || active.maxAltDevFt || 0)),
-                        maxHeadingDeviationDeg: roundNumber(active.maxHeadingDevDeg || 0, 1),
-                        speedReferenceKts: Number.isFinite(active.refIasKts) ? roundNumber(active.refIasKts, 1) : null
-                    });
-                }
+            // Die Haltezeit laeuft durch. Abweichungen stehen in der Note.
+            if (phaseSeconds(active, now) >= Number(ex.holdSec || 60)) {
+                if (active.phase === 'hold_initial') setPhase(active, 'altitude_change', now, events, { targetAltFt: active.targetAltFt });
+                else finishAttempt(recipe, state, ex, sample, events, summary());
             }
             return;
         }
         if (active.phase === 'altitude_change') {
             const vs = Math.abs(Number(sample.vsFpm || 0));
-            const targetDev = Math.abs(Number(sample.altFt || 0) - Number(active.targetAltFt || 0));
-            const bad = courseBad || speedBad || vs > Number(ex.maxVsFpm || 900) + 250;
-            const reason = headingDev > Number(ex.maxHeadingDeltaDeg || 5) ? 'heading' : (speedBad ? 'speed' : 'vertical_speed');
-            if (targetDev <= Math.max(90, Number(ex.maxAltitudeDeltaFt || 50) * 2.2) && vs > 350) pushCaution(active, events, 'leveloff', now, { targetDevFt: Math.round(targetDev), minIntervalMs: 20000 });
-            updateValueFeedback(active, events, !bad, now, {
-                targetAltDevFt: Math.round(targetDev),
+            const targetDev = sample.altFt - active.targetAltFt;
+            const beyond = targetDev * dir;
+            const tolerance = Number(ex.maxAltitudeDeltaFt || 100);
+            const place = ex.direction === 'descent' ? 'descent' : 'climb';
+            measure(active, 'heading', signedHeading, ex.maxHeadingDeltaDeg, place, dt);
+            if (beyond >= -tolerance) active.targetCaptured = true;
+            if (active.targetCaptured) measure(active, 'target_altitude', targetDev, tolerance, 'level_off', dt);
+            adviseAbort(active, events);
+            if (Math.abs(targetDev) <= Math.max(90, tolerance * 2.2) && vs > 350) pushCaution(active, events, 'leveloff', now, { targetDevFt: Math.round(Math.abs(targetDev)), minIntervalMs: 20000 });
+            updateValueFeedback(active, events, criteria.change, now, {
+                targetAltDevFt: Math.round(Math.abs(targetDev)),
                 headingDevDeg: roundNumber(headingDev, 1),
                 vsFpm: Math.round(vs)
             });
-            const severe = headingDev > Math.max(30, Number(ex.maxHeadingDeltaDeg || 5) * 5)
-                || Math.abs(Number(sample.altFt || 0) - Number(active.startAltFt || 0)) > Math.max(1800, Number(ex.altitudeStepFt || 500) * 3)
-                || vs > Number(ex.maxVsFpm || 900) + 900;
-            if (badFor(active, severe, now, Math.max(10, Number(ex.violationGraceSec || 0)))) {
-                repeatExercise(state, ex, sample, events, reason);
-                return;
-            }
-            if (criteria.levelOff) {
-                if (stableFor(active, true, now, ex.stableSec)) {
-                    active.maxTargetAltDevFt = 0;
-                    setPhase(active, 'hold_final', now, events, { targetAltFt: active.targetAltFt });
-                }
-            } else {
-                stableFor(active, false, now, ex.stableSec);
+            if (vs > 350) active.levelSince = 0;
+            else if (!active.levelSince) active.levelSince = now;
+            // Neben der Zielhoehe abgefangen, aber erkennbar am Ende des Wechsels.
+            const offTarget = !criteria.height && active.levelSince
+                && now - active.levelSince >= GRADING.offTargetLevelSec * 1000
+                && beyond >= -Math.min(tolerance * GRADING.limitFactors[2], Number(ex.altitudeStepFt || 500) * 0.6);
+            if (stableFor(active, criteria.levelOff, now, ex.stableSec) || offTarget) {
+                if (offTarget) measurePoint(active, 'target_altitude', targetDev, tolerance, 'level_off');
+                active.maxTargetAltDevFt = 0;
+                setPhase(active, 'hold_final', now, events, { targetAltFt: active.targetAltFt });
+            } else if (stuckFor(active, -Math.abs(targetDev), now) >= GRADING.altitudeStuckSec * 1000
+                || phaseSeconds(active, now) >= GRADING.phaseLimitSec) {
+                finishAttempt(recipe, state, ex, sample, events, summary(), 'target_not_reached');
             }
         }
+    }
+
+    function turnPlace(active, targetDeg) {
+        if (active.phase === 'entry' || active.progressDeg < 20) return 'entry';
+        if (active.phase === 'rollout') return 'rollout';
+        return active.progressDeg < targetDeg / 2 ? 'first_half' : 'second_half';
+    }
+
+    function turnSummary(ex, active, rolloutError) {
+        const { n, sum, squares } = active.turnRateStats || { n: 0, sum: 0, squares: 0 };
+        const avg = n ? sum / n : null;
+        return {
+            targetBankDeg: Number(ex.targetBankDeg || 30),
+            maxAltitudeDeviationFt: Math.round(Number(active.maxAltDevFt || 0)),
+            maxBankDeviationDeg: roundNumber(active.maxBankDevDeg || 0, 1),
+            rolloutHeadingErrorDeg: roundNumber(Math.abs(rolloutError), 1),
+            turnRateAvgDegSec: avg == null ? null : roundNumber(avg, 2),
+            turnRateStdDevDegSec: avg == null ? null : roundNumber(Math.sqrt(Math.max(0, squares / n - avg * avg)), 2)
+        };
     }
 
     function tickConstantTurn(recipe, state, ex, sample, events, targetDeg) {
@@ -803,89 +1158,90 @@
         const wantedDirection = ex.direction === 'left' ? -1 : (ex.direction === 'right' ? 1 : 0);
         if (active.phase === 'setup') {
             active.turnDirectionConvention = 'msfs-bank-positive-left-v1';
-            active.startAltFt = Math.round(Number(sample.altFt || 0));
-            active.startHeadingDeg = normalizeHeading(sample.headingDeg || 0);
+            captureReference(active, sample);
             active.targetHeadingDeg = normalizeHeading(active.startHeadingDeg + targetDeg);
             active.progressDeg = 0;
             active.maxBankDevDeg = 0;
             setPhase(active, 'entry', now, events, { targetBankDeg: ex.targetBankDeg, targetHeadingDeg: active.targetHeadingDeg });
             return;
         }
+        const dt = beginEvaluation(active, sample);
+        const altDev = sample.altFt - active.startAltFt;
+        const tolerance = Number(ex.maxAltitudeDeltaFt || 100);
+        const maxG = Number(ex.maxG || 2.2);
+        const gForce = Number(sample.gForce || 1);
+        const rolloutTolerance = Number(ex.rolloutHeadingToleranceDeg || 10);
+        const level = absBank <= Number(ex.rolloutBankDeg || 12);
+        const finish = (incomplete = '') => {
+            const error = Number(active.progressDeg || 0) - targetDeg;
+            if (!incomplete) measurePoint(active, 'rollout', error, rolloutTolerance, 'rollout');
+            finishAttempt(recipe, state, ex, sample, events, turnSummary(ex, active, error), incomplete);
+        };
+        const measureCommon = () => {
+            const place = turnPlace(active, targetDeg);
+            measure(active, 'height', altDev, tolerance, place, dt);
+            measure(active, 'g_load', gForce - maxG > 0 ? gForce - maxG : 0, maxG, place, dt,
+                gForce <= maxG ? 0 : 1 + (gForce - maxG) / GRADING.gStep);
+            return place;
+        };
         if (active.phase === 'entry') {
+            measureCommon();
             const entryOk = absBank >= Number(ex.minEntryBankDeg || 20) && (!wantedDirection || wantedDirection === sign);
-            if (!entryOk && (now - Number(active.phaseStartedAt || now)) > 8000) {
+            if (!entryOk && phaseSeconds(active, now) > 8) {
                 pushCaution(active, events, 'bank', now, { targetBankDeg: Number(ex.targetBankDeg || 30) });
             }
             if (entryOk) {
                 active.direction = wantedDirection || sign;
                 active.prevHeadingDeg = sample.headingDeg;
-                const initialDelta = signedAngleDelta(active.startHeadingDeg, sample.headingDeg) * Number(active.direction || 1);
-                if (initialDelta > 0) active.progressDeg = Math.max(Number(active.progressDeg || 0), initialDelta);
+                // Der festgelegte Startkurs ist gerundet, der Bogen zaehlt trotzdem ab ihm.
+                active.progressDeg = signedAngleDelta(active.startHeadingDeg, sample.headingDeg) * active.direction;
                 setPhase(active, 'turning', now, events, { direction: active.direction > 0 ? 'right' : 'left' });
-            }
+            } else if (phaseSeconds(active, now) >= GRADING.entrySec) finish('not_started');
+            else adviseAbort(active, events);
             return;
         }
+        // Rueckwaerts gedrehte Grade nimmt der Bogen wieder zurueck.
+        active.progressDeg = Number(active.progressDeg || 0)
+            + signedAngleDelta(active.prevHeadingDeg, sample.headingDeg) * Number(active.direction || 1);
+        active.prevHeadingDeg = sample.headingDeg;
+        const bankDev = -Number(sample.bankDeg || 0) * Number(active.direction || 1) - Number(ex.targetBankDeg || 30);
         if (active.phase === 'turning') {
-            const delta = signedAngleDelta(active.prevHeadingDeg, sample.headingDeg);
-            active.prevHeadingDeg = sample.headingDeg;
-            const directedDelta = delta * Number(active.direction || 1);
-            if (directedDelta > 0) active.progressDeg = Math.max(0, Number(active.progressDeg || 0) + directedDelta);
-            if (Number.isFinite(sample.turnRateDegSec) && Math.abs(sample.turnRateDegSec) >= 0.1) active.turnRates.push(Math.abs(sample.turnRateDegSec));
-            const altDev = Math.abs(Number(sample.altFt || 0) - Number(active.startAltFt || 0));
-            const bankDev = Math.abs(absBank - Number(ex.targetBankDeg || 30));
-            active.maxAltDevFt = Math.max(Number(active.maxAltDevFt || 0), altDev);
-            active.maxBankDevDeg = Math.max(Number(active.maxBankDevDeg || 0), bankDev);
-            const opposite = directedDelta < -8;
-            const bad = opposite
-                || altDev > Math.max(200, Number(ex.maxAltitudeDeltaFt || 50) * 4)
-                || absBank > Number(ex.targetBankDeg || 30) + 25
-                || Number(sample.gForce || 1) > Number(ex.maxG || 2.2);
-            const reason = opposite ? 'wrong_direction'
-                : (altDev > Number(ex.maxAltitudeDeltaFt || 50) ? 'altitude'
-                    : (Number(sample.gForce || 1) > Number(ex.maxG || 2.2) ? 'g_load' : 'bank'));
-            const valuesGood = altDev <= Number(ex.maxAltitudeDeltaFt || 50)
-                && bankDev <= Number(ex.bankToleranceDeg || DEFAULTS.bankToleranceDeg)
-                && Number(sample.gForce || 1) <= Number(ex.maxG || 2.2);
-            updateValueFeedback(active, events, valuesGood, now, {
-                altDevFt: Math.round(altDev),
-                bankDevDeg: roundNumber(bankDev, 1),
+            const rolling = active.progressDeg >= targetDeg - GRADING.rolloutLeadDeg;
+            const place = measureCommon();
+            if (!rolling || bankDev > 0) {
+                measure(active, 'bank', bankDev, Number(ex.bankToleranceDeg || DEFAULTS.bankToleranceDeg), place, dt);
+                active.maxBankDevDeg = Math.max(Number(active.maxBankDevDeg || 0), Math.abs(bankDev));
+            }
+            const rate = Math.abs(Number(sample.turnRateDegSec));
+            if (Number.isFinite(sample.turnRateDegSec) && rate >= 0.1) {
+                const stats = active.turnRateStats || (active.turnRateStats = { n: 0, sum: 0, squares: 0 });
+                stats.n += 1; stats.sum += rate; stats.squares += rate * rate;
+            }
+            updateValueFeedback(active, events, Math.abs(altDev) <= tolerance
+                && Math.abs(bankDev) <= Number(ex.bankToleranceDeg || DEFAULTS.bankToleranceDeg) && gForce <= maxG, now, {
+                altDevFt: Math.round(Math.abs(altDev)),
+                bankDevDeg: roundNumber(Math.abs(bankDev), 1),
                 targetBankDeg: Number(ex.targetBankDeg || 30)
             });
-            if (active.progressDeg >= targetDeg - 35 && active.progressDeg < targetDeg - 5) pushCaution(active, events, 'rollout_soon', now, { targetHeadingDeg: active.targetHeadingDeg, minIntervalMs: 30000 });
-            if (badFor(active, bad, now, Math.max(10, Number(ex.violationGraceSec || 0)))) {
-                repeatExercise(state, ex, sample, events, reason);
-                return;
-            }
-            if (active.progressDeg >= targetDeg - 5) {
+            adviseAbort(active, events);
+            if (rolling && active.progressDeg < targetDeg - GRADING.rolloutWindowDeg) pushCaution(active, events, 'rollout_soon', now, { targetHeadingDeg: active.targetHeadingDeg, minIntervalMs: 30000 });
+            if (active.progressDeg >= targetDeg - GRADING.rolloutWindowDeg) {
                 setPhase(active, 'rollout', now, events, { targetHeadingDeg: active.targetHeadingDeg });
-            } else if (active.progressDeg > targetDeg + Number(ex.maxOvershootDeg || 30)) {
-                repeatExercise(state, ex, sample, events, 'overshoot');
-            }
-            return;
-        }
+            } else if (stableFor(active, level, now, rolling ? GRADING.levelConfirmSec : GRADING.levelAbandonSec)) {
+                finish(rolling ? '' : 'not_finished');
+                return;
+            } else if (stuckFor(active, active.progressDeg, now) >= GRADING.turnStuckSec * 1000
+                || phaseSeconds(active, now) >= GRADING.phaseLimitSec) {
+                finish('not_finished');
+                return;
+            } else return;
+        } else if (active.phase === 'rollout') measureCommon();
         if (active.phase === 'rollout') {
-            const headingDev = angleDiffAbs(sample.headingDeg, active.targetHeadingDeg);
-            const rolloutOk = absBank <= Number(ex.rolloutBankDeg || 12)
-                && headingDev <= Number(ex.rolloutHeadingToleranceDeg || 10)
-                && Math.abs(Number(sample.altFt || 0) - Number(active.startAltFt || 0)) <= Number(ex.maxAltitudeDeltaFt || 100);
-            if (!rolloutOk) pushCaution(active, events, 'rollout', now, { headingDevDeg: roundNumber(headingDev, 1), bankDeg: roundNumber(absBank, 1) });
-            if (stableFor(active, rolloutOk, now, ex.stableSec)) {
-                const rates = active.turnRates || [];
-                const avg = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
-                const variance = avg ? rates.reduce((sum, v) => sum + ((v - avg) ** 2), 0) / rates.length : null;
-                const std = variance != null ? Math.sqrt(variance) : null;
-                completeExercise(recipe, state, ex, sample, events, {
-                    targetBankDeg: Number(ex.targetBankDeg || 30),
-                    maxAltitudeDeviationFt: Math.round(Number(active.maxAltDevFt || 0)),
-                    maxBankDeviationDeg: roundNumber(active.maxBankDevDeg || 0, 1),
-                    rolloutHeadingErrorDeg: roundNumber(headingDev, 1),
-                    turnRateAvgDegSec: avg == null ? null : roundNumber(avg, 2),
-                    turnRateStdDevDegSec: std == null ? null : roundNumber(std, 2)
-                });
-            } else {
-                const rolloutSevere = headingDev > 35 || absBank > 35;
-                if (badFor(active, rolloutSevere, now, 10)) repeatExercise(state, ex, sample, events, 'rollout');
-            }
+            const error = active.progressDeg - targetDeg;
+            if (!level || Math.abs(error) > rolloutTolerance) pushCaution(active, events, 'rollout', now, { headingDevDeg: roundNumber(Math.abs(error), 1), bankDeg: roundNumber(absBank, 1) });
+            adviseAbort(active, events);
+            if (error > Math.max(Number(ex.maxOvershootDeg || 30), rolloutTolerance * limitFactorsFor(active.exerciseType, 'rollout')[2])) finish('no_rollout');
+            else if (stableFor(active, level, now, ex.stableSec) || phaseSeconds(active, now) >= GRADING.rolloutSec) finish();
         }
     }
 
@@ -895,56 +1251,71 @@
         updateCommonMetrics(active, sample);
         if (active.phase === 'setup') {
             active.stallPitchConvention = 'msfs-pitch-positive-down-v1';
-            active.startAltFt = Math.round(Number(sample.altFt || 0));
-            active.startHeadingDeg = normalizeHeading(sample.headingDeg || 0);
+            captureReference(active, sample);
             active.refIasKts = Number.isFinite(sample.iasKts) ? sample.iasKts : null;
             active.aoaPeak = Number.isFinite(sample.aoaDeg) ? sample.aoaDeg : null;
             active.pitchBeforeBreakDeg = Number.isFinite(sample.pitchDeg) ? sample.pitchDeg : null;
             setPhase(active, 'stabilize', now, events);
             return;
         }
-        const altDev = Math.abs(Number(sample.altFt || 0) - Number(active.startAltFt || 0));
-        const headingDev = angleDiffAbs(sample.headingDeg, active.startHeadingDeg);
+        const dt = beginEvaluation(active, sample);
+        const signedAlt = sample.altFt - active.startAltFt;
+        const signedHeading = signedAngleDelta(active.startHeadingDeg, sample.headingDeg);
+        const altDev = Math.abs(signedAlt);
+        const headingDev = Math.abs(signedHeading);
         const absBank = Math.abs(Number(sample.bankDeg || 0));
+        const altTolerance = Number(ex.preBreakAltitudeToleranceFt || 100);
+        const bankTolerance = Number(ex.maxBankBeforeBreakDeg || 15);
+        active.maxBankDevDeg = Math.max(Number(active.maxBankDevDeg || 0), absBank);
+        const summary = () => ({
+            heightLossFt: Math.round(Number(active.heightLossFt || 0)),
+            aoaPeakDeg: Number.isFinite(active.aoaPeak) ? roundNumber(active.aoaPeak, 1) : null,
+            maxBankDeg: roundNumber(Number(active.maxBankDevDeg || 0), 1),
+            referenceIasKts: Number.isFinite(active.refIasKts) ? roundNumber(active.refIasKts, 1) : null
+        });
         if (Number.isFinite(sample.aoaDeg)) active.aoaPeak = Math.max(Number(active.aoaPeak || sample.aoaDeg), sample.aoaDeg);
         if (active.phase === 'stabilize') {
             const stable = altDev <= 60 && headingDev <= 8 && absBank <= 8;
             if (!stable) pushCaution(active, events, 'stall_setup', now, { altDevFt: Math.round(altDev), headingDevDeg: roundNumber(headingDev, 1), bankDeg: roundNumber(absBank, 1) });
             if (stableFor(active, stable, now, ex.setupStableSec)) {
                 setPhase(active, 'approach', now, events);
+                active.minIasKts = null;
             } else {
+                if (phaseSeconds(active, now) >= GRADING.stallSetupSec) finishAttempt(recipe, state, ex, sample, events, summary(), 'not_stable');
                 return;
             }
         }
+        if (active.phase === 'approach' || active.phase === 'hold_to_break') {
+            const place = active.phase;
+            const bankLimit = bankTolerance + (place === 'hold_to_break' ? 12 : 0);
+            measure(active, 'height', signedAlt, altTolerance, place, dt);
+            measure(active, 'heading', signedHeading, Number(ex.maxHeadingDriftDeg || 15), place, dt);
+            measure(active, 'bank', Number(sample.bankDeg || 0), bankTolerance, place, dt, absBank / bankLimit);
+            adviseAbort(active, events);
+            if (altDev > altTolerance * 0.6) pushCaution(active, events, 'stall_hold_altitude', now, { altDevFt: Math.round(altDev) });
+            if (absBank > Math.max(place === 'approach' ? 8 : 10, bankTolerance * 0.75)) pushCaution(active, events, 'stall_wings_level', now, { bankDeg: roundNumber(absBank, 1) });
+            // Langsamer Fahrtabbau ist gewollt: Die Zeit laeuft nur, wenn die Fahrt nicht mehr sinkt.
+            if (Number.isFinite(sample.iasKts)
+                && (!Number.isFinite(active.minIasKts) || sample.iasKts <= active.minIasKts - 0.5)) {
+                active.minIasKts = sample.iasKts;
+                active.speedFellAt = now;
+            }
+            if (!Number.isFinite(active.minIasKts) && !active.speedFellAt) active.speedFellAt = now;
+        }
+        const speedStuck = now - Number(active.speedFellAt || now) >= GRADING.speedStuckSec * 1000;
         if (active.phase === 'approach') {
             const iasDrop = Number.isFinite(active.refIasKts) && Number.isFinite(sample.iasKts)
                 ? active.refIasKts - sample.iasKts
                 : 0;
             const nearStall = sample.stallState || (Number.isFinite(sample.aoaDeg) && sample.aoaDeg >= Number(ex.targetAoaDeg || 12) - 1) || iasDrop >= 15;
-            const bad = altDev > Number(ex.preBreakAltitudeToleranceFt || 100) || headingDev > Number(ex.maxHeadingDriftDeg || 15) || absBank > Number(ex.maxBankBeforeBreakDeg || 15);
-            const reason = altDev > Number(ex.preBreakAltitudeToleranceFt || 100) ? 'pre_break_altitude' : (headingDev > Number(ex.maxHeadingDriftDeg || 15) ? 'heading' : 'bank');
-            if (altDev > Number(ex.preBreakAltitudeToleranceFt || 100) * 0.6) pushCaution(active, events, 'stall_hold_altitude', now, { altDevFt: Math.round(altDev) });
-            if (absBank > Math.max(8, Number(ex.maxBankBeforeBreakDeg || 15) * 0.75)) pushCaution(active, events, 'stall_wings_level', now, { bankDeg: roundNumber(absBank, 1) });
-            if (badFor(active, bad, now, ex.violationGraceSec)) {
-                repeatExercise(state, ex, sample, events, reason);
-                return;
-            }
             if (nearStall) {
                 active.stallEntryAltFt = Number(sample.altFt || active.startAltFt || 0);
                 active.stallEntryPitchDeg = Number.isFinite(sample.pitchDeg) ? sample.pitchDeg : null;
                 setPhase(active, 'hold_to_break', now, events);
-            }
+            } else if (speedStuck) finishAttempt(recipe, state, ex, sample, events, summary(), 'speed_not_falling');
             return;
         }
         if (active.phase === 'hold_to_break') {
-            const bad = altDev > Number(ex.preBreakAltitudeToleranceFt || 100) || headingDev > Number(ex.maxHeadingDriftDeg || 15) || absBank > Number(ex.maxBankBeforeBreakDeg || 15) + 12;
-            const reason = altDev > Number(ex.preBreakAltitudeToleranceFt || 100) ? 'pre_break_altitude' : (headingDev > Number(ex.maxHeadingDriftDeg || 15) ? 'heading' : 'bank');
-            if (altDev > Number(ex.preBreakAltitudeToleranceFt || 100) * 0.6) pushCaution(active, events, 'stall_hold_altitude', now, { altDevFt: Math.round(altDev) });
-            if (absBank > Math.max(10, Number(ex.maxBankBeforeBreakDeg || 15) * 0.75)) pushCaution(active, events, 'stall_wings_level', now, { bankDeg: roundNumber(absBank, 1) });
-            if (badFor(active, bad, now, ex.violationGraceSec)) {
-                repeatExercise(state, ex, sample, events, reason);
-                return;
-            }
             // MSFS pitch grows when the nose drops.
             const pitchDrop = Number.isFinite(active.stallEntryPitchDeg) && Number.isFinite(sample.pitchDeg)
                 ? sample.pitchDeg - active.stallEntryPitchDeg
@@ -961,6 +1332,8 @@
                 active.breakAltFt = Number(sample.altFt || active.stallEntryAltFt || active.startAltFt || 0);
                 active.minAltAfterBreakFt = active.breakAltFt;
                 active.breakAt = now;
+                active.stallCleared = false;
+                active.secondaryStalls = 0;
                 events.push({
                     type: 'stall_break_detected',
                     exerciseId: ex.id,
@@ -968,7 +1341,7 @@
                     label: ex.label
                 });
                 setPhase(active, 'recovery', now, events);
-            }
+            } else if (speedStuck) finishAttempt(recipe, state, ex, sample, events, summary(), 'speed_not_falling');
             return;
         }
         if (active.phase === 'recovery') {
@@ -976,7 +1349,10 @@
                 active.minAltAfterBreakFt = Math.min(Number(active.minAltAfterBreakFt || sample.altFt), sample.altFt);
                 active.heightLossFt = Math.max(0, Number(active.breakAltFt || sample.altFt) - active.minAltAfterBreakFt);
             }
+            measure(active, 'bank', Number(sample.bankDeg || 0), bankTolerance, 'recovery', dt, absBank / (bankTolerance + 12));
             const aoaOk = !Number.isFinite(sample.aoaDeg) || sample.aoaDeg <= Number(ex.targetAoaDeg || 12) - 2;
+            if (!sample.stallState && aoaOk) active.stallCleared = true;
+            else if (sample.stallState && active.stallCleared) { active.stallCleared = false; active.secondaryStalls = Number(active.secondaryStalls || 0) + 1; }
             const recovered = !sample.stallState
                 && aoaOk
                 && absBank <= Number(ex.maxRecoveryBankDeg || 12)
@@ -985,13 +1361,14 @@
             if (absBank > Number(ex.maxRecoveryBankDeg || 12)) pushCaution(active, events, 'stall_wings_level', now, { bankDeg: roundNumber(absBank, 1) });
             if (Number(sample.vsFpm || 0) <= -450) pushCaution(active, events, 'stall_stop_sink', now, { vsFpm: Math.round(Number(sample.vsFpm || 0)) });
             if (!recovered) pushCaution(active, events, 'stall_recovery', now);
-            if (stableFor(active, recovered, now, ex.recoveryStableSec)) {
-                completeExercise(recipe, state, ex, sample, events, {
-                    heightLossFt: Math.round(Number(active.heightLossFt || 0)),
-                    aoaPeakDeg: Number.isFinite(active.aoaPeak) ? roundNumber(active.aoaPeak, 1) : null,
-                    maxBankDeg: roundNumber(Math.max(absBank, Number(active.maxBankDevDeg || 0)), 1),
-                    referenceIasKts: Number.isFinite(active.refIasKts) ? roundNumber(active.refIasKts, 1) : null
-                });
+            const done = stableFor(active, recovered, now, ex.recoveryStableSec);
+            if (done || phaseSeconds(active, now) >= GRADING.recoveryLimitSec) {
+                measurePoint(active, 'height_loss', Number(active.heightLossFt || 0), GRADING.heightLossFt, 'recovery');
+                const recoverySec = (Number(active.stableSince || now) - Number(active.breakAt || now)) / 1000;
+                // Erneuter Stroemungsabriss beim Abfangen: eine Stufe schlechter, ab dem zweiten zwei.
+                measurePoint(active, 'recovery', recoverySec, GRADING.recoverySec, 'recovery',
+                    Math.max(recoverySec / GRADING.recoverySec, active.secondaryStalls ? 0.5 + Math.min(2, active.secondaryStalls) : 0));
+                finishAttempt(recipe, state, ex, sample, events, { ...summary(), secondaryStalls: Number(active.secondaryStalls || 0) }, done ? '' : 'not_recovered');
             }
         }
     }
@@ -1033,12 +1410,24 @@
         const agl = Number(sample.aglFt);
         const minAgl = Math.max(minimumAglFt(recipe, nextEx, !state.active),
             !state.ready && !state.requiredComplete ? readyMinimumAglFt(recipe) : 0);
-        if (Number.isFinite(agl) && agl < minAgl) {
-            if (!state.active) {
-                state.ready = false;
-                state.startAvailable = false;
-                state.preStartStableSince = 0;
+        const low = Number.isFinite(agl) && agl < minAgl;
+        if (state.active && !low) state.active.lowSince = 0;
+        if (state.active && low) {
+            // Erst Hinweis, dann Frist. Beim Stroemungsabriss bleibt die Sicherheitshoehe streng.
+            if (!state.active.lowSince) state.active.lowSince = sample.nowMs;
+            const strict = nextEx.type === 'stall_recovery';
+            if (strict || agl <= minAgl - GRADING.lowAglFt || sample.nowMs - state.active.lowSince >= GRADING.lowAglSec * 1000) {
+                finishAttempt(recipe, state, nextEx, sample, events, {}, 'safety_altitude');
+                state.updatedAt = Number(sample.nowMs || Date.now());
+                state.events = events;
+                return { handled: true, state, events, satisfied: !!state.requiredComplete, progress: snapshotState(state), recipe };
             }
+            pushGateEvent(state, events, 'training_low_altitude', sample, { exerciseId: nextEx.id, exerciseType: nextEx.type,
+                label: nextEx.label, minAglFt: minAgl, minIntervalMs: 15000 });
+        } else if (low) {
+            state.ready = false;
+            state.startAvailable = false;
+            state.preStartStableSince = 0;
             pushGateEvent(state, events, 'training_wait_altitude', sample, {
                 exerciseId: nextEx.id,
                 exerciseType: nextEx.type,
@@ -1186,24 +1575,64 @@
         return { ok: true, state: snapshotState(ctx.state), recipe: ctx.recipe };
     }
 
-    function abortExercise(missionData = null, passenger = null) {
+    // Eine geflogene Uebung noch einmal, beliebig oft. Ohne id die zuletzt geflogene.
+    function requestRepeatExercise(missionData = null, passenger = null, exerciseId = '') {
         const ctx = ensureStateForControl(missionData, passenger);
         if (!ctx) return { ok: false, reason: 'no_training' };
+        const state = ctx.state;
+        const fail = reason => ({ ok: false, reason, state: snapshotState(state), recipe: ctx.recipe });
+        if (state.active) return fail('active');
+        if (state.repeat) return fail('repeat_pending');
+        const flown = state.exercises.filter(isFlown);
+        if (!flown.length) return fail('none_flown');
+        const rec = exerciseId ? flown.find(item => item.id === String(exerciseId))
+            : flown.reduce((a, b) => Number(b.summary?.completedAt || 0) >= Number(a.summary?.completedAt || 0) ? b : a);
+        if (!rec) return fail('not_flown');
+        state.repeat = { index: Number(state.activeIndex || 0), optionalRequested: !!state.optionalRequested };
+        state.activeIndex = state.exercises.indexOf(rec);
+        state.optionalRequested = !!state.requiredComplete;
+        state.optionalActive = false;
+        resetExerciseStartGate(state);
+        state.updatedAt = Date.now();
+        return { ok: true, state: snapshotState(state), recipe: ctx.recipe, exercise: { id: rec.id, type: rec.type, label: rec.label } };
+    }
+
+    // reason: 'aborted' (Pilot) oder 'interrupted' (Pause, fehlende Messwerte, Neustart).
+    function abortExercise(missionData = null, passenger = null, reason = 'aborted') {
+        const ctx = ensureStateForControl(missionData, passenger);
+        if (!ctx) return { ok: false, reason: 'no_training' };
+        if (!ctx.state.active && reason === 'aborted' && endRepeat(ctx.state)) {
+            resetExerciseStartGate(ctx.state, Date.now(), 5000);
+            ctx.state.updatedAt = Date.now();
+            return { ok: true, repeatEnded: true, state: snapshotState(ctx.state), recipe: ctx.recipe, report: null };
+        }
         if (!ctx.state.active) return { ok: false, reason: 'no_active', state: snapshotState(ctx.state), recipe: ctx.recipe };
         const rec = ctx.state.exercises?.[ctx.state.activeIndex] || null;
         if (rec) rec.status = 'repeat';
+        const active = ctx.state.active;
+        const report = active.evaluation ? buildAttemptReport(active, Number(rec?.attempts || 1),
+            Math.max(Number(active.startedAt || 0), Date.now()), reason === 'interrupted' ? 'interrupted' : 'aborted') : null;
+        if (report) storeReport(rec, report);
         const wasOptional = !!ctx.state.optionalActive;
         ctx.state.active = null;
         ctx.state.lastSample = null;
         ctx.state.optionalActive = false;
         if (wasOptional) ctx.state.optionalRequested = true;
+        // Bricht der Pilot eine Wiederholung ab, geht es mit dem Plan weiter. Nach einer Unterbrechung bleibt sie angesetzt.
+        const repeatEnded = reason !== 'interrupted' && endRepeat(ctx.state);
         resetExerciseStartGate(ctx.state, Date.now(), 5000);
         ctx.state.updatedAt = Date.now();
-        return { ok: true, state: snapshotState(ctx.state), recipe: ctx.recipe };
+        return { ok: true, repeatEnded, state: snapshotState(ctx.state), recipe: ctx.recipe, report };
     }
 
     const api = {
         defaults: DEFAULTS,
+        grading: GRADING,
+        roundReference: (altFt, headingDeg) => {
+            const reference = {};
+            captureReference(reference, { altFt, headingDeg });
+            return reference;
+        },
         getActiveRecipe: getMissionRecipe,
         normalizeRecipe,
         minimumAglFt,
@@ -1220,6 +1649,7 @@
         signalReady,
         abortExercise,
         requestOptionalExercise,
+        requestRepeatExercise,
         _test: {
             angleDiffAbs,
             signedAngleDelta,

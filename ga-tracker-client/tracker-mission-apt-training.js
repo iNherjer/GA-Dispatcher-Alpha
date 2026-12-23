@@ -24,9 +24,9 @@ function project(task) {
   return task ? {guidance:task.state.guidance,progress:task.state.progress,
     summary:training.summary(task.state.flight),suspended:task.suspended===true} : null;
 }
-function action(recipe,previous,intent,now) {
+function action(recipe,previous,intent,now,choice) {
   if(!previous)throw Error('training_not_active');
-  const task=clone(previous), result=training.action(recipe,task.state,intent,now);
+  const task=clone(previous), result=training.action(recipe,task.state,intent,now,choice);
   task.state=result.state;task.sequence++;task.observedAt=Math.max(now,task.observedAt+1);
   return {trainingTask:task,voiceEffects:result.voices.map(c=>({...c,aptTraining:true})),action:intent};
 }

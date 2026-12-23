@@ -8,14 +8,14 @@ const appFn = name => extractOriginalFunction(appSource, name);
 const start = source.indexOf('    const trainingPlan = _activeAptTrainingPlan();', source.indexOf('window.checkPaxPoiProximity ='));
 const poiStart = source.indexOf('        if (isPoiMission) {', start);
 const aptStart = source.indexOf('        } else {\n            // APT-Training:', poiStart);
-const evalStart = source.indexOf('    if (trainingPlan && (_aptTrainingBriefDone || _poiTrainingZoneStartDone)) {', aptStart);
+const evalStart = source.indexOf('    if (trainingPlan && (_aptTrainingBriefDone || _trainingEval?.active)) {', aptStart);
 const evalEnd = source.indexOf('    const trainingTaskDomainActive', evalStart);
 if (start < 0 || poiStart < 0 || aptStart < 0 || evalStart < 0 || evalEnd < 0) throw new Error('Original training flight boundary missing');
 const flightTriggers = source.slice(poiStart, evalStart);
 const evalTick = source.slice(evalStart, evalEnd);
 const originals = [
   '_trainingEvalBegin', '_toBoolStall', '_trainingEvalTick', '_trainingEvalSummary',
-  '_trainingProcedureDebriefLine', '_poiTrainingPreZonePrompt', '_aptTrainingPrompt', '_trainingLandingPrepPrompt',
+  '_trainingFlownExercises', '_trainingProcedureDebriefLine', '_poiTrainingPreZonePrompt', '_aptTrainingPrompt', '_trainingLandingPrepPrompt',
   '_precipitationObservation', '_weatherContext', '_haversineNm', '_trainingPoiCenterFromRoute'
 ].map(fn).concat(appFn('_isPatternFocusItem')).join('\n\n');
 const output = `// Generated from original passenger-voice.js by tools/generate-training-flight-core.mjs. Do not edit.
@@ -28,6 +28,8 @@ function createState(saved = {}) {
         preBriefDone: !!saved.preBriefDone,
         zoneStartDone: !!saved.zoneStartDone,
         landingBriefDone: !!saved.landingBriefDone,
+        // Staende vor dem freiwilligen Training kennen den Abstand nicht; dort gab das Gebiet den Rueckflug frei.
+        homeMaxNm: saved.homeMaxNm == null ? (saved.zoneStartDone ? 99 : null) : Number(saved.homeMaxNm),
         landingPhaseAnnounced: !!saved.landingPhaseAnnounced,
         lastDistToDestNm: saved.lastDistToDestNm == null ? null : Number(saved.lastDistToDestNm),
         eval: {
@@ -50,6 +52,7 @@ function execute(context = {}, saved = {}, sample = {}, progress = null, now = 0
     let _poiTrainingPreBriefDone = state.preBriefDone;
     let _poiTrainingZoneStartDone = state.zoneStartDone;
     let _poiTrainingLandingBriefDone = state.landingBriefDone;
+    let _poiTrainingHomeMaxNm = state.homeMaxNm;
     let _paxLandingPhaseAnnounced = state.landingPhaseAnnounced;
     let _poiTrainingLastDistToDestNm = state.lastDistToDestNm;
     let _trainingEval = { ...state.eval,
@@ -72,7 +75,7 @@ function execute(context = {}, saved = {}, sample = {}, progress = null, now = 0
         callback();
         for (let i = before; i < cues.length; i++) cues[i].notBefore = Number(now) + delay;
     };
-    const _speakAndShow = (prompt, label) => cues.push({ prompt, label });
+    const _speakAndShow = (prompt, label, speaker = null, options = {}) => cues.push({ prompt, label, ...(options.fallbackText ? { fallbackText: options.fallbackText } : {}) });
 ${originals}
     if (operation === 'debrief') return _trainingProcedureDebriefLine();
     if (operation === 'summary') return _trainingEvalSummary();
@@ -96,6 +99,7 @@ ${evalTick}
     state.preBriefDone = _poiTrainingPreBriefDone;
     state.zoneStartDone = _poiTrainingZoneStartDone;
     state.landingBriefDone = _poiTrainingLandingBriefDone;
+    state.homeMaxNm = _poiTrainingHomeMaxNm;
     state.landingPhaseAnnounced = _paxLandingPhaseAnnounced;
     state.lastDistToDestNm = _poiTrainingLastDistToDestNm;
     state.eval = { ..._trainingEval,

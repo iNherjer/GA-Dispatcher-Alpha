@@ -76,6 +76,7 @@ for (const scenario of scenarios) {
         _paxVoiceEnabled: true,
         _paxTtsModelPref: 'auto',
         _missionHasPax: () => scenario.hasPax,
+        _activeAptTrainingPlan: () => null,
         _missionCargoEvaluateFarewellOutcome: () => scenario.outcome || null,
         _cargoOnlyFarewellPrompt: () => scenario.hasPax ? null : scenario.prompt,
         _cargoMissionSpeaker: () => ({ name: 'Empfaenger', role: 'Frachtkontakt', gender: 'male' }),

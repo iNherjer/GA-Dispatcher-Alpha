@@ -179,7 +179,7 @@ function _missionRuntimeViewWorkProgress({ md, passenger, poiProgress, bush, bus
         metrics.push({
             id: 'training_exercises',
             kind: 'count',
-            label: 'Pflichtübungen',
+            label: 'Geplante Übungen',
             completed,
             total,
             activePct: 0,

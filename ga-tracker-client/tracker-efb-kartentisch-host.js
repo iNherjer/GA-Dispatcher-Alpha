@@ -4310,7 +4310,7 @@
   var paxMenuOrderKey = '';
   function renderPaxMenu(menu, primaryButton) {
     var shown = {};
-    var orderKey = menu ? menu.map(function(entry) { return entry && entry.id; }).join('|') : '';
+    var orderKey = menu ? menu.map(function(entry) { return entry && (entry.key || entry.id); }).join('|') : '';
     var reorder = orderKey !== paxMenuOrderKey;
     paxMenuOrderKey = orderKey;
     var container = byId('paxMissionActionMenu') || (primaryButton && primaryButton.parentNode);
@@ -4318,19 +4318,20 @@
       for (var i = 0; i < 12; i++) { var legacy = byId('gaEfbPoiAction' + i); if (legacy) legacy.style.display = 'none'; }
       menu.forEach(function(entry) {
         if (!entry || typeof entry.id !== 'string' || !container) return;
-        var button = paxMenuButtons[entry.id];
+        var key = entry.key || entry.id;
+        var button = paxMenuButtons[key];
         if (!button) {
           button = document.createElement('button'); button.type = 'button';
           button.className = primaryButton ? primaryButton.className : '';
-          button.onclick = (function(intent) { return function(event) { event.stopPropagation(); requestMissionIntent(intent, {}); }; })(entry.id);
-          paxMenuButtons[entry.id] = button;
+          button.onclick = (function(intent, intentPayload) { return function(event) { event.stopPropagation(); requestMissionIntent(intent, intentPayload); }; })(entry.id, entry.payload || {});
+          paxMenuButtons[key] = button;
         }
         if (reorder || button.parentNode !== container) container.appendChild(button);
         button.textContent = _hT(String(entry.label || entry.id));
         button.setAttribute('data-pax-kind', entry.kind === 'command' ? 'command' : 'question');
         button.style.display = 'inline-flex';
         button.disabled = missionIntentPending;
-        shown[entry.id] = true;
+        shown[key] = true;
       });
     }
     Object.keys(paxMenuButtons).forEach(function(id) { if (!shown[id]) paxMenuButtons[id].style.display = 'none'; });
@@ -4630,8 +4631,9 @@
             allowedActions: control && Array.isArray(control.allowedActions) ? control.allowedActions : [],
       onRepeat: function () { return submitMissionIntent('training_repeat_instruction', {}); },
       onStart: function () { return submitMissionIntent('training_ready', {}); },
-      onRestart: function () { return submitMissionIntent('training_abort', {}); },
-      onAbort: function () { return submitMissionIntent('training_abort', {}); }
+      onRestart: function () { return submitMissionIntent('training_abort', { restart: true }); },
+      onAbort: function () { return submitMissionIntent('training_abort', {}); },
+      onRepeatExercise: function (exerciseId) { return submitMissionIntent('training_repeat_exercise', { exerciseId: exerciseId }); }
     });
   }
 

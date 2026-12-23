@@ -74,7 +74,8 @@ function deviation(recipe,state) {
     }
     if(heading>ex.maxHeadingDeltaDeg)return issue('heading','Kurs halten.');
     if(bank>ex.maxBankDeg)return issue('bank','Flügel waagerecht.');
-    if(finite(a.refIasKts)&&finite(s.iasKts)&&Math.abs(s.iasKts-a.refIasKts)>ex.speedToleranceKts)return issue('speed','Achte auf deine Geschwindigkeit.');
+    // Climbing and descending change the speed; only level flight is judged.
+    if(a.phase!=='altitude_change'&&finite(a.refIasKts)&&finite(s.iasKts)&&Math.abs(s.iasKts-a.refIasKts)>ex.speedToleranceKts)return issue('speed','Achte auf deine Geschwindigkeit.');
     if(a.phase==='altitude_change'&&Math.abs(s.altFt-a.targetAltFt)<=ex.maxAltitudeDeltaFt&&Math.abs(s.vsFpm)>350)return issue('leveloff','Jetzt auf der Zielhöhe abfangen.');
     if(a.phase==='altitude_change'&&Math.abs(s.vsFpm)>ex.maxVsFpm+250)return issue('vs',ex.direction==='descent'?'Sinkrate etwas reduzieren.':'Steigrate etwas reduzieren.');
   } else if(a.phase==='recovery') {
@@ -107,4 +108,53 @@ function feedback(recipe,state,now) {
   if(m.corrected){m.corrected=false;m.lastKey='';m.lastFeedbackAt=now;return 'Passt wieder, so halten.';}
   return '';
 }
-module.exports={instruction,phase,notice,feedback,mark};
+// Fixed sentences for grade and reason. Numbers stay in the report; the AI wording follows in package T3.
+const PLACES={entry:'Beim Einleiten',first_half:'In der ersten Hälfte',second_half:'In der zweiten Hälfte',rollout:'Beim Ausleiten',
+  throughout:'Über die ganze Übung',hold_initial:'Beim Halten der Ausgangshöhe',climb:'Im Steigen',descent:'Im Sinken',
+  level_off:'Beim Abfangen auf der Zielhöhe',hold_final:'Beim Halten der neuen Höhe',approach:'Beim Verzögern',
+  hold_to_break:'Kurz vor dem Abkippen',recovery:'Beim Abfangen'};
+const FAULTS={height:{high:'warst du zu hoch',low:'warst du zu tief'},target_altitude:{high:'warst du zu hoch',low:'warst du zu tief'},
+  heading:{right:'bist du nach rechts vom Kurs abgekommen',left:'bist du nach links vom Kurs abgekommen'},
+  bank:{steep:'war die Querneigung zu groß',shallow:'war die Querneigung zu klein',left:'hing die linke Fläche',right:'hing die rechte Fläche'},
+  speed:{fast:'warst du zu schnell',slow:'warst du zu langsam'},g_load:{high:'war die Belastung zu hoch'}};
+const RESULTS={rollout:{late:'Du hast zu spät ausgeleitet.',early:'Du hast zu früh ausgeleitet.'},
+  height_loss:{high:'Beim Abfangen hast du viel Höhe verloren.'},recovery:{slow:'Das Abfangen war noch nicht sauber.'}};
+const INCOMPLETE={not_started:'Die Kurve wurde nicht eingeleitet.',not_finished:'Die Kurve wurde nicht zu Ende geflogen.',
+  no_rollout:'Du hast über den Zielkurs hinaus gedreht.',target_not_reached:'Die Zielhöhe wurde nicht erreicht.',
+  not_stable:'Die Ausgangslage wurde nicht stabil.',speed_not_falling:'Die Fahrt ging nicht weiter zurück.',
+  not_recovered:'Das Flugzeug kam nicht wieder in eine stabile Lage.',safety_altitude:'Die Sicherheitshöhe war unterschritten.'};
+const ADVICE={height:{high:'Du bist deutlich zu hoch.',low:'Du bist deutlich zu tief.'},target_altitude:{high:'Du bist deutlich zu hoch.',low:'Du bist deutlich zu tief.'},
+  heading:{right:'Du bist deutlich nach rechts vom Kurs abgekommen.',left:'Du bist deutlich nach links vom Kurs abgekommen.'},
+  bank:{steep:'Die Querneigung ist deutlich zu groß.',shallow:'Die Querneigung ist deutlich zu klein.'}};
+const GRADES={good:'gut',average:'durchschnittlich',poor:'schlecht'};
+function reason(report) {
+  if(report?.incomplete)return INCOMPLETE[report.incomplete]||'';
+  const item=report?.criteria?.find(entry=>entry.id===report.reason);
+  if(!item)return '';
+  if(RESULTS[item.id])return RESULTS[item.id][item.direction]||'';
+  const fault=FAULTS[item.id]?.[item.direction];
+  return fault?`${PLACES[item.where]||'Unterwegs'} ${fault}.`:'';
+}
+function result(report,passed,event=null) {
+  const why=reason(report);
+  // Wiederholt: Der beste Versuch zaehlt, eine schwaechere Wiederholung aendert die Note nicht.
+  if(passed&&event?.repeated&&report&&event.bestGrade&&event.bestGrade!==report.grade)
+    return `Diesmal Note ${GRADES[report.grade]}, deine Note ${GRADES[event.bestGrade]} bleibt.${why?` ${why}`:''}`;
+  if(!passed)return why?`Der Versuch zählt nicht. ${why}`:'Diesen Versuch setzen wir neu an. Stabilisiere die Ausgangslage.';
+  if(report?.grade==='good'||!report)return 'Gut gemacht, die Übung ist geschafft.';
+  return `Die Übung zählt, Note ${GRADES[report.grade]}.${why?` ${why}`:''}`;
+}
+function completed(report,apt) {
+  return [`Die geplanten Übungen sind geflogen, zuletzt mit Note ${GRADES[report.grade]}; ${apt?'weiter zum Zielflugplatz.':'du kannst zurückfliegen oder wiederholen.'}`,reason(report)].filter(Boolean).join(' ');
+}
+function banner(report) {
+  const why=reason(report);
+  return report?`Letzter Versuch: ${GRADES[report.grade]?`Note ${GRADES[report.grade]}`:'zählt nicht'}.${why?` ${why}`:''}`:'';
+}
+function advice(event) { return `${ADVICE[event.criterion]?.[event.direction]||'Die Abweichung ist deutlich zu groß.'} Brich den Versuch besser ab.`; }
+function again(result) {
+  if(result.ok)return 'Gut, die Übung noch einmal. Der beste Versuch zählt.';
+  return {active:'Du fliegst gerade noch eine Übung.',repeat_pending:'Eine Wiederholung ist schon angesetzt.',
+    not_flown:'Diese Übung hast du heute noch nicht geflogen.'}[result.reason]||'Du hast heute noch keine Übung geflogen, die wir wiederholen können.';
+}
+module.exports={again,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};

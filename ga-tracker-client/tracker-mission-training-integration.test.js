@@ -216,10 +216,10 @@ test('unfinished training can unload and close away from home without inventing 
   assert.equal((await h.intent('confirm_unload')).ok,true);
   await until(()=>h.farewells.length===1);
   const result=h.farewells[0].farewellDynamicContext;
-  assert.equal(result.missionFailed,true);
+  assert.equal(result.missionFailed,false);
   assert.equal(result.record.poiNeedsRideHome,true);
   assert.deepEqual(result.cargoOutcome.notDeliveredRequired,[]);
-  assert.deepEqual(result.cargoOutcome.taskFailureReasons,['Pflichtübungen wurden nicht abgeschlossen.']);
+  assert.deepEqual(result.cargoOutcome.taskFailureReasons,[]);
   await until(()=>!h.manager.getActiveRun());
 });
 
@@ -235,8 +235,8 @@ test('completed exercises survive away landing and public final outcome projecti
   await fly(180); await fly(180); await fly(180);
   const completedState = h.manager.getExecutionSnapshot().state;
   assert.equal(completedState.poiTask.trainingState.progress.requiredComplete,true);
-  assert.match(completedState.poiTask.trainingState.guidance.instruction, /Rückkehr frei/);
-  assert.ok(completedState.effects.some(effect => /Rückkehr frei/.test(
+  assert.match(completedState.poiTask.trainingState.guidance.instruction, /Du kannst jederzeit zurückfliegen/);
+  assert.ok(completedState.effects.some(effect => /Du kannst zurückfliegen/.test(
     effect.payload?.resolvedRecipe?.fallbackText || '')), 'POI completion voice must keep the return instruction');
   await h.sample({observedAt:(at+=1000),lat:49,lon:9,onGround:true,aglFt:0,gsKts:15,bankDeg: 0,vsFpm:0});
   await h.sample({observedAt:(at+=1000),lat:49,lon:9,onGround:true,aglFt:0,gsKts:0,bankDeg: 0,vsFpm:0});
@@ -432,7 +432,7 @@ test('manual start uses the latest buffered preparation values', async t => {
   assert.equal((await h.intent('training_ready')).ok,true);
   const active=task().checkpoint.procedureState.activeState.active;
   assert.equal(active.startHeadingDeg,155);
-  assert.equal(active.startAltFt,3120);
+  assert.equal(active.startAltFt,3100,'fixed in 50 ft steps');
   await h.sample({observedAt:base+4500,hdg:160,altFt:3130,bankDeg: -25,vsFpm:0,iasKts:95});
   assert.equal(task().progress.activeExercise.phase,'turning');
   assert.equal(task().checkpoint.procedureState.activeState.active.startHeadingDeg,155);

@@ -251,7 +251,7 @@ test('manual start uses the latest buffered preparation values', async t => {
   assert.equal((await h.intent('training_ready')).ok,true);
   const active=task().checkpoint.procedureState.activeState.active;
   assert.equal(active.startHeadingDeg,155);
-  assert.equal(active.startAltFt,3120);
+  assert.equal(active.startAltFt,3100,'fixed in 50 ft steps');
   await h.sample({observedAt:base+4500,hdg:160,altFt:3130,bankDeg: -25,vsFpm:0,iasKts:95});
   assert.equal(task().progress.activeExercise.phase,'turning');
   assert.equal(task().checkpoint.procedureState.activeState.active.startHeadingDeg,155);

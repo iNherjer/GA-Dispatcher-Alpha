@@ -279,7 +279,8 @@ test('APT training: slew protection, muted voice, old mission without the new fi
   const slew = await trainingFlight(t, trainingBundle({landingProtectionEnabled: true})); await slew.fly(FOREIGN); await slew.land(FOREIGN, -620, 6, 12); assert.deepEqual(slew.voices(), []); assert.deepEqual(slew.prepareHints(), ['']);
   const muted = await trainingFlight(t, trainingBundle(), {settings: () => ({enabled: false, paxEnabled: true})}); await muted.fly(FOREIGN); await muted.land(FOREIGN, -620, 6, 12); assert.deepEqual(muted.voices(), []);
   const h = await trainingFlight(t); await h.fly(FOREIGN); await h.land(FOREIGN, -620, 6, 8); await h.restart(); await h.land(FOREIGN, -620, 0, 20); assert.deepEqual(h.voices(), ['comment:hard']);
-  assert.match(h.prepareHints()[0], SAID);
+  // Der Lehrer fasst die Landung in der Nachbesprechung zusammen, auch wenn er schon etwas dazu gesagt hat.
+  assert.match(h.prepareHints()[0], /^Die Landung war hart\. AUFGABE: .*Nachbesprechung/);
 });
 
 test('POI training: same calm and factual sentence, touch and go silent', async t => {

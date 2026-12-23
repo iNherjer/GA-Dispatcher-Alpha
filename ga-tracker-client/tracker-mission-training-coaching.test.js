@@ -46,19 +46,19 @@ test('altitude change previews live references and freezes them at manual start'
   const h = harness([{id:'hold',type:'altitude_step_hold',altitudeStepFt:500}]);
   h.observe();
   h.observe({ altFt: 3120, hdg: 99 }, 1000);
-  assert.equal(h.state.coaching.reference.altFt,3120);
-  assert.equal(h.state.coaching.reference.headingDeg,99);
+  assert.equal(h.state.coaching.reference.altFt,3100,'the preview shows what the start will fix: 50 ft steps');
+  assert.equal(h.state.coaching.reference.headingDeg,100,'and 5 degree steps');
   h.observe({altFt:3120,hdg:99},3100);
   assert.equal(h.state.guidance.canStart,true);
   h.action('training_ready');
   h.observe({altFt:3120,hdg:99},100);
-  assert.equal(h.state.coaching.reference.altFt,3120);
-  assert.equal(h.state.checkpoint.procedureState.activeState.active.targetAltFt,3620);
+  assert.equal(h.state.coaching.reference.altFt,3100);
+  assert.equal(h.state.checkpoint.procedureState.activeState.active.targetAltFt,3600);
   assert.equal(h.state.guidance.canAbort,true);
   h.restore();
   h.observe({altFt:3140,hdg:101},100);
-  assert.equal(h.state.coaching.reference.altFt,3120);
-  assert.equal(h.state.coaching.reference.headingDeg,99);
+  assert.equal(h.state.coaching.reference.altFt,3100);
+  assert.equal(h.state.coaching.reference.headingDeg,100);
 });
 
 test('pre-instruction guidance stays visible and uses the core required altitude gate', () => {
@@ -93,7 +93,7 @@ test('completed guidance keeps POI return wording and sends APT training to its 
   poi.raw().satisfied = true;
   poi.raw().activeIndex = 1;
   const poiGuidance = coaching.project(poi.recipe, poi.state);
-  assert.match(poiGuidance.instruction, /Rückkehr frei/);
+  assert.match(poiGuidance.instruction, /geplanten Übungen sind geflogen\. Du kannst jederzeit zurückfliegen/);
 
   const apt = harness();
   apt.recipe.missionMode = 'APT';
@@ -161,7 +161,7 @@ test('repeat instruction stays brief while the persisted ordered plan remains vi
   assert.equal(h.state.guidance.instruction, planned);
 });
 
-test('continuous hold clock resets on brief invalid values and survives restore', () => {
+test('hold clock keeps running through brief deviations and survives restore', () => {
   const h = harness([{ id: 'hold', type: 'altitude_step_hold', direction: 'climb', holdSec: 5, altitudeStepFt: 500 }]);
   h.observe(); h.observe({}, 3100);
   assert.equal(h.raw().startAvailable, true);
@@ -173,13 +173,11 @@ test('continuous hold clock resets on brief invalid values and survives restore'
   assert.ok(h.row('hold_initial').progress > 0);
   h.observe({ altFt: 3120 }, 1000);
   assert.equal(h.row('hold_initial').status, 'error');
-  assert.equal(h.row('hold_initial').progress, 0);
+  assert.ok(h.row('hold_initial').progress > 0.5, 'a deviation is graded, it does not erase the time already held');
   h.restore();
-  h.observe({}, 1000);
+  h.observe({}, 400);
   assert.equal(h.raw().active.phase, 'hold_initial');
-  h.observe({}, 4000);
-  assert.equal(h.raw().active.phase, 'hold_initial', 'elapsed invalid time must not count toward hold');
-  h.observe({}, 1200);
+  h.observe({}, 600);
   assert.equal(h.raw().active.phase, 'altitude_change');
 });
 
@@ -190,8 +188,9 @@ test('wrong direction and telemetry gaps retry only the active exercise', () => 
   h.observe({ hdg: 100, bankDeg: -30 }, 100); // entry -> turning, right
   h.observe({ hdg: 110, bankDeg: -30 }, 100);
   assert.equal(h.raw().active.phase, 'turning');
-  // The source detector allows a ten-second grace period for a sustained reversal.
-  for (let i = 0; i < 12 && h.raw().active; i++) h.observe({ hdg: 95 - i * 10, bankDeg: -30 }, 1000);
+  // A reversal earns no progress; without progress the attempt ends as not finished.
+  for (let i = 0; i < 50 && h.raw().active; i++) h.observe({ hdg: (455 - i * 3) % 360, bankDeg: -30 }, 1000);
+  assert.equal(h.raw().exercises[0].reports[0].incomplete, 'not_finished');
   assert.equal(h.raw().exercises[0].status, 'repeat');
   assert.equal(h.raw().active, null);
   const before = h.state.coaching.history.length;
@@ -200,17 +199,19 @@ test('wrong direction and telemetry gaps retry only the active exercise', () => 
   assert.ok(h.state.coaching.history.length > before);
 });
 
-test('stalled rollout requires a retry instead of waiting indefinitely', () => {
+test('a rollout beside the target heading ends with a grade instead of waiting indefinitely', () => {
   const h = harness();
   h.observe(); h.observe({}, 3100); h.action('training_ready');
   h.observe({}, 100); // setup -> entry
   h.observe({ hdg: 100, bankDeg: -30 }, 100); // entry -> turning
   for (let heading = 110; heading <= 270; heading += 10) h.observe({ hdg: heading, bankDeg: -30 }, 1000);
   assert.equal(h.raw().active.phase, 'rollout');
-  for (let i = 0; i < 48 && h.raw().active; i++) h.observe({ hdg: 250, bankDeg: 0 }, 1000);
+  let seconds = 0;
+  for (; seconds < 48 && h.raw().active; seconds++) h.observe({ hdg: 235, bankDeg: 0 }, 1000);
+  assert.ok(seconds < 10, 'the result follows right after the wings are level');
   assert.equal(h.raw().exercises[0].status, 'repeat');
   assert.equal(h.raw().active, null);
-  assert.match(h.state.guidance.notice, /Fortschritt|neu ansetzen/i);
+  assert.match(h.state.guidance.notice, /zählt nicht.*zu früh ausgeleitet/i);
 });
 
 test('a completed required exercise remains complete when optional work is interrupted', () => {
@@ -248,14 +249,16 @@ test('start uses the announced reference even within preparation tolerance', () 
   assert.equal(h.raw().active.targetHeadingDeg,270);
 });
 
-test('rollout cannot pass outside the altitude band even with correct heading', () => {
+test('a rollout outside the altitude band passes with a worse grade and names the height', () => {
   const h=harness();h.observe();h.observe({},3100);h.action('training_ready');h.observe({},100);
   h.observe({hdg:100,bankDeg: -30},100);
-  for(let hdg=110;hdg<=270;hdg+=10)h.observe({hdg,bankDeg: -30});
-  for(let i=0;i<8;i++)h.observe({hdg:270,altFt:3150,bankDeg: 0});
-  assert.equal(h.raw().active.phase,'rollout');
-  assert.equal(h.row('rollout').status,'error');
-  assert.equal(h.state.progress.completedCount,0);
+  for(let hdg=110;hdg<=270;hdg+=10)h.observe({hdg,altFt:hdg>250?3150:3000,bankDeg: -30});
+  for(let i=0;i<8;i++)h.observe({hdg:270,altFt:3150,bankDeg:i<2?-20:0});
+  assert.equal(h.state.progress.completedCount,1);
+  const report=h.state.progress.exercises[0].report;
+  assert.equal(report.grade,'average');assert.equal(report.reason,'height');
+  const height=report.criteria.find(item=>item.id==='height');
+  assert.equal(height.direction,'high');assert.equal(height.where,'rollout');assert.equal(height.maxDeviation,150);
 });
 
 for (const type of ['constant_bank_360','turn_180']) for (const direction of ['left','right','either']) for (const targetBankDeg of [30,45]) {
@@ -271,7 +274,9 @@ for (const type of ['constant_bank_360','turn_180']) for (const direction of ['l
     const hdg=(90+target)%360;
     h.observe({hdg,bankDeg: 0});h.observe({hdg,bankDeg: 0},1100);
     assert.equal(h.state.progress.requiredComplete,true);
-    assert.equal(h.state.guidance.visible,false);
+    assert.equal(h.state.guidance.visible,true);
+    assert.equal(h.state.guidance.repeatable.length,1);
+    assert.deepEqual(h.state.guidance.rows,[]);
   });
 }
 for(const direction of ['climb','descent']) test(`height and speed guidance covers ${direction} with custom recipe values`,()=>{
@@ -284,7 +289,7 @@ for(const direction of ['climb','descent']) test(`height and speed guidance cove
   h.observe({iasKts:106});
   assert.equal(h.row('hold_initial').status,'error');
   assert.match(h.row('hold_initial').detail,/IAS 106 kt/);
-  for(let i=0;i<9;i++)h.observe();
+  for(let i=0;i<6;i++)h.observe();
   assert.equal(h.raw().active.phase,'altitude_change');
   h.observe({altFt:target,vsFpm:900});
   assert.equal(h.row('altitude_change').status,'error');
@@ -356,7 +361,7 @@ for (const type of ['turn_180', 'constant_bank_360']) test(`${type} starts at th
   assert.equal(h.raw().active.phase, 'entry');
   assert.equal(h.raw().exercises[0].attempts, 1);
   assert.equal(h.state.guidance.canAbort, true);
-  assert.equal(h.raw().active.startAltFt, 3120);
+  assert.equal(h.raw().active.startAltFt, 3100);
   assert.equal(h.raw().active.startHeadingDeg, 140);
   assert.equal(h.raw().active.targetHeadingDeg, type==='turn_180'?320:140);
   assert.match(h.spoken(started), /beginne jetzt/);
@@ -367,7 +372,7 @@ for (const type of ['turn_180', 'constant_bank_360']) test(`${type} starts at th
   assert.equal(h.raw().active.phase, 'turning');
   assert.equal(h.raw().exercises[0].attempts, 1);
   assert.equal(h.raw().active.startHeadingDeg, 140);
-  assert.equal(h.raw().active.startAltFt, 3120);
+  assert.equal(h.raw().active.startAltFt, 3100);
   assert.equal(h.raw().active.progressDeg, 6);
 });
 
@@ -378,7 +383,7 @@ test('manual start captures IAS immediately and permits abort before the next me
   h.action('training_ready');
   assert.equal(h.raw().active.phase, 'hold_initial');
   assert.equal(h.raw().active.refIasKts, 90);
-  assert.equal(h.raw().active.targetAltFt, 3620);
+  assert.equal(h.raw().active.targetAltFt, 3600);
   h.observe({altFt:3120, hdg:140, iasKts:101});
   assert.equal(h.raw().active.refIasKts, 90);
   assert.equal(h.row('hold_initial').status, 'error');
@@ -425,7 +430,7 @@ for (const choice of ['left','right','either-left','either-right']) {
     assert.equal(h.raw().active.phase,'rollout');
     assert.equal(h.raw().active.direction,sign);
     assert.match(h.row('turn').label,new RegExp(sign<0?'links':'rechts'));
-    assert.match(h.row('turn').label,/±10°.*±100 ft.*30 s/);
+    assert.match(h.row('turn').label,/±10°.*±100 ft.*zählen in die Note/);
     assert.match(h.row('rollout').label,/±10°/);
     const targetHeading=(5+target)%360;
     h.observe({hdg:(targetHeading+8)%360,bankDeg:0,altFt:3075});
@@ -434,19 +439,16 @@ for (const choice of ['left','right','either-left','either-right']) {
   });
 }
 
-for(const type of ['turn_180','constant_bank_360']) test(`${type} permits correction for 30 seconds and resets the deviation clock`,()=>{
+for(const type of ['turn_180','constant_bank_360']) test(`${type} continues through a long deviation and advises to abort once`,()=>{
   const h=harness([{id:'grace',type}]);
   h.observe();h.observe({},3100);h.action('training_ready');
   h.observe({hdg:91,bankDeg:-30});
-  let hdg=91;
-  for(let i=0;i<30;i++)h.observe({hdg:++hdg,bankDeg:-30,altFt:3150});
-  assert.ok(h.raw().active,'29 seconds outside the height band are tolerated');
-  h.observe({hdg:++hdg,bankDeg:-30,altFt:3000});
-  for(let i=0;i<30;i++)h.observe({hdg:++hdg,bankDeg:-30,altFt:3150});
-  assert.ok(h.raw().active,'returning inside the limits resets the clock');
-  h.observe({hdg:++hdg,bankDeg:-30,altFt:3150});
-  assert.equal(h.raw().active,null);
-  assert.match(h.state.coaching.notice,/30 Sekunden/);
+  let hdg=91;const said=[];
+  for(let i=0;i<45;i++)said.push(h.spoken(h.observe({hdg:++hdg,bankDeg:-30,altFt:3250})));
+  assert.ok(h.raw().active,'the attempt is never cut off by a deviation');
+  assert.equal(said.filter(text=>/Brich den Versuch besser ab/.test(text)).length,1);
+  assert.match(said.join(' '),/deutlich zu hoch\. Brich/);
+  assert.match(h.state.guidance.notice,/deutlich zu hoch/);
 });
 
 for(const direction of ['left','right']) test(`fixed ${direction} turn does not accept the opposite bank`,()=>{
@@ -521,7 +523,8 @@ for(const mode of ['POI','APT']) for(const domain of ['training','club_training_
 
 for(const mode of ['POI','APT']) for(const direction of ['climb','descent'])
 for(const [name,invalid] of [['heading',{hdg:101}],['bank',{bankDeg:11}],['speed',{iasKts:101}],['height',{altOffset:101}],['vertical speed',{vsFpm:351}]]) {
-  test(`${mode} ${direction} leveloff checks ${name} continuously with matching guidance`,()=>{
+  const graded=['heading','bank','speed'].includes(name); // geht in die Note ein, haelt den Abschnitt aber nicht auf
+  test(`${mode} ${direction} leveloff ${graded?'is not blocked by':'waits for'} ${name}`,()=>{
     const h=harness([{id:'step',type:'altitude_step_hold',direction,holdSec:5,stableSec:2}],1,5,{mode});
     h.observe();h.observe({},3100);h.action('training_ready');
     while(h.raw().active.phase==='hold_initial')h.observe();
@@ -530,6 +533,13 @@ for(const [name,invalid] of [['heading',{hdg:101}],['bank',{bankDeg:11}],['speed
     const {altOffset=0,...badValues}=invalid;
     h.observe({altFt:target+altOffset,...badValues});
     h.observe({altFt:target+altOffset,...badValues},2100);
+    if(graded){
+      assert.equal(h.raw().active.phase,'hold_final');
+      while(h.raw().active)h.observe({altFt:target});
+      assert.equal(h.state.progress.requiredComplete,true);
+      assert.equal(h.state.progress.exercises[0].report.grade,'good','a single reading is an outlier');
+      return;
+    }
     assert.equal(h.raw().active.phase,'altitude_change');
     assert.notEqual(h.row('altitude_change').status,'complete');
     if(name!=='height')assert.equal(h.row('altitude_change').status,'error');
@@ -546,7 +556,7 @@ for(const [name,invalid] of [['heading',{hdg:101}],['bank',{bankDeg:11}],['speed
   });
 }
 
-for(const mode of ['POI','APT']) test(`${mode} old straight-flight limits use the new shared bands and 30-second grace`,()=>{
+for(const mode of ['POI','APT']) test(`${mode} old straight-flight limits use the shared bands and keep holding through deviations`,()=>{
   const h=harness([{id:'step',type:'altitude_step_hold',holdSec:60}],1,5,{mode});
   Object.assign(h.recipe.trainingRecipe.exercises[0],{maxAltitudeDeltaFt:50,maxHeadingDeltaDeg:5,maxBankDeg:8,speedToleranceKts:7});
   h.observe({bankDeg:9});h.observe({bankDeg:9},3100);
@@ -555,16 +565,13 @@ for(const mode of ['POI','APT']) test(`${mode} old straight-flight limits use th
   for(let i=0;i<25;i++)h.observe({altFt:3075,hdg:98,bankDeg:9,iasKts:99});
   h.restore();
   assert.equal(h.raw().active.phase,'hold_initial');
-  assert.match(h.row('hold_initial').label,/±100 ft.*±10°.*≤10°.*±10 kt.*30 s/);
+  assert.match(h.row('hold_initial').label,/±100 ft.*±10°.*≤10°.*±10 kt.*zählen in die Note/);
   assert.match(h.spoken(h.action('training_repeat_instruction')),/Kurs und Höhe/);
   for(let i=0;i<30;i++)h.observe({altFt:3150});
-  assert.ok(h.raw().active,'29 seconds outside the height band remain correctable');
-  assert.equal(h.row('hold_initial').progress,0);
-  h.observe({altFt:3075});
-  for(let i=0;i<30;i++)h.observe({altFt:3150});
-  assert.ok(h.raw().active,'valid values reset the grace clock');
-  h.observe({altFt:3150});assert.equal(h.raw().active,null);
-  assert.match(h.state.coaching.notice,/30 Sekunden/);
+  assert.equal(h.raw().active.phase,'hold_initial');
+  assert.ok(h.row('hold_initial').progress>0.85,'the hold time keeps running');
+  for(let i=0;i<6;i++)h.observe();
+  assert.equal(h.raw().active.phase,'altitude_change');
 });
 
 for(const type of ['stall_recovery','altitude_step_hold']) test(`legacy ${type} attempt restarts once and keeps completed exercises`,()=>{

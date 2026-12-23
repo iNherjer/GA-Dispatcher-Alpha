@@ -127,7 +127,7 @@ Die Flugzeugwerte und das gewählte Einsatzprofil beeinflussen die Auswahl. Ein 
 
 ### Flugplatz-, POI- und Bush-Aufträge
 
-**APT** führt in der Regel von einem Flugplatz zum anderen: Verein, Privat, Charter, Cargo, Training, Medizin-Transfer, fragile Fracht, Tiertransport, Reporter oder Sightseeing.
+**APT** führt in der Regel von einem Flugplatz zum anderen: Verein, Privat, Charter, Cargo, Medizin-Transfer, fragile Fracht, Tiertransport, Reporter oder Sightseeing.
 
 **POI** stellt eine Aufgabe an einem Ort in den Mittelpunkt: Training, Infrastruktur-Inspektion, Ketten-Erstbefund, Foto/Film, Mapping/Survey, Reporter, Sightseeing, Lern-Guide, Historiker, Bio/Umwelt, Geo/Relief, SAR/Rescue oder Fire Watch.
 

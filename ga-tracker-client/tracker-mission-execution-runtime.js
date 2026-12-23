@@ -16,6 +16,7 @@ const { createFlightMotionBuffer } = require('./tracker-flight-motion-buffer.js'
 const { observeFlightVoice } = require('./tracker-flight-voice-core.js');
 const distressVoiceCore = require('./tracker-mission-distress-voice-core.js');
 const landingVoiceCore = require('./tracker-mission-landing-voice-core.js');
+const trainingApproachCore = require('./tracker-mission-training-approach.js');
 const prematureTaxiCore = require('./tracker-mission-premature-taxi-core.js');
 const locationCore = require('../mission-location-core.js');
 const farewellVoiceCore = require('../mission-farewell-voice-core.js');
@@ -58,6 +59,9 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const startReadiness = options.requireCockpitReady === true ? createMissionStartReadiness({ now: options.now }) : null;
   const taxiAutoStart = startReadiness && options.taxiAutoStart !== false ? createTaxiAutoStart({ now: options.now }) : null;
   const prematureTaxi = startReadiness && options.prematureTaxiWarning !== false ? prematureTaxiCore.createPrematureTaxiWatch() : null;
+  if (typeof options.trainingAttemptsDirectory === 'string') {
+    require('./tracker-mission-training-recorder.js').configure({ directory: options.trainingAttemptsDirectory, log });
+  }
   const adapter = createTrackerMissionExecutionAdapter({
     log,
     ...(typeof options.landscapeLookup === 'function' ? { landscapeLookup: options.landscapeLookup } : {}),
@@ -313,6 +317,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   let bushPrewarmRun = '';
   // Landungskommentar: letzter Takt einer Pause (eine Pause ist keine Datenlücke) und zuletzt geloggter Wartegrund.
   let landingPausedAt = null, landingReason = '';
+  const trainingFinal = trainingApproachCore.createApproach();
   const bushPrewarmClaims = new Set();
   // Ein Takt der Landungserkennung, dazu höchstens eine Ansage (Umbauplan §26.14).
   const observeLandingVoice = ({ context, previous, sample, triggerAt, arrival, offDestinationDue }) => {
@@ -333,16 +338,25 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       ending: flags.closingPending || flags.farewellStarted || flags.farewellCompleted || flags.unloadConfirmed,
       busy: voiceOperations.size > 0 || voices.some(effect => effect.status === 'requested')
     });
+    // Flugtraining: Der Endteil gehört zur Bewertung der Landung. Er wird beim Aufsetzen festgehalten.
+    if (landingVoiceCore.training(context)) {
+      const approach = trainingFinal.observe({ ...sample, observedAt: triggerAt });
+      if (approach && context.motionProtectionEnabled !== true) {
+        observed.state.approach = approach;
+        log(`TRAINING_APPROACH speed=${approach.speed || 'unknown'} sink=${approach.sink || 'unknown'} direction=${approach.direction || 'unknown'}`);
+      } else if (sample.onGround === false && Number(sample.aglFt) > 300) observed.state.approach = null; // neuer Anflug, kein Hüpfer
+    }
+    const approach = observed.state.approach || null;
     let triggered = false;
     if (observed.request) {
       const { form, stage, touch, at } = observed.request;
       const feeling = landingVoiceCore.feelingOf(context, adapter.getDistressInputs?.()?.nausea, triggerAt);
-      const text = form === 'comment' ? { kind: 'landing_roll', label: 'Nach der Landung', prompt: landingVoiceCore.commentPrompt(context, stage, feeling, touch) }
+      const text = form === 'comment' ? { kind: 'landing_roll', label: 'Nach der Landung', prompt: landingVoiceCore.commentPrompt(context, stage, feeling, touch, approach) }
         : observeFlightVoice(context, {}, { now: triggerAt, flightData: sample, motionProtectionEnabled: context.motionProtectionEnabled,
           landingRoll: { landing: landingVoiceCore.rollFacts(stage, feeling, touch) } }).effects[0];
       const accepted = text?.prompt ? adapter.applySystemEvent({ missionId: fresh.missionId, runId: fresh.runId, type: 'APT_FLIGHT_VOICE_REQUESTED',
         eventId: `landing:${fresh.runId}:${form}:${at}`, payload: { ...text, delayMs: 0, landing: { form, stage },
-          fallbackText: landingVoiceCore.fallbackText(stage, feeling, context, touch), triggerAt } }) : null;
+          fallbackText: landingVoiceCore.fallbackText(stage, feeling, context, touch, approach), triggerAt } }) : null;
       triggered = accepted?.ok === true;
       if (!triggered && observed.state.last) observed.state.last = { ...observed.state.last, said: false };
       log(`MISSION_LANDING_VOICE form=${form} stage=${stage || 'unknown'} queasy=${!!feeling} hop=${touch?.hop ? 1 : 0} off=${touch?.off ? (touch.off.far ? 'far' : 'some') : 'none'} accepted=${triggered}`);
@@ -570,7 +584,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     }
     reconcileCargoCheckpoint();
     const recipe = authorityManager.getActiveRun()?.executionRecipe;
-    const trainingIntent = ['training_ready', 'training_abort', 'training_extra', 'training_repeat_instruction']
+    const trainingIntent = ['training_ready', 'training_abort', 'training_extra', 'training_repeat_exercise', 'training_repeat_instruction']
       .includes(String(request.intent || request.action || '').trim().toLowerCase());
     if (recipe === 'poi' || (recipe === 'apt' && trainingIntent)) {
       // Training clicks must capture the latest buffered preparation values.

@@ -11,9 +11,19 @@ const finite = value => typeof value==='number' && Number.isFinite(value);
 const raw = state => state.checkpoint.procedureState.activeState;
 // Use the same effective limits as the detector, including persisted old recipes.
 const exercise = (recipe,state) => procedure.normalizeExercise(recipe.trainingRecipe.exercises[raw(state).activeIndex]);
+const SAMPLE_KEYS=['altFt','hdg','aglFt','bankDeg','vsFpm','iasKts','aoaDeg','stallState','pitchDeg','gForce','observedAt','departureDistanceNm','onGround'];
+function pickSample(sample) { return Object.fromEntries(SAMPLE_KEYS.map(k=>[k,sample[k]??null])); }
+// Pilot reads altimeter and compass: use the indicated values, falling back to the true ones.
+// The source stays fixed during an attempt so that a missing value never looks like a deviation.
+function indicated(state,sample) {
+  const c=init(state);
+  if(!raw(state).active||!c.sources) c.sources={altitude:finite(sample.indicatedAltFt)?'indicatedAltFt':'altFt',heading:finite(sample.hdgMagDeg)?'hdgMagDeg':'hdg'};
+  const altFt=sample[c.sources.altitude]??null,hdg=sample[c.sources.heading]??null;
+  return {...sample,altFt,mslFt:altFt,hdg,headingDeg:hdg};
+}
 function init(state) {
-  return state.coaching ||= {reference:null,history:[],notice:'',lastAt:null,holdMs:0,holdGood:false,driftSince:null,
-    phaseKey:'',lastProgressAt:null,bestProgress:null,lastFeedbackAt:0,lastFeedbackKey:'',pendingNotice:''};
+  return state.coaching ||= {reference:null,history:[],notice:'',lastAt:null,holdMs:0,
+    phaseKey:'',result:'',lastFeedbackAt:0,lastFeedbackKey:'',pendingNotice:''};
 }
 function minimum(recipe,ex,starting=false) { return procedure.minimumAglFt(recipe.trainingRecipe,ex,starting); }
 function readyMinimum(recipe) { return procedure.readyMinimumAglFt(recipe.trainingRecipe); }
@@ -43,63 +53,33 @@ function checks(recipe,state,sample) {
 function prepare(recipe,state,sample) {
   const c=init(state), s=raw(state), ex=exercise(recipe,state);
   if(!ex)return null;
-  c.sample=Object.fromEntries(['altFt','hdg','aglFt','bankDeg','vsFpm','iasKts','aoaDeg','stallState','pitchDeg','gForce','observedAt','departureDistanceNm'].map(k=>[k,sample[k]??null]));
+  c.sample=pickSample(sample);
   if (!c.reference && s.active) c.reference={exerciseId:ex.id,altFt:s.active.startAltFt,headingDeg:s.active.startHeadingDeg};
   // A turn starts from the pilot-selected heading at manual release.
   // While preparing, the displayed heading is a live preview, not a target to return to.
-  if(!s.active && !s.ready && c.reference?.exerciseId===ex.id) {
-    if(finite(sample.hdg)) c.reference.headingDeg=sample.hdg;
-    if(finite(sample.altFt)) c.reference.altFt=Math.round(sample.altFt);
-  }
+  // The preview shows the rounded values that the start will fix (50 ft, 5 degrees).
+  if(!s.active && !s.ready && c.reference?.exerciseId===ex.id && finite(sample.hdg) && finite(sample.altFt)) setReference(c,ex,sample);
   const x=checks(recipe,state,sample), a=s.active, now=sample.observedAt;
-  if(!finite(sample.hdg)||!finite(sample.bankDeg)||!finite(sample.vsFpm)||!finite(sample.aglFt)) return 'Flugdaten unvollständig. Durchgang unterbrochen; auf gültige Messwerte warten.';
-  if(a && !x?.altitudeGate) return `Sicherheitshöhe unterschritten. Durchgang unterbrochen; mindestens ${minimum(recipe,ex)} ft AGL herstellen.`;
+  if(!finite(sample.altFt)||!finite(sample.hdg)||!finite(sample.bankDeg)||!finite(sample.vsFpm)||!finite(sample.aglFt)) return 'Flugdaten unvollständig. Durchgang unterbrochen; auf gültige Messwerte warten.';
   if(!a && x && !(x.height&&x.heading&&x.bank&&x.stable&&x.altitudeGate)) {
     s.startAvailable=false;s.preStartStableSince=0;
     if(s.ready) s.ready=false;
   }
   if(!a) {c.lastAt=now;return null;}
+  // The detector owns limits, deadlines and grades. Here only the values for the banner are derived.
   const key=`${ex.id}:${s.exercises[s.activeIndex].attempts}:${a.phase}`;
-  if(c.phaseKey!==key){c.phaseKey=key;c.holdMs=0;c.holdGood=false;c.driftSince=null;c.lastProgressAt=now;c.bestProgress=null;c.phaseBeganAt=now;c.lastRolloutGood=null;}
-  const dt=c.lastAt==null?0:Math.max(0,Math.min(5000,now-c.lastAt));c.lastAt=now;
-  let good=true, metric=0, timeout=120000;
-  if(['hold_initial','hold_final'].includes(a.phase)) {
-    good=x.height&&x.heading&&x.bank&&x.speed;
-    c.holdMs=good?(c.holdGood?c.holdMs+dt:0):0;c.holdGood=good;
-    a.phaseStartedAt=now-c.holdMs;metric=c.holdMs;
-  } else if(a.phase==='altitude_change') {
-    good=x.change;
-    metric=-Math.abs(sample.altFt-a.targetAltFt);
-  } else if(a.phase==='entry') {timeout=45000;metric=Math.abs(sample.bankDeg);}
+  if(c.phaseKey!==key){c.phaseKey=key;c.holdMs=0;}
+  c.lastAt=now;
+  if(['hold_initial','hold_final'].includes(a.phase)) c.holdMs=Math.max(0,now-a.phaseStartedAt);
   else if(a.phase==='turning') {
     const directed=finite(a.prevHeadingDeg)?delta(a.prevHeadingDeg,sample.hdg)*a.direction:0;
-    good=x.height&&Math.abs(Math.abs(sample.bankDeg)-Number(ex.targetBankDeg||30))<=Number(ex.bankToleranceDeg||6)
-      && Number(sample.gForce||1)<=Number(ex.maxG||2.2)&&directed>=-0.5;
-    // Reversals must undo travelled angle, not earn another positive arc later.
-    if(directed<0)a.progressDeg=Math.max(0,a.progressDeg+directed);
     c.turnDirectionGood=directed>=-0.5 && (!ex.direction || ex.direction==='either' || (ex.direction==='left'?sample.bankDeg>0:sample.bankDeg<0));
-    const target=ex.type==='turn_180'?180:360;
-    if(a.progressDeg+Math.max(0,directed)>target+Number(ex.maxOvershootDeg||30))return 'Kurvenziel überschossen. Durchgang neu ansetzen und rechtzeitig ausleiten.';
-    metric=a.progressDeg;timeout=45000;
-    if(Array.isArray(a.turnRates)&&a.turnRates.length>600)a.turnRates=a.turnRates.slice(-600);
-  } else if(a.phase==='rollout') {
-    good=x.height&&angle(sample.hdg,a.targetHeadingDeg)<=Number(ex.rolloutHeadingToleranceDeg||6)&&Math.abs(sample.bankDeg)<=Number(ex.rolloutBankDeg||12);
-    // Original rollout only checks heading/bank. Keep its stable clock from
-    // awarding a pass while height is outside the published band.
-    if(!good || c.lastRolloutGood===false)a.stableSince=0;
-    c.lastRolloutGood=good;
-    metric=-angle(sample.hdg,a.targetHeadingDeg);timeout=45000;
-  } else if(a.phase==='stabilize') {metric=-Math.abs(sample.altFt-a.startAltFt)-angle(sample.hdg,a.startHeadingDeg);timeout=60000;}
-  else if(a.phase==='approach') {metric=finite(sample.iasKts)?-sample.iasKts:sample.aoaDeg||0;}
-  else if(a.phase==='hold_to_break') {metric=0;timeout=60000;}
-  else if(a.phase==='recovery') {metric=0;timeout=60000;}
-  if(!good){if(c.driftSince==null)c.driftSince=now;}else c.driftSince=null;
-  const graceSec=Number(ex.valueDeviationGraceSec||15);
-  if(c.driftSince!=null&&now-c.driftSince>=graceSec*1000) return `Sollwerte länger als ${graceSec} Sekunden verlassen. Diesen Durchgang neu ansetzen; abgeschlossene Übungen bleiben erhalten.`;
-  if(c.bestProgress==null||metric>c.bestProgress+0.5){c.bestProgress=metric;c.lastProgressAt=now;}
-  if(now-c.phaseBeganAt>=600000)return 'Abschnitt dauert länger als zehn Minuten. Durchgang neu ansetzen; die bereits erfüllten Übungen bleiben erhalten.';
-  if(now-c.lastProgressAt>=timeout)return 'Kein ausreichender Fortschritt in diesem Abschnitt. Durchgang neu ansetzen; im Banner stehen die benötigten Sollwerte.';
+  }
   return null;
+}
+function setReference(c,ex,sample) {
+  const fixed=procedure.roundReference(sample.altFt,sample.hdg);
+  c.reference={exerciseId:ex.id,altFt:fixed.startAltFt,headingDeg:fixed.startHeadingDeg};
 }
 function record(state,text,now) {
   if(!text)return;
@@ -108,15 +88,12 @@ function record(state,text,now) {
 function after(recipe,state,sample,events) {
   const c=init(state),s=raw(state),ex=exercise(recipe,state);
   if(events.some(e=>e.type==='exercise_instruction')&&ex) {
-    c.reference={exerciseId:ex.id,altFt:Math.round(sample.altFt),headingDeg:Math.round(sample.hdg)%360};
+    setReference(c,ex,sample);
     c.notice='';c.phaseKey='';c.turnDirectionGood=true;
   }
-  if(events.some(e=>e.type==='exercise_started')&&s.active&&c.reference) {
-    c.notice='';c.turnDirectionGood=true;
-    const a=s.active;
-    a.startAltFt=c.reference.altFt;a.startHeadingDeg=c.reference.headingDeg;
-    a.targetHeadingDeg=(a.startHeadingDeg+(ex.type==='turn_180'?180:360))%360;
-    if(ex.type==='altitude_step_hold')a.targetAltFt=a.startAltFt+(ex.direction==='descent'?-1:1)*Number(ex.altitudeStepFt||500);
+  if(events.some(e=>e.type==='exercise_started')&&s.active) {
+    c.notice='';c.result='';c.turnDirectionGood=true;
+    c.reference={exerciseId:ex.id,altFt:s.active.startAltFt,headingDeg:s.active.startHeadingDeg};
   }
   const x=checks(recipe,state,sample);
   if(!s.active&&x&&!(x.height&&x.heading&&x.bank&&x.stable&&x.altitudeGate)) {
@@ -124,17 +101,26 @@ function after(recipe,state,sample,events) {
     events=events.filter(e=>e.type!=='training_start_available');
   }
   if(events.some(e=>e.type==='phase_started'))c.holdMs=0;
-  c.sample=Object.fromEntries(['altFt','hdg','aglFt','bankDeg','vsFpm','iasKts','aoaDeg','stallState','pitchDeg','gForce','observedAt','departureDistanceNm'].map(k=>[k,sample[k]??null]));
+  c.sample=pickSample(sample);
   return events;
 }
+// Geflogene Übungen bekommen im Banner je einen Knopf zum Wiederholen, solange keine läuft.
 function project(recipe,state) {
+  const view=projectView(recipe,state),repeatable=state.progress?.repeatable||[];
+  if(!repeatable.length) return view;
+  // Zwischen den Übungen und danach bleibt das Banner dafür in der Luft sichtbar.
+  if(!view.visible&&state.coaching.sample?.onGround===false) return {...view,visible:true,repeatable,
+    instruction:view.instruction||'Geflogene Übungen kannst du beliebig oft wiederholen. Der beste Versuch zählt.'};
+  return {...view,repeatable};
+}
+function projectView(recipe,state) {
   const c=init(state),s=raw(state),ex=exercise(recipe,state),a=s.active,sample=c.sample||{};
   if(!ex || (s.requiredComplete&&!s.optionalRequested&&!a)) {
     const nextStep=recipe.missionMode==='APT'
       ? 'Weiter zum Zielflugplatz und dort gemäß Flugplan landen.'
-      : 'Rückkehr frei.';
+      : 'Du kannst jederzeit zurückfliegen.';
     return {visible:false,title:'Training abgeschlossen',rows:[],history:c.history,notice:c.notice,
-      instruction:`Pflichtteil abgeschlossen. ${nextStep} Verfügbare Zusatzübungen können im PAX-Menü angefragt werden.`};
+      instruction:`Die geplanten Übungen sind geflogen. ${nextStep} Zusatzübungen findest du im PAX-Menü.`};
   }
   if(!s.active && !s.readyPrompted && s.completedCount>0) return {visible:false,title:'Übung abgeschlossen',rows:[],history:c.history};
   if(!c.reference || c.reference.exerciseId!==ex.id) {
@@ -179,16 +165,17 @@ function project(recipe,state) {
     const target=ex.type==='turn_180'?180:360;
     const direction=a?.direction===-1?'links':a?.direction===1?'rechts':ex.direction==='left'?'links':ex.direction==='right'?'rechts':'links oder rechts';
     const bankGood=finite(sample.bankDeg)&&Math.abs(Math.abs(sample.bankDeg)-Number(ex.targetBankDeg||30))<=Number(ex.bankToleranceDeg||6);
-    row('turn',`${target}° ${direction} · Bank ${ex.targetBankDeg}° ±${ex.bankToleranceDeg||6}° · Höhe ±${x.altTolerance} ft · maximal ${ex.maxG} G · ${ex.valueDeviationGraceSec} s Korrekturfrist bei Sollwertabweichung`,status(['entry','turning'].includes(phase),phase==='rollout',x.height&&bankGood&&c.turnDirectionGood!==false&&Number(sample.gForce||1)<=ex.maxG),phase==='rollout'?1:(a?.progressDeg||0)/target,`${Math.round(a?.progressDeg||0)}° / ${target}° · Bank ${Math.round(sample.bankDeg||0)}°, Höhe ${Math.round(sample.altFt||0)} ft, ${Number(sample.gForce||1).toFixed(1)} G`);
+    row('turn',`${target}° ${direction} · Bank ${ex.targetBankDeg}° ±${ex.bankToleranceDeg||6}° · Höhe ±${x.altTolerance} ft · maximal ${ex.maxG} G · Abweichungen zählen in die Note`,status(['entry','turning'].includes(phase),phase==='rollout',x.height&&bankGood&&c.turnDirectionGood!==false&&Number(sample.gForce||1)<=ex.maxG),phase==='rollout'?1:(a?.progressDeg||0)/target,`${Math.round(a?.progressDeg||0)}° / ${target}° · Bank ${Math.round(sample.bankDeg||0)}°, Höhe ${Math.round(sample.altFt||0)} ft, ${Number(sample.gForce||1).toFixed(1)} G`);
     row('rollout',`${headingPreview?'Zielkurs-Vorschau':'Ausleiten auf'} ${hdg((c.reference.headingDeg+target)%360)} · ±${ex.rolloutHeadingToleranceDeg||6}°, Bank ≤${ex.rolloutBankDeg}°, Höhe ±${x.altTolerance} ft; ${ex.stableSec||4} s stabil`,status(phase==='rollout',done,x.height&&angle(sample.hdg||0,(c.reference.headingDeg+target)%360)<=Number(ex.rolloutHeadingToleranceDeg||6)&&Math.abs(sample.bankDeg||0)<=Number(ex.rolloutBankDeg||12)),a?.stableSince?((c.lastAt||0)-a.stableSince)/((ex.stableSec||4)*1000):0);
     phaseLabel={entry:'Kurve einleiten',turning:'Kurve fliegen',rollout:'Ausleiten'}[phase]||phaseLabel;
   } else if(ex.type==='altitude_step_hold') {
     const target=c.reference.altFt+(ex.direction==='descent'?-1:1)*Number(ex.altitudeStepFt||500);
     const speed=finite(a?.refIasKts)?`IAS ${Math.round(a.refIasKts)} ±${ex.speedToleranceKts} kt`:`Geschwindigkeit bei Übungsstart ±${ex.speedToleranceKts} kt halten`;
-    const limits=`Kurs ${hdg(c.reference.headingDeg)} ±${x.headingTolerance}°, Bank ≤${ex.maxBankDeg}°, ${speed} · ${ex.valueDeviationGraceSec} s Korrekturfrist bei Sollwertabweichung`;
+    const course=`Kurs ${hdg(c.reference.headingDeg)} ±${x.headingTolerance}°, Bank ≤${ex.maxBankDeg}°`;
+    const limits=`${course}, ${speed} · Abweichungen zählen in die Note`;
     const actual=`Höhe ${Math.round(sample.altFt||0)} ft · Kurs ${hdg(sample.hdg||0)} · Bank ${Math.round(sample.bankDeg||0)}° · IAS ${finite(sample.iasKts)?Math.round(sample.iasKts)+' kt':'nicht verfügbar'} · VS ${Math.round(sample.vsFpm||0)} ft/min`;
     row('hold_initial',`${ex.holdSec} s auf ${c.reference.altFt} ft ±${x.altTolerance} ft halten · ${limits}`,status(phase==='hold_initial',['altitude_change','hold_final'].includes(phase),x.height&&x.heading&&x.bank&&x.speed),phase==='hold_initial'?c.holdMs/(ex.holdSec*1000):['altitude_change','hold_final'].includes(phase)?1:0,phase==='hold_initial'?`${Math.round(c.holdMs/1000)} / ${ex.holdSec} s · ${actual}`:['altitude_change','hold_final'].includes(phase)?'Erfüllt':'');
-    row('altitude_change',`${ex.direction==='descent'?'Sinken':'Steigen'} auf ${target} ft MSL · Höhe ±${x.altTolerance} ft · VS maximal ${Number(ex.maxVsFpm)+250} ft/min · am Ziel ≤350 ft/min für ${ex.stableSec} s · ${limits}`,status(phase==='altitude_change',phase==='hold_final',x.height?x.levelOff:x.change),phase==='hold_final'?1:phase==='altitude_change'?1-Math.abs((sample.altFt||0)-target)/ex.altitudeStepFt:0,actual);
+    row('altitude_change',`${ex.direction==='descent'?'Sinken':'Steigen'} auf ${target} ft MSL · Höhe ±${x.altTolerance} ft · VS maximal ${Number(ex.maxVsFpm)+250} ft/min · am Ziel ≤350 ft/min für ${ex.stableSec} s · ${course} · Abweichungen zählen in die Note`,status(phase==='altitude_change',phase==='hold_final',x.height?x.levelOff:x.change),phase==='hold_final'?1:phase==='altitude_change'?1-Math.abs((sample.altFt||0)-target)/ex.altitudeStepFt:0,actual);
     row('hold_final',`${ex.holdSec} s auf ${target} ft MSL · ±${x.altTolerance} ft halten · ${limits}`,status(phase==='hold_final',done,x.height&&x.heading&&x.bank&&x.speed),phase==='hold_final'?c.holdMs/(ex.holdSec*1000):0,phase==='hold_final'?`${Math.round(c.holdMs/1000)} / ${ex.holdSec} s · ${actual}`:'');
     phaseLabel={hold_initial:'Ausgangslage halten',altitude_change:'Höhenwechsel',hold_final:'Neue Höhe halten'}[phase]||phaseLabel;
   } else {
@@ -216,7 +203,7 @@ function project(recipe,state) {
   const activeRow=rows.find(r=>r.status==='active'||r.status==='error');
   const instruction=`${ex.label}. ${rows.map((r,i)=>`${i+1}. ${r.label}`).join(' ')} ${preparing?'Stabilisiere die Ausgangslage. Kurs und Höhe laufen im Banner als Vorschau mit. Mit Übung starten legst du sie fest; dann beginnt die Fortschrittsanzeige.':''} ${String(ex.inflightTip || '').trim().slice(0,600)}`;
   return {visible:true,title:ex.label,phaseLabel,attempt:(s.exercises[s.activeIndex]?.attempts||0)+(a?0:1),rows,
-    notice:c.notice||((s.exercises[s.activeIndex]?.attempts||0)>=Number(ex.maxAttempts||4)?'Mehrere Versuche: Anweisung erneut lesen. Bei Bedarf Durchgang abbrechen und in Ruhe neu ansetzen.':'')||(!x.altitudeGate?`Mindestens ${currentMinAgl} ft AGL erforderlich.`:''),instruction,
-    currentInstruction:`${phaseLabel}. ${activeRow?.label||'Abschnitt abgeschlossen.'}`,history:c.history,canRepeat:true,preparing:preparing&&!s.ready,canStart:s.startAvailable===true&&!s.ready&&!c.suspended,canAbort:!!a};
+    notice:c.notice||c.result||((s.exercises[s.activeIndex]?.attempts||0)>=Number(ex.maxAttempts||4)?'Mehrere Versuche: Anweisung erneut lesen. Bei Bedarf Durchgang abbrechen und in Ruhe neu ansetzen.':'')||(!x.altitudeGate?`Mindestens ${currentMinAgl} ft AGL erforderlich.`:''),instruction,
+    currentInstruction:`${phaseLabel}. ${activeRow?.label||'Abschnitt abgeschlossen.'}`,history:c.history,canRepeat:true,preparing:preparing&&!s.ready,canStart:s.startAvailable===true&&!s.ready&&!c.suspended,canAbort:!!a||!!s.repeat};
 }
-module.exports={init,prepare,after,project,record,minimum,readyMinimum,departureMinimum,checks};
+module.exports={init,indicated,pickSample,prepare,after,project,record,minimum,readyMinimum,departureMinimum,checks};

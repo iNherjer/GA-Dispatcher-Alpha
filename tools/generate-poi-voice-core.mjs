@@ -14,7 +14,7 @@ const surveyNames = ['_surveyPatternActiveSpec', '_surveyPatternSnapshot', '_sur
   '_surveyPatternStatusText', '_surveyPatternOrientationText', '_surveyPatternStaticClipKey',
   '_surveyPatternVoiceText', '_surveyPatternEventKind'];
 const chainNames = ['_hashStable', '_paxSeededInt', '_poiChainActiveSpec', '_poiChainSnapshot', '_poiChainProgressSummary', '_poiChainStatusText', '_poiChainOrientationText', '_poiChainAudioKey', '_poiChainPickText', '_poiChainPointLabel', '_poiChainPointFindingText', '_poiChainNarrativeText', '_poiChainVoiceText', '_poiChainPhotoSoundOptions', '_poiChainEventSoundOptions', '_poiChainEventKind', '_handlePoiChainEvents'];
-const farewellNames = ['_fireCompletionSummary','_trainingProcedureDebriefLine','_farewellPrompt', '_failedMissionFarewellFallback', '_farewellPreparedContext'];
+const farewellNames = ['_fireCompletionSummary','_trainingFlownExercises','_trainingProcedureDebriefLine','_trainingDebriefFallback','_farewellPrompt', '_failedMissionFarewellFallback', '_farewellPreparedContext'];
 const bushReconNames = ['_activeBushReconOutcome', '_bushReconOutcomeHintLine'];
 export function extract(name, text = source) { return extractOriginalFunction(text, name); }
 const header = `// Generated from original passenger-voice.js functions by tools/generate-poi-voice-core.mjs.
@@ -175,7 +175,7 @@ const footer = `
   if (cue.prompt) prompt = ({ ${promptNames.join(', ')} })[cue.prompt](...cue.args);
   if (cue.farewell) {
     const prepared = _farewellPreparedContext(cue.dynamic?.record);
-    return { prompt: prepared?.prompt || '', text: prepared?.text || '', fallbackText: '',
+    return { prompt: prepared?.prompt || '', text: prepared?.text || '', fallbackText: prepared?.fallbackText || '',
       memory: normalizeMemory({ ..._poiNarrativeMemory, sarSearchOutcome: _sarSearchOutcome }) };
   }
   if (cue.capture) _capturePoiNarrativeMemory(cue.capture.label, cue.capture.text);

@@ -27,6 +27,7 @@ const CATALOG = Object.freeze([
   { id: 'training_ready', kind: 'command', label: 'Übung starten', states: null },
   { id: 'training_abort', kind: 'command', label: 'Übung abbrechen', states: null },
   { id: 'training_extra', kind: 'command', label: 'Zusatzübung', states: null },
+  { id: 'training_repeat_exercise', kind: 'command', label: 'Übung nochmal fliegen', states: null },
   { id: 'training_repeat_instruction', kind: 'command', label: 'Anweisung wiederholen', states: null }
 ].map(Object.freeze));
 
@@ -72,11 +73,16 @@ function conversationAvailable(context = {}) {
 // allowedActions + Zustand -> geordnetes Menue fuer EFB und Web.
 function menu(allowedActions = [], state = 'enroute', options = {}) {
   const allowed = new Set(allowedActions);
-  return CATALOG.filter(entry => allowed.has(entry.id) && fitsState(entry.id, state)).map(entry => ({
-    id: entry.id,
-    kind: entry.kind,
-    label: entry.id === 'poi_report_found' && options.sarSearch ? 'Sichtmeldung prüfen' : entry.label
-  }));
+  return CATALOG.filter(entry => allowed.has(entry.id) && fitsState(entry.id, state)).flatMap(entry =>
+    entry.id === 'training_repeat_exercise' && options.repeatable?.length
+      // Ein Knopf je geflogener Übung; key hält sie auseinander, die Auswahl steht in payload.
+      ? options.repeatable.map(exercise => ({ id: entry.id, key: `${entry.id}:${exercise.id}`, kind: entry.kind,
+        label: `Nochmal: ${exercise.label}`, payload: { exerciseId: exercise.id } }))
+      : [{
+        id: entry.id,
+        kind: entry.kind,
+        label: entry.id === 'poi_report_found' && options.sarSearch ? 'Sichtmeldung prüfen' : entry.label
+      }]);
 }
 
 function minutesText(minutes) {

@@ -1071,7 +1071,7 @@
                 && (event.type !== 'APT_TRAINING_ACTION_OBSERVED' || allowedActions(state).includes(eventPayload.action));
         }
         if (event.type === 'TRAINING_ACTION_OBSERVED') return poiActionAllowed(state) && state.flags.active
-            && !!state.poiTask?.trainingState && ['training_ready','training_abort','training_extra','training_repeat_instruction','poi_status'].includes(eventPayload.action)
+            && !!state.poiTask?.trainingState && ['training_ready','training_abort','training_extra','training_repeat_exercise','training_repeat_instruction','poi_status'].includes(eventPayload.action)
             && validPoiObservation(eventPayload.poiTask, state.missionId)
             && eventPayload.poiTask.sequence === state.poiTask.sequence + 1
             && eventPayload.poiTask.observedAt > state.poiTask.observedAt;
@@ -1965,7 +1965,8 @@
             var aptTraining=state.trainingTask.state.progress;
             if(!state.trainingTask.suspended) {
                 if(!aptTraining.ready && aptTraining.readyPrompted && aptTraining.startAvailable && (!aptTraining.requiredComplete || aptTraining.optionalRequested)) actions.push('training_ready');
-                if(aptTraining.activeExercise?.status==='active') actions.push('training_abort');
+                if(aptTraining.activeExercise?.status==='active' || aptTraining.repeating) actions.push('training_abort');
+                if(aptTraining.repeatable?.length) actions.push('training_repeat_exercise');
                 if(aptTraining.requiredComplete && aptTraining.optionalAvailable && !aptTraining.optionalRequested && aptTraining.activeExercise?.status!=='active') actions.push('training_extra');
             }
         }
@@ -1976,7 +1977,8 @@
             if (state.flags.active && state.poiTask?.trainingState && state.poiTask.suspendedAt === null) {
                 var training = state.poiTask.trainingState.progress || {};
                 if (!training.ready && training.readyPrompted && training.startAvailable && (!training.requiredComplete || training.optionalRequested)) actions.push('training_ready');
-                if (training.activeExercise?.status === 'active') actions.push('training_abort');
+                if (training.activeExercise?.status === 'active' || training.repeating) actions.push('training_abort');
+                if (training.repeatable?.length) actions.push('training_repeat_exercise');
                 if (training.requiredComplete && training.optionalAvailable && !training.optionalRequested && training.activeExercise?.status !== 'active') actions.push('training_extra');
             }
             if (state.flags.active && state.poiTask?.sarReport && !state.poiTask.detector.satisfied && !state.poiTask.detector.aborted) actions.push('poi_report_found');

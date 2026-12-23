@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v749';
-const TRACKER_VERSION_CODE = 749;
+const TRACKER_VERSION = 'v750';
+const TRACKER_VERSION_CODE = 750;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -7919,6 +7919,8 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       // Angezeigte Hoehe (Hoehenmesser nach QNH) fuer den Freiflug-Passagier (Umbauplan §23.8); am Ende,
       // lehnt ein Sim sie ab, rutscht kein frueheres Feld. Rueckfall bleibt PLANE ALTITUDE.
       addOptionalVar('INDICATED ALTITUDE', 'feet', 'indicatedAltFt');
+      // Missweisender Kurs fuer die Flugschule (docs/Training Fluglehrer Plan.md §5); ebenfalls am Ende.
+      addOptionalVar('PLANE HEADING DEGREES MAGNETIC', 'degrees', 'hdgMagDeg');
       const lookupLandingRunway = require('./tracker-landing-runways.js').createRunwayLookup(handle);
       const landingTouch = require('./tracker-landing-touch.js').createLandingTouch();
       teardown.push(lookupLandingRunway.dispose);
@@ -8205,6 +8207,9 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     altFt: Number.isFinite(alt) ? Math.round(alt) : null,
                     aglFt: Number.isFinite(agl) ? Math.round(agl) : null,
                     hdg: Number.isFinite(hdg) ? Math.round(hdg) : null,
+                    // Abgelesene Werte fuer die Flugschule; alle anderen Missionen rechnen weiter mit altFt und hdg.
+                    indicatedAltFt: Number.isFinite(raw.indicatedAltFt) ? Math.round(raw.indicatedAltFt) : null,
+                    hdgMagDeg: Number.isFinite(raw.hdgMagDeg) ? Math.round(raw.hdgMagDeg * 10) / 10 : null,
                     slewActive: slew.active,
                     slewTelemetryStatus: slew.status,
                     pitchDeg: Number.isFinite(pitchDeg) ? pitchDeg : null,

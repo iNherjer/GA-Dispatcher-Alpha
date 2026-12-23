@@ -6,6 +6,7 @@
 const {GAP_MS, SPEAK_KTS, SETTLE_MS, SAME_PLACE_NM, stageFor, fresh, follow} = require('./tracker-landing-core');
 const {STAGES, stageWord, landingFixed} = require('./tracker-companion-mood');
 const nauseaCore = require('./tracker-pax-nausea-core.js');
+const trainingApproach = require('./tracker-mission-training-approach.js');
 const {haversineNm} = require('../mission-location-core.js');
 
 // Stört etwas, wartet der Kommentar höchstens so lange; danach ist die Landung kein Thema mehr.
@@ -134,17 +135,19 @@ function rollFacts(stage, feeling = '', touch = null) {
   return {fact: `Die Landung war ${stageWord(stage, touch)}.`, rules: `Sag ehrlich, wie du die Landung fandest. ${TONE} ${RULES}${feeling ? SICK(feeling) : ''}`};
 }
 
-function commentPrompt(context, stage, feeling = '', touch = null) {
+// approach: Endteil im Flugtraining (tracker-mission-training-approach), bei allen anderen Missionen null.
+function commentPrompt(context, stage, feeling = '', touch = null, approach = null) {
   const base = String(context?.baseContext || '').trim();
   if (!base || !STAGES[stage]) return null;
-  return `${base}\n\nMoment: Ihr seid gerade gelandet. Die Landung war ${stageWord(stage, touch)}.\n`
-    + `Sag dem Piloten in einem kurzen Satz ehrlich, wie du die Landung fandest. ${toneFor(context)} ${RULES}`
+  const final = trainingApproach.sentence(approach);
+  return `${base}\n\nMoment: Ihr seid gerade gelandet. Die Landung war ${stageWord(stage, touch)}.${final ? ' ' + final : ''}\n`
+    + `Sag dem Piloten in ${final ? 'höchstens zwei kurzen Sätzen ehrlich, wie du Endteil und Landung fandest' : 'einem kurzen Satz ehrlich, wie du die Landung fandest'}. ${toneFor(context)} ${RULES}`
     + ` Es geht nur um die Landung, nicht um den weiteren Ablauf, und du stellst keine Frage.${context.toneHint ? ' ' + context.toneHint : ''}${feeling ? SICK(feeling) : ''}`;
 }
 
 // Fester Satz, wenn die KI nichts liefert; ohne Stufe keiner.
-const fallbackText = (stage, feeling = '', context = null, touch = null) => (!STAGES[stage] ? ''
-  : toneFor(context) === FACTUAL ? `Die Landung war ${stageWord(stage, touch)}.` : landingFixed({stage, touch, mood: feeling ? 'queasy' : 'plain'}));
+const fallbackText = (stage, feeling = '', context = null, touch = null, approach = null) => (!STAGES[stage] ? ''
+  : toneFor(context) === FACTUAL ? [`Die Landung war ${stageWord(stage, touch)}.`, trainingApproach.sentence(approach)].filter(Boolean).join(' ') : landingFixed({stage, touch, mood: feeling ? 'queasy' : 'plain'}));
 
 // Was die Verabschiedung über die letzte Landung weiß; '' = nichts Sicheres, dann urteilt sie nicht.
 // Ein Kommentar, der noch ansteht und hörbar wird, zählt als gesagt: So kann ihre Vorbereitung vor ihm beginnen.
@@ -156,4 +159,12 @@ function farewellHintFor(stage, said, touch = null) {
     : 'Wenn du sie erwähnst, dann ehrlich, kurz und ohne Vorwurf oder Zahl.');
 }
 
-module.exports = {observe, settled, training, trainingContext, farewellHint, farewellHintFor, feelingOf, rollFacts, commentPrompt, fallbackText, WAIT_MS, NO_VALUE_MS, ROLL_MAX_MS};
+// Nachbesprechung im Flugtraining: Der Lehrer fasst Endteil und Landung zusammen, auch wenn er nach dem Ausrollen schon etwas
+// dazu gesagt hat. Vor „AUFGABE:“ steht nur, was gemessen ist; daraus wird auch der feste Satz ohne KI. '' = nichts Sicheres.
+function trainingHint(state) {
+  const last = state?.last;
+  const facts = [STAGES[last?.stage] ? `Die Landung war ${stageWord(last.stage, last.touch)}.` : '', trainingApproach.sentence(state?.approach)].filter(Boolean).join(' ');
+  return facts && `${facts} AUFGABE: Nimm das sachlich, kurz und ohne Zahlen in die Nachbesprechung auf.`;
+}
+
+module.exports = {observe, trainingHint, settled, training, trainingContext, farewellHint, farewellHintFor, feelingOf, rollFacts, commentPrompt, fallbackText, WAIT_MS, NO_VALUE_MS, ROLL_MAX_MS};

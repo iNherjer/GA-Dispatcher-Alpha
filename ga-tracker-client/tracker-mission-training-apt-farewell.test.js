@@ -66,7 +66,7 @@ test('APT training farewell uses original evaluation and procedure facts without
   assert.equal(result.voiceStatus, 'audio_disabled');
   assert.equal(requests.length, 1);
   assert.match(requests[0].prompt, /Trainingsdaten \(Übungsabschnitt\): Höhenvariation 125 ft, max Bank 37°, max G 1\.42g, max Steigen 420 ft\/min, max Sinken 610 ft\/min, max AOA 12\.4°, Stall-Events 1\./);
-  assert.match(requests[0].prompt, /Trainingsprozedur: 1\/1 Uebungen sauber abgeschlossen\. Steilkurven: 42 ft Hoehenabweichung, Rollout 2\.5 Grad\./);
+  assert.match(requests[0].prompt, /Geflogene Übungen, es zählt jeweils der beste Versuch: Steilkurven: geflogen\./);
   assert.match(requests[0].prompt, /Da du hier als Instruktor unterwegs bist: Gib ein kurzes, konkretes Trainingsfazit/);
   assert.doesNotMatch(requests[0].prompt, /von hier noch nach Hause fliegen/);
 });

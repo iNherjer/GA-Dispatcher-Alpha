@@ -3261,7 +3261,6 @@ const MISSION_PICKER_OPTIONS = {
         { value: 'apt:private', classic: 'APT · Privat', radioShort: 'APT PRIV', radioFull: 'Airport · Privat' },
         { value: 'apt:charter', classic: 'APT · Charter', radioShort: 'APT CHR', radioFull: 'Airport · Charter' },
         { value: 'apt:cargo', classic: 'APT · Cargo (ohne PAX)', radioShort: 'APT CARGO', radioFull: 'Airport · Cargo (ohne PAX)' },
-        { value: 'apt:trn', classic: 'APT · Training', radioShort: 'APT TRN', radioFull: 'Airport · Training' },
         { value: 'apt:all+medical_transfer', classic: 'APT · Medizin-Transfer', radioShort: 'APT MED', radioFull: 'Airport · Medizin-Transfer' },
         { value: 'apt:cargo+cargo_fragile', classic: 'APT · Cargo fragil', radioShort: 'APT FRG', radioFull: 'Airport · Cargo fragil' },
         { value: 'apt:all+animal_transport', classic: 'APT · Tiertransport', radioShort: 'APT ANM', radioFull: 'Airport · Tiertransport' },
@@ -3312,6 +3311,8 @@ function parseMissionPickerValue(raw) {
     if (leftPart === 'apt') return { baseType: 'apt', category: 'all', profile };
     if (leftPart === 'poi') return { baseType: 'poi', category: 'all', profile };
     if (leftPart === 'bush') return { baseType: 'bush', category: 'all', profile };
+    // Flugplatz-Training gibt es nicht mehr; eine gespeicherte Auswahl wird zu „alle Kategorien“.
+    if (leftPart === 'apt:trn') return { baseType: 'apt', category: 'all', profile };
     if (leftPart.startsWith('apt:')) return { baseType: 'apt', category: leftPart.split(':')[1] || 'all', profile };
     if (leftPart.startsWith('poi:')) return { baseType: 'poi', category: leftPart.split(':')[1] || 'all', profile };
     if (leftPart.startsWith('bush:')) return { baseType: 'bush', category: leftPart.split(':')[1] || 'all', profile };
@@ -5336,15 +5337,11 @@ function _offlineAptCategoryFallbacks(category = 'all') {
             { t: 'Postdienst-Umlauf', i: '📦', cat: 'std', s: 'Mehrere Post- und Paketbündel gehen im Auftrag eines regionalen Dienstleisters zum Zielplatz. Dort übernimmt der lokale Zustellkontakt direkt am Vorfeld.' },
             { t: 'Dorffest-Nachschub', i: '🍺', cat: 'std', s: 'Vier Kästen Bier und eine kleine Kiste Festmaterial fehlen am Zielort fürs Dorffest. Kein Drama, aber ein sehr nachvollziehbarer Frachtflug ohne PAX.' },
             { t: 'Eventkiste', i: '🎟️', cat: 'std', s: 'Einlassbändchen, Drucksachen und eine kleine Technikkiste sollen rechtzeitig am Zielplatz sein, bevor das Organisationsteam den Aufbau abschließt.' }
-        ],
-        trn: [
-            { t: 'Training: Airwork Basic', i: '🎓', cat: 'trn', s: 'Heute stehen saubere Airwork-Manöver an: stabile Kurven, Trimmarbeit und saubere Höhenhaltung.' },
-            { t: 'Training: Pattern & Landing', i: '🛬', cat: 'trn', s: 'Trainingsflug mit Platzrundenfokus am Zielplatz, inklusive Go-Around-Entscheidung und sauberem Endanflug.' }
         ]
     };
     if (cat === 'all') {
         return []
-            .concat(byCat.private, byCat.club, byCat.charter, byCat.cargo, byCat.trn)
+            .concat(byCat.private, byCat.club, byCat.charter, byCat.cargo)
             .map(x => ({ ...x }));
     }
     return (byCat[cat] || []).map(x => ({ ...x }));
@@ -5403,7 +5400,7 @@ function _offlineAptProfileFallbacks(profileId = 'auto') {
 
 function buildOfflineAptMissionPool(selectedAptCategory = 'all', dispatchProfileId = 'auto') {
     const profileId = String(dispatchProfileId || 'auto').toLowerCase();
-    const aptCategories = ['private', 'club', 'charter', 'cargo', 'trn'];
+    const aptCategories = ['private', 'club', 'charter', 'cargo'];
     const requestedCategory = String(selectedAptCategory || 'all').toLowerCase();
     const rolledCategory = (requestedCategory === 'all')
         ? aptCategories[Math.floor(Math.random() * aptCategories.length)]
@@ -18507,8 +18504,8 @@ function enforceAptTrainingMission(mission = null, destName = '', options = {}) 
         ? requiredItems.join(' und ')
         : 'einen Vollkreis und ein Stall-Training';
     const extraExerciseText = optionalItems.length
-        ? `Wenn das sauber sitzt, kannst du später im Pax-Fenster noch eine zusätzliche Übung anfragen.`
-        : 'Wenn das sauber sitzt, bleibt es bei dem ruhigen Debriefing und der Rückkehrfreigabe.';
+        ? `Die Übungen sind freiwillig; wenn du mehr möchtest, kannst du im Pax-Fenster eine zusätzliche Übung anfragen.`
+        : 'Die Übungen sind freiwillig, und du kannst sie wiederholen.';
     const modeLabel = 'Airwork-Training';
     const instructorName = String(passenger?.name || 'Der Instruktor').trim();
     const instructorRole = String(passenger?.role || 'Instruktor').trim();
@@ -18521,7 +18518,7 @@ function enforceAptTrainingMission(mission = null, destName = '', options = {}) 
     m.i = m.i || '🧑‍✈️';
     if (m._trainingNarrative?.schema !== 'training-narrative.v1') m.t = isPoiTraining ? 'Trainingsflug im Übungsgebiet' : `Trainingsflug nach ${target}`;
     const baseStory = isPoiTraining
-        ? `Heute fliegt ${instructorName}, ${instructorRole}, mit dir ${modeLabel} im platznahen Übungsgebiet bei ${startName}. ${passenger.gender === 'female' ? 'Sie' : 'Er'} hat ${requiredCount} Übungen vorbereitet: ${preparedExerciseText}. ${extraExerciseText} Wenn die vorbereiteten Übungen sauber abgeschlossen sind, gibt ${passenger.gender === 'female' ? 'sie' : 'er'} dich für die Rückkehr nach ${startName} frei.`
+        ? `Heute fliegt ${instructorName}, ${instructorRole}, mit dir ${modeLabel} im platznahen Übungsgebiet bei ${startName}. ${passenger.gender === 'female' ? 'Sie' : 'Er'} hat ${requiredCount} Übungen vorbereitet: ${preparedExerciseText}. ${extraExerciseText} Zurück nach ${startName} geht es, wann du möchtest; nach der Landung wertet ${passenger.gender === 'female' ? 'sie' : 'er'} den Flug mit dir aus.`
         : `Heute fliegt ${instructorName}, ${instructorRole}, mit dir ${modeLabel} auf dem Weg nach ${target}. ${passenger.gender === 'female' ? 'Sie' : 'Er'} hat ${requiredCount} Übungen vorbereitet: ${preparedExerciseText}. ${extraExerciseText} ${instructorCue || 'Der Flug bleibt lehrbar und ruhig: Aufgabe ansagen, sauber fliegen, Korrektur aufnehmen und nach der Landung kurz auswerten.'}`;
     if (m._trainingNarrative?.schema !== 'training-narrative.v1') m.s = _missionPipelineV4PolishGermanVisibleText(baseStory);
     m.cat = 'trn';
@@ -18583,7 +18580,7 @@ function enforceTrainingContractFields(contract = null, { isPOI = false } = {}) 
                 sceneDensity: 'none',
                 objectFamilies: [],
                 primaryObjective: isPOI
-                    ? 'Platznaher Trainingsflug mit Fluglehrer im Übungsgebiet; vorbereitete Übungen, danach Rückkehr frei.'
+                    ? 'Platznaher Trainingsflug mit Fluglehrer im Übungsgebiet; vorbereitete, freiwillige Übungen und Auswertung nach der Landung.'
                     : 'Trainingsflug mit Fluglehrer; vorbereitete Übungen, danach Rückkehr oder Landung laut Flugplan.'
             }
         };
@@ -18594,9 +18591,9 @@ function enforceTrainingContractFields(contract = null, { isPOI = false } = {}) 
             : 'Der Instruktor nutzt den Flug fuer Airwork, Verfahren und saubere Flugpraezision.',
         focusSubject: 'vorbereitete Übungen und freiwillige Zusatzübungen',
         keyQuestion: 'Wie sauber der Pilot Höhe, Kurs, Bank und Verfahren in den angesagten Aufgaben hält.',
-        completionSignal: 'Nach den vorbereiteten Übungen gibt der Instruktor die Rückkehr frei; weitere Übungen nur auf freiwillige Anfrage.',
+        completionSignal: 'Übungen sind freiwillig; der Rückflug ist jederzeit möglich, nach der Landung wertet der Instruktor den Flug aus.',
         subjectDetail: 'Instruktorflug mit vorab genanntem Stundenplan',
-        soughtOutcome: 'Der Pilot bekommt klare Aufgaben, Feedback und nach den vorbereiteten Übungen die Rückkehrfreigabe.'
+        soughtOutcome: 'Der Pilot bekommt klare Aufgaben, Feedback und nach der Landung eine Auswertung.'
     };
     next.paxText = '1 PAX (Instruktor)';
     if (next.missionPlan?.plan) {
@@ -18629,7 +18626,7 @@ function enforceTrainingPlannerResultFields(plannerResult = null, { isPOI = fals
                 ? 'Kein normales POI-Zielobjekt und keine Bestandsaufnahme; das Zielgebiet ist nur Trainingsraum.'
                 : 'Kein Zielobjekt-Spawn; Trainingsdebriefing nach der Landung.',
             primaryObjective: isPOI
-                ? 'Platznaher Trainingsflug mit Fluglehrer im Übungsgebiet; vorbereitete Übungen, danach Rückkehr frei.'
+                ? 'Platznaher Trainingsflug mit Fluglehrer im Übungsgebiet; vorbereitete, freiwillige Übungen und Auswertung nach der Landung.'
                 : 'Trainingsflug mit Fluglehrer; vorbereitete Übungen, danach Rückkehr oder Landung laut Flugplan.'
         }
     };
@@ -24356,7 +24353,6 @@ function pickAutoMissionTaskProfileId({ isPOI = false, selectedAptCategory = 'al
         pushMany('science_bio', 2);
         pushMany('science_geo', 1);
     } else {
-        if (aptSel === 'trn' || cat === 'trn') return 'auto';
         if (aptSel === 'charter' || cat === 'charter') return 'auto';
         // APT Default-Mix
         pushMany('private_outing', 4);
@@ -24458,7 +24454,7 @@ function aircraftAutoMissionProfileError({ baseType = 'apt', preset = null, modu
         ? 'Bush / STOL, Cargo oder Utility / Arbeit'
         : (baseType === 'poi'
             ? 'Privat / Reise, Utility / Arbeit oder Training'
-            : 'Privat / Reise, Business / Charter, Cargo, Utility / Arbeit oder Training');
+            : 'Privat / Reise, Business / Charter, Cargo oder Utility / Arbeit');
     const reason = moduleMissing
         ? 'Der Profilfilter konnte nicht geladen werden.'
         : `Im Preset „${presetName}“ ist kein passendes Einsatzprofil aktiviert.`;
@@ -24469,7 +24465,7 @@ function aircraftAutoMissionProfileError({ baseType = 'apt', preset = null, modu
             ? 'Bush / STOL, Cargo or Utility / Work'
             : (baseType === 'poi'
                 ? 'Private / Travel, Utility / Work or Training'
-                : 'Private / Travel, Business / Charter, Cargo, Utility / Work or Training');
+                : 'Private / Travel, Business / Charter, Cargo or Utility / Work');
         const reasonEn = moduleMissing
             ? 'The profile filter could not be loaded.'
             : `No matching mission profile is enabled in the preset "${String(activePreset?.name || selectedAC || 'Active preset').trim()}".`;
@@ -29375,25 +29371,25 @@ function sanitizeMissionPlannerV2Result(raw = null, draft = null, resolvedNeeds 
         plan.requiredAnchors = [];
         plan.objectFamilies = [];
         plan.primaryObjective = isDraftPoiTraining
-            ? 'Platznaher Trainingsflug mit Fluglehrer im Übungsgebiet; zwei vorbereitete Übungen, danach Rückkehr frei.'
+            ? 'Platznaher Trainingsflug mit Fluglehrer im Übungsgebiet; zwei vorbereitete, freiwillige Übungen und Auswertung nach der Landung.'
             : 'Trainingsflug mit Fluglehrer; zwei vorbereitete Übungen, danach Rückkehr oder Landung laut Flugplan.';
         plan.targetLabel = trainingTarget;
         plan.focusSubject = 'zwei vorbereitete Übungen mit freiwilligen Zusatzübungen';
         plan.keyQuestion = 'Ob der Pilot die angesagten Verfahren sauber, stabil und innerhalb der Toleranzen fliegt.';
         plan.missionStakes = 'Der Flug ist Schulung, kein Beobachtungs-, Charter-, Cargo- oder Infrastrukturauftrag.';
-        plan.completionSignal = 'Nach den zwei vorbereiteten Übungen gibt der Instruktor die Rückkehr frei.';
+        plan.completionSignal = 'Der Rückflug ist jederzeit möglich; nach der Landung wertet der Instruktor den Flug aus.';
         plan.storyFrame = {
             ...(plan.storyFrame || {}),
             trigger: isDraftPoiTraining
                 ? 'Der Instruktor nutzt das platznahe Übungsgebiet fuer Airwork und Verfahrenstraining.'
                 : 'Der Instruktor nutzt den Flug fuer Airwork, Verfahren und saubere Flugpraezision.',
-            focusSubject: 'vorbereitete Übungen, freiwillige Zusatzübungen und saubere Rückkehrfreigabe',
+            focusSubject: 'vorbereitete Übungen und Auswertung des Fluges, alles freiwillig',
             keyQuestion: 'Wie sauber der Pilot Höhe, Kurs, Bank und Verfahren in den angesagten Aufgaben hält.',
             stakes: 'Wenn der Flug in eine normale Bestandsaufnahme oder Ortsstory kippt, verliert er seinen Trainingszweck.',
-            completionSignal: 'Nach den zwei vorbereiteten Übungen gibt der Instruktor die Rückkehr frei; weitere Übungen nur auf freiwillige Anfrage.',
+            completionSignal: 'Übungen sind freiwillig; der Rückflug ist jederzeit möglich, nach der Landung wertet der Instruktor den Flug aus.',
             subjectDetail: 'Instruktorflug mit vorab genanntem Stundenplan',
             whyNow: 'Das Wetterfenster reicht fuer ruhiges Airwork und klare Auswertung.',
-            soughtOutcome: 'Der Pilot bekommt klare Aufgaben, Feedback und nach den zwei Übungen die Rückkehrfreigabe.'
+            soughtOutcome: 'Der Pilot bekommt klare Aufgaben, Feedback und nach der Landung eine Auswertung.'
         };
         plan.placementPolicy = isDraftPoiTraining
             ? 'Kein normales POI-Zielobjekt und keine Bestandsaufnahme; das Zielgebiet ist nur Trainingsraum.'
@@ -32932,11 +32928,11 @@ function _missionPipelineV4NarrativeDefaults(plan = {}, semantics = {}, resolved
             focusSubject: 'zwei vorbereitete Uebungen, saubere Verfahren und freiwillige Zusatzuebungen',
             keyQuestion: 'Ob Hoehe, Kurs, Bank und Verfahren in den angesagten Uebungen innerhalb der Toleranzen bleiben.',
             stakes: 'Der Flug darf nicht in eine Bestandsaufnahme, Ortsstory oder einen normalen Arbeitsauftrag kippen.',
-            completionSignal: 'Nach den zwei vorbereiteten Uebungen gibt der Instruktor die Rueckkehr frei; weitere Uebungen nur auf Anfrage.',
+            completionSignal: 'Die Uebungen sind freiwillig; der Rueckflug ist jederzeit moeglich, nach der Landung wertet der Instruktor den Flug aus.',
             subjectDetail: 'Fluglehrer oder Fluglehrerin mit klarem Stundenplan',
             incidentContext: `Das Ziel ${targetLabel} ist Trainingsraum oder Zielbezug, nicht Gegenstand einer Gelaende- oder Infrastrukturpruefung.`,
             whyNow: 'Das Wetterfenster ist ruhig genug fuer saubere Aufgaben, Korrekturen und kurze Auswertung.',
-            soughtOutcome: 'Der Pilot bekommt klare Aufgaben, Feedback und nach den zwei Uebungen eine eindeutige Rueckkehrfreigabe.'
+            soughtOutcome: 'Der Pilot bekommt klare Aufgaben, Feedback und nach der Landung eine Auswertung.'
         };
     }
     if (taskDomain === 'cargo_fragile') {
@@ -36148,14 +36144,14 @@ const MISSION_WRITER_V5_DOMAIN_RECIPES = {
             'Ein Instruktor oder eine Instruktorin fliegt mit.',
             'Das Briefing nennt zwei vorbereitete Übungen in natürlichem Fluglehrer-Ton.',
             'Der Pilot gibt bei stabiler Trainingshöhe im Pax-Fenster die Bereitschaft.',
-            'Nach den zwei Übungen ist die Rückkehr frei.'
+            'Die Übungen sind freiwillig, der Rückflug ist jederzeit möglich.'
         ],
         qualityQuestions: [
             'Ist die Rolle eindeutig Fluglehrer oder Fluglehrerin?',
             'Steht der Stundenplan im Vordergrund statt das Zielgebiet?',
-            'Ist klar, wann der Pilot bereit meldet und wann Rückkehr frei ist?'
+            'Ist klar, wann der Pilot bereit meldet und dass die Übungen freiwillig sind?'
         ],
-        styleRecipe: 'Training bleibt Schulungsflug: Instruktor, zwei vorbereitete Übungen, Bereitschaft per Pax-Fenster bei Trainingshöhe, danach Rückkehrfreigabe. Zusatzübungen nur knapp als freiwillige Anfrage erwähnen. Keine Listen wie Pflicht/Optional/Voller Plan. Zielgebiet und Wetter sind nur Rahmen, keine eigene Orts- oder Bestandsaufnahmegeschichte.'
+        styleRecipe: 'Training bleibt Schulungsflug: Instruktor, zwei vorbereitete Übungen, Bereitschaft per Pax-Fenster bei Trainingshöhe, Auswertung nach der Landung. Übungen sind freiwillig, der Rückflug ist jederzeit möglich. Zusatzübungen nur knapp als freiwillige Anfrage erwähnen. Keine Listen wie Pflicht/Optional/Voller Plan. Zielgebiet und Wetter sind nur Rahmen, keine eigene Orts- oder Bestandsaufnahmegeschichte.'
     },
     science_bio: {
         tone: 'ruhige Feldforschungs-Notiz mit biologischer Fragestellung',
@@ -36597,7 +36593,7 @@ function _missionWriterV5BuildDomainDetails(family = '', contract = {}, context 
             trainingProgram: spine.concreteAngle || spine.premise || `Airwork und Verfahrenstraining bei ${targetName}`,
             requiredBlock: 'Zwei vorbereitete Uebungen werden im Briefing natuerlich genannt und unterwegs vom Instruktor angesagt.',
             optionalBlock: 'Weitere Uebungen sind freiwillig und kommen nur nach Anfrage im Pax-Fenster.',
-            completion: spine.outcome || spine.completion || 'Nach den zwei Uebungen ist die Rueckkehr frei.'
+            completion: spine.outcome || spine.completion || 'Die Uebungen sind freiwillig, der Rueckflug ist jederzeit moeglich.'
         };
     }
     if (taskDomain === 'science_bio') {
@@ -42091,7 +42087,7 @@ async function fetchTrainingCoaching(frame, story, recent = []) {
         narrative:story,previousPracticeTopics:recent.map(row=>row.practiceFactIds || [])};
     const prompt=`Formuliere ausschließlich fachliche Hinweise für ein Simulatortraining aus Sicht des Fluglehrers (du/ich/wir). Die Geschichte ist bereits fertig und wird nicht neu geschrieben. WISSEN ist die einzige fachliche Grundlage, keine Ergänzungen aus Gedächtnis oder Recherche. Die Fakten sind Lernstoff, keine Beispielgeschichten. Manöverhinweise erklären Zusammenhang oder Beobachtungspunkt statt neuer Aufgaben oder Sollwerte. Jeder Hinweis nutzt ausschließlich den knowledge.exerciseGuidance-Eintrag seiner eigenen exerciseId. Ein Hinweis zu einer anderen Übung ist keine zusätzliche Fachquelle. Die mitgelieferten Auszüge und didaktischen Zusammenfassungen der benannten Dokumente sind die fachliche Autorität; ein Quellenlink allein liefert keinen weiteren Inhalt. Erkläre ausschließlich die darin belegten Empfehlungen. Jede konkrete Handlung, Reihenfolge oder aerodynamische Erklärung muss dort ausdrücklich enthalten sein. Wenn die Grundlage einen Zusammenhang nicht erklärt, wähle einen anderen belegten Schwerpunkt oder bleibe kürzer, statt die Lücke aus eigenem Wissen zu füllen. Bedingte Beobachtungen mit ihrer Bedingtheit erklären, nicht als garantierte Reaktion jedes Flugzeugs.
 Ausgabe ausschließlich ein JSON-Objekt mit vier Feldern:
-briefingTip: Objekt mit exerciseId (eine Pflichtübungs-ID) und text (20–750 Zeichen), genau ein fliegerischer Hinweis fürs Briefing. In der Regel drei bis vier verständliche Sätze: den fachlichen Zusammenhang erklären und daraus eine konkrete Durchführungshilfe ableiten.
+briefingTip: Objekt mit exerciseId (eine ID aus requiredExerciseIds) und text (20–750 Zeichen), genau ein fliegerischer Hinweis fürs Briefing. In der Regel drei bis vier verständliche Sätze: den fachlichen Zusammenhang erklären und daraus eine konkrete Durchführungshilfe ableiten.
 maneuverTips: Array von Objekten mit exerciseId und text (je 20–600 Zeichen), genau ein Hinweis für JEDE ID in allExerciseIds, einschließlich freiwilliger Übungen. Diese werden erst bei der Einweisung in der Luft gesprochen. In der Regel zwei bis drei zusammenhängende Sätze: worauf der Pilot achten soll, warum und wie er darauf reagiert. Für die im briefingTip behandelte Übung einen anderen fachlichen Aspekt vertiefen; dessen Erklärung nicht wiederholen.
 practiceFactIds: Array mit genau einer ID aus knowledge.practiceFacts. Ein passendes allgemeines Lernthema vertiefen, weniger kürzlich verwendete Themen bevorzugen; kein starrer Wechsel.
 practiceTips: Array von Objekten mit factId und text (30–1000 Zeichen), genau ein ausformulierter Hinweis je practiceFactIds-ID. Den Lernstoff zugänglich erläutern, statt nur einen Merksatz zu liefern. Jeden essentialPoints-Eintrag der gewählten Regel inhaltlich abdecken, einschließlich Geltung, Bedingungen und Ausnahmen; diese gehören zum Fachinhalt, nicht zu optionalen Ausschmückungen. In ungefähr drei bis fünf Sätzen einen zusammenhängenden Tipp erklären; keine unbekannte Luftraumklasse oder Freigabe als aktuelle Fluglage darstellen. Die allgemeinen Praxistipps stehen nur hier, nicht in briefingTip oder maneuverTips.
@@ -42099,7 +42095,7 @@ Die Satzanzahl ist ein Richtwert, keine Pflicht zum Auffüllen: ein fachlicher S
     const issues = raw => {
         const errors=trainingNarrativeIssues(raw,frame);
         if(!raw?.briefingTip || !frame.requiredExercises.some(e=>e.id===raw.briefingTip.exerciseId)
-            || typeof raw.briefingTip.text!=='string' || raw.briefingTip.text.trim().length<20 || raw.briefingTip.text.length>750) errors.push('briefingTip braucht eine Pflichtübungs-ID und 20–750 Zeichen Text');
+            || typeof raw.briefingTip.text!=='string' || raw.briefingTip.text.trim().length<20 || raw.briefingTip.text.length>750) errors.push('briefingTip braucht eine ID aus requiredExerciseIds und 20–750 Zeichen Text');
         if(!Array.isArray(raw?.practiceFactIds) || raw.practiceFactIds.length<1 || raw.practiceFactIds.length!==1
             || new Set(raw.practiceFactIds).size!==raw.practiceFactIds.length
             || raw.practiceFactIds.some(id=>!frame.knowledge.practiceFacts.some(f=>f.id===id))) errors.push('practiceFactIds: genau eine bekannte Fakten-ID');
@@ -42137,7 +42133,7 @@ async function fetchTrainingNarrative(context = {}) {
         requiredExercises:frame.requiredExercises.map(e=>({id:e.id,label:e.label})),
         optionalExercises:frame.optionalExercises.map(e=>({id:e.id,label:e.label})),
         baggage:frame.baggage,completion:frame.completion,crewResponsibilities:{pilot:'führt das Flugzeug durchgehend, stabilisiert die Fluglage und startet das Manöver manuell',instructor:'erklärt, beobachtet und gibt Rückmeldung; eine Übernahme ist nicht Teil dieses Trainingsrezepts'}};
-    const prompt = `Schreibe den erzählerischen Rahmen eines professionellen Vorflugbriefings aus Sicht des benannten Fluglehrers in Ich-/Wir-Form, Pilot mit du. 100–150 Wörter in kurzen Absätzen. Lernziel, Pflichtübungen in Reihenfolge, Zusammenarbeit und Flugabschluss aus RAHMEN. Die freiwilligen Übungen nur auf Wunsch und in Rezeptreihenfolge kurz nennen. Die Rollen aus crewResponsibilities sind verbindlich: Der Pilot führt und stabilisiert das Flugzeug durchgehend. Der Lehrer erklärt, beobachtet und gibt Rückmeldung. Nach der Einweisung startet der Pilot das Manöver manuell aus der von ihm stabilisierten Fluglage. Für den Schulungsflug braucht es ausreichende Übungshöhe und Sicherheitsreserve. Beschreibe den geplanten Ablauf, keine schon erlebten Flugszenen. Fachliche Manöverhinweise und allgemeine Praxistipps werden separat geschrieben: story enthält ausschließlich den Trainingsrahmen, keine Steueranweisungen, Aerodynamikerklärungen oder Rechtszahlen. Wetter ausschließlich im flightBriefing aus gelieferten Daten. greeting begrüßt freundlich und professionell. Vergleiche mit recent für eigenständige Titel und Einstiege; recent sind eigene Entwürfe, keine geflogenen Erlebnisse oder Vorlagen. Kurzer Titel. title/story/greeting ohne [[Referenzen]], diese nur in flightBriefing. Ausgabe ausschließlich JSON mit vier Feldern: title (Text), story (Text), greeting (Text), flightBriefing (Text). ${window.MissionCargoIdeasCore.weatherPrompt(flight)} RAHMEN: ${JSON.stringify(narrativeFrame)} recent: ${JSON.stringify(recent)}`;
+    const prompt = `Schreibe den erzählerischen Rahmen eines professionellen Vorflugbriefings aus Sicht des benannten Fluglehrers in Ich-/Wir-Form, Pilot mit du. 100–150 Wörter in kurzen Absätzen. Lernziel, die geplanten Übungen (requiredExercises) in Reihenfolge, Zusammenarbeit und Flugabschluss aus RAHMEN. Alle Übungen sind freiwillig, der Rückflug ist jederzeit möglich. Die weiteren Übungen (optionalExercises) nur auf Wunsch und in Rezeptreihenfolge kurz nennen. Die Rollen aus crewResponsibilities sind verbindlich: Der Pilot führt und stabilisiert das Flugzeug durchgehend. Der Lehrer erklärt, beobachtet und gibt Rückmeldung. Nach der Einweisung startet der Pilot das Manöver manuell aus der von ihm stabilisierten Fluglage. Für den Schulungsflug braucht es ausreichende Übungshöhe und Sicherheitsreserve. Beschreibe den geplanten Ablauf, keine schon erlebten Flugszenen. Fachliche Manöverhinweise und allgemeine Praxistipps werden separat geschrieben: story enthält ausschließlich den Trainingsrahmen, keine Steueranweisungen, Aerodynamikerklärungen oder Rechtszahlen. Wetter ausschließlich im flightBriefing aus gelieferten Daten. greeting begrüßt freundlich und professionell. Vergleiche mit recent für eigenständige Titel und Einstiege; recent sind eigene Entwürfe, keine geflogenen Erlebnisse oder Vorlagen. Kurzer Titel. title/story/greeting ohne [[Referenzen]], diese nur in flightBriefing. Ausgabe ausschließlich JSON mit vier Feldern: title (Text), story (Text), greeting (Text), flightBriefing (Text). ${window.MissionCargoIdeasCore.weatherPrompt(flight)} RAHMEN: ${JSON.stringify(narrativeFrame)} recent: ${JSON.stringify(recent)}`;
     const validNarrative = raw => raw && typeof raw.title==='string' && raw.title.trim().length>0 && raw.title.length<=110
         && typeof raw.story==='string' && raw.story.trim().length>=180 && raw.story.length<=2000
         && typeof raw.greeting==='string' && raw.greeting.trim().length>=20 && raw.greeting.length<=400
@@ -42152,7 +42148,7 @@ async function fetchTrainingNarrative(context = {}) {
     prepared.t=raw.title.trim();prepared.s=[raw.story.trim(),hints.briefingTip.text.trim(),hints.practiceTips.map(t=>t.text.trim()).join(' '),brief].join('\n\n');
     prepared.story=prepared.s;prepared.missionStory=prepared.s;
     prepared.passenger.greetingText=raw.greeting.trim();
-    prepared._trainingNarrative={schema:'training-narrative.v1',promptVersion:'training-narrative-v9',coachingVersion:'training-coaching-v4',knowledge:frame.knowledge,practiceFactIds:hints.practiceFactIds.slice(),briefingTip:hints.briefingTip,practiceTips:hints.practiceTips};
+    prepared._trainingNarrative={schema:'training-narrative.v1',promptVersion:'training-narrative-v10',coachingVersion:'training-coaching-v5',knowledge:frame.knowledge,practiceFactIds:hints.practiceFactIds.slice(),briefingTip:hints.briefingTip,practiceTips:hints.practiceTips};
     prepared._source=(result.source||'Gemini')+' + Training Writer V1';
     prepared._missionWriterV4Debug={source:'Training Writer V1',writerMode:'TRAINING-V1',writerAccepted:true,
         rawAiStory:[raw.story,hints.briefingTip.text,...hints.practiceTips.map(t=>t.text.trim())].join('\n\n'),writerStory:prepared.s,storyChangedByFinalize:false,weatherSnapshot:flightContext.weather};
@@ -42271,7 +42267,6 @@ async function fetchGeminiMission(startName, destName, dist, isPOI, paxText, car
         "Wellness-Urlaub / Romantischer Wochenendausflug mit der Frau/dem Partner",
         "Besuch bei einem befreundeten Fliegerverein (Stammtisch, Fly-In, Austausch)",
         "Flugplatz-Logistik (Ersatzteil für die Vereinsmaschine holen, Mechaniker-Shuttle)",
-        "Spezielles Flugtraining (Seitenwind, Navigation, Platzrunden-Drill am fremden Platz)",
         "Business-Charter (Geschäftsmann/Geschäftsfrau rechtzeitig zu einem Termin fliegen)",
         "Business-Charter (Alltäglicher Flug für einen Architekten, Anwalt oder Bauleiter)",
         "Glaubwürdige Kleinfracht ohne PAX: AOG-Teil, Industriekurier, Postsendungen, Eventmaterial oder Dorffest-Nachschub mit Zielübergabe",
@@ -42282,11 +42277,10 @@ async function fetchGeminiMission(startName, destName, dist, isPOI, paxText, car
     const missionSel = missionPicker || { baseType: isPOI ? 'poi' : 'apt', category: 'all', profile: 'auto' };
     const missionBaseType = normalizeMissionType(missionSel.baseType || '', isPOI);
     const isBushMission = missionBaseType === 'bush';
-    const isAptTrainingMission = !isPOI && !isBushMission && missionBaseType === 'apt' && missionSel.category === 'trn';
     const isAptCharterMission = !isPOI && !isBushMission && missionBaseType === 'apt' && missionSel.category === 'charter';
     const isAptCargoMission = !isPOI && !isBushMission && missionBaseType === 'apt' && missionSel.category === 'cargo';
     const isPoiTrainingMission = isPOI && missionSel.baseType === 'poi' && missionSel.category === 'trn';
-    const isTrainingMission = isAptTrainingMission || isPoiTrainingMission;
+    const isTrainingMission = isPoiTrainingMission;
     const forcedProfile = getMissionTaskProfile(missionSel.profile || 'auto', missionBaseType);
     const isSarHeliLegacy = isPOI && missionIsSarHeliProfileId(forcedProfile?.id || missionSel.profile || '');
     const provisionalBushSpec = isBushMission
@@ -42875,11 +42869,11 @@ async function fetchGeminiMission(startName, destName, dist, isPOI, paxText, car
          Wichtig: Die eigentliche Landung erfolgt ERST nach Abschluss der Übung am Platz.
        - Gib 3-4 konkrete Übungen in "focus" an (keine Dubletten).
        - Die ersten zwei focus-Eintraege sind die vorbereiteten Uebungen. Alle weiteren focus-Eintraege sind freiwillige Zusatzuebungen.
-       - In sichtbarer story/greetingText keine Listenlogik wie "Pflicht", "Optional" oder "Voller Plan" schreiben. Natuerlich formulieren: Der Fluglehrer hat zwei Uebungen vorbereitet; Zusatzuebungen nur knapp als freiwillige Anfrage.
+       - In sichtbarer story/greetingText keine Listenlogik wie "Pflicht", "Optional" oder "Voller Plan" schreiben. Natuerlich formulieren: Der Fluglehrer hat zwei Uebungen vorbereitet; alle Uebungen sind freiwillig, der Rueckflug ist jederzeit moeglich.
        - Setze requiredCount IMMER auf 2.
        - Verteile sinnvoll:
-         * Option A: nur Airwork (z.B. 4 reine Airwork-Uebungen, davon 2 Pflicht)
-         * Option B: Mix aus Airwork + genau 1 Landeuebung (z.B. 3-4 Uebungen: 2 Pflicht-Airwork, 1 optionale Pattern/Landung)
+         * Option A: nur Airwork (z.B. 4 reine Airwork-Uebungen, davon 2 geplant)
+         * Option B: Mix aus Airwork + genau 1 Landeuebung (z.B. 3-4 Uebungen: 2 geplante Airwork-Uebungen, 1 weitere Pattern/Landung)
        - Gib dazu eine kurze Instruktor-Ansage in "instructorLine".
     12. TRAININGS-PAX: Es MUSS genau EIN Passagier mitfliegen: der Instruktor / die Instruktorin. pax MUSS "1 PAX (Instruktor)" oder gleichwertig sein.
         Der passenger darf NICHT null sein und role MUSS klar Instructor/Fluglehrer sein.
@@ -45835,6 +45829,8 @@ async function generateMission(options = {}) {
     if (missionProposalChoice && effectiveType === 'apt' && missionProposalChoice.selectedCategory) {
         selectedAptCategory = String(missionProposalChoice.selectedCategory || selectedAptCategory || 'all').toLowerCase();
     }
+    // Auch ein alter Vorschlag oder Entwurf erzeugt kein Flugplatz-Training mehr.
+    if (selectedAptCategory === 'trn') selectedAptCategory = 'all';
     const selectedMissionProfile = String(missionPicker.profile || 'auto').toLowerCase();
     const proposalProfileId = String(missionProposalChoice?.profileId || '').trim().toLowerCase();
     const aircraftAutoBaseType = isBushDispatch ? 'bush' : effectiveType;
@@ -46232,7 +46228,7 @@ async function generateMission(options = {}) {
     try {
         if (aiModeEnabled && dispatchProfileId !== 'freeflight_planning' && isPOI) window.MissionPoiBriefingSharedBrowser?.prefetch?.(dest);
         if (!isPOI && dispatchProfileId !== 'freeflight_planning' && dispatchProfileId !== 'private_return'
-            && String(selectedAptCategory || '').toLowerCase() !== 'trn' && typeof prefetchAptArrivalGeoContext === 'function') {
+            && typeof prefetchAptArrivalGeoContext === 'function') {
             const prefetchBush = isBushDispatch ? buildBushMissionSpec({ profileId: dispatchProfileId, startAirport: start, destAirport: dest, distNm: totalDist }) : null;
             if (!prefetchBush || !prefetchBush.requiresReturnHome || prefetchBush.targetMode === 'strip_then_return') {
                 prefetchAptArrivalGeoContext({ lat: dest.lat, lon: dest.lon, icao: String(dest.icao || ''), strip: !!prefetchBush });
@@ -46327,7 +46323,7 @@ async function generateMission(options = {}) {
     if (missionProposalChoice?.paxText) paxText = missionProposalChoice.paxText;
     if (missionProposalChoice?.cargoText) cargoText = missionProposalChoice.cargoText;
     if (!isPOI && selectedAptCategory === 'cargo' && !missionProposalChoice?.paxText) paxText = '0 PAX';
-    if (!isPOI && ['charter', 'trn'].includes(String(selectedAptCategory || '').toLowerCase()) && !missionProposalChoice?.paxText) {
+    if (!isPOI && String(selectedAptCategory || '').toLowerCase() === 'charter' && !missionProposalChoice?.paxText) {
         paxText = '1 PAX';
     }
     if (isPOI && selectedPoiCategory === 'trn' && !missionProposalChoice?.paxText) paxText = '1 PAX (Instruktor)';
@@ -46751,11 +46747,10 @@ async function generateMission(options = {}) {
             dispatchPhaseEnd('build_v4_contract', {
                 status: missionContractV4?.status || null
             });
-            if ((isPOI && selectedPoiCategory === 'trn') || (!isPOI && selectedAptCategory === 'trn')) {
-                const trainingIsPoi = !!(isPOI && selectedPoiCategory === 'trn');
-                missionPlanV2 = enforceTrainingPlannerResultFields(missionPlanV2, { isPOI: trainingIsPoi });
-                missionPlanV4 = enforceTrainingPlannerResultFields(missionPlanV4, { isPOI: trainingIsPoi });
-                missionContractV4 = enforceTrainingContractFields(missionContractV4, { isPOI: trainingIsPoi });
+            if (isPOI && selectedPoiCategory === 'trn') {
+                missionPlanV2 = enforceTrainingPlannerResultFields(missionPlanV2, { isPOI: true });
+                missionPlanV4 = enforceTrainingPlannerResultFields(missionPlanV4, { isPOI: true });
+                missionContractV4 = enforceTrainingContractFields(missionContractV4, { isPOI: true });
             }
         } catch (err) {
             console.warn('[MISSION PIPELINE V4] Contract planner failed, falling back to V3/V2 chain.', err);
@@ -46795,11 +46790,10 @@ async function generateMission(options = {}) {
                     status: missionContractV4?.status || null,
                     fallback: true
                 });
-                if ((isPOI && selectedPoiCategory === 'trn') || (!isPOI && selectedAptCategory === 'trn')) {
-                    const trainingIsPoi = !!(isPOI && selectedPoiCategory === 'trn');
-                    missionPlanV2 = enforceTrainingPlannerResultFields(missionPlanV2, { isPOI: trainingIsPoi });
-                    missionPlanV4 = enforceTrainingPlannerResultFields(missionPlanV4, { isPOI: trainingIsPoi });
-                    missionContractV4 = enforceTrainingContractFields(missionContractV4, { isPOI: trainingIsPoi });
+                if (isPOI && selectedPoiCategory === 'trn') {
+                    missionPlanV2 = enforceTrainingPlannerResultFields(missionPlanV2, { isPOI: true });
+                    missionPlanV4 = enforceTrainingPlannerResultFields(missionPlanV4, { isPOI: true });
+                    missionContractV4 = enforceTrainingContractFields(missionContractV4, { isPOI: true });
                 }
             } catch (fallbackErr) {
                 missionPlanV2 = {
@@ -46881,11 +46875,10 @@ async function generateMission(options = {}) {
     if (missionProposalChoice && missionContractV4 && typeof missionContractV4 === 'object') {
         missionContractV4 = applyMissionProposalChoiceToMissionContractV4(missionContractV4, missionProposalChoice);
     }
-    if ((isPOI && selectedPoiCategory === 'trn') || (!isPOI && selectedAptCategory === 'trn')) {
-        const trainingIsPoi = !!(isPOI && selectedPoiCategory === 'trn');
-        missionPlanV2 = enforceTrainingPlannerResultFields(missionPlanV2, { isPOI: trainingIsPoi });
-        missionPlanV4 = enforceTrainingPlannerResultFields(missionPlanV4, { isPOI: trainingIsPoi });
-        missionContractV4 = enforceTrainingContractFields(missionContractV4, { isPOI: trainingIsPoi });
+    if (isPOI && selectedPoiCategory === 'trn') {
+        missionPlanV2 = enforceTrainingPlannerResultFields(missionPlanV2, { isPOI: true });
+        missionPlanV4 = enforceTrainingPlannerResultFields(missionPlanV4, { isPOI: true });
+        missionContractV4 = enforceTrainingContractFields(missionContractV4, { isPOI: true });
     }
     if (aiModeEnabled && !isPlanningOnlyMode) {
         attachMissionBriefingContexts(missionContractV4, {airportInfoContext, departureAirportInfoContext, poiInformationContext});
@@ -47659,7 +47652,7 @@ async function generateMission(options = {}) {
 	                    cargoText = m.cargoText || cargoText;
 	                }
             } else if (typeof missions !== 'undefined') {
-                // A->B-Missionen gleichmäßig über Kategorien rotieren (inkl. Trainingsflüge).
+                // A->B-Missionen gleichmäßig über Kategorien rotieren.
                 const availDbMissions = missions.filter(ms => {
                     if (!ms || ms.cat === 'poi') return false;
                     if (dispatchProfileId !== 'auto' && selectedAptCategory === 'all') {
@@ -47724,13 +47717,6 @@ async function generateMission(options = {}) {
                         paxText = `1 PAX (${m.passenger.role})`;
                     }
                 }
-                if (m.cat === "trn" || aptCatOfMission === 'trn' || selectedAptCategory === 'trn') {
-                    paxText = "1 PAX (Instruktor)";
-                    if (!cargoText || /kein cargo|none|0 lbs/i.test(String(cargoText))) cargoText = "Trainingsunterlagen (10 lbs)";
-                    if (!m.passenger || typeof m.passenger !== 'object') {
-                        m.passenger = buildInstructorPassenger(null);
-                    }
-                }
             }
         }
         const finalAptCat = (!isPOI && m && typeof m === 'object') ? classifyAptMissionCategory(m || {}) : '';
@@ -47753,13 +47739,6 @@ async function generateMission(options = {}) {
             if (m.pax) paxText = m.pax;
         }
         if (!isPOI && selectedAptCategory === 'cargo') paxText = "0 PAX";
-        if (!isPOI && selectedAptCategory === 'trn') paxText = "1 PAX (Instruktor)";
-        if (!isPOI && selectedAptCategory === 'trn') {
-            const training = enforceAptTrainingMission(m, dest?.n || currentDestICAO || '');
-            m = training.mission || m;
-            paxText = training.paxText || paxText;
-            cargoText = training.cargoText || cargoText;
-        }
         if (isPOI && selectedPoiCategory === 'trn') {
             const training = enforceAptTrainingMission(m, dest?.n || 'Übungsgebiet', {
                 isPOI: true,

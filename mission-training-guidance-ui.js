@@ -72,6 +72,8 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
       canStart: source.canStart === true && allowed('training_ready'),
       preparing: source.preparing === true,
       canAbort: source.canAbort === true && allowed('training_abort'),
+      repeatable: allowed('training_repeat_exercise') && Array.isArray(source.repeatable)
+        ? source.repeatable.filter(function (entry) { return entry && entry.id; }).map(function (entry) { return { id: String(entry.id), label: text(entry.label, 'Übung') }; }) : [],
       rows: rows.map(function (row, index) {
         row = row && typeof row === 'object' ? row : {};
         var status = ['pending', 'active', 'complete', 'error'].indexOf(row.status) >= 0 ? row.status : 'pending';
@@ -144,6 +146,13 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
           button.textContent = collapsed ? 'Aufklappen' : 'Einklappen';
           translateNode(button);
         }
+      } else if (action === 'again') {
+        if (node._trainingBusy || event.target.disabled || typeof node._trainingActions.again !== 'function') return;
+        var exerciseId = event.target.getAttribute('data-training-exercise');
+        node._trainingBusy = true;
+        Promise.resolve().then(function () { return node._trainingActions.again(exerciseId); }).catch(function (error) {
+          if (root.console) root.console.warn('Training action failed', error);
+        }).finally(function () { node._trainingBusy = false; });
       } else if (action === 'start' || action === 'restart' || action === 'abort') {
         if (node._trainingBusy || event.target.disabled) return;
         if (action !== 'start' && !root.confirm(displayText(action === 'restart'
@@ -304,7 +313,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     var id = options && options.id || 'trainingGuidanceBanner';
     var node = getRoot(root.document, id);
     node._trainingRepeat = options && options.onRepeat;
-    node._trainingActions = { start: options && options.onStart, restart: options && options.onRestart, abort: options && options.onAbort };
+    node._trainingActions = { start: options && options.onStart, restart: options && options.onRestart, abort: options && options.onAbort, again: options && options.onRepeatExercise };
     node.hidden = !view.visible;
     if (!view.visible) return node;
     var signature = JSON.stringify(view);
@@ -353,6 +362,11 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
         actionButton('abort', 'Übung abbrechen', false);
       }
     }
+    view.repeatable.forEach(function (exercise) {
+      var again = el(root.document, 'button', 'training-guidance-again', 'Nochmal: ' + exercise.label);
+      again.type = 'button'; again.setAttribute('data-training-action', 'again'); again.setAttribute('data-training-exercise', exercise.id);
+      actions.appendChild(again);
+    });
     if (view.canRepeat) {
       var repeat = el(root.document, 'button', 'training-guidance-repeat', 'Anweisung wiederholen');
       repeat.type = 'button'; repeat.setAttribute('data-training-action', 'repeat'); actions.appendChild(repeat);

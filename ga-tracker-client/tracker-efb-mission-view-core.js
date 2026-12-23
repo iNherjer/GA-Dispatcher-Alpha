@@ -432,8 +432,8 @@ function projectTrackerEfbMissionView(activeRun, flightSnapshot, technicalSnapsh
       const task=control.trainingTask, progress=task.progress || {}, guidance=task.guidance || {};
       const required=Number(control.trainingSpec?.requiredCount || 1);
       view.progress.push({label:'Training',percent:Math.min(100,Number(progress.completedCount||0)/required*100),
-        detail:`${progress.completedCount||0}/${required} Übungen erfüllt · ${guidance.phaseLabel || (progress.requiredComplete?'Pflichtteil erfüllt':'Vorbereitung')}`,tone:progress.requiredComplete?'good':'active'});
-      view.requirements.push({label:'Training',detail:'Übungen im PAX-Menü einzeln starten, abbrechen und erneut ansetzen. Zusatzübungen sind freiwillig.'});
+        detail:`${progress.completedCount||0}/${required} geplante Übungen geflogen · ${guidance.phaseLabel || (progress.requiredComplete?'Rückflug jederzeit möglich':'Vorbereitung')}`,tone:progress.requiredComplete?'good':'active'});
+      view.requirements.push({label:'Training',detail:'Übungen im PAX-Menü einzeln starten, abbrechen und wiederholen. Alle Übungen sind freiwillig.'});
       if (control.flags?.active && !['end_ready','end_unloading','closing','closed'].includes(control.phase)) {
         view.currentTask=guidance.currentInstruction || guidance.instruction || view.currentTask;
         view.detail=guidance.notice || view.currentTask;
@@ -471,7 +471,7 @@ function projectTrackerEfbMissionView(activeRun, flightSnapshot, technicalSnapsh
       if (recipe.trainingRecipe) {
         const training = task.trainingProcedure || {};
         const done = Number(training.completedCount || 0), required = Number(recipe.trainingRecipe.requiredCount || 2);
-        view.progress[0] = {label:'Training', percent:Math.min(100, done / required * 100), detail:`${done}/${required} erfüllte Übungen · ${training.activeExercise?.label || (training.requiredComplete ? 'Rückkehr frei' : 'Vorbereitung')}`, tone:training.requiredComplete ? 'good' : 'active'};
+        view.progress[0] = {label:'Training', percent:Math.min(100, done / required * 100), detail:`${done}/${required} geplante Übungen geflogen · ${training.activeExercise?.label || (training.requiredComplete ? 'Rückflug jederzeit möglich' : 'Vorbereitung')}`, tone:training.requiredComplete ? 'good' : 'active'};
       }
       if (recipe.taskDomain === 'fire_watch') {
         const fire = task.fireWatch || {};

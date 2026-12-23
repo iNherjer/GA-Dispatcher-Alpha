@@ -106,27 +106,6 @@ const missions = [
     { t: "VFR Night Flight", i: "🌃", cat: "std", s: "Rückflug spät am Abend. Genieß das Lichtermeer der Städte unter dir!" },
     { t: "Glider Tow Pilot", i: "🪂", cat: "std", s: "Überführung eines Schleppflugzeugs zu einem Segelflugplatz." },
 
-    // === TRAININGS-MISSIONEN ===
-    { t: "Training: Stall & Recovery", i: "🎓", cat: "trn", s: "Steigflug auf 4000ft AGL. Übe Power-Off (Approach) und Power-On (Departure) Stalls. Halte den Ball stur in der Mitte!" },
-    { t: "Training: Stall Practice", i: "🎓", cat: "trn", s: "Fokus auf Clean-Configuration Stalls heute. Keine Toleranz für hängende Flächen!" },
-    { t: "Training: VOR Navigation", i: "🧭", cat: "trn", s: "Schalte das GPS ab! Finde das nächste VOR auf der Karte, schneide das 180° Radial an und folge ihm mit korrektem Windvorhaltewinkel." },
-    { t: "Training: Steep Turns", i: "🔄", cat: "trn", s: "Das Zielgebiet eignet sich perfekt für Luftmanöver. Führe 45° Steilkurven links und rechts durch. Toleranz: max +/- 50ft Höhe!" },
-    { t: "Training: Steep Turns", i: "🔄", cat: "trn", s: "Führe Steilkurven durch und achte auf den Trimm-Einsatz, sobald du an der 30°-Marke vorbeigehst." },
-    { t: "Training: Engine Out (Sim)", i: "🔥", cat: "trn", s: "Auf halber Strecke zieht der Instructor das Gas auf Leerlauf. Trimm auf beste Gleitgeschwindigkeit und such dir ein Feld!" },
-    { t: "Training: Engine Out (Pattern)", i: "🔥", cat: "trn", s: "Instructor zieht das Gas im Gegenanflug! Zeig, wie du aus der Platzrunde als Segler sicher auf der Piste landest." },
-    { t: "Training: Pattern Drill", i: "🛫", cat: "trn", s: "Am Zielort machen wir Platzrunden-Drill. 3x Touch-and-Go. Achte exakt auf die Platzrundenhöhe und funke sauber." },
-    { t: "Training: Short Pattern", i: "🛫", cat: "trn", s: "Fokus auf extrem enge Platzrunden am Zielort. Arbeite zügig mit Klappen und Trimmung, verliere keine Zeit." },
-    { t: "Training: Short Field", i: "🛑", cat: "trn", s: "Simuliere am Zielort eine Landung auf extrem kurzer Piste. Punktlandung auf der Schwelle und maximales Bremsen gefordert." },
-    { t: "Training: Slow Flight", i: "🐢", cat: "trn", s: "Bringe die Maschine in den Bereich minimaler Steuerbarkeit. Halte Höhe und Kurs nur mit dem Gashebel." },
-    { t: "Training: Dead Reckoning", i: "🗺️", cat: "trn", s: "Koppelnavigation pur: Navigiere nur mit Karte, Stoppuhr und Kompass zum Ziel. Gleiche markante Wegpunkte visuell ab." },
-    { t: "Training: Visual Nav", i: "🧭", cat: "trn", s: "Wir folgen heute nur Flüssen und Autobahnen. Schalte das GPS im Cockpit komplett ab." },
-    { t: "Training: Lazy Eights", i: "♾️", cat: "trn", s: "Perfektioniere deine Seitenruder-Koordination mit Lazy Eights und Chandelles auf dem Weg zum Ziel." },
-    { t: "Training: No-Flap Landing", i: "🚫", cat: "trn", s: "Wir simulieren einen Ausfall der Klappen-Elektrik. Fliege den Anflug etwas schneller und nutze den Forward Slip." },
-    { t: "Training: Crosswind Mastery", i: "💨", cat: "trn", s: "Das Ziel meldet fiesen Seitenwind. Übe den 'Wing-Low' Anflug und setze exakt auf dem Luv-Rad zuerst auf." },
-    { t: "Training: Emergency Descent", i: "📉", cat: "trn", s: "Simuliere Kabinenbrand auf der Route. Leite einen sofortigen Notabstieg (Spirale) ein." },
-    { t: "Training: Diversion", i: "↪️", cat: "trn", s: "Simuliere eine plötzliche Streckenänderung kurz vor dem Ziel wegen Wetterverschlechterung." },
-    { t: "Training: Avionics Failure", i: "📟", cat: "trn", s: "Decke das Glass-Cockpit ab! Fliege den gesamten Anflug nur mit den analogen Basis-Instrumenten (Sixpack)." },
-    { t: "Flight Review (BFR)", i: "📝", cat: "trn", s: "Dein Checkflug steht an! Der Prüfer sitzt rechts. Fliege absolut nach Lehrbuch. Jede Höhe auf 10 Fuß genau." }
 ];
 
 // 3. POI MISSIONEN (Generischer Fallback)

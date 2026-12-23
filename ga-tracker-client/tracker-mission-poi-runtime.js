@@ -489,10 +489,10 @@ function createAuthorityDriver({ authorityManager, applySystemEvent,
 function fireAction(recipe, previous, action, sample, now) {
     return fireTask.action(recipe, createState(recipe, previous), action, sample, now);
 }
-function trainingAction(recipe, previous, action, now) {
+function trainingAction(recipe, previous, action, now, choice) {
     const state = createState(recipe, previous);
     if (!state.trainingState) throw new TypeError('training_required');
-    const result = trainingTask.action(recipe, state.trainingState, action, now);
+    const result = trainingTask.action(recipe, state.trainingState, action, now, choice);
     state.trainingState = result.state; state.sequence++; state.observedAt = Math.max(now, (state.observedAt || 0) + 1);
     return {poiTask:state, voiceEffects:result.voices};
 }

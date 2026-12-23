@@ -6,7 +6,9 @@ const voice = require('./tracker-mission-training-voice.js');
 const flight = require('../mission-training-flight-core.js');
 const coaching = require('./tracker-mission-training-coaching.js');
 const speech = require('./tracker-mission-training-speech.js');
+const recorder = require('./tracker-mission-training-recorder.js');
 const geo = require('../mission-poi-task-core.js');
+const GRADING = original.create({}, { now: () => 0 }).grading;
 const DOMAINS = ['training', 'club_training_basic', 'club_training_advanced'];
 const { canonicalStringify } = require('../mission-execution-core.js');
 function spec(recipe) {
@@ -38,14 +40,16 @@ function createState(recipe, saved) {
     const oldStall = active && ex?.type === 'stall_recovery'
         && active.stallPitchConvention !== 'msfs-pitch-positive-down-v1';
     const oldStep = active && ex?.type === 'altitude_step_hold' && active.altitudeStepRulesVersion !== 2;
-    const restart = oldTurn || oldStall || oldStep;
-    if (restart) checkpoint = adapter.action(spec(recipe), checkpoint, {type:'abort'}, saved?.lastSampleAt ?? 0).state;
+    // Vor den Noten (T1) begonnene Versuche haben keine Aufzeichnung der Abweichungen.
+    const ungraded = active && active.evaluation?.version !== GRADING.version;
+    const restart = oldTurn || oldStall || oldStep || ungraded;
+    if (restart) checkpoint = adapter.action(spec(recipe), checkpoint, {type:'abort', reason:'interrupted'}, saved?.lastSampleAt ?? 0).state;
     const state = { checkpoint, progress: progress(checkpoint), flight: flight.createState(saved?.flight), lastSampleAt: saved?.lastSampleAt ?? null, coaching: saved?.coaching ? JSON.parse(JSON.stringify(saved.coaching)) : null, guidance: saved?.guidance || null };
     if (restart) {
         const c = coaching.init(state);
-        const subject = oldTurn ? 'Kurvenauswertung' : oldStall ? 'Stallauswertung' : 'Höhenwechselauswertung';
+        const subject = oldTurn ? 'Kurvenauswertung' : oldStall ? 'Stallauswertung' : oldStep ? 'Höhenwechselauswertung' : 'Trainingsauswertung';
         c.notice = c.pendingNotice = `${subject} aktualisiert. Aktuellen Durchgang neu stabilisieren und starten; abgeschlossene Übungen bleiben erhalten.`;
-        c.phaseKey = ''; c.driftSince = null; c.lastAt = null;
+        c.phaseKey = ''; c.lastAt = null;
         state.lastSampleAt = null;
         state.guidance = coaching.project(recipe, state);
     }
@@ -59,9 +63,8 @@ function captureSample(recipe, state, sample) {
     const departureDistanceNm = hasPosition
         ? geo.distanceNm(sample.lat, sample.lon, departure.lat, departure.lon ?? departure.lng)
         : null;
-    const observedSample = { ...sample, departureDistanceNm };
-    coaching.init(state).sample = Object.fromEntries(['altFt','hdg','aglFt','bankDeg','vsFpm','iasKts','aoaDeg','stallState','pitchDeg','gForce','observedAt','departureDistanceNm']
-        .map(key => [key, observedSample[key] ?? null]));
+    const observedSample = { ...coaching.indicated(state, sample), departureDistanceNm };
+    coaching.init(state).sample = coaching.pickSample(observedSample);
     return observedSample;
 }
 function interruptionNotice(sample) {
@@ -77,7 +80,8 @@ function pause(recipe, state, now, reason, sample = null) {
     if (!c.suspended || c.notice !== reason) { c.notice = reason; c.pendingNotice = reason; coaching.record(state, reason, now); }
     c.suspended = true;
     const raw = state.checkpoint.procedureState.activeState;
-    if (raw.active) state.checkpoint = adapter.action(spec(recipe), state.checkpoint, {type:'abort'}, now).state;
+    if (raw.active) state.checkpoint = adapter.action(spec(recipe), state.checkpoint, {type:'abort', reason:'interrupted'}, now).state;
+    recorder.track(recipe, state);
     const next = state.checkpoint.procedureState.activeState;
     next.ready = false; next.startAvailable = false; next.preStartStableSince = 0; next.lastSample = null;
     state.progress = progress(state.checkpoint); state.lastSampleAt = null; state.guidance = coaching.project(recipe,state);
@@ -100,26 +104,36 @@ function observe(recipe, state, sample) {
     const result = adapter.observe(spec(recipe), state.checkpoint, observedSample);
     state.checkpoint = result.state;
     result.events = coaching.after(recipe, state, observedSample, result.events);
+    recorder.track(recipe, state, observedSample, sample);
     state.progress = progress(state.checkpoint); state.lastSampleAt = sample.observedAt;
     state.guidance = coaching.project(recipe,state);
     const messages = trainingMessages(recipe,state,result.events,sample.observedAt);
     return { state, satisfied: result.satisfied, voices: [
         ...cues.cues.map(cue => ({ label: cue.label, notBefore: cue.notBefore, resolvedRecipe: {
             schema:'ga.mission-poi-voice-recipe.v1', missionId:recipe.missionId, kind:'poi', enabled:true,
-            audioEnabled:recipe.voiceContext.audioEnabled, taskDomain:recipe.taskDomain, prompt:cue.prompt, fallbackText:'', playCue:false,
+            audioEnabled:recipe.voiceContext.audioEnabled, taskDomain:recipe.taskDomain, prompt:cue.prompt, fallbackText:cue.fallbackText || '', playCue:false,
             speaker:recipe.voiceContext.trainingSpeaker || recipe.voiceContext.speaker,
             textModels:recipe.voiceContext.textModels, ttsModels:recipe.voiceContext.ttsModels,
             ttsHedgeEnabled:recipe.voiceContext.ttsHedgeEnabled, ttsHedgeDelayMs:recipe.voiceContext.ttsHedgeDelayMs } })),
         ...messages
     ] };
 }
-function action(recipe, state, intent, now) {
+function action(recipe, state, intent, now, choice = {}) {
     if (intent === 'training_repeat_instruction' || intent === 'poi_status') {
         state.guidance=coaching.project(recipe,state);
         return {state,voices:announce(recipe,state,state.coaching.suspended ? speech.notice(state.guidance.notice) : speech.instruction(recipe,state),now,intent)};
     }
+    if (intent === 'training_repeat_exercise') {
+        const result = adapter.action(spec(recipe), state.checkpoint, {type:'repeat', exerciseId:choice.exerciseId}, now);
+        if (result.ok) {
+            state.checkpoint = result.state; state.progress = progress(result.state);
+            const c = coaching.init(state); c.notice = ''; c.result = ''; c.phaseKey = '';
+        }
+        return { state, voices: announce(recipe, state, speech.again(result), now, intent) };
+    }
     const type = { training_ready:'ready', training_abort:'abort', training_extra:'optional' }[intent];
     if (!type) throw new TypeError('training_action_invalid');
+    const before = state.checkpoint.procedureState.activeState, repeatingId = before.exercises[before.activeIndex]?.id;
     const result = adapter.action(spec(recipe), state.checkpoint, {type}, now);
     if (intent === 'training_ready' && result.ok) {
         // Commit the procedure's setup with the last valid preparation sample.
@@ -135,6 +149,7 @@ function action(recipe, state, intent, now) {
         }
         state.checkpoint = started.state;
         coaching.after(recipe, state, sample, started.events);
+        recorder.track(recipe, state, sample);
         c.lastAt = at;
         state.progress = progress(state.checkpoint);
         state.guidance = coaching.project(recipe, state);
@@ -143,6 +158,16 @@ function action(recipe, state, intent, now) {
             now, intent) };
     }
     state.checkpoint = result.state; state.progress = progress(result.state);
+    recorder.track(recipe, state);
+    // „Neu starten“ im Banner setzt auch eine Wiederholung neu an, statt sie zu beenden.
+    if (result.repeatEnded && choice.restart) {
+        const again = adapter.action(spec(recipe), state.checkpoint, {type:'repeat', exerciseId:repeatingId}, now);
+        state.checkpoint = again.state; state.progress = progress(again.state); result.repeatEnded = false;
+    }
+    if (result.repeatEnded) {
+        coaching.init(state).notice = '';
+        return { state, voices: announce(recipe, state, 'Wiederholung beendet. Deine bisherige Note bleibt.', now, intent) };
+    }
     if (intent==='training_abort') {const c=coaching.init(state);c.notice='Durchgang abgebrochen. Nach fünf Sekunden erneut stabilisieren und starten.'; coaching.record(state,c.notice,now);}
     state.guidance=coaching.project(recipe,state);
     return { state, voices:voice.prepare({ ...recipe.voiceContext, speaker:recipe.voiceContext.trainingSpeaker || recipe.voiceContext.speaker }, {action:intent,result},now) };
@@ -166,16 +191,30 @@ function trainingMessages(recipe,state,events,now) {
     const has=type=>events.some(e=>e.type===type);
     let text='';
     const pending=c.pendingNotice;c.pendingNotice='';
+    const find=type=>events.find(e=>e.type===type);
+    const passed=find('exercise_pass_clean'),repeat=find('exercise_repeat_required'),advised=find('training_abort_recommended');
+    // Die Note steht im Banner, bis der naechste Versuch beginnt.
+    if(passed||repeat)c.result=speech.banner((passed||repeat).report);
     if(has('training_required_complete')||has('training_complete')) {
-        text=recipe.missionMode==='APT'
-            ? 'Gut gemacht, Pflichtteil abgeschlossen. Weiter zum Zielflugplatz und dort gemäß Flugplan landen.'
-            : 'Gut gemacht, Pflichtteil abgeschlossen. Rückkehr frei.';
+        const apt=recipe.missionMode==='APT',report=passed?.report;
+        text=!report||report.grade==='good'
+            ? apt ? 'Gut gemacht, die geplanten Übungen sind geflogen. Weiter zum Zielflugplatz und dort gemäß Flugplan landen.'
+                : 'Gut gemacht, die geplanten Übungen sind geflogen. Du kannst zurückfliegen oder eine Übung wiederholen.'
+            : speech.completed(report,apt);
     }
-    else if(has('exercise_repeat_required')){text='Diesen Versuch setzen wir neu an. Stabilisiere die Ausgangslage.';c.notice=text;}
+    else if(repeat) {
+        if(repeat.reason==='safety_altitude') {
+            const s=state.checkpoint.procedureState.activeState,ex=recipe.trainingRecipe.exercises[s.activeIndex];
+            c.notice=`Sicherheitshöhe unterschritten. Durchgang unterbrochen; mindestens ${coaching.minimum(recipe,ex)} ft AGL herstellen.`;
+            text=speech.notice(c.notice);
+        } else {text=speech.result(repeat.report,false);c.notice=text;}
+    }
+    else if(advised){text=speech.advice(advised);c.notice=text;}
+    else if(has('training_low_altitude'))text='Du bist unter der Mindesthöhe. Bitte gleich wieder steigen.';
     else if(has('stall_break_detected'))text=speech.phase(recipe,state);
     else if(has('exercise_instruction'))text=speech.instruction(recipe,state);
     else if(has('phase_started'))text=speech.phase(recipe,state);
-    else if(has('exercise_pass_clean'))text='Gut gemacht, die Übung ist geschafft.';
+    else if(has('exercise_pass_clean'))text=speech.result(passed.report,true,passed);
     else if(has('training_wait_altitude'))text='Für die nächste Übung brauchst du noch mehr Höhe.';
     else if(events.some(e=>e.type==='training_caution'&&e.caution==='rollout_soon'))text='Gleich ausleiten.';
     // No automatic reading of checklist rows, readiness pings or routine praise.

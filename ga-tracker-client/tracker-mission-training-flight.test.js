@@ -23,13 +23,13 @@ function original(name) {
 }
 const originalFunctions = [
     '_trainingEvalBegin', '_toBoolStall', '_trainingEvalTick', '_trainingEvalSummary',
-    '_trainingProcedureDebriefLine', '_poiTrainingPreZonePrompt', '_trainingLandingPrepPrompt',
+    '_trainingFlownExercises', '_trainingProcedureDebriefLine', '_poiTrainingPreZonePrompt', '_trainingLandingPrepPrompt',
     '_precipitationObservation', '_weatherContext', '_haversineNm', '_trainingPoiCenterFromRoute'
 ].map(original).join('\n');
 const branchStart = source.indexOf('        if (isPoiMission) {', source.indexOf('window.checkPaxPoiProximity ='));
 const branchEnd = source.indexOf('        } else {\n            // APT-Training:', branchStart);
 const originalBranch = source.slice(branchStart, branchEnd) + '\n        }';
-const originalEvalStart = source.indexOf('    if (trainingPlan && (_aptTrainingBriefDone || _poiTrainingZoneStartDone)) {', branchEnd);
+const originalEvalStart = source.indexOf('    if (trainingPlan && (_aptTrainingBriefDone || _trainingEval?.active)) {', branchEnd);
 const originalEvalEnd = source.indexOf('    const trainingTaskDomainActive', originalEvalStart);
 const originalEvalTick = source.slice(originalEvalStart, originalEvalEnd);
 
@@ -41,6 +41,7 @@ function legacy(context, saved, sample, progress, now, operation = 'observe') {
     const box = {
         _poiTrainingPreBriefDone: state.preBriefDone,
         _poiTrainingZoneStartDone: state.zoneStartDone,
+        _poiTrainingHomeMaxNm: state.homeMaxNm,
         _poiTrainingLandingBriefDone: state.landingBriefDone,
         _paxLandingPhaseAnnounced: state.landingPhaseAnnounced,
         _poiTrainingLastDistToDestNm: state.lastDistToDestNm,
@@ -55,7 +56,7 @@ function legacy(context, saved, sample, progress, now, operation = 'observe') {
         _trainingProcedureSnapshot: () => progress,
         _getDestCoords: () => context.target,
         _paxLog: () => {},
-        _speakAndShow: (prompt, label) => cues.push({ prompt, label }),
+        _speakAndShow: (prompt, label, speaker = null, options = {}) => cues.push({ prompt, label, ...(options.fallbackText ? { fallbackText: options.fallbackText } : {}) }),
         _paxMissionTimeout: (cb, delay) => { const offset = cues.length; cb(); for (let i=offset;i<cues.length;i++) cues[i].notBefore=now+delay; }
     };
     vm.createContext(box);
@@ -80,6 +81,7 @@ ${originalEvalTick}
     })()`, box);
     state.preBriefDone = box._poiTrainingPreBriefDone;
     state.zoneStartDone = box._poiTrainingZoneStartDone;
+    state.homeMaxNm = box._poiTrainingHomeMaxNm;
     state.landingBriefDone = box._poiTrainingLandingBriefDone;
     state.landingPhaseAnnounced = box._paxLandingPhaseAnnounced;
     state.lastDistToDestNm = box._poiTrainingLastDistToDestNm;
@@ -129,15 +131,19 @@ test('POI approach, zone, return and restart match original triggers and prompts
         assert.ok(flight.summary(modern));
     }
 });
-test('briefing is suppressed after procedure start and zone radius keeps 1.2 NM floor', () => {
+test('the area is used up once entered and zone radius keeps 1.2 NM floor', () => {
     const c = { ...context, passenger: { targetRadiusNm: 0.3 } };
     const sample = { lat: 0, lon: 0.019, mslFt: 2200 };
     const progress = { startedAt: 123 };
     const a = flight.observe(c, flight.createState(), sample, progress, 1000);
     same(a, legacy(c, flight.createState(), sample, progress, 1000));
-    assert.equal(a.state.preBriefDone, false);
+    assert.equal(a.state.preBriefDone, true);
     assert.equal(a.state.zoneStartDone, true);
-    assert.equal(a.cues.length, 0);
+    assert.match(a.cues[0].fallbackText, /beginnen wir hier/);
+    // Laufende Übung: der Lehrer wartet; alles Geplante geflogen: er schweigt.
+    const busy = flight.observe(c, flight.createState(), sample, { activeExercise: { status: 'active' } }, 1000);
+    assert.equal(busy.cues.length, 0); assert.equal(busy.state.preBriefDone, false);
+    assert.equal(flight.observe(c, flight.createState(), sample, { requiredComplete: true, completedCount: 2 }, 1000).cues.length, 0);
 });
 test('procedure debrief preserves original summary wording', () => {
     for (const progress of [null, { exercises: [{ id: 'x', label: 'Kurve', status: 'active' }], activeExercise: { label: 'Kurve' } },

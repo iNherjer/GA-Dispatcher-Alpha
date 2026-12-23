@@ -967,3 +967,27 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beobachtung 3:** „Schwer“ zählte nur, wenn die erste Messung eines Ereignisses schon über der Schweregrenze lag. Langsames Einrollen auf 50° blieb leicht. Behoben: Ein laufendes Ereignis wird einmal hochgestuft. Folge: Steile Manöver werden strenger bewertet als in v748, und Marens Magen reagiert stärker, bei Regler 10 deutlich.
 - **Beobachtung 4:** `tools/generate-mission-pax-query-core.mjs --check` meldet schon auf `7c44238c1` eine Abweichung zwischen `passenger-voice.js` und `mission-pax-query-core.js`. Ursache nicht untersucht.
 - **Offene Gegenprobe:** Missionsflug mit Wind um 24 kt oder Turbulenz, Ereigniszahl und `PAX_NAUSEA` im Log vergleichen.
+
+## 23.12.2026 – Trainingsmissionen: Messung, Gespräch, Banner (Prüfung ohne Änderung)
+
+- **Beobachtung 1:** Sauberes Fliegen scheitert an einzelnen Grenzen: Halbkreis 7 bis 13° zu früh ausgeleitet, langsamer Fahrtabbau beim Strömungsabriss, ein einzelner Geschwindigkeitsausreißer beim Halten. **Beleg:** nachgestellte Flüge gegen `tracker-mission-training-runtime.js`, kein Sim-Flug.
+- **Beobachtung 2:** Der Grund eines Fehlversuchs wird gemessen (`exercise_repeat_required`), aber nicht ausgesprochen.
+- **Beobachtung 3:** Im Flugplatz-Training sind freie Fragen an den Fluglehrer nicht möglich, weil das App-Paket dort keinen Gesprächskontext enthält. **Beleg:** `_farewellAuthorityContext` in `passenger-voice.js`; nachgestellt ergibt ein Paket ohne `voice.approach` `hasPassenger=false`. Die Test-Fixture für das Flugplatz-Training enthält `voice.approach` trotzdem und verdeckt das.
+- **Konsequenz:** Plan in `docs/Training Fluglehrer Plan.md`.
+- **Offene Gegenprobe:** echte Flugplatz-Trainingsmission starten und prüfen, ob das Intercom Fragen annimmt.
+
+## 23.12.2026 – Trainingsmissionen: Messung und Noten (Paket T1)
+
+- **Beobachtung 1:** Der Halbkreis hing beim zu frühen Ausleiten, weil Schräglage, Kurs und Höhe gleichzeitig stimmen mussten. Bei der Zielhöhe war es ebenso: Kursfehler verhinderten das Abfangen. **Konsequenz:** Den Übergang bestimmt nur noch das Manöver selbst, alles andere geht in die Note.
+- **Beobachtung 2:** Zwei Werte je Sekunde schätzen kurze Abweichungen zu kurz, weil der erste Wert nur den Anfang markiert. **Beleg:** 150 ft Abweichung über 4 s Ausleiten blieben unter der 3-s-Grenze. **Konsequenz:** Zeitgrenzen in `GRADING` sind auf etwa eine Sekunde genau.
+- **Beobachtung 3:** Wechselt mitten im Versuch die Quelle von Höhenmesser auf wahre Höhe, sieht das wie ein Höhensprung aus. **Konsequenz:** Die Quelle steht je Versuch fest, ein Ausfall unterbricht ihn.
+- **Offene Gegenprobe:** Im Sim prüfen, ob der missweisende Kurs ankommt und das Banner Kurs und Höhe wie die Instrumente zeigt.
+
+## 23.12.2026 – Trainingsmissionen: freiwillige Übungen (Paket T2)
+
+- **Beobachtung 1:** Im lokalen Datenbank-Weg konnte `classifyAptMissionCategory` normale Flugplatz-Aufträge allein über Wörter wie „vor“, „touch“ oder „go“ als Training einstufen und einen Fluglehrer einsetzen. **Konsequenz:** Diese Folge ist entfernt, die Einstufung selbst ist unverändert. Sie trifft weiter falsch und sortiert solche Aufträge im lokalen Weg aus.
+- **Beobachtung 2:** Zwei gespeicherte Lehrer-Aufnahmen nennen noch einen „Pflichtteil“. **Konsequenz:** `PAX_TRAINING_CLIPS_OUTDATED` in `passenger-voice.js` übergeht sie, der Satz wird neu gesprochen, bis die Aufnahmen ersetzt sind.
+- **Beobachtung 3:** `tools/generate-mission-pax-query-core.mjs` würde ohne `--check` Handkorrekturen in `mission-pax-query-core.js` löschen. **Konsequenz:** Nicht schreibend ausführen, bevor die Korrekturen in der Quelle stehen.
+- **Beobachtung 4:** `tools/mission-poi-lifecycle-differential-selftest.mjs` ist im Verabschiedungsteil rot, weil die eingefrorene Vorlage den Landungskommentar aus v746 nicht kennt. Betrifft nicht das Training.
+- **Beobachtung 5:** Ein Höhensprung in nachgestellten Flügen beschädigt die Ladung und lässt die Mission scheitern. Testflüge brauchen eine durchgehende Höhe.
+- **Offene Gegenprobe:** Im Sim den Endteil mit Seitenwind und mit Platzrunde direkt nach der Übung prüfen.
