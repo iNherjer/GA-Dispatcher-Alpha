@@ -61,10 +61,12 @@ test('wrong-start follow-up uses the original ground and altitude-or-speed gate 
 
 test('off-destination, landing-roll and required-cargo comments keep the original waits and text', () => {
   const extra = { ...context, hasAptArrivalRuntimePoint: true, afterLandingHint: 'Zum Empfangspunkt rollen.' };
-  const first = observeFlightVoice(extra, {}, { ...facts, greetingDone: false, now: 100000, touchdown: true, offDestinationLanding: true, destinationDistanceNm: 12 });
+  const first = observeFlightVoice(extra, {}, { ...facts, greetingDone: false, now: 100000, touchdown: true, offDestinationLanding: true, destinationDistanceNm: 12, landingRoll: { landing: null } });
   assert.deepEqual(first.effects.map(effect => [effect.kind, effect.delayMs]), [['off_destination', 300], ['landing_roll', 1000]]);
-  assert.match(first.effects[0].prompt, /12.0 NM/);
-  assert.match(first.effects[1].prompt, /Zum Empfangspunkt rollen/);
+  assert.match(first.effects.find(effect => effect.kind === 'off_destination').prompt, /12.0 NM/);
+  assert.match(first.effects.find(effect => effect.kind === 'landing_roll').prompt, /Zum Empfangspunkt rollen/);
+  // Der Aufsetzer allein löst die Ansage nicht mehr aus: Das entscheidet die Landungsbewertung (§26.14).
+  assert.deepEqual(observeFlightVoice(extra, {}, { ...facts, now: 100000, touchdown: true, touchdownAtDestination: true }).effects, []);
   const next = observeFlightVoice(extra, first.state, { ...facts, greetingDone: false, now: 101000, touchdown: true, offDestinationLanding: true, destinationDistanceNm: 12 });
   assert.equal(next.effects.length, 0);
   const dropped = observeFlightVoice(extra, {}, { cargoEvent: { type: 'dropped_required', item: { storyName: 'Kühlbox', required: true } } });
@@ -105,7 +107,7 @@ test('touch-and-go away from the destination gets the off-destination remark and
   assert.deepEqual(away.effects.map(effect => effect.kind), ['off_destination']);
   assert.match(away.effects[0].prompt, /28.0 NM/);
   assert.equal(away.state.landingRollTriggered, false);
-  const home = observeFlightVoice(extra, away.state, { ...facts, now: 900000, touchdown: true, touchdownAtDestination: true, destinationDistanceNm: 0.3 });
+  const home = observeFlightVoice(extra, away.state, { ...facts, now: 900000, touchdown: true, touchdownAtDestination: true, destinationDistanceNm: 0.3, landingRoll: { landing: null } });
   assert.deepEqual(home.effects.map(effect => effect.kind), ['landing_roll']);
   assert.match(home.effects[0].prompt, /Zum Empfangspunkt rollen/);
 });

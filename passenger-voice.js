@@ -8104,20 +8104,20 @@ function _aptArrivalAfterLandingHint() {
     const returnHint = _privateReturnNarrativeHint('landing');
     if (returnHint) return returnHint;
     const idea = _privateOutingStoryContext();
-    if (idea) return `Gib kurzes persönliches Feedback zur Landung. Danach geht euer Vorhaben weiter: ${idea.firstStep}`;
+    if (idea) return `Nach der Landung geht euer Vorhaben weiter: ${idea.firstStep}`;
     const plan = _activeAptArrivalPlan();
     if (plan && !_aptArrivalHasStaticScene(plan)) {
         const contact = _aptArrivalPickupContact(plan);
         const after = _activeTaskDomain() === 'private_outing' ? ' und danach beginnt der private Ausflug' : '';
-        return `Nach der Landung: Gib nur ein kurzes Feedback zur Landung und sag, dass wir zum Abstellplatz rollen sollen; ${contact} kommt dann zum Flugzeug${after}. Behaupte nicht, die Abholung schon zu sehen. Keine Verabschiedung, keine Flugzusammenfassung, keine Objektliste.`;
+        return `Nach der Landung: Sag, dass wir zum Abstellplatz rollen sollen; ${contact} kommt dann zum Flugzeug${after}. Behaupte nicht, die Abholung schon zu sehen. Keine Verabschiedung, keine Flugzusammenfassung, keine Objektliste.`;
     }
     const cue = _aptArrivalCue(plan);
     if (!cue) return '';
     const place = _aptArrivalLocationLabel(plan);
     if (_activeTaskDomain() === 'private_outing') {
-        return `Nach der Landung: Gib nur ein kurzes Feedback zur Landung und sag, dass wir ${place} rollen sollen; dort wartet ${cue} und danach beginnt der private Ausflug. Keine Uebergabe-, Fracht- oder Arbeitsmeldung.`;
+        return `Nach der Landung: Sag, dass wir ${place} rollen sollen; dort wartet ${cue} und danach beginnt der private Ausflug. Keine Uebergabe-, Fracht- oder Arbeitsmeldung.`;
     }
-    return `Nach der Landung: Gib nur ein kurzes Feedback zur Landung und sag, dass wir ${place} rollen sollen; dort wartet ${cue}. Keine Verabschiedung, keine Flugzusammenfassung, keine detaillierte Objektliste.`;
+    return `Nach der Landung: Sag, dass wir ${place} rollen sollen; dort wartet ${cue}. Keine Verabschiedung, keine Flugzusammenfassung, keine detaillierte Objektliste.`;
 }
 
 function _aptArrivalFarewellHint() {
@@ -9906,17 +9906,18 @@ function _landingRollPrompt(record = null) {
     const hint = _aptArrivalAfterLandingHint();
     if (!hint) return null;
     const motionProtectionEnabled = _paxDebugMotionProtectionEnabled();
-    const td = (!motionProtectionEnabled && record && record.touchdownVsFpm != null) ? Math.abs(Math.round(record.touchdownVsFpm)) : null;
+    // Wie weich oder hart es war, weiß nur der Tracker (record.landing, Umbauplan §26.14); ohne ihn kein Urteil.
+    const landing = !motionProtectionEnabled && record?.landing?.fact ? record.landing : null;
     const landingFact = motionProtectionEnabled
         ? 'Landebewertung deaktiviert (Debug-Slew-Schutz). Keine Aussage zur Landungsqualität machen.'
-        : (td != null ? `Touchdown etwa ${td} ft/min.` : 'Touchdown erfolgt.');
+        : (landing ? landing.fact : 'Touchdown erfolgt.');
     const wx = _weatherContext(window.lastLiveFlightData);
     return `${ctx}
 
 Moment: Wir sind gerade gelandet und rollen noch.
 Fakten: ${landingFact}${wx ? ' ' + wx : ''}
 ${hint}
-Sprich als ${pax.role} kurz und praktisch: ein Satz zur Landung, ein Satz zum Rollen/Empfangspunkt. Positiv bleiben. Max 2 Sätze.${_toneHint()}`;
+Sprich als ${pax.role} kurz und praktisch: ${landing ? 'ein Satz zur Landung, ein Satz zum Rollen/Empfangspunkt. Max 2 Sätze.' : 'genau ein Satz, nur über den Weg zum Empfangspunkt. Wie die Landung war, weißt du nicht, also sag dazu nichts.'}${_toneHint()}${landing ? ' ' + landing.rules : ''}`;
 }
 
 // ─── PUBLIC TRIGGERS ─────────────────────────────────────────────────────────

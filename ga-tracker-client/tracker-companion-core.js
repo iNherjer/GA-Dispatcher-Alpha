@@ -558,7 +558,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
     const INITIATIVE = {
         reminder: {
             task: 'Der Pilot hatte dich gebeten, ihn jetzt zu erinnern. Erinnere ihn kurz und natürlich daran, als Daten:',
-            fixed: facts => facts.hoehe_meldung || facts.tank_meldung || `Du wolltest, dass ich dich erinnere: ${facts.worum}.`
+            fixed: facts => facts.hoehe_meldung || facts.tank_meldung || facts.wetter_meldung || `Du wolltest, dass ich dich erinnere: ${facts.worum}.`
         },
         destination: {
             task: 'Ihr seid am Anfang eures Fluges und es ist noch kein Ziel ausgemacht. Frag den Piloten kurz und natürlich, wohin es heute gehen soll. Schlag selbst noch nichts vor. Als Daten:',

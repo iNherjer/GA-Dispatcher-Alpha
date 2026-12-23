@@ -617,17 +617,18 @@ function _landingRollPrompt(record = null) {
     const hint = _aptArrivalAfterLandingHint();
     if (!hint) return null;
     const motionProtectionEnabled = _paxDebugMotionProtectionEnabled();
-    const td = (!motionProtectionEnabled && record && record.touchdownVsFpm != null) ? Math.abs(Math.round(record.touchdownVsFpm)) : null;
+    // Wie weich oder hart es war, weiß nur der Tracker (record.landing, Umbauplan §26.14); ohne ihn kein Urteil.
+    const landing = !motionProtectionEnabled && record?.landing?.fact ? record.landing : null;
     const landingFact = motionProtectionEnabled
         ? 'Landebewertung deaktiviert (Debug-Slew-Schutz). Keine Aussage zur Landungsqualität machen.'
-        : (td != null ? `Touchdown etwa ${td} ft/min.` : 'Touchdown erfolgt.');
+        : (landing ? landing.fact : 'Touchdown erfolgt.');
     const wx = _weatherContext(window.lastLiveFlightData);
     return `${ctx}
 
 Moment: Wir sind gerade gelandet und rollen noch.
 Fakten: ${landingFact}${wx ? ' ' + wx : ''}
 ${hint}
-Sprich als ${pax.role} kurz und praktisch: ein Satz zur Landung, ein Satz zum Rollen/Empfangspunkt. Positiv bleiben. Max 2 Sätze.${_toneHint()}`;
+Sprich als ${pax.role} kurz und praktisch: ${landing ? 'ein Satz zur Landung, ein Satz zum Rollen/Empfangspunkt. Max 2 Sätze.' : 'genau ein Satz, nur über den Weg zum Empfangspunkt. Wie die Landung war, weißt du nicht, also sag dazu nichts.'}${_toneHint()}${landing ? ' ' + landing.rules : ''}`;
 }
 
 
@@ -707,9 +708,6 @@ Moment: Ihr seid nach dem Start auf der privaten Heimreise in der Luft. Erzähle
       window.triggerPaxOffDestinationLanding(facts.destinationDistanceNm);
       if (_paxOffDestLastAt !== offDestBefore && _offDestPos) _paxOffDestLastPos = _offDestPos;
     }
-    if (facts.touchdown && facts.touchdownAtDestination !== false && context.hasAptArrivalRuntimePoint && !landingRollTriggered) {
-      landingRollTriggered = true; window.triggerPaxLandingRoll({ touchdownVsFpm: facts.flightData?.touchdownFpm ?? facts.flightData?.vsFpm });
-    }
   }
   window.triggerPaxPrivateReturnDeparture = triggerPaxPrivateReturnDeparture;
   const fd = facts.flightData || {};
@@ -717,6 +715,8 @@ Moment: Ihr seid nach dem Start auf der privaten Heimreise in der Luft. Erzähle
   if (paused) window.missionPrivateReturnDepartureVoice.airborneSince = null;
   else if (context.supported && facts.greetingDone) missionMaybeTriggerPrivateReturnDepartureVoice(fd, { active: facts.active, closing: facts.ending });
   if (facts.cargoEvent && context.supported && context.passenger) window.triggerPaxCargoEvent(facts.cargoEvent);
+  // Den Zeitpunkt und das Urteil liefert tracker-mission-landing-voice-core.js (Umbauplan §26.14).
+  if (facts.landingRoll && context.supported && context.passenger) { landingRollTriggered = true; window.triggerPaxLandingRoll(facts.landingRoll); }
   for (const entry of scheduled) { currentDelay = entry.delay; entry.callback(); }
   return { effects, wrongLocationPrompt: Number.isFinite(facts.wrongLocationDistanceNm) ? _wrongLocationPrompt(facts.wrongLocationDistanceNm) : null, state: JSON.parse(JSON.stringify({ motionSamples: _paxComfortMotionSamples,
     motionAnalysis: _paxComfortLastMotionAnalysis, breachState: _paxComfortBreachState,

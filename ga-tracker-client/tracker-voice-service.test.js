@@ -1062,7 +1062,7 @@ test('intercom memory per model: Flash-Lite sees the long talk, 3.8 Flash the co
   const seen = [];
   const service = create({ provider: 'gemini', apiKey: 'test', audioCueDirectory: false, log: () => {}, geminiPlan: 'paid',
     fetchRemote: async (url, init) => { const model = url.match(/models\/([^:]+):/)[1]; seen.push({ model, text: JSON.parse(init.body).contents[0].parts[0].text });
-      if (!/flash-lite/.test(model)) return { ok: false, status: 503, json: async () => ({}) };
+      if (model !== 'gemini-3.8-flash') return { ok: false, status: 503, json: async () => ({}) };
       return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Klar.' }] } }] }) }; } });
   service.request({ effectId: 'mem', kind: 'direct', paxMenuRequest: true, prompt, fallbackText: '-', speaker: { gender: 'female' }, synthesizeAudio: false });
   await service.wait('mem');

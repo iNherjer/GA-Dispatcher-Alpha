@@ -1338,9 +1338,61 @@ Gemischter Vorschlag an echten Daten (Wikidata, `airports.json`, ohne Einkehr), 
 2. Restflugzeit und Tankunterschied als Auslöser. Die Restflugzeit ist in den ersten 5 min und nach dem Tanken unbekannt und springt mit der Leistung, sie bräuchte eigene Regeln fürs Scharfstellen. Der Tankunterschied läuft in die andere Richtung und bräuchte eine eigene Rückkehrregel.
 3. Bitten zum Wetter (etwa „sag Bescheid, wenn der Wind auffrischt“) sind nicht live geprüft.
 
+### 23.16 Marens Wettererinnerungen (Plan 23.12.2026)
+
+**Ziel:** „Sag Bescheid, wenn der Wind auffrischt / wenn es regnet.“ Heute kann Maren das Wetter nur ablesen.
+
+- **Ein Werkzeug `erinnern_wetter`** im Baustein Erinnerungen, neben `erinnern_hoehe` und `erinnern_tank`, mit fester Zusage im Code (`confirmAlways`).
+- **Auslöser:** Regen, Schnee, Wolken, schlechte Sicht, starker Wind (dieselben Zustände und Grenzen wie `weather` in `mission-pax-task-engine.js`, keine zweite Rechnung), dazu Wind über einem genannten Wert in Knoten und Wind, der gegenüber dem Stand beim Auftrag deutlich zunimmt.
+- **Regeln:** Messwerte aus der Sim, kein METAR. Der Wind gilt am Flugzeug und wächst oft schon beim Steigen; Zusage und Meldung sagen deshalb „hier bei uns“. Haltezeit gegen Böenspitzen. Ist der Zustand schon da oder fehlen Daten, sagt sie das sofort. Pausen, Ruhe, Vorrang, Ablauf wie bei den anderen Erinnerungen.
+- **Vorhersagen** („bevor es regnet“) kann sie nicht zusagen.
+- **Grenze der Wolkenmeldung:** Sie heißt „wir sind in Wolken“, nicht „Wolken voraus“.
+- **Fertig,** wenn die Tests samt Gegenproben grün sind und die Live-Probe (höchstens 15 Abrufe) Wetterbitte, reine Wetterfrage, Tank- und Höhenbitte richtig trennt.
+
+**Stand (23.12.2026): Code und Tests fertig, lokal, nicht ausgeliefert.** `tracker.js` ist dafür nicht geändert.
+
+**Verhalten**
+- **`erinnern_wetter`** kennt sieben Auslöser: `regen`, `schnee`, `wolken`, `schlechte_sicht` (unter 5 km), `starker_wind` (ab 20 Knoten oder in Böen ab 25), `wind_ueber` (genannter Wert) und `wind_zunahme` (mindestens 8 Knoten mehr als bei der Bitte). Nennt der Pilot bei „starker Wind“ eine Zahl, gilt die Zahl.
+- **Gemeinsame Rechnung:** Die Zustände stehen jetzt in `tracker-weather-states.js`; `tracker-pax-tasks-runtime.js` und Marens Erinnerung nutzen sie. Für die Mission bleibt es gleich: Alle 17.325 geprüften Kombinationen (auch fehlende und ungültige Werte) ergeben dasselbe wie vorher.
+- **Zusage** immer als fester Satz, beim Wind mit „Beim Steigen nimmt er oft von selbst zu.“ Die Meldung zur Zunahme nennt dazu die Höhe, wenn ihr mindestens 500 Fuß höher seid als bei der Bitte.
+- **Haltezeit:** 10 s, beim Wind 20 s. Die Böenmessung hält eine Spitze bis zu 15 s, eine einzelne Böe reicht also nie. Kurze Aussetzer ziehen nur ihre eigene Dauer ab. Bei `wind_ueber` und `wind_zunahme` zählt der Wind ohne Böen.
+- **Wieder scharf** nach 3 min ohne den Zustand, beim Wind nach 1 min Beruhigung (bei einem genannten Wert mindestens 3 Knoten darunter). Lag der Zustand schon bei der Bitte vor, sagt sie das sofort und meldet sich erst danach wieder.
+- **Fehlt ein Messwert** bei der Bitte, stellt sie nichts und sagt, dass sie ihn nicht ablesen kann. Fällt er später aus, steht die Zeit, und die Erinnerung trägt im Prompt „gerade nicht ablesbar“.
+- **Pause und Slew** halten die Zeit an. Ruhe, Vorrang, Beenden und Landung sind wie beim Tank. Eine fällige Meldung verfällt nicht nach 3 min, fällt aber sofort weg, wenn der Zustand vorbei ist. Sie gilt auch am Boden.
+- **Keine Doppelmeldung:** Worauf sie gerade achtet, bemerkt sie nicht noch einmal von selbst (§23.13).
+- **`wert_nicht_ueberwachbar`** nennt jetzt zusätzlich Temperatur, Vereisung und Wetter, das erst noch kommt. Tank- und Höhenbeschreibung sind unverändert.
+
+**Werte im Freiflug** (gelesen in `tracker.js`, kein Flug ausgewertet)
+
+| Wert | Fehlt, wenn |
+|---|---|
+| Wind, Sicht | praktisch nie, Pflichtwerte der Telemetrie |
+| Wolke, Niederschlag | der Sim die Variable ablehnt; Niederschlag auch bei ungültigem Zustand |
+| Böen | keine Spitze von 5 Knoten über dem Grundwind, unter 5 s Messzeit oder der Grundwind hat sich gerade geändert; dann zählt nur der Wind |
+
+Der Freiflug bekommt nicht den Zahlenwert `precipState`, sondern nur die daraus gebildete Bezeichnung (`precipLabel`). Sie wird eindeutig zurückübersetzt; ein Test prüft das gegen `mission-precipitation-core.js`.
+
+**Live-Probe** (`tools/companion-weather-reminder-probe.cjs`, 15 von 15 Abrufen, Rohdaten in `analysis/companion-weather-reminder-20261223/`): je Satz ein Abruf, nur die Werkzeugwahl im ersten Schritt.
+
+| Bitte | Ergebnis |
+|---|---|
+| Wetter, sieben Sätze (jeder Auslöser einmal) | 7 von 7 richtig |
+| Wetterfrage, zwei Sätze | 2 von 2 `wetter_ansehen` |
+| Tank und Höhe, je einmal | 2 von 2 richtig |
+| „zehn Minuten bevor der Regen kommt“, 80 Knoten | 2 von 2 abgesagt |
+| Gesprochene Meldung: Regen, Wind nach dem Steigen | beide sachlich richtig, der Höhenhinweis blieb erhalten |
+
+In der Regenmeldung sagte sie „deine Wettergrenze erreicht“. Das kam aus dem Datenfeld `wetter_grenze`; es ist entfernt, die neue Fassung ist nicht noch einmal live geprüft.
+
+**Tests:** volle Tracker-Suite 2676 Tests, 2674 bestanden, 2 übersprungen, 0 fehlgeschlagen.
+
+**Offen**
+1. Feldtest im Simulator: Regen, Wolken, Wind beim Steigen.
+2. Nach der Landung ist die Erinnerung weg, wie bei Tank und Höhe.
+
 ## 26. Missions-Intercom auf den neuen Gesprächskern (Plan 23.12.2026, M1 gebaut)
 
-**Ziel:** Der Missionspassagier versteht Anliegen so zuverlässig wie Maren, ohne dass sich am Missionsablauf etwas ändert. Der alte Weg bleibt Standard, bis der User den neuen im Sim abgenommen hat.
+**Ziel:** Der Missionspassagier versteht Anliegen so zuverlässig wie Maren, ohne dass sich am Missionsablauf etwas ändert. Seit 23.12.2026 ist v2 bei Gemini Standard, der alte Weg bleibt als Rückfall (§26.12).
 
 ### 26.1 Wie es heute läuft
 
@@ -1385,14 +1437,14 @@ Aktionen stehen als Textzeile `[AKTION: …]` in der Antwort. Für einen Blick a
 
 - **Missionsbefehle** (Fund melden, Brandposition, Training, Laden, Start, Ende) nie als Werkzeug, auch nicht mit Rückfrage. Der Pax liest den Auftragsstand nur.
 - **Route und Ziel:** kein `ziel_*`, `direct_to`, `ausflug_*`, `einkehr_suchen`, `ohne_ziel_weiter`. Die Route gehört der Mission.
-- **Eigene Meldungen:** Ankunft, Abschied, Rückblick, Landung, Übelkeit und Ladungsschaden laufen weiter über die Mission. Marens Bemerkungen, Flugangst und Landungskommentare kommen nicht dazu, sonst spräche der Pax doppelt.
+- **Eigene Meldungen:** Ankunft, Abschied, Rückblick, Landung, Übelkeit und Ladungsschaden laufen weiter über die Mission. Marens Bemerkungen und Flugangst kommen nicht dazu, sonst spräche der Pax doppelt. Ein Landungskommentar nach Rolle ist seit 23.12.2026 gewünscht (M6, §26.12).
 - **Gedächtnis:** nur innerhalb des Laufs. Marens Langzeitdatei bleibt unberührt.
 - Menüknöpfe samt vorbereiteter Antworten, Abwehr von Beleidigungen, „Anweisung wiederholen“, Schweigen ohne Passagier.
 - **Alter Weg dauerhaft** für OpenAI, ohne Schlüssel und mit ausgeschalteter KI. Bei Gemini entfällt er nach der Abnahme.
 
 ### 26.5 Schalter
 
-Datei `mission-intercom.json` mit `{"core":"v2"}` im Tracker-Datenordner oder `GA_MISSION_INTERCOM=v2`, wirksam ab dem nächsten Tracker-Start. Ohne Datei, bei Lesefehler und ohne Gemini gilt der alte Weg. Eine Logzeile nennt beim Start den gewählten Weg.
+**Seit 23.12.2026 umgekehrt, siehe §26.12.** Bis v744: Datei `mission-intercom.json` mit `{"core":"v2"}` im Tracker-Datenordner oder `GA_MISSION_INTERCOM=v2`, wirksam ab dem nächsten Tracker-Start. Ohne Datei, bei Lesefehler und ohne Gemini gilt der alte Weg. Eine Logzeile nennt beim Start den gewählten Weg.
 
 ### 26.6 Pakete, je ein eigener Chat
 
@@ -1503,3 +1555,195 @@ Skript `tools/mission-intercom-turn-probe.cjs`, Rohdaten lokal in `analysis/miss
 **Offen**
 1. Sim-Lauf mit v2, danach M2.
 2. Marens Tankerinnerung: gebaut, siehe §23.15. Offen ist der Feldtest.
+
+### 26.12 v2 als Standard, Streaming und Landungskommentar (User 23.12.2026)
+
+**v2 ist Standard,** umgesetzt nach v744. Zurück auf den alten Weg: `mission-intercom.json` mit `{"core":"legacy"}` oder `GA_MISSION_INTERCOM=legacy`, dann Tracker-Neustart. Ohne Gemini gilt automatisch der alte Weg. Scheitert ein einzelner Zug, antwortet wie bisher der alte Prompt ohne Aktionen. Der alte Code bleibt bis M4.
+
+**M3 vorgezogen (Chat 23.12.2026):** gestreamte Sprache für `pax_query` mit `tracker-companion-speech-stream.js`. Zuerst messen und den Vertrag klären: Vorrang der Ansagen, Abbruch, genau eine Fertigmeldung, Verlauf erst nach Wiedergabe, Neustart, englische Mission, EFB-/Desktop-Ausgabe. Scheitert der Stream vor dem ersten Ton, spricht der Weg am Stück; nach dem ersten Ton nie doppelt. Vorbereitete und automatische Ansagen bleiben unverändert. Höchstens 15 Abrufe.
+
+**M3 erweitert (User 23.12.2026):** Streaming für alle mit Gemini erzeugten Ansagen, auch Boarding und Verabschiedung. Fertig vorbereiteter Ton wird weiter direkt gespielt.
+
+**M7 Modelle und Logik wie bei Maren (freigegeben 23.12.2026, eigener Chat nach M3, höchstens 40 Abrufe, ohne Commit und Release; im Tarif `paid` Marens Modelle zuerst, 3.8 Flash als Reserve):** Alle Ansagen sprechen schon mit 3.8 Flash TTS. Verschieden ist die Texterzeugung.
+
+| Gruppe | Text heute | Vorschlag |
+|---|---|---|
+| Freie Frage mit v2 | Flash-Lite, wie Maren | bleibt |
+| Menüfragen, POI-Antworten, Rückfallprompt | 3.8 Flash, Thinking low | Flash-Lite zuerst, 3 Flash mit wenig Denken als Reserve |
+| Kurze Reaktionen: Befinden, Landung, falscher Platz, falscher Start, Ladung, zu frühes Rollen, Wetter | 3 Flash Preview ohne Vorgabe zum Denken, bis 25 s je Versuch | wie oben, kürzeres Zeitlimit |
+| Boarding, Verabschiedung, Anflug, Bush- und Streckengeschichte | 3 Flash Preview | Modell bleibt (Sprache), nur Streaming |
+
+- Vorher Hörprobe/Vergleich alter gegen neuer Text mit denselben echten Prompts, vor allem lange Prompts und Fakten. Fällt eine Art ab, bleibt sie beim alten Modell.
+- Die Tarifwahl des Users (`paid`, `paid_lite`, `free`) klären: `paid` meint heute „Intercom mit 3.8 Flash“.
+- Menüfragen mit festen Knöpfen behalten ihre vorbereiteten Antworten.
+
+**M6 Landungskommentar nach Rolle (freigegeben 23.12.2026, startet nach M3, höchstens 15 Abrufe, ohne Commit und Release):**
+- **Heute:** APT-Ankünfte haben schon `landing_roll` („ein Satz zur Landung, ein Satz zum Rollen“, `_landingRollPrompt` in `passenger-voice.js`). Der Prompt bekommt die rohe Aufsetzrate und „Positiv bleiben“, eine harte Landung wird also schöngeredet. POI, Training und Landungen anderswo haben keinen solchen Satz.
+- **Künftig:** Dieselbe Stufe wie bei Maren (sehr weich, ordentlich, unsanft, hart; `stageFor`, 200/350/500 ft/min) als Tatsache statt der Zahl, die Haltung kommt aus Rolle und Befinden. Bei APT bleibt es eine gemeinsame Ansage, keine zweite.
+- **Neu dazu:** ein einzelner Satz bei Missionen ohne `landing_roll`, wenn ein Passagier an Bord ist. Schwellen, Hüpfer und 30 s Flugzeit wie bei Maren, veralteter Aufsetzwert zählt nicht.
+- **Vorrang:** Abschied, Missionsansagen, Sicherheit, Übelkeit/Verletzung gehen vor. Mit Slew-Schutz keine Aussage zur Landung. Ohne Passagier Stille.
+- **Dateien:** `passenger-voice.js`, daraus erzeugt `tracker-flight-voice-core.js`, dazu Runtime/Adapter. Bewertung und Missionsablauf bleiben gleich. Web-Version nötig.
+
+### 26.13 Ergebnis M3: gestreamte Missionsansagen (23.12.2026)
+
+**Stand:** Code und Tests fertig, mit Tracker v745 Alpha ausgeliefert. Feldtest offen. Umgesetzt für alle mit Gemini gesprochenen Missionsansagen. Live gemessen ist nur die Antwort auf eine freie Frage, die übrigen Ansagearten sind mit Attrappen geprüft.
+
+**Messung** (`tools/mission-intercom-m3-probe.cjs`, Rohdaten in `analysis/mission-intercom-m3-probe-20261223/`, 15 von 15 Abrufen; gleiche Sätze und Stimme, je Fall ein bis zwei Messungen, ohne Texterzeugung)
+
+| Satz | Tonlänge | am Stück | gestreamt | gestreamt durch den fertigen Dienst |
+|---|---|---|---|---|
+| kurz | 1,4–1,9 s | 1,9 s | 1,0 s | nicht gemessen |
+| mittel | 5,2–5,7 s | 3,0 s | 0,9 s | 1,0 s, 2 Teile |
+| lang | 11,0–11,3 s | 3,7 s | 0,9 s | 1,1 s, 3 Teile |
+| englisch | 5,5–6,1 s | 3,0 s | 1,0 s | 1,2 s, 2 Teile |
+
+- Der nächste Teil lag immer mindestens 0,8 s vor dem Ende des vorigen bereit. Zwischen den Teilen lagen im Nachbau 2 bis 7 ms. Die Pause am echten Abspielgerät (Abholen, Laden) ist damit nicht gemessen.
+- Der erste Rohwert für Englisch am Stück (5,6 s) enthält einen Übersetzungsabruf, den nur das Probeskript auslöst. In der Tabelle steht die zweite Messung, nur die Sprachausgabe.
+
+**Aufbau**
+- Der Auftrag bleibt nach außen einer: Die `effectId` trägt den ganzen Text und den ersten Teil. Folgeteile sind eigene Wiedergabeaufträge (`pax-part:…`) ohne Text, die nie gespeichert werden. Jeder wird erst frei, wenn der vorige ausgesprochen ist.
+- `waitForPlayback(effectId)` meldet sich genau einmal, nach dem letzten Teil. Fertigmeldung und Gesprächszeile kommen also wie bisher nach der Wiedergabe. Am Voice-Vertrag ändert sich nichts.
+- Der Stream kommt aus `tracker-companion-speech-stream.js`. Die Funktion gibt zusätzlich Ende und Stimme zurück, für Maren ändert sich nichts.
+- Kein Abspielgerät und keine Desktop-Änderung nötig: Desktop, EFB und Web holen die Teile wie jeden anderen Auftrag.
+
+**Wer streamt:** jeder Sprachauftrag mit Missionsbezug (`missionScope`) bei Gemini mit 3.8 Flash TTS: Boarding, Verabschiedung, Anflug, POI, Bush- und Streckengeschichten, Befinden, Ladungsmeldung, Hinweise und Auflagen, Antworten und fällige Aufgaben. `streamAudio: false` am Auftrag schaltet es einzeln ab.
+
+**Unverändert am Stück:** OpenAI, Stimmen aus, mitgelieferte Tondateien, gespeicherte kurze Sätze und Füllsätze, ein anderes TTS-Modell an erster Stelle, Aufträge ohne Mission (Relay, Desktop-Proben, Warnungen). Ansagen mit Tönen danach bleiben nur dann am Stück, wenn keine zentrale Audiosteuerung läuft.
+
+**Vorbereitete Ansagen (Boarding, Verabschiedung):** Auch die Vorbereitung selbst erzeugt am Stück und bleibt stumm.
+
+| Stand beim Abruf | Verhalten |
+|---|---|
+| Ton fertig | wird wie bisher gespielt |
+| Sprache wird gerade erzeugt | darauf warten, keine zweite Erzeugung |
+| Text wird gerade erzeugt | derselbe Text, die Sprache streamt |
+
+**Töne um eine Ansage:** Töne davor gehören zum ersten Teil. Töne danach (POI-Ketten) laufen als eigener Schlussteil nach dem letzten Sprachteil. Bricht der Stream ab, entfallen sie.
+
+**Störfälle**
+
+| Fall | Verhalten |
+|---|---|
+| Kein Ton vom Stream, Fehler oder 8 s Stille | Weg am Stück, einmal |
+| Stream bricht nach dem ersten Ton ab oder der Rest kommt 3 s zu spät | Ansage endet dort, Ergebnis `released`, keine neue Anfrage |
+| Sprechtaste | Der laufende Teil geht mit seiner Stelle zurück und spielt danach weiter, der nächste bleibt dahinter |
+| Abbruch, Missionsende, Missionswechsel | Stream und alle Teile weg, eine Meldung |
+| Stimmen während der Ansage aus | Ansage endet beim nächsten Teil |
+| Andere Ansagen | Bereitliegende Teile bleiben zusammen vor später bestellten Ansagen, Warnungen bleiben am bisherigen Platz |
+| Tracker-Neustart, Stream war vollständig da | Der ganze Ton ist gespeichert, die Ansage geht am erreichten Teil weiter |
+| Tracker-Neustart, Stream unvollständig, noch nichts gehört | Ansage wird neu erzeugt |
+| Tracker-Neustart, Stream unvollständig, schon gehört | Auftrag wird mit seinem Text abgeschlossen, der Rest entfällt |
+
+Nur der letzte Fall weicht vom bisherigen Verhalten ab. Er betrifft die wenigen Sekunden, in denen der Stream noch läuft. Bricht eine Ansage ab, steht wie bisher der ganze Text im Gesprächsverlauf.
+
+**Log:** `VOICE_TTS_STREAM effectId=… result=done|partial|released|cancelled|expired|fallback firstMs=… claimMs=… parts=… played=…`. `firstMs` ist die Zeit vom Beginn der Sprachausgabe bis zum ersten Teil, `claimMs` bis zum Abholen durch das Abspielgerät. Keine Gesprächsinhalte.
+
+**Tests:** Volle Tracker-Suite 2732 Tests, 2730 bestanden, 2 übersprungen, 0 fehlgeschlagen. `tracker-voice-stream.test.js` hat 56 Tests: alle Störfälle, 19 Ansagearten durch ihren echten Dispatcher, die drei Stände der Vorbereitung für Boarding und Verabschiedung, Abbruch und Neustart mitten in Boarding, Verabschiedung und POI, Töne danach sowie Gegenproben für OpenAI, Stimmen aus und gespeicherte Sätze.
+
+**Offen**
+1. Feldtest: Pause zwischen den Teilen am Desktop, im EFB und im Web, Sprechtaste in einer Ansage, Klang langer Ansagen.
+2. **Vorbereitete Ansagen verfallen nach 10 Minuten** (älter als M3, nicht geändert): Wer nach dem Aufsetzen länger als 10 Minuten bis zum Aussteigen braucht, hört die vorbereitete Verabschiedung nicht. Vorschlag: die Frist erst ab dem Abruf zählen.
+3. Die Statuszeile der Desktop-App zeigt ab dem zweiten Teil „Audioeffekt wird abgespielt.“ statt des Textes. Rein optisch, bräuchte eine Desktop-Änderung.
+
+### 26.14 Ergebnis M6: Landungskommentar in Missionen nach Rolle (23.12.2026)
+
+**Stand:** Code und Tests fertig, mit Tracker v745 Alpha ausgeliefert. Feldtest offen. Web-Datei betroffen: `passenger-voice.js` (beim Release `?v=` in `index.html` und `sw.js` erhöhen).
+
+**Verhalten**
+
+| Landung | Ansage |
+|---|---|
+| APT, Ankunft am Ziel | wie bisher eine gemeinsame Ansage: ein Satz zur Landung, ein Satz zum Rollen. Ohne sicheren Wert nur der Satz zum Rollen |
+| APT, fremder Platz | der Hinweis `off_destination` wie bisher, kein Kommentar dazu. Weitere Landungen am selben Platz: ein Satz |
+| POI, Rückflug, Zwischenlandung, weitere Landung am Ziel | ein kurzer Satz zur Landung |
+| Bush-Abholung | vor dem Einsteigen Stille, auf dem Rückflug ein Satz |
+| Slew-Schutz | kein Satz zur Landung, die APT-Ansage nennt nur das Rollen |
+
+- **Stufen** wie bei Maren: unter 200 ft/min sehr weich, unter 350 ordentlich, bis 500 unsanft, darüber hart. Das Modell bekommt nur das Wort, nie die Zahl. „Positiv bleiben“ ist raus.
+- **Ton** aus dem vorhandenen Rollenkontext. Wem übel ist, bekommt das Befinden dazu (`feelingText`), Fluglehrer ausgenommen.
+- **Erkennung** gemeinsam mit Maren in `tracker-landing-core.js`: neuer Aufsetzwert nötig, Hüpfer sind dieselbe Landung (der härteste Kontakt zählt), ab 30 s Flugzeit zählt eine neue. Nach Slew, Versetzen oder Datenlücke zählt erst der nächste Flug; Pause ist keine Lücke.
+- **Vorrang:** Gesprochen wird unter 40 kt. Läuft oder wartet eine andere Ansage, wartet der Satz bis 30 s nach dem Aufsetzen. Kam nach dem Aufsetzen schon etwas anderes, entfällt er. Die APT-Ansage hat wegen des Rollhinweises 120 s.
+- **Wartezeit bei fehlendem Wert:** Nach 8 s spricht die APT-Ansage ohne Urteil.
+- **Neustart:** Der Stand liegt im gespeicherten `flightVoiceState`, keine zweite Ansage. Nach einem Neustart zwischen Aufsetzen und Ansage bleibt der Rollhinweis, ohne Urteil.
+- **KI aus oder ohne Antwort:** feste Sätze je Stufe (`landingFixed`, wie bei Maren). Englische Missionen übersetzt der Stimmdienst wie bisher.
+- **Maren** verhält sich gleich, nur ihre Erkennung liegt jetzt im gemeinsamen Baustein.
+- **Web:** Alleine kennt die Web-Laufzeit keinen verlässlichen Wert und sagt deshalb nichts mehr zur Härte. Der Tracker urteilt, Widersprüche sind so ausgeschlossen.
+
+**Aufbau:** `tracker-landing-core.js` (Erkennung), `tracker-mission-landing-voice-core.js` (Regel und Texte), Anbindung in `tracker-mission-execution-runtime.js`, zwei Felder in der Freigabeliste des Adapters. Ansageart bleibt `landing_roll`, am Stimmdienst war nichts nötig. Bewertung, Phasen und Missionsablauf sind unverändert.
+
+**Live-Probe** (`tools/mission-landing-voice-probe.cjs`, Rohdaten in `analysis/mission-landing-voice-probe-20261223/`, 15 von 15 Abrufen, nur Text, echter Rollenkontext aus `passenger-voice.js`). Ein Abruf je Fall zeigt grobe Ausfälle, keine Quote.
+
+| Rolle, Stufe | Flash-Lite | 3 Flash Preview |
+|---|---|---|
+| Brückenprüferin, hart | „Das war jetzt aber eine ziemlich harte Landung.“ | „Das war ein ziemlich harter Aufschlag, das hat ordentlich gerappelt.“ |
+| Brückenprüferin, sehr weich | „Das war jetzt wirklich butterweich aufgesetzt, Kompliment.“ | |
+| Vereinskollege, unsanft | „Na, die Kiste hat aber eben ganz schön in die Federn gehustet, mein Lieber.“ | „Da hat der Boden aber mal ganz ordentlich zurückgegrüßt.“ |
+| Vereinskollege, hart, übel | „Alter Verwalter, da hat es aber kurz ordentlich gerumpelt, mein Magen dreht sich immer noch auf links und ich bin einfach nur froh, dass wir unten sind.“ | |
+| Charter, hart | „Das war jetzt ein sehr kräftiger Aufsetzer, aber wir sind heil unten.“ | |
+| Ranger, ordentlich | „War ordentlich runtergebracht, danke dir.“ | |
+| Ausflug, hart, mit Rollhinweis | „Uff, die Landung war jetzt aber ganz schön holprig, … Lass uns einfach weiter zum Vorfeld am Terminal rollen, …“ | „Oha, das hat ja ganz schön gerumpelt bei der Landung, … Roll uns am besten rüber zum Vorfeld am Terminal, …“ |
+
+- In allen 13 Texten mit Stufe stimmte das Urteil, ohne Zahl, Vorwurf oder Flugtipp. Flash-Lite brauchte 0,5 bis 0,8 s, 3 Flash Preview 2,9 bis 4,2 s.
+- Ohne Aufsetzwert erfand Flash-Lite zuerst „das rüttelt ja ganz schön“. Die Zeile verlangt jetzt genau einen Satz über den Weg; danach sauber (ein Abruf).
+- Ein übler Ranger klang trotz „nicht nach Scherzen“ noch leicht flapsig („mein Magen hängt zwar noch irgendwo im Anflug“). So belassen.
+
+**Log:** `MISSION_LANDING_VOICE form=roll|comment stage=… queasy=… accepted=…`, sonst einmal je Grund `reason=…` (`no_value`, `other_voice`, `off_destination_due`, `voice_busy`, `motion_protection`, …).
+
+**Tests:** Volle Suite 3094 Tests, 3092 bestanden, 2 übersprungen, 0 fehlgeschlagen (drei Dateien im Hauptordner laufen nur von dort). Neu `tracker-mission-landing-voice.test.js` mit 17 Tests: Regel allein und durch die echte Missionslaufzeit für APT, POI und Bush-Abholung, dazu Neustart, alter und verspäteter Aufsetzwert, Hüpfer, Durchstarten, Slew, Pause, Versetzen, Übelkeit und KI ohne Antwort.
+
+**Offen**
+1. **APT-Training und SAR-Heli bleiben stumm.** Sie haben keinen Flugkontext für Ansagen (`voice.approach` ohne `supported`), der Stimmweg verwirft den Satz. Vorschlag: `sync.js` gibt dem APT-Training denselben Flugkontext wie POI-Missionen. Das berührt die Missionserzeugung und braucht eine Freigabe; bei SAR-Heli würde ich es lassen.
+2. **Verabschiedung urteilt noch nach der Rohzahl:** `mission-farewell-voice-core.js` sagt unter 200 ft/min „richtig sanft“ und über 500 „mit … ft/min etwas holprig“. Der Wert kann von einem anderen Kontakt stammen und dem Kommentar widersprechen. Vorschlag: gespeicherte Stufe übernehmen oder den Teil streichen. Betrifft alle Missionen mit Verabschiedung.
+3. Hebt das Flugzeug kurz nach dem Aufsetzen wieder ab, während der Satz schon erzeugt wird, kommt er noch in der Luft.
+4. Vor dem Web-Update erzeugte Missionen tragen den alten Rollhinweis mit „kurzes Feedback zur Landung“ in sich. Ohne Aufsetzwert ist ein Urteil dort noch möglich.
+5. Feldtest: Zeitpunkt des Satzes, Verhalten bei Hüpfern und Durchstarten mit echten Werten.
+
+### 26.15 Ergebnis M7: Marens Textmodelle für Antworten und Reaktionen (23.12.2026)
+
+**Stand:** Code und Tests fertig, mit Tracker v745 Alpha ausgeliefert. Feldtest offen. Keine Web-Datei betroffen.
+
+**Vergleich** (`tools/mission-voice-m7-probe.cjs`, Seite `analysis/mission-voice-m7-probe-20261223/vergleich.html`, 40 von 40 Abrufen, nur Text): 16 echte Missionsprompts, je einmal bisher und Flash-Lite, sechs davon auch mit der Reserve. Die Spucktüte lief mit Flash-Lite dreimal. Ein Abruf je Fall zeigt grobe Ausfälle, keine Quote.
+
+| Textzeit, Median (Spanne) | bisher | Flash-Lite |
+|---|---|---|
+| Antworten (Menü, POI), 5 Fälle | 2,0 s (1,4–2,7), 3.8 Flash | 0,8 s (0,6–0,8) |
+| Reaktionen, 11 Fälle | 3,8 s (2,6–5,4), 3 Flash Preview | 0,6 s (0,5–0,9) |
+
+Reserve (3 Flash Preview, Denken `minimal`): 0,8–2,0 s. Der Gewinn bei den Antworten gilt nur im Tarif `paid`, in `free` war Flash-Lite dort schon zuerst. Die Reaktionen werden in jedem Tarif schneller.
+
+**Ergebnis je Art**
+
+| Art | Modell jetzt | Befund |
+|---|---|---|
+| Menüfragen, Rückfallprompt, POI-Antworten | Flash-Lite | Fakten richtig. Beim POI-Stand fehlte die Entfernung („gleich da“ bei 9 NM), dafür behauptete 3.8 Flash dort eine Sichtung |
+| Befinden, falscher Platz, Abwurf, zu frühes Rollen | Flash-Lite | gleichwertig |
+| Falscher Start, Wetterwechsel | Flash-Lite | besser: Das alte Modell erzählte bei beiden zuerst oder zusätzlich den ganzen Auftrag |
+| Übelkeit, Spucktüte | Flash-Lite | Inhalt richtig, in einem von drei Versuchen „Sie“ statt „du“. Umgestellt wegen der Eile, Ton bitte anhören |
+| Zeitsprung | Flash-Lite | nicht eigens geprüft, baugleich zum Wetterwechsel |
+| `landing_roll` | Flash-Lite | hier nicht geprüft, Vergleich im M6-Chat |
+| **Ladungsschaden (`cargo_distress`)** | **bleibt** | Flash-Lite zu lang, las den Zustand in Prozent vor, übertrieb |
+| Boarding, Verabschiedung, Anflug, Bush- und Streckengeschichte | bleibt | wie beschlossen |
+| Automatische POI-Kommentare, `private_return_departure` | bleibt | nicht freigegeben, nicht verglichen |
+
+**Aufbau:** Die Wahl steht nur in `tracker-gemini-model-router.js` (`textPurpose`, `REACTION_KINDS`). Eine Art zurückstellen heißt, sie dort aus der Liste zu nehmen. Die Rezepte der Web-App bleiben unverändert.
+- Reihenfolge: Flash-Lite, 3 Flash Preview (`minimal`), dann die bisherige Liste. Dritte Stufe ist 3.8 Flash bei Antworten, 3.6 Flash bei Reaktionen.
+- Limits: 6 s je Versuch für die ersten beiden, 10 s für die dritte, zusammen höchstens 22 s, danach der Ersatzsatz. Vorher 10 s bzw. 25 s je Versuch ohne Obergrenze.
+- Ausgefallene Modelle wandern wie bisher für 6 Stunden nach hinten, gemeinsam mit Maren.
+- Log: Antworten weiter `PAX_TEXT`, Reaktionen neu `VOICE_REACTION_TEXT` mit Modell, Status und Dauer.
+- Unverändert: OpenAI, KI aus, feste Sätze samt Übersetzung, Füllsätze, vorbereitete Menüantworten, `core=legacy`.
+
+**Tarif:** Er wirkt nur noch auf vorbereitete Menüantworten, die Übersetzung fester Intercom-Sätze, den alten Freiflug-Weg und die Spracherkennung. `paid_lite` unterscheidet sich von `free` nur bei der Erkennung, der Desktop bietet es nicht mehr an. **Vorschlag für das Desktop-Menü (nicht geändert):** „Qualität · 3.8 Flash“ verspricht zu viel. Besser „Standard · durchgehend Flash-Lite“ und „Qualität · gründlichere Erkennung und vorbereitete Antworten“.
+
+**Warteschlange:** Vorbereitungen auf Vorrat (Boarding, Verabschiedung) warten jetzt hinter allem, was gleich gesprochen werden soll. Beim Abruf rückt eine wartende Vorbereitung wieder vor. Laufende Erzeugungen werden nicht unterbrochen.
+
+**Frist vorbereiteter Ansagen (§26.13, Offen 2) behoben**
+- Die 10 Minuten zählen ab dem Abruf (`activatedAt`, wird gespeichert). Der Abschied ist nach 9, 11 und 30 Minuten zu hören, auch nach einem Neustart und mit allen gestreamten Teilen.
+- Nie abgerufene Vorbereitungen gehen mit dem Missionslauf, spätestens nach 6 Stunden (`VOICE_PLAYBACK_EXPIRED … reason=never_used`), auch beim Laden.
+- Normale Ansagen verfallen weiter 10 Minuten nach der Erzeugung. Reihenfolge und das Verwerfen veralteter Vorbereitungen sind gleich geblieben.
+
+**Tests:** Volle Tracker-Suite 2822 Tests, 2820 bestanden, 2 übersprungen, 0 fehlgeschlagen. Neu: `tracker-voice-interactions.test.js` (Modell, Einstellung, Limit und Reserve je Art und Tarif, Gegenprobe für die gleich gebliebenen) und `tracker-voice-prepared-expiry.test.js`. Ein Test in `tracker-voice-service.test.js` lässt jetzt Flash-Lite ausfallen, weil 3.8 Flash nicht mehr zuerst kommt.
+
+**Offen**
+1. Ton auf der Vergleichsseite beurteilen, vor allem Spucktüte, POI-Stand und zu frühes Rollen. Feldtest.
+2. Nicht geänderte Bremsen, nur Vorschläge: zwei Erzeugungsplätze für alle Ansagen zusammen (ein eigener Platz für Antworten hülfe, wenn zwei Geschichten laufen), feste Wartezeiten vor manchen Ansagen (Anflug 2 s, POI bis 2 s) und der Übersetzungsabruf für feste Sätze in englischen Missionen.
+3. Der Prompt zum Ladungsschaden enthält die Prozentzahl, sagt aber nicht, dass sie nicht gesprochen werden soll. Die Menüfrage zur Ladung verbietet Zahlen, dort hielt sich Flash-Lite daran. Er liegt in `passenger-voice.js` und wurde nicht angefasst.

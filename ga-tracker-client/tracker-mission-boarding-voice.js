@@ -337,10 +337,12 @@ function createTrackerMissionBoardingVoice(options = {}) {
         ttsModels: recipe.ttsModels,
         ttsHedgeEnabled: recipe.ttsHedgeEnabled,
         ttsHedgeDelayMs: recipe.ttsHedgeDelayMs,
+        ...(request.prepareOnly === true ? { prewarm: true } : {}),
         synthesizeAudio: recipe.audioEnabled === true
       };
       try {
-        voiceService.request(voiceRequest);
+        // Vorbereitete Ansage war vor einem Neustart schon zu hören: nicht noch einmal mit neuem Text beginnen.
+        if (!(usePrepared && !request.prepareOnly && prepared?.streamed === true)) voiceService.request(voiceRequest);
       } catch (error) {
         if (!usePrepared || request.prepareOnly || error?.code !== 'effect_id_conflict') throw error;
         // A changed speaker, setting or departure context invalidates preloading.
@@ -435,7 +437,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
         voiceOutcome: { ...voiceOutcome(recipe, { status: 'ok', playback: 'skipped', textModel: job.textModel, paxActions: job.paxActions }), text: '' } });
     }
     if (job?.synthesizeAudio === false && job.audioAvailable !== true) recipe = { ...recipe, audioEnabled: false };
-    if (!job || job.status !== 'ready' || (recipe.audioEnabled === true && job.audioAvailable !== true)) {
+    // streamed ohne Ton: Vermerk nach einem Neustart, die Antwort war schon zu hören. Nicht neu sprechen, normal abschließen.
+    if (!job || job.status !== 'ready' || (recipe.audioEnabled === true && job.audioAvailable !== true && job.streamed !== true)) {
       log(`MISSION_BOARDING_VOICE_BEST_EFFORT effect=${effectId} reason=${job?.error || job?.status || 'voice_generation_failed'}`);
       return completed(request, {
         voiceStatus: job?.error || job?.status || 'voice_generation_failed',

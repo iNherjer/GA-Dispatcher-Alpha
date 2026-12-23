@@ -73,9 +73,6 @@ const footer = `
       window.triggerPaxOffDestinationLanding(facts.destinationDistanceNm);
       if (_paxOffDestLastAt !== offDestBefore && _offDestPos) _paxOffDestLastPos = _offDestPos;
     }
-    if (facts.touchdown && facts.touchdownAtDestination !== false && context.hasAptArrivalRuntimePoint && !landingRollTriggered) {
-      landingRollTriggered = true; window.triggerPaxLandingRoll({ touchdownVsFpm: facts.flightData?.touchdownFpm ?? facts.flightData?.vsFpm });
-    }
   }
   window.triggerPaxPrivateReturnDeparture = triggerPaxPrivateReturnDeparture;
   const fd = facts.flightData || {};
@@ -83,6 +80,8 @@ const footer = `
   if (paused) window.missionPrivateReturnDepartureVoice.airborneSince = null;
   else if (context.supported && facts.greetingDone) missionMaybeTriggerPrivateReturnDepartureVoice(fd, { active: facts.active, closing: facts.ending });
   if (facts.cargoEvent && context.supported && context.passenger) window.triggerPaxCargoEvent(facts.cargoEvent);
+  // Den Zeitpunkt und das Urteil liefert tracker-mission-landing-voice-core.js (Umbauplan §26.14).
+  if (facts.landingRoll && context.supported && context.passenger) { landingRollTriggered = true; window.triggerPaxLandingRoll(facts.landingRoll); }
   for (const entry of scheduled) { currentDelay = entry.delay; entry.callback(); }
   return { effects, wrongLocationPrompt: Number.isFinite(facts.wrongLocationDistanceNm) ? _wrongLocationPrompt(facts.wrongLocationDistanceNm) : null, state: JSON.parse(JSON.stringify({ motionSamples: _paxComfortMotionSamples,
     motionAnalysis: _paxComfortLastMotionAnalysis, breachState: _paxComfortBreachState,

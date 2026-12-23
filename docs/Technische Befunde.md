@@ -901,3 +901,35 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beleg:** Live-Probe mit 14 Abrufen (Umbauplan §23.15). Mit dem Werkzeug `wert_nicht_ueberwachbar`, das fest absagt, wurden Geschwindigkeit, Restflugzeit und Tankunterschied richtig abgelehnt (je ein Abruf), Tank und Höhe blieben richtig.
 - **Konsequenz:** Zu einer Gruppe ähnlicher Werkzeuge gehört ein ausdrückliches „geht nicht“. Zahl und Einheit gehören in einen festen Satz, das Modell nennt sie nicht verlässlich.
 - **Offene Gegenprobe:** Feldtest; der Missions-Intercom v2 nutzt denselben Zwang und ist darauf nicht geprüft.
+
+## 23.12.2026 – Freiflug-Wetter: Niederschlag kommt nur als Bezeichnung an, Böen klingen 15 s nach
+
+- **Beobachtung 1:** Die Probe für den Freiflug-Passagier enthält `precipLabel` und `precipActive`, aber nicht `precipState`. Die Missionsrechnung hätte dort immer „kein Regen“ ergeben. **Beleg:** `passengerSample` in `tracker.js`. **Konsequenz:** `tracker-weather-states.js` übersetzt die vier festen Bezeichnungen zurück und kennt neben ja und nein auch „nicht gemeldet“. Wer eine Bezeichnung in `mission-precipitation-core.js` ändert, muss sie dort nachziehen; ein Test schlägt sonst an.
+- **Beobachtung 2:** `windGustKts` ist die Spitze der letzten 15 s. Eine einzelne Böe steht also bis zu 15 s an. **Beleg:** `tracker-turbulence-gust-core.js` (`GUST_WINDOW_MS`). **Konsequenz:** Eine Haltezeit gegen Böenspitzen muss länger sein, bei Marens Wettererinnerung sind es 20 s (Umbauplan §23.16). Die Missionsaufgabe `strong_wind` hat keine Haltezeit und meldet eine einzelne Böe sofort; das ist unverändert.
+- **Beobachtung 3:** Feldnamen in den Fakten einer Meldung landen im Gesprochenen: Aus `wetter_grenze` wurde „deine Wettergrenze erreicht“. **Beleg:** ein Live-Abruf. **Konsequenz:** Feld entfernt; Fakten nur mitgeben, wenn sie gesagt werden dürfen.
+- **Offene Gegenprobe:** Feldtest im Simulator.
+
+## 23.12.2026 – Gestreamte Missionsansagen (Paket M3)
+
+- **Beobachtung 1:** Gestreamt liegt der erste Ton einer Antwort nach rund 1 s bereit, am Stück nach 1,9 bis 3,7 s. Der Gewinn wächst mit der Länge. **Beleg:** 15 Live-Abrufe (Umbauplan §26.13), je Fall ein bis zwei Messungen. **Konsequenz:** Alle mit Gemini gesprochenen Missionsansagen streamen. Gemessen sind nur Antworten auf freie Fragen.
+- **Beobachtung 2:** Ein Auftrag kann aus mehreren Tonteilen bestehen, ohne dass Mission oder Abspielgeräte es merken, wenn nur der Hauptauftrag Text trägt und erst der letzte Teil ihn beendet. **Konsequenz:** Wer `playback.status` eines gestreamten Auftrags direkt liest, sieht nach dem ersten Teil schon `completed`. Verlässlich ist `waitForPlayback`.
+- **Beobachtung 3:** Bei englischer Mission wird fester Text ohne Prompt vor der Sprachausgabe erst übersetzt, rund 2 s mit eigenem Abruf. **Beleg:** eine Messung 5,2 s gesamt, davon 3,0 s Sprache. **Konsequenz:** Laufzeitvergleiche brauchen dieselbe Textquelle.
+- **Beobachtung 4:** Eine vorbereitete, noch stumme Ansage verfällt 10 Minuten nach ihrer Erzeugung, nicht nach dem Abruf. **Beleg:** Nachbau mit gestellter Uhr: Abruf nach 9 Minuten spielt, nach 11 Minuten ist der Auftrag weg. **Konsequenz:** Bei langem Rollen nach der Landung bleibt die vorbereitete Verabschiedung stumm. Älter als M3, nicht geändert.
+- **Offene Gegenprobe:** Pause zwischen den Teilen am echten Abspielgerät (Desktop, EFB, Web). Beobachtung 4 im Log eines echten Flugs (`VOICE_PLAYBACK_EXPIRED`).
+
+## 23.12.2026 – Textmodelle der Missionsstimmen und Frist vorbereiteter Ansagen (Paket M7)
+
+- **Beobachtung 1:** Bei kurzen Reaktionen braucht 3 Flash Preview ohne Vorgabe zum Denken 2,6 bis 5,4 s, Flash-Lite 0,5 bis 0,9 s. Mit Denken `minimal` lag dasselbe 3 Flash Preview bei 0,8 bis 2,0 s. **Beleg:** 40 Live-Abrufe mit 16 echten Prompts (Umbauplan §26.15). **Konsequenz:** Antworten und kurze Reaktionen nehmen Flash-Lite zuerst, Ladungsschäden nicht.
+- **Beobachtung 2:** 3 Flash Preview hielt bei langen Prompts die Kürze nicht immer ein. Beim Wetterwechsel kam zuerst der ganze Auftrag, auch mit `minimal`; Flash-Lite blieb beim Wetter. **Beleg:** je ein Abruf. **Konsequenz:** Das ältere, langsamere Modell ist bei kurzen Aufgaben nicht automatisch das genauere.
+- **Beobachtung 3:** Flash-Lite spricht Zahlen aus dem Prompt eher mit („knapp dreißig Prozent“) und fiel einmal von drei Versuchen ins „Sie“. **Konsequenz:** Zahlen, die nicht gesprochen werden sollen, nicht in den Prompt geben.
+- **Beobachtung 4:** Die Frist vorbereiteter Ansagen zählte ab der Erzeugung. **Konsequenz:** Sie zählt jetzt ab dem Abruf. Nie abgerufene brauchen dafür eine eigene Höchstdauer (6 Stunden), sonst blieben sie bei gleichbleibendem Missionslauf liegen.
+- **Offene Gegenprobe:** Feldtest mit `VOICE_REACTION_TEXT` und `PAX_TEXT` im Log; nach langem Rollen kein `VOICE_PLAYBACK_EXPIRED` für die Verabschiedung.
+
+## 23.12.2026 – Landungskommentar in Missionen (Paket M6)
+
+- **Beobachtung 1:** Die Ankunftsansage bekam die rohe Aufsetzrate beim ersten Bodenkontakt und „Positiv bleiben“. Harte Landungen wurden schöngeredet, und der Wert war oft noch der vom vorigen Kontakt. **Beleg:** Codelesung und Tests mit verspätetem und stehen gebliebenem Wert. **Konsequenz:** Aufsetzwerte nur verwenden, wenn sie sich seit dem Flug geändert haben. Erkennung liegt in `tracker-landing-core.js` für Maren und Missionen.
+- **Beobachtung 2:** `mission-farewell-voice-core.js` urteilt weiter nach der Rohzahl. **Beleg:** Codelesung. **Konsequenz:** Die Verabschiedung kann dem Landungskommentar widersprechen (Umbauplan §26.14, Offen 2).
+- **Beobachtung 3:** Missionen ohne bekannte Entfernung zum Ziel zählen jeden Aufsetzer als „am Ziel“, weil `Number(null)` 0 ergibt (`touchdownAtDestination` in `tracker-mission-execution-runtime.js`). **Beleg:** Codelesung. **Konsequenz:** Unverändert gelassen; der Landungskommentar prüft auf einen vorhandenen Wert.
+- **Beobachtung 4:** Fehlt eine Tatsache, genügt „sag dazu nichts“ nicht immer: Flash-Lite erfand ein Rütteln. Mit genau einem Satz und festem Thema blieb es aus. **Beleg:** je ein Live-Abruf. **Konsequenz:** Bei fehlenden Daten auch die Zahl der Sätze begrenzen.
+- **Beobachtung 5:** Der Test zu Charter-Veranstaltungen (`tools/mission-charter-ideas.test.cjs`, „two-week window“) scheitert auch auf cd70e1e5f. **Ursache:** nicht untersucht.
+- **Offene Gegenprobe:** Feldtest mit `MISSION_LANDING_VOICE` im Log: Stufe gegen die Aufsetzrate der Bewertung, höchstens eine Ansage je Landung.

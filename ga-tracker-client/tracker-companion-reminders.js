@@ -10,6 +10,8 @@
 // - erinnern_tank (direct): Tankstand unter einer Menge, gesamt oder je Tank (Umbauplan §23.15). Einmal je Unterschreiten,
 //   nach dem Nachtanken neu scharf. Gilt auch am Boden und verfällt nicht, wenn sie länger nicht sprechen kann:
 //   Anders als die Höhe kommt der Sprit nicht von selbst zurück.
+// - erinnern_wetter (direct): Regen, Schnee, Wolken, schlechte Sicht, Wind am Flugzeug aus der Sim (Umbauplan §23.16),
+//   Zustände wie bei den Missionsaufgaben (tracker-weather-states). Fehlt der Messwert, stellt sie nichts.
 // - wert_nicht_ueberwachbar (direct): stellt nichts, sagt fest ab. Jeder Zug muss ein Werkzeug wählen; ohne dieses Ziel
 //   landete „langsamer als achtzig Knoten“ als 80 Fuß in erinnern_hoehe (Live-Probe §23.15).
 // - erinnerung_beenden (direct).
@@ -21,6 +23,7 @@
 const {norm: placeNorm} = require('./tracker-place-knowledge');
 const {S, finite, clean, distanceNm, KIND_WORDS, KIND_LIST, decimal} = require('./tracker-companion-tool-base');
 const {fuelAmounts, L_PER_GAL} = require('./tracker-companion-instruments');
+const {weatherStates, precipStateOf, POOR_VISIBILITY_KM, STRONG_WIND_KT, STRONG_GUST_KT} = require('./tracker-weather-states');
 
 const MAX_NOTES = 12;
 const MAX_REMINDERS = 5;
@@ -47,6 +50,29 @@ const FUEL_HOLD_MS = 10000;
 const FUEL_REARM_GAL = 1; // Nachgetankt zählt erst so weit über der Grenze
 const FUEL_UNITS = {gallonen: 'Gallonen', liter: 'Liter', prozent: 'Prozent'};
 const FUEL_TANKS = {gesamt: 'insgesamt', links: 'im linken Tank', rechts: 'im rechten Tank'};
+// Wettererinnerung. Gezählt wird die Zeit mit Zustand, Zeit ohne zieht ab (ein kurzer Aussetzer beginnt nicht von vorn).
+// Beim Wind länger als das Böenfenster des Trackers (15 s): Eine einzelne Spitze genügt nie.
+const WEATHER_HOLD_MS = 10000, WIND_HOLD_MS = 20000;
+// Nach einer Meldung (oder wenn der Zustand bei der Bitte schon da war) erst wieder nach so viel Zeit ohne ihn.
+const WEATHER_REARM_MS = 3 * 60 * 1000, WIND_REARM_MS = 60 * 1000;
+const WEATHER_GAP_MS = 5000; // größere Lücken in der Telemetrie zählen nicht mit
+const WIND_REARM_KT = 3;     // zurück heißt: so weit unter der Grenze
+const WIND_RISE_KT = 8;      // „deutlich zugenommen“
+const WIND_MEAN_MS = 10000;  // geglätteter Wind als Stand bei der Bitte
+const CLIMB_NOTE_FT = 500;   // ab so viel mehr Höhe sagt die Meldung es dazu
+// state: Zustand aus tracker-weather-states; ohne state zählt der Wind in Knoten.
+const WEATHER = {
+    regen: {state: 'rain', label: 'Regen', when: 'es hier bei uns regnet', now: 'Es regnet hier bei uns', again: 'es nach einer Pause wieder regnet', missing: 'Ob es regnet'},
+    schnee: {state: 'snow', label: 'Schnee', when: 'es hier bei uns schneit', now: 'Es schneit hier bei uns', again: 'es nach einer Pause wieder schneit', missing: 'Ob es schneit'},
+    wolken: {state: 'cloud', label: 'in Wolken', when: 'wir in Wolken sind', now: 'Wir sind in Wolken', again: 'wir nach einer Weile draußen wieder in Wolken sind', missing: 'Ob wir in Wolken sind'},
+    schlechte_sicht: {state: 'poor_visibility', label: `Sicht unter ${POOR_VISIBILITY_KM} km`, when: `die Sicht hier bei uns unter ${POOR_VISIBILITY_KM} Kilometer fällt`,
+        now: `Die Sicht hier bei uns ist unter ${POOR_VISIBILITY_KM} Kilometer`, again: 'sie nach einer Besserung wieder darunter fällt', missing: 'Die Sicht'},
+    starker_wind: {state: 'strong_wind', wind: true, label: 'starker Wind', when: `der Wind hier bei uns stark wird, also ab ${STRONG_WIND_KT} Knoten oder in Böen ab ${STRONG_GUST_KT}`,
+        now: 'Der Wind hier bei uns ist stark', again: 'er nach einer Beruhigung wieder stark wird', missing: 'Den Wind'},
+    wind_ueber: {wind: true, missing: 'Den Wind'},
+    wind_zunahme: {wind: true, missing: 'Den Wind'}
+};
+const CLIMB_HINT = 'Beim Steigen nimmt er oft von selbst zu.';
 
 const TOOLS = [
     {name: 'merken', kind: 'direct', description: 'Merkt sich etwas, um das der Pilot ausdrücklich bittet.',
@@ -75,7 +101,11 @@ const TOOLS = [
             einheit: {type: 'string', enum: Object.keys(FUEL_UNITS), description: 'Einheit, die er nennt; prozent heißt Prozent der Tankgröße'},
             tank: {type: 'string', enum: Object.keys(FUEL_TANKS), description: 'gesamt ist Standard; links oder rechts nur, wenn er einen einzelnen Tank nennt'},
             worum: {type: 'string', description: 'Woran du dann erinnern sollst, falls er etwas dazu sagt'}}, ['menge', 'einheit'])},
-    {name: 'wert_nicht_ueberwachbar', kind: 'direct', flight: true, description: 'Für die Bitte, sich bei einem Messwert zu melden, der weder Flughöhe noch Spritmenge ist: Geschwindigkeit, Steig- oder Sinkrate, Restflugzeit oder Reichweite, Unterschied zwischen den Tanks, Motorwerte. Solche Werte kannst du nicht überwachen, das Werkzeug sagt es ihm.'},
+    {name: 'erinnern_wetter', kind: 'direct', flight: true, description: 'Passt auf das Wetter am Flugzeug auf und meldet sich von selbst, sobald es eintritt. Kennt nur das Wetter dort, wo ihr gerade seid, keine Vorhersage. Bleibt bis zum Beenden oder zur Landung.',
+        parameters: S({ausloeser: {type: 'string', enum: Object.keys(WEATHER), description: 'wind_ueber, wenn er eine Windstärke nennt; wind_zunahme, wenn der Wind gegenüber jetzt zunimmt; starker_wind, wenn er allgemein viel Wind meint'},
+            wind_kt: {type: 'integer', description: 'Nur bei wind_ueber: Grenze in Knoten'},
+            worum: {type: 'string', description: 'Woran du dann erinnern sollst, falls er etwas dazu sagt'}}, ['ausloeser'])},
+    {name: 'wert_nicht_ueberwachbar', kind: 'direct', flight: true, description: 'Für die Bitte, sich bei einem Messwert zu melden, der weder Flughöhe noch Spritmenge noch Wetter am Flugzeug ist: Geschwindigkeit, Steig- oder Sinkrate, Restflugzeit oder Reichweite, Unterschied zwischen den Tanks, Motorwerte, Temperatur, Vereisung, Wetter, das erst noch kommt. Solche Werte kannst du nicht überwachen, das Werkzeug sagt es ihm.'},
     {name: 'erinnerung_beenden', kind: 'direct', flight: true, description: 'Beendet eine offene Erinnerung, auch eine wiederkehrende.',
         parameters: S({id: {type: 'integer', description: 'Nummer der Erinnerung aus den offenen Erinnerungen'}}, ['id'])}
 ];
@@ -95,13 +125,16 @@ function createReminders({sample, surroundings, locate = async () => null, radio
 
     function addReminder(row) {
         reminders.push({id: ++reminderId, ...row});
-        const kind = row.fuel ? `fuel unit=${row.fuel.unit} tank=${row.fuel.tank}` : row.altitude ? `altitude mode=${row.altitude.mode} ref=${row.altitude.ref}` : row.line ? 'line' : row.place ? 'place' : row.every ? 'repeat' : 'time';
+        const kind = row.weather ? `weather trigger=${row.weather.trigger}` : row.fuel ? `fuel unit=${row.fuel.unit} tank=${row.fuel.tank}` : row.altitude ? `altitude mode=${row.altitude.mode} ref=${row.altitude.ref}` : row.line ? 'line' : row.place ? 'place' : row.every ? 'repeat' : 'time';
         log(`COMPANION_TOOL reminder kind=${kind}${row.radio ? ' radio=1' : ''} open=${reminders.length}`);
     }
 
     function reminderView(row) {
         const view = {id: row.id, worum: row.topic};
-        if (row.fuel) view.tank = fuelLabel(row.fuel);
+        if (row.weather) {
+            view.wetter = weatherLabel(row.weather);
+            if (weatherOn(row.weather) == null) view.hinweis = 'gerade nicht ablesbar';
+        } else if (row.fuel) view.tank = fuelLabel(row.fuel);
         else if (row.altitude) view.hoehe = altitudeLabel(row.altitude);
         else if (row.line) view.ort = row.line.name;
         else if (row.place) {
@@ -157,6 +190,13 @@ function createReminders({sample, surroundings, locate = async () => null, radio
                 addReminder(made.row);
                 // confirmAlways: Der Pilot hört immer Menge und Einheit, auch wenn das Modell selbst zusagt (Hörfehler).
                 return {response: {status: 'Erinnerung gestellt', tank: fuelLabel(made.row.fuel), jetzt: made.now, worum: made.row.topic},
+                    final: true, confirm: made.confirm, confirmAlways: true};
+            }
+            case 'erinnern_wetter': {
+                const made = weatherReminder(a);
+                if (made.fehler) return failed(made.fehler, made.say);
+                addReminder(made.row);
+                return {response: {status: 'Erinnerung gestellt', wetter: weatherLabel(made.row.weather), jetzt: made.now, worum: made.row.topic},
                     final: true, confirm: made.confirm, confirmAlways: true};
             }
             case 'wert_nicht_ueberwachbar':
@@ -339,6 +379,102 @@ function createReminders({sample, surroundings, locate = async () => null, radio
         return out;
     }
 
+    // ---- Wetter (Umbauplan §23.16) ----
+    const wind = () => finite(sample.get()?.windKts);
+    const indicated = () => finite(sample.get()?.indicatedAltFt) ?? finite(sample.get()?.altFt);
+    // true/false nach Messwert, null = nicht gemeldet. Wind in ganzen Knoten, wie sie ihn auch ansagt.
+    function weatherOn(row) {
+        const last = sample.get();
+        if (!last) return null;
+        const state = WEATHER[row.trigger].state;
+        if (state) return weatherStates({...last, precipState: precipStateOf(last.precipLabel)})[state];
+        return wind() == null ? null : Math.round(wind()) >= row.from;
+    }
+    const weatherLabel = row => (row.trigger === 'wind_ueber' ? `Wind über ${row.from - 1} Knoten`
+        : row.trigger === 'wind_zunahme' ? `Wind nimmt zu, von ${row.base} auf mindestens ${row.from} Knoten` : WEATHER[row.trigger].label);
+    function windSaid() {
+        const gust = finite(sample.get()?.windGustKts), steady = wind();
+        return [steady == null ? '' : `${Math.round(steady)} Knoten`, gust != null && gust > (steady || 0) + 3 ? `in Böen ${Math.round(gust)}` : ''].filter(Boolean).join(', ');
+    }
+    // Zustand als Satz ohne Punkt, mit dem jetzigen Messwert.
+    function weatherSaid(row) {
+        const visKm = finite(sample.get()?.visKm);
+        if (row.trigger === 'wind_ueber') return `Der Wind hier bei uns ist jetzt über ${row.from - 1} Knoten, bei ${Math.round(wind())}`;
+        if (row.trigger === 'wind_zunahme') return `Der Wind hier bei uns hat zugenommen, von ${row.base} auf ${Math.round(wind())} Knoten`;
+        const text = WEATHER[row.trigger].now;
+        if (row.trigger === 'starker_wind') return `${text}, ${windSaid()}`;
+        return row.trigger === 'schlechte_sicht' && visKm != null ? `${text}, bei etwa ${decimal(Math.round(visKm * 10) / 10)}` : text;
+    }
+    function weatherReminder(a) {
+        let trigger = Object.hasOwn(WEATHER, a.ausloeser) ? a.ausloeser : '';
+        const limit = finite(a.wind_kt);
+        // Nennt er eine Zahl, gilt sie, nicht unsere Grenze für starken Wind.
+        if (trigger === 'starker_wind' && limit > 0) trigger = 'wind_ueber';
+        if (!trigger) return {fehler: `ausloeser nötig: ${Object.keys(WEATHER).join(', ')}`};
+        if (trigger === 'wind_ueber' && !(limit >= 1 && limit <= 150)) return {fehler: 'bei wind_ueber wind_kt 1 bis 150 nötig'};
+        if (reminders.length >= MAX_REMINDERS) return {fehler: 'schon zu viele Erinnerungen offen'};
+        const kind = WEATHER[trigger];
+        // held: Zeit mit Zustand bis zur Meldung; clear: Zeit ohne ihn bis zum erneuten Scharfstellen.
+        const weather = {trigger, held: 0, clear: 0, armed: true};
+        if (trigger === 'wind_ueber') weather.from = Math.round(limit) + 1;
+        if (trigger === 'wind_zunahme' && wind() != null) {
+            weather.base = Math.round(windMean ?? wind());
+            weather.from = weather.base + WIND_RISE_KT;
+            weather.altFt = indicated();
+        }
+        const on = weatherOn(weather);
+        if (on == null) return {fehler: 'nicht gestellt: dieser Wetterwert ist gerade nicht ablesbar', say: `${kind.missing} kann ich hier gerade nicht ablesen, darauf kann ich also nicht achten.`};
+        // Bei der Zunahme zählt der geglättete Stand; eine Böe in diesem Moment ist noch keine Zunahme.
+        if (on && trigger !== 'wind_zunahme') weather.armed = false;
+        const row = {topic: clean(a.worum, 160) || weatherLabel(weather), weather, due: 0};
+        if (!weather.armed) {
+            return {row, now: 'ist schon so: Meldung erst nach einer Pause', confirm: trigger === 'wind_ueber'
+                ? `${weatherSaid(weather)}. Ich melde mich, wenn er nach einer Beruhigung wieder darüber geht.`
+                : `${weatherSaid(weather)}, jetzt schon. Ich melde mich, wenn ${kind.again}.`};
+        }
+        const when = trigger === 'wind_ueber' ? `der Wind hier bei uns über ${weather.from - 1} Knoten geht`
+            : trigger === 'wind_zunahme' ? `der Wind hier bei uns deutlich zunimmt, von jetzt ${weather.base} auf mindestens ${weather.from} Knoten` : kind.when;
+        return {row, now: kind.wind ? `Wind ${windSaid()}` : 'noch nicht', confirm: `Alles klar, ich sag Bescheid, wenn ${when}.${kind.wind ? ` ${CLIMB_HINT}` : ''}`};
+    }
+    // Je Takt, auch am Boden. In Pause und Slew steht die Zeit; ohne Messwert ändert sich nichts.
+    let weatherAt = null, windMean = null;
+    function weatherReminders(input) {
+        const running = input.simPaused !== true && input.slewActive !== true;
+        const step = weatherAt == null ? 0 : now() - weatherAt;
+        const dt = running && step > 0 && step <= WEATHER_GAP_MS ? step : 0;
+        weatherAt = running ? now() : null;
+        const steady = wind();
+        if (running && steady != null) windMean = windMean == null || !dt ? steady : windMean + (steady - windMean) * (1 - Math.exp(-dt / WIND_MEAN_MS));
+        for (const row of reminders) {
+            const weather = row.weather;
+            if (!weather) continue;
+            const on = weatherOn(weather);
+            // Noch nicht gesprochen und schon vorbei: Die Meldung wäre falsch.
+            if (row.due) { if (on !== true) { row.due = 0; weather.held = 0; } continue; }
+            if (on == null || !dt) continue;
+            const isWind = WEATHER[weather.trigger].wind;
+            if (weather.armed) {
+                weather.held = Math.max(0, weather.held + (on ? dt : -dt));
+                if (on && weather.held >= (isWind ? WIND_HOLD_MS : WEATHER_HOLD_MS)) { row.due = now(); weather.held = 0; }
+                continue;
+            }
+            const gone = !on && (weather.from == null || Math.round(steady) < weather.from - WIND_REARM_KT);
+            if (gone) weather.clear += dt; else if (on) weather.clear = Math.max(0, weather.clear - dt);
+            if (weather.clear >= (isWind ? WIND_REARM_MS : WEATHER_REARM_MS)) { weather.armed = true; weather.clear = 0; }
+        }
+    }
+    function weatherFacts(weather) {
+        if (weatherOn(weather) !== true) return {};
+        const climbed = weather.altFt == null || indicated() == null ? 0 : indicated() - weather.altFt;
+        return {wetter_meldung: `${weatherSaid(weather)}.${climbed >= CLIMB_NOTE_FT
+            ? ` Wir sind allerdings auch ${Math.round(climbed / 100) * 100} Fuß höher als bei deiner Bitte.` : ''}`};
+    }
+    // Hat er genau darum gebeten, kommt es nicht zusätzlich als eigene Bemerkung (tracker-companion-weather-change).
+    function watchesWeather(what) {
+        const triggers = what === 'visibility' ? ['schlechte_sicht'] : ['regen', 'schnee'];
+        return reminders.some(row => row.weather && triggers.includes(row.weather.trigger) && weatherOn(row.weather) === true);
+    }
+
     // Ziel einer Ortserinnerung: Linie (Fluss, Straße, Landesgrenze; ohne Art auch ein gleichnamiger Fluss in den
     // Kacheln der Umgebung) oder Ort über locate. Nie geraten: nichts gefunden heißt ehrlicher Fehler.
     async function findTarget(name, kind, country) {
@@ -485,13 +621,14 @@ function createReminders({sample, surroundings, locate = async () => null, radio
         lineReminders(input);
         altitudeReminders();
         fuelReminders();
+        weatherReminders(input);
         // Fällige Erinnerung: zu lange blockiert verfällt sie, statt viel später zu stören. Wiederkehrende
         // springen dann auf den nächsten Termin. Mit der Landung wird ohnehin alles zurückgesetzt.
         reminders = reminders.filter(row => {
             if (!row.due || now() - row.due <= REMINDER_MAX_DELAY_MS) return true;
             if (row.every) { row.due = now() + row.every; return true; }
             if (row.altitude) { row.due = 0; row.altitude.armed = false; return true; }
-            if (row.fuel) return true; // stimmt später noch genauso
+            if (row.fuel || row.weather) return true; // fällt von selbst weg, sobald es nicht mehr stimmt
             log('COMPANION_TOOL reminder expired');
             return false;
         });
@@ -502,7 +639,8 @@ function createReminders({sample, surroundings, locate = async () => null, radio
     // Funkliste gewählt und als Vorschlag angeboten; ausgeführt wird nur nach seinem Ja.
     function eventFor(row) {
         const facts = {worum: row.topic, ...(row.place ? {ort: row.place.title} : row.line ? {ort: row.line.name} : {}),
-            ...(row.altitude ? altitudeFacts(row.altitude) : {}), ...(row.fuel ? fuelFacts(row.fuel) : {})};
+            ...(row.altitude ? altitudeFacts(row.altitude) : {}), ...(row.fuel ? fuelFacts(row.fuel) : {}),
+            ...(row.weather ? weatherFacts(row.weather) : {})};
         if (!row.radio) return {kind: 'reminder', id: row.id, facts};
         const made = radio.standbyProposal(row.radio);
         if (made.fehler) return {kind: 'reminder', id: row.id, facts: {...facts, funk_hinweis: `${made.fehler} (${row.radio})`}};
@@ -527,19 +665,21 @@ function createReminders({sample, surroundings, locate = async () => null, radio
     }
 
     // Erinnerung gesprochen: einmalige fällt heraus, wiederkehrende bekommt den nächsten Termin,
-    // eine Höhenerinnerung wartet auf die Rückkehr in den erlaubten Bereich, eine Tankerinnerung auf das Nachtanken.
+    // eine Höhenerinnerung wartet auf die Rückkehr in den erlaubten Bereich, eine Tankerinnerung auf das Nachtanken,
+    // eine Wettererinnerung darauf, dass der Zustand eine Weile vorbei war.
     function done(event) {
         if (event?.kind !== 'reminder') return;
         const row = reminders.find(item => item.id === event.id);
         if (row?.altitude) { row.due = 0; row.altitude.armed = false; row.altitude.since = 0; }
         else if (row?.fuel) { row.due = 0; row.fuel.armed = false; row.fuel.since = 0; }
+        else if (row?.weather) { row.due = 0; Object.assign(row.weather, {armed: false, held: 0, clear: 0}); }
         else if (row?.every) row.due = now() + row.every;
         else reminders = reminders.filter(item => item.id !== event.id);
     }
 
-    function reset() { notes = []; reminders = []; found = []; }
+    function reset() { notes = []; reminders = []; found = []; weatherAt = windMean = null; }
 
-    return Object.freeze({tools: TOOLS, offers: () => true, run, forgetNote, promptLines, observe, eventFor, done,
+    return Object.freeze({tools: TOOLS, offers: () => true, run, forgetNote, promptLines, watchesWeather, observe, eventFor, done,
         flightCompleted: reset, reset});
 }
 

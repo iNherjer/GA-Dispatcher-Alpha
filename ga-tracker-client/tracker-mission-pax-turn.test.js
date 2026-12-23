@@ -65,17 +65,18 @@ async function v2Mission(t, options = {}, intercom = {}) {
   return { v2, h, ask: text => h.intent('pax_free_question', { text }) };
 }
 
-test('switch: only an explicit v2 turns the new way on; missing, broken or oversized files keep the old way', t => {
+test('switch: v2 is the default; only an explicit legacy brings the old way back', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-switch-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const file = path.join(directory, 'mission-intercom.json'), read = env => readMissionIntercomSwitch(directory, { env: env || {} });
-  assert.equal(read(), 'legacy');
-  for (const [content, expected] of [['{"core":"v2"}', 'v2'], ['\ufeff{"core":"v2"}', 'v2'], ['{"core":"legacy"}', 'legacy'], ['{"core":true}', 'legacy'], ['kaputt', 'legacy'], ['null', 'legacy'],
-    [`{"core":"v2","x":"${'x'.repeat(2000)}"}`, 'legacy']]) { fs.writeFileSync(file, content); assert.equal(read(), expected, content.slice(0, 30)); }
+  assert.equal(read(), 'v2');
+  for (const [content, expected] of [['{"core":"v2"}', 'v2'], ['\ufeff{"core":"v2"}', 'v2'], ['{"core":"legacy"}', 'legacy'], ['\ufeff{"core":"legacy"}', 'legacy'], ['{"core":true}', 'v2'], ['kaputt', 'v2'], ['null', 'v2'],
+    [`{"core":"legacy","x":"${'x'.repeat(2000)}"}`, 'v2']]) { fs.writeFileSync(file, content); assert.equal(read(), expected, content.slice(0, 30)); }
+  fs.writeFileSync(file, '{"core":"legacy"}');
   assert.equal(read({ GA_MISSION_INTERCOM: 'v2' }), 'v2');
   fs.writeFileSync(file, '{"core":"v2"}');
   assert.equal(read({ GA_MISSION_INTERCOM: 'legacy' }), 'legacy', 'the environment wins');
-  assert.equal(readMissionIntercomSwitch(directory, { env: {}, io: { statSync() { throw new Error('EACCES'); }, readFileSync() { throw new Error('EACCES'); } } }), 'legacy');
+  assert.equal(readMissionIntercomSwitch(directory, { env: {}, io: { statSync() { throw new Error('EACCES'); }, readFileSync() { throw new Error('EACCES'); } } }), 'v2');
 });
 
 test('system text: tool rule first, output line and action rules gone, question only once, English directive last', () => {

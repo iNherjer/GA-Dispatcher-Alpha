@@ -6,25 +6,14 @@
 
 const {finite, distanceNm} = require('./tracker-companion-tool-base');
 const {MOODS, STAGES, landingMood} = require('./tracker-companion-mood');
+const {GAP_MS, SPEAK_KTS, SAME_PLACE_NM, stageFor, fresh, follow: step} = require('./tracker-landing-core');
 
 const SEC = 1000, MIN = 60 * SEC;
-const GAP_MS = 5 * SEC, BEFORE_TOUCH_MS = 10 * SEC, MAX_TOUCHDOWN_FPM = 6000;
-// So lange muss sie seit dem letzten Kontakt geflogen sein, damit es eine neue Landung ist (User 22.12.2026): Hüpfer sind
-// dieselbe, nach Platzrunde oder Touch-and-Go kommt wieder ein Kommentar.
-const FLIGHT_MS = 30 * SEC;
-const SPEAK_KTS = 40;
-// So lange am Stück am Boden: Der SimVar kommt mitunter einige Pakete nach dem Aufsetzen, und Hüpfer sind vorbei.
-const SETTLE_MS = 2 * SEC;
-const ROLLOUT_KTS = 20, ROLLOUT_MS = 3 * SEC;
 // Stört etwas, wartet sie höchstens so lange; der fertige Satz darf wegen der Erzeugung etwas später kommen.
 const WAIT_MS = 30 * SEC, SAY_MS = 45 * SEC;
 // Nach einem Gespräch reicht hier eine kurze Pause; die üblichen 3 min wären immer zu spät.
 const AFTER_TALK_MS = 15 * SEC;
 const FEEL_NOW_MS = 5 * MIN, VOICE_MS = MIN;
-// Weiter weg ist es ein anderer Platz: neu geladen oder versetzt.
-const SAME_PLACE_NM = 5;
-
-const stageFor = fpm => (fpm < 200 ? 'soft' : fpm < 350 ? 'smooth' : fpm <= 500 ? 'firm' : 'hard');
 
 // sick/feeling: ihr ist gerade übel, und wie in Worten.
 function createLanding({sample, reactions, feeling = () => '', sick = () => false, now = Date.now, log = () => {}} = {}) {
@@ -33,58 +22,20 @@ function createLanding({sample, reactions, feeling = () => '', sick = () => fals
     let waiting = false;   // sie ist noch nicht kommentiert
     let logged = '';
 
-    // air: Flugzeit; clock: Zeit ohne Pausen; base: Aufsetzwert vor dem Anflug; known: letzter lesbarer Wert; recent:
-    // Änderungen, die noch zum Aufsetzen gehören können; peak: härtester Kontakt; down/up: Zeit am Boden/wieder in der Luft.
-    const fresh = () => ({air: 0, clock: 0, base: null, known: null, recent: [], touched: false, peak: 0, down: 0, up: 0, slow: 0, done: false});
     const forget = () => { last = null; waiting = false; logged = ''; };
     const stage = () => stageFor(last.peak);
     const moodNow = () => landingMood(owner, stage(), sick());
     const write = reason => log(`COMPANION_REACTION kind=landing change=${stage()} reason=${reason} level=${reactions.level()}`);
 
-    // PLANE TOUCHDOWN NORMAL VELOCITY hält den Wert des letzten Kontakts: Nur eine Änderung ist eine neue Rate.
     function follow(input, dt, t) {
-        const value = finite(input.touchdownFpm);
-        if (value !== null && Math.abs(value) <= MAX_TOUCHDOWN_FPM) land.known = value;
-        const changed = land.known !== null && land.base !== null && land.known !== land.base;
-        land.clock += dt;
-        if (input.onGround === false) {
-            land.air += dt;
-            land.slow = 0; land.down = 0;
-            if (land.touched) {
-                land.up += dt;
-                if (changed) land.peak = Math.max(land.peak, Math.abs(land.known));
-                if (land.up < FLIGHT_MS) return;
-                // Durchgestartet: was vorher aufsetzte, zählt nicht mehr.
-                Object.assign(land, {touched: false, peak: 0, up: 0, recent: [], base: land.known, done: false});
-                forget();
-                return;
-            }
-            if (land.air >= FLIGHT_MS) forget();
-            if (land.base === null) land.base = land.known;
-            else if (changed && land.known !== land.recent.at(-1)?.value) land.recent.push({at: land.clock, value: land.known});
-            // Ohne Bodenkontakt danach war die Änderung kein Aufsetzen: sie wird zum neuen Bezug.
-            while (land.recent.length && land.clock - land.recent[0].at > BEFORE_TOUCH_MS) land.base = land.recent.shift().value;
-        } else if (input.onGround === true) {
-            if (land.air < FLIGHT_MS) { land = fresh(); return; }
-            if (!land.touched) {
-                land.touched = true;
-                land.peak = Math.max(0, ...land.recent.map(entry => Math.abs(entry.value)));
-                land.recent = [];
-            }
-            land.up = 0;
-            land.down += dt;
-            if (changed) land.peak = Math.max(land.peak, Math.abs(land.known));
-            const gs = finite(input.gsKts);
-            // Ein härterer Hüpfer danach ändert die Stufe, bringt aber keine zweite Meldung.
-            if (land.done && last) last.peak = land.peak;
-            else if (!land.done && land.peak > 0 && land.down >= SETTLE_MS && gs !== null && gs <= SPEAK_KTS) {
-                land.done = true;
-                last = {at: t, peak: land.peak, lat: finite(input.lat), lon: finite(input.lon)};
-                waiting = true; logged = '';
-                log(`COMPANION_LANDING stage=${stage()} mood=${moodNow()}`);
-            }
-            land.slow = gs !== null && gs <= ROLLOUT_KTS ? land.slow + dt : 0;
-            if (land.slow >= ROLLOUT_MS) land = fresh();
+        const seen = step(land, input, dt);
+        land = seen.land;
+        if (seen.event === 'flying') forget();
+        else if (seen.event === 'harder') { if (last) last.peak = seen.peak; }
+        else if (seen.event === 'landed') {
+            last = {at: t, peak: seen.peak, lat: finite(input.lat), lon: finite(input.lon)};
+            waiting = true; logged = '';
+            log(`COMPANION_LANDING stage=${stage()} mood=${moodNow()}`);
         }
     }
 

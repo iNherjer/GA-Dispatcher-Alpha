@@ -30,6 +30,7 @@ function findCut(pcm, minBytes = MIN_FIRST_S * BYTES_PER_S, maxBytes = MAX_FIRST
 // Echtzeit kommt, ist er fertig, bevor der vorige ausgesprochen ist (Live-Messung 16.12.2026: mit nur zwei Teilen
 // kam der Rest langer Antworten etwa 1 s zu spät). Geschnitten wird immer in einer Sprechpause.
 // first ist null, wenn der Stream gar keinen Ton brachte: Dann nimmt der Aufrufer den bisherigen Weg.
+// ended = Promise auf {ok, error}: ok false heißt, der Stream brach ab, der letzte Teil ist also nicht das Ende.
 function streamSpeech({fetchRemote, apiKey, text, speaker, voiceName, language = 'de', ttsStyle = '', signal, log = () => {}}) {
     const slots = [];
     const slot = index => {
@@ -39,6 +40,8 @@ function streamSpeech({fetchRemote, apiKey, text, speaker, voiceName, language =
     const model = boardingVoiceCore.LIBRARY_TTS_MODEL;
     const voice = boardingVoiceCore.voiceCandidates('gemini', speaker, voiceName, {model, language})[0];
     const started = Date.now();
+    let finish;
+    const ended = new Promise(resolve => { finish = resolve; });
     (async () => {
         let pcm = Buffer.alloc(0), sent = 0, count = 0, lastLength = 0, cutting = true, firstChunkMs = 0;
         const emit = until => {
@@ -91,13 +94,16 @@ function streamSpeech({fetchRemote, apiKey, text, speaker, voiceName, language =
             if (!pcm.length) throw new Error('empty');
             if (pcm.length - sent >= BYTES_PER_S / 20 || !count) emit(pcm.length);
             slot(count).resolve(null);
+            finish({ok: true, error: ''});
             log(`COMPANION_API TTS_STREAM done ms=${Date.now() - started} first=${firstChunkMs} parts=${count} s=${(pcm.length / BYTES_PER_S).toFixed(1)}`);
         } catch (error) {
-            log(`COMPANION_API TTS_STREAM failed ms=${Date.now() - started} sent=${count} error=${String(error?.name === 'AbortError' ? 'aborted' : error?.message || 'error').replace(/\W+/g, '_').slice(0, 30)}`);
+            const reason = String(error?.name === 'AbortError' ? 'aborted' : error?.message || 'error').replace(/\W+/g, '_').slice(0, 30);
+            log(`COMPANION_API TTS_STREAM failed ms=${Date.now() - started} sent=${count} error=${reason}`);
             slot(count).resolve(null);
+            finish({ok: false, error: reason});
         }
     })();
-    return {first: slot(0).promise};
+    return {first: slot(0).promise, ended, voiceName: voice};
 }
 
 module.exports = {streamSpeech, findCut, BYTES_PER_S};

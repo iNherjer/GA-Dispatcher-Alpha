@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const boardingVoiceCore = require('../mission-boarding-voice-core.js');
-const { createGeminiModelRouter } = require('./tracker-gemini-model-router.js');
+const { createGeminiModelRouter, textPurpose } = require('./tracker-gemini-model-router.js');
 const ANSWER_TABLE_ATTEMPT_MS = 25000;
 const paxIntentCore = require('../mission-pax-intent-core.js');
 const paxTaskPrompts = require('../mission-pax-task-prompts.js');
@@ -23,6 +23,9 @@ const DEFAULT_PLAYBACK_LEASE_MS = 30000;
 // Spielraum über die erwartete Dauer einer Companion-Antwort hinaus (Start, Netz, Gerät), plus 25 % der Dauer.
 const COMPANION_PLAYBACK_GRACE_MS = 4000;
 const DEFAULT_PLAYBACK_JOB_TTL_MS = 10 * 60 * 1000;
+// Vorbereitete Ansagen (deferred): Die Frist oben zählt erst ab dem Abruf (activatePlayback). Nie abgerufene verfallen
+// mit dem Missionslauf (reconcileMissionScopes), spätestens nach dieser Zeit (Umbauplan §26.15).
+const PREPARED_JOB_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_MAX_PENDING_JOBS = 16;
 const DEFAULT_MAX_PROVIDER_CONCURRENCY = 2;
 // Testerbefund 06.12.2026 (Tracker v681): ein TTS-Abruf ohne Antwort hielt einen der zwei
@@ -33,6 +36,11 @@ const TTS_ATTEMPT_MS = 40000;
 // Intercom-Antworten (Feldtest 11.12.2026, v706): ein TTS-Abruf hing still >75 s, die Antwort fiel weg. Normal sind
 // 3-14 s. Darum kurzer Versuch und zuerst ein zweiter Versuch mit demselben Modell (Bibliotheksstimme bleibt).
 const PAX_TTS_ATTEMPT_MS = 15000;
+// Gestreamte Pax-Antwort (Umbauplan §26.13): So lange darf der Stream bis zum ersten Teil brauchen (gemessen rund 1 s),
+// danach spricht der Weg am Stück. Kommt ein Folgeteil nach dem Ende des vorigen nicht binnen STREAM_REST_WAIT_MS,
+// endet die Antwort dort (wie REST_WAIT_MS im Companion-Kern).
+const STREAM_FIRST_MS = 8000;
+const STREAM_REST_WAIT_MS = 3000;
 const DEFAULT_JOB_SLOT_MAX_MS = 150000;
 const DEFAULT_MAX_NEW_JOBS_PER_MINUTE = 60;
 const STATIC_SURVEY_CLIP_KEYS = new Set(['scan_survey_area_entered', 'orbit_survey_area_entered',
@@ -290,12 +298,18 @@ function limitEnvironmentText(text, fallbackText) {
 
 // router (tracker-gemini-model-router.js): Reihenfolge je Tarif, ausgefallene Modelle ans Ende,
 // Intercom-/Menueantworten mit Zeitlimit je Versuch. Ohne router wie frueher.
-async function generateGeminiText({ apiKey, request, fetchRemote, router = null, now = Date.now, attemptTimeoutMs = null, json = false, responseSchema = null }) {
-  const purpose = request.paxMenuRequest === true ? 'pax' : 'other';
+// Antworten und kurze Reaktionen nehmen in jedem Tarif Marens Modelle (Umbauplan §26.15); purpose nur, wo das nicht gilt.
+async function generateGeminiText({ apiKey, request, fetchRemote, router = null, now = Date.now, purpose = textPurpose(request), attemptTimeoutMs = null, json = false, responseSchema = null }) {
   const models = router ? router.order(request.textModels.gemini, purpose) : request.textModels.gemini;
-  const timeoutMs = attemptTimeoutMs != null ? attemptTimeoutMs : (router ? router.attemptTimeoutMs(purpose) : 0);
+  const totalMs = router?.totalTimeoutMs(purpose) || 0;
+  const startedAt = now();
   for (const model of models) {
     const attemptAt = now();
+    const left = totalMs ? totalMs - (attemptAt - startedAt) : Infinity;
+    if (left <= 0) break;
+    const limitMs = attemptTimeoutMs != null ? attemptTimeoutMs : (router ? router.attemptTimeoutMs(purpose, model) : 0);
+    const timeoutMs = totalMs ? Math.min(limitMs, left) : limitMs;
+    const thinkingLevel = router?.thinkingLevel(purpose, model) || '';
     let status = 'error';
     try {
       const run = async signal => {
@@ -305,6 +319,7 @@ async function generateGeminiText({ apiKey, request, fetchRemote, router = null,
           body: JSON.stringify({
             contents: [{ parts: [{ text: voicePrompt(request, model) }] }],
             generationConfig: { ...boardingVoiceCore.geminiTextGenerationConfig(model, request.paxMenuRequest),
+              ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
               ...(json ? {response_mime_type:'application/json'} : {}),
               ...(responseSchema ? {responseSchema} : {}) }
           }),
@@ -558,7 +573,8 @@ async function translateFixedLine({ provider, apiKey, request, fetchRemote, line
   try {
     const generated = provider === 'openai'
       ? await generateOpenAiText({ apiKey, request: translation, fetchRemote })
-      : await generateGeminiText({ apiKey, request: translation, fetchRemote, router });
+      // Fester Satz: Modellwahl wie bisher, nicht die der Ansageart.
+      : await generateGeminiText({ apiKey, request: translation, fetchRemote, router, purpose: request.paxMenuRequest === true ? 'pax' : 'other' });
     const text = boardingVoiceCore.normalizeSpokenText(generated.generatedText);
     return text ? { text, textModel: generated.textModel } : null;
   } catch (_) { return null; }
@@ -833,6 +849,10 @@ function createTrackerVoiceService(options = {}) {
   const maxProviderConcurrency = Math.max(1, Math.min(4, Number(options.maxProviderConcurrency) || DEFAULT_MAX_PROVIDER_CONCURRENCY));
   // Kuerzer nur in Tests.
   const ttsAttemptMs = Number(options.ttsAttemptMs) > 0 ? Number(options.ttsAttemptMs) : TTS_ATTEMPT_MS;
+  // streamSpeech aus tracker-companion-speech-stream.js (vom Aufrufer übergeben, sonst Ringimport); ohne sie kein Stream.
+  const streamSpeech = typeof options.streamSpeech === 'function' ? options.streamSpeech : null;
+  const streamFirstMs = Number(options.streamFirstMs) > 0 ? Number(options.streamFirstMs) : STREAM_FIRST_MS;
+  const streamRestWaitMs = Number(options.streamRestWaitMs) > 0 ? Number(options.streamRestWaitMs) : STREAM_REST_WAIT_MS;
   const jobSlotMaxMs = Number(options.jobSlotMaxMs) > 0 ? Number(options.jobSlotMaxMs) : DEFAULT_JOB_SLOT_MAX_MS;
   const playbackJobTtlMs = Math.max(60000, Math.min(24 * 60 * 60 * 1000,
     Number(options.playbackJobTtlMs) || DEFAULT_PLAYBACK_JOB_TTL_MS));
@@ -900,6 +920,7 @@ function createTrackerVoiceService(options = {}) {
   }
   // Laufende Antwortzuege (prozesslokal, nie gespeichert): Abbruch des Auftrags beendet auch seine Abrufe.
   const paxTurnAborts = new WeakMap();
+  const streamAborts = new WeakMap();
   const providerQueue = [];
   const newJobTimestamps = [];
   const playbackWaiters = new Map();
@@ -975,6 +996,7 @@ function createTrackerVoiceService(options = {}) {
       ...(Array.isArray(record.paxActions) && record.paxActions.length ? { paxActions: [...record.paxActions] } : {}),
       ...(record.decisionOnly === true ? { decisionOnly: true } : {}),
       ...(record.filler === true ? { filler: true } : {}),
+      ...(record.streamed === true ? { streamed: true } : {}),
       speaker: { ...record.speaker },
       cue: {
         id: record.cue?.id || 'none',
@@ -1002,10 +1024,149 @@ function createTrackerVoiceService(options = {}) {
     };
   }
 
+  // --- Gestreamte Missionsansagen (Umbauplan §26.13) -----------------------------------------------------------
+  // Der Auftrag (effectId) trägt den ganzen Text und den ersten Teil. Jeder Folgeteil ist ein eigener, nie
+  // gespeicherter Wiedergabeauftrag ohne Text und wird erst freigegeben, wenn der vorige ausgesprochen ist. Nach außen
+  // bleibt es ein Auftrag: Beendet, abgebrochen oder gescheitert meldet waitForPlayback(effectId) genau einmal.
+  function streamOpen(record) { return !!record?.stream && !record.stream.result; }
+  // Was von einer gestreamten Ansage gespeichert wird. Ist der Stream ganz da: der ganze Ton mit der erreichten Stelle,
+  // nach einem Neustart geht es dort weiter wie bei einer Ansage am Stück. Sonst vor dem ersten Ton nichts (wird neu
+  // erzeugt) und danach nur ein Vermerk ohne Ton (wird nie neu gesprochen).
+  function streamSnapshot(record) {
+    const { stream } = record;
+    if (!stream) return { audio: null, note: true, playback: record.playback };
+    if (stream.result) return { audio: null, note: true, playback: record.playback };
+    if (!stream.ended?.ok) return stream.heardAt ? { audio: null, note: true, playback: { status: 'released' } } : null;
+    stream.whole ||= pcmToWav(Buffer.concat(stream.bodies.map(body => body.subarray(44))), 24000);
+    const cueSequence = { before: record.cueSequence?.before || [], after: stream.after };
+    if (!stream.played) return { audio: stream.whole, cueSequence, playback: record.playback };
+    const current = stream.parts[stream.played - 1]?.playback.position;
+    const before = stream.bodies.slice(0, stream.played).reduce((sum, body) => sum + wavDurationMs(body), 0) / 1000;
+    const position = stream.played >= stream.bodies.length
+      ? (/^after:/.test(current?.stage || '') ? current : { stage: 'after:0', offset: 0 })
+      : { stage: 'audio', offset: before + (current?.stage === 'audio' ? current.offset : 0) };
+    return { audio: stream.whole, cueSequence, playback: { status: 'available', position } };
+  }
+
+  // Beendet den Stream und verwirft alle Folgeteile. result: done | partial | released | cancelled | expired
+  function closeStream(stream, result, reason = '') {
+    if (stream.result) return;
+    stream.result = result;
+    clearTimeout(stream.restTimer);
+    stream.controller.abort();
+    for (const part of stream.parts) {
+      if (records.get(part.effectId) !== part) continue;
+      records.delete(part.effectId);
+      playbackGuards.delete(part.effectId);
+      totalAudioBytes = Math.max(0, totalAudioBytes - (part.audio?.length || 0));
+    }
+    stream.bodies = []; stream.whole = null;
+    const { main } = stream, completed = result === 'done';
+    log(`VOICE_TTS_STREAM effectId=${main.effectId} result=${result}${reason ? ` reason=${reason}` : ''} firstMs=${stream.firstMs} claimMs=${stream.heardAt ? stream.heardAt - stream.startedAt : '-'} parts=${stream.parts.length + 1} played=${stream.played}`);
+    if (result === 'cancelled') return; // cancel() meldet selbst.
+    const timestamp = now();
+    main.playback = completed
+      ? { status: 'completed', ownerClientId: main.playback.ownerClientId || '', leaseUntil: 0, completedAt: timestamp }
+      : { status: 'released', ownerClientId: '', leaseUntil: 0, completedAt: 0 };
+    main.updatedAt = timestamp;
+    playbackGuards.delete(main.effectId);
+    persist();
+    const status = completed ? 'completed' : result === 'expired' ? 'expired' : 'released';
+    settlePlaybackWaiters(main.effectId, { status, completed, job: publicRecord(main) });
+    settlePlaybackClaimWaiters(main.effectId, { status, claimed: stream.heardAt > 0, job: publicRecord(main) });
+  }
+
+  // Der zuletzt freigegebene Teil ist ausgesprochen: nächsten freigeben, auf ihn warten oder abschließen.
+  function advanceStream(stream) {
+    if (stream.result) return;
+    const next = stream.parts[stream.played - 1];
+    if (next) {
+      clearTimeout(stream.restTimer);
+      stream.restTimer = null;
+      next.playback.status = 'available';
+      next.updatedAt = now();
+      notifyCompetingAudio(next);
+      if (stream.ended?.ok) persist();
+    } else if (stream.ended) closeStream(stream, stream.ended.ok ? 'done' : 'partial', stream.ended.ok ? '' : 'stream_broken');
+    else if (!stream.restTimer) stream.restTimer = setTimeout(() => closeStream(stream, 'partial', 'rest_late'), streamRestWaitMs);
+  }
+
+  // body null: Schlussteil nur mit den Tönen, die nach der Ansage kommen (cueSequence.after).
+  function addStreamPart(stream, body) {
+    if (stream.result) return;
+    const { main } = stream, timestamp = now();
+    const waiting = stream.played === stream.parts.length + 1;
+    // createdAt des Auftrags: Die Teile bleiben in der Reihenfolge zusammen vor später bestellten Ansagen.
+    const part = { effectId: `${stream.id}:${stream.parts.length + 2}`, kind: main.kind, transient: true, stream, status: 'ready',
+      provider: main.provider, model: main.model, voiceName: main.voiceName, speaker: main.speaker, text: '',
+      audio: body, contentType: body ? 'audio/wav' : '', ...(body ? {} : { cueSequence: { before: [], after: stream.after } }), missionScope: main.missionScope, createdAt: main.createdAt, updatedAt: timestamp,
+      playback: { status: 'deferred', ownerClientId: '', leaseUntil: 0, completedAt: 0 } };
+    stream.parts.push(part);
+    records.set(part.effectId, part);
+    if (stream.guard) playbackGuards.set(part.effectId, stream.guard);
+    if (body) { stream.bodies.push(body); totalAudioBytes += body.length; }
+    evict();
+    if (waiting && checkPlaybackGuard(part.effectId)) advanceStream(stream);
+  }
+
+  // Liefert true, sobald der erste Teil bereitliegt; false = kein Ton, der Aufrufer spricht am Stück.
+  async function streamAnswer(record, request) {
+    const controller = new AbortController();
+    const startedAt = now();
+    streamAborts.set(record, controller);
+    let timer = null, timedOut = false, head = null, source = null;
+    try {
+      source = streamSpeech({ fetchRemote: fetchSpeech, apiKey, text: request.text, speaker: request.speaker, voiceName: request.voiceName,
+        language: request.language, ttsStyle: request.ttsStyle, signal: controller.signal });
+      head = await Promise.race([source.first, new Promise(resolve => { timer = setTimeout(() => { timedOut = true; resolve(null); }, streamFirstMs);
+        controller.signal.addEventListener('abort', () => resolve(null), { once: true }); })]);
+    } catch (_) { head = null; } finally { clearTimeout(timer); streamAborts.delete(record); }
+    if (record.cancelled === true) {
+      controller.abort();
+      log(`VOICE_TTS_STREAM effectId=${record.effectId} result=cancelled ms=${now() - startedAt} parts=0`);
+      return true;
+    }
+    if (!head) {
+      controller.abort();
+      const failure = timedOut ? 'timeout' : (await source?.ended)?.error || 'error';
+      log(`VOICE_TTS_STREAM effectId=${record.effectId} result=fallback reason=${failure} ms=${now() - startedAt}`);
+      return false;
+    }
+    const stream = { id: 'pax-part:' + crypto.randomUUID(), main: record, controller, startedAt, firstMs: now() - startedAt, heardAt: 0, played: 0,
+      parts: [], bodies: [head.body], whole: null, after: record.cueSequence?.after || [], ended: null, restTimer: null, result: '', guard: playbackGuards.get(record.effectId) || null };
+    record.stream = stream;
+    record.streamed = true;
+    // Töne nach der Ansage gehören ans Ende des letzten Teils, nicht hinter den ersten.
+    if (stream.after.length) record.cueSequence = { ...record.cueSequence, after: [] };
+    record.audio = head.body;
+    record.contentType = 'audio/wav';
+    record.model = boardingVoiceCore.LIBRARY_TTS_MODEL;
+    record.voiceName = source.voiceName;
+    (async () => {
+      for (let part = await head.rest; part && !stream.result; part = await part.rest) addStreamPart(stream, part.body);
+      if (stream.result) return;
+      const ended = await source.ended;
+      if (stream.result) return;
+      if (ended.ok && stream.after.some(cue => cue.filePath)) addStreamPart(stream, null);
+      stream.ended = ended;
+      if (ended.ok) persist();
+      if (stream.played > stream.parts.length) advanceStream(stream);
+    })();
+    return true;
+  }
+
+  // Abgelaufen? Folgeteile eines Streams richten sich nach ihrem Auftrag, wartende Teile verfallen nicht für sich.
+  function playbackExpired(record, timestamp) {
+    if (record.clips) return timestamp > record.expiresAt;
+    const main = record.stream?.main || record;
+    if (record.playback?.status === 'deferred') return main === record && timestamp - record.createdAt > PREPARED_JOB_MAX_AGE_MS;
+    return timestamp - Number(main.activatedAt || record.createdAt || timestamp) > playbackJobTtlMs;
+  }
+
   function evict() {
     if (records.size <= maxEntries && totalAudioBytes <= maxAudioBytes) return;
     const candidates = [...records.values()]
-      .filter((record) => !['pending', 'text_blocked'].includes(record.status) && record.playback?.status !== 'claimed')
+      .filter((record) => !streamOpen(record) && !['pending', 'text_blocked'].includes(record.status) && record.playback?.status !== 'claimed')
       .sort((left, right) => left.updatedAt - right.updatedAt);
     for (const record of candidates) {
       if (records.size <= maxEntries && totalAudioBytes <= maxAudioBytes) break;
@@ -1027,10 +1188,13 @@ function createTrackerVoiceService(options = {}) {
     let file;
     try {
       const rows = [...records.values()]
-        .filter(record => !record.transient && !record.clips && record.status === 'ready' && (Buffer.isBuffer(record.audio) || record.synthesizeAudio === false))
-        .map(record => {
-          if (Buffer.isBuffer(record.audio) && !audioHashes.has(record.audio)) {
-            audioHashes.set(record.audio, crypto.createHash('sha256').update(record.audio).digest('hex'));
+        .filter(record => !record.transient && !record.clips && record.status === 'ready' && (Buffer.isBuffer(record.audio) || record.synthesizeAudio === false || record.streamed))
+        .map(record => ({ record, saved: record.streamed ? streamSnapshot(record) : { audio: record.audio, playback: record.playback } }))
+        .filter(({ saved }) => saved)
+        .map(({ record, saved }) => {
+          const { audio } = saved;
+          if (Buffer.isBuffer(audio) && !audioHashes.has(audio)) {
+            audioHashes.set(audio, crypto.createHash('sha256').update(audio).digest('hex'));
           }
           const metadata = {
             effectId: record.effectId,
@@ -1048,20 +1212,22 @@ function createTrackerVoiceService(options = {}) {
               gain: record.cue.gain,
               assetName: record.cue.assetName
             } : null,
-            cueSequence: Object.fromEntries(['before', 'after'].map(stage => [stage, (record.cueSequence?.[stage] || []).map(cue => ({
+            cueSequence: Object.fromEntries(['before', 'after'].map(stage => [stage, ((saved.cueSequence || record.cueSequence)?.[stage] || []).map(cue => ({
               id: cue.id, variantSeed: cue.variantSeed, gain: cue.gain, delayMs: cue.delayMs, assetName: cue.assetName
             }))])),
             status: 'ready',
             createdAt: record.createdAt,
+            ...(record.activatedAt ? { activatedAt: record.activatedAt } : {}),
             updatedAt: record.updatedAt,
             text: record.text || '',
             textModel: record.textModel || '',
             contentType: record.contentType || '',
             model: record.model || '',
             voiceName: record.voiceName || '',
-            playback: record.playback
+            ...(saved.note ? { streamed: true } : {}),
+            playback: saved.playback
           };
-          return { metadata: JSON.parse(JSON.stringify(metadata)), audio: record.audio, audioHash: record.audio ? audioHashes.get(record.audio) : null };
+          return { metadata: JSON.parse(JSON.stringify(metadata)), audio, audioHash: audio ? audioHashes.get(audio) : null };
         });
       if (!cacheDirectoryReady) {
         await io.promises.mkdir(audioDirectory, { recursive: true });
@@ -1144,12 +1310,14 @@ function createTrackerVoiceService(options = {}) {
           } catch (error) { log(`VOICE_CACHE_AUDIO_READ_ERROR code=${error?.code || error?.message || error}`); continue; }
         } else audio = Buffer.from(String(source?.audioBase64 || ''), 'base64');
         const synthesizeAudio = source?.synthesizeAudio !== false;
-        if ((synthesizeAudio && !audio.length) || totalAudioBytes + audio.length > maxAudioBytes) continue;
+        // Vermerk einer schon angesprochenen gestreamten Ansage: ohne Ton, wird nie neu gesprochen.
+        const streamed = source?.streamed === true;
+        if ((synthesizeAudio && !audio.length && !streamed) || totalAudioBytes + audio.length > maxAudioBytes) continue;
         const timestamp = Math.max(0, Number(source.updatedAt) || Number(source.createdAt) || now());
         const playback = source.playback && typeof source.playback === 'object' ? source.playback : {};
         const createdAt = Math.max(0, Number(source.createdAt) || timestamp);
-        if (playback.status !== 'completed' && playback.status !== 'deferred'
-            && now() - createdAt > playbackJobTtlMs) continue;
+        const activatedAt = Math.max(0, Number(source.activatedAt) || 0);
+        if (!streamed && playback.status !== 'completed' && playbackExpired({ createdAt, activatedAt, playback }, now())) continue;
         const cue = resolveAudioCue(source.cue);
         const cueSequence = Object.fromEntries(['before', 'after'].map(stage => [stage,
           (Array.isArray(source.cueSequence?.[stage]) ? source.cueSequence[stage].slice(0, CUE_SEQUENCE_LIMITS[stage]) : [])
@@ -1164,12 +1332,14 @@ function createTrackerVoiceService(options = {}) {
           missionScope: normalizeMissionVoiceScope(source.missionScope),
           requiresScopeBinding: !!isMissionPlaybackAllowed && source.missionScope !== null && !normalizeMissionVoiceScope(source.missionScope) && playback.status !== 'completed',
           synthesizeAudio,
+          ...(streamed ? { streamed: true } : {}),
           provider: normalizeVoiceProvider(source.provider),
           speaker: boardingVoiceCore.normalizeSpeaker(source.speaker),
           cue,
           cueSequence,
           status: 'ready',
           createdAt,
+          ...(activatedAt ? { activatedAt } : {}),
           updatedAt: timestamp,
           text: String(source.text || '').trim().slice(0, 4000),
           textModel: String(source.textModel || '').trim().slice(0, 100),
@@ -1430,6 +1600,19 @@ function createTrackerVoiceService(options = {}) {
         log(`VOICE_STATIC_READY effectId=${record.effectId} model=${staticAudio.model} clip=${request.staticClipKey}`); evict(); persist();
         return publicRecord(record);
       }
+      // Vorbereitung ohne Abruf: am Stück erzeugen und liegen lassen. Wird sie vorher abgerufen, streamt auch sie.
+      if (request.streamAudio === true && record.prewarm !== true && await streamAnswer(record, request)) {
+        if (record.cancelled === true) return publicRecord(record);
+        record.status = 'ready';
+        record.updatedAt = now();
+        totalAudioBytes += record.audio.length;
+        log(`VOICE_TTS_READY effectId=${record.effectId} provider=${provider} model=${record.model} voice=${String(record.voiceName || '?').slice(0, 40)} age=${record.speaker?.age || '-'} kind=${record.kind || '?'} bytes=${record.audio.length} stream=1 firstMs=${record.stream.firstMs}`);
+        if (record.kind === 'boarding') prepareFiller(request);
+        evict();
+        persist();
+        return publicRecord(record);
+      }
+      if (record.cancelled === true) return publicRecord(record);
       const result = provider === 'openai'
         ? await synthesizeOpenAi({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs })
         : await synthesizeGemini({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs, log });
@@ -1503,7 +1686,9 @@ function createTrackerVoiceService(options = {}) {
   }
 
   function schedule(record, request) {
-    record.promise = new Promise((resolve) => providerQueue.push({ record, request, resolve }));
+    // Vorbereitungen auf Vorrat warten hinter allem, was gleich gesprochen werden soll.
+    const firstPrewarm = record.prewarm === true ? -1 : providerQueue.findIndex(queued => queued.record.prewarm === true);
+    record.promise = new Promise((resolve) => providerQueue.splice(firstPrewarm < 0 ? providerQueue.length : firstPrewarm, 0, { record, request, resolve }));
     drainProviderQueue();
   }
 
@@ -1538,6 +1723,11 @@ function createTrackerVoiceService(options = {}) {
     // alter the immutable prompt fingerprint. Only the POI dispatcher uses them.
     if (typeof rawRequest.onTextReady === 'function') request.onTextReady = rawRequest.onTextReady;
     if (typeof rawRequest.paxTurn === 'function') request.paxTurn = rawRequest.paxTurn;
+    // Alle Ansagen einer Mission streamen, wo der Weg am Stück dasselbe Modell nähme. Aufträge ohne Mission holen den
+    // Ton teils selbst ab und bleiben ganz. Töne danach brauchen als eigener Schlussteil die zentrale Audiosteuerung.
+    request.streamAudio = (rawRequest.streamAudio ?? !!missionScope) === true && !!streamSpeech && provider === 'gemini'
+      && (!request.cueSequence.after.length || !!audioControl)
+      && (request.ttsModels.length ? request.ttsModels : boardingVoiceCore.GEMINI_TTS_MODELS)[0] === boardingVoiceCore.LIBRARY_TTS_MODEL;
     if (request.kind === 'poi' && typeof rawRequest.confirmTextReady === 'function') {
       request.confirmTextReady = rawRequest.confirmTextReady;
       request.resolvedText = String(rawRequest.resolvedText || '').trim().slice(0, 4000);
@@ -1604,6 +1794,7 @@ function createTrackerVoiceService(options = {}) {
       updatedAt: timestamp,
       text: request.resolvedText || request.text,
       textReady: Boolean(request.resolvedText),
+      ...(rawRequest.prewarm === true ? { prewarm: true } : {}),
       textModel: '',
       audio: null,
       contentType: '',
@@ -1637,6 +1828,10 @@ function createTrackerVoiceService(options = {}) {
     const normalizedEffectId = normalizeEffectId(effectId);
     const record = records.get(normalizedEffectId);
     if (!record) return { cancelled: false, reason: 'missing', job: null };
+    // Ein Teil einer gestreamten Antwort steht für die ganze Antwort.
+    if (record.stream && record.stream.main !== record) return cancel(record.stream.main.effectId, reason);
+    if (record.stream) closeStream(record.stream, 'cancelled', String(reason || '').replace(/\W+/g, '_').slice(0, 40));
+    streamAborts.get(record)?.abort();
     records.delete(normalizedEffectId);
     playbackGuards.delete(normalizedEffectId);
     if (Buffer.isBuffer(record.audio)) totalAudioBytes = Math.max(0, totalAudioBytes - record.audio.length);
@@ -1752,13 +1947,16 @@ function createTrackerVoiceService(options = {}) {
     let pruned = false;
     for (const candidate of records.values()) {
       const playbackStatus = String(candidate.playback?.status || 'available');
-      if (candidate.status !== 'ready' || playbackStatus === 'completed' || playbackStatus === 'deferred') continue;
-      if (candidate.clips ? timestamp <= candidate.expiresAt : timestamp - Number(candidate.createdAt || timestamp) <= playbackJobTtlMs) continue;
+      if (candidate.status !== 'ready' || playbackStatus === 'completed' || !playbackExpired(candidate, timestamp)) continue;
+      if (candidate.stream) {
+        closeStream(candidate.stream, 'expired');
+        if (candidate.stream.main !== candidate) continue;
+      }
       records.delete(candidate.effectId);
       totalAudioBytes = Math.max(0, totalAudioBytes - (Number(candidate.audio?.length) || 0));
       settlePlaybackWaiters(candidate.effectId, { status: 'expired', completed: false, job: publicRecord(candidate) });
       settlePlaybackClaimWaiters(candidate.effectId, { status: 'expired', claimed: false, job: publicRecord(candidate) });
-      log(`VOICE_PLAYBACK_EXPIRED effectId=${candidate.effectId}`);
+      log(`VOICE_PLAYBACK_EXPIRED effectId=${candidate.effectId}${playbackStatus === 'deferred' ? ' reason=never_used' : ''}`);
       if (!candidate.clips) pruned = true;
     }
     if (pruned) persist();
@@ -1778,10 +1976,17 @@ function createTrackerVoiceService(options = {}) {
     if (!checkPlaybackGuard(normalizedEffectId)) return { activated: false, reason: 'mission_end', job: null };
     const record = records.get(normalizedEffectId);
     if (!record) return { activated: false, reason: 'missing', job: null };
+    if (record.prewarm === true) {
+      record.prewarm = false;
+      // Noch in der Warteschlange: jetzt vor die übrigen Vorbereitungen auf Vorrat.
+      const queued = providerQueue.findIndex(entry => entry.record === record);
+      const first = providerQueue.findIndex(entry => entry.record.prewarm === true);
+      if (first >= 0 && queued > first) providerQueue.splice(first, 0, ...providerQueue.splice(queued, 1));
+    }
     if (record.playback?.status === 'deferred') {
       record.playback = { status: 'available', ownerClientId: '', leaseUntil: 0, completedAt: 0 };
       notifyCompetingAudio(record);
-      record.updatedAt = now();
+      record.updatedAt = record.activatedAt = now();
       persist();
     }
     return { activated: true, reason: '', job: publicRecord(record) };
@@ -1799,7 +2004,7 @@ function createTrackerVoiceService(options = {}) {
     const record = records.get(normalizedEffectId);
     if (!record) return Promise.resolve({ status: 'missing', completed: false, job: null });
     if (record.status === 'failed') return Promise.resolve({ status: 'failed', completed: false, job: publicRecord(record) });
-    if (record.playback?.status === 'completed') {
+    if (record.playback?.status === 'completed' && !streamOpen(record)) {
       return Promise.resolve({ status: 'completed', completed: true, job: publicRecord(record) });
     }
     if (record.playback?.status === 'released') {
@@ -1827,7 +2032,7 @@ function createTrackerVoiceService(options = {}) {
     if (!record) return Promise.resolve({ status: 'missing', claimed: false, job: null });
     if (record.status === 'failed') return Promise.resolve({ status: 'failed', claimed: false, job: publicRecord(record) });
     if (record.playback?.status === 'completed') {
-      return Promise.resolve({ status: 'completed', claimed: true, job: publicRecord(record) });
+      return Promise.resolve({ status: streamOpen(record) ? 'claimed' : 'completed', claimed: true, job: publicRecord(record) });
     }
     if (record.playback?.status === 'released') {
       return Promise.resolve({ status: 'released', claimed: true, job: publicRecord(record) });
@@ -1885,6 +2090,7 @@ function createTrackerVoiceService(options = {}) {
     record.playback = { status: 'claimed', ownerClientId: clientId, deviceId: String(value.deviceId || ''),
       position: record.playback.position || { stage: 'cue', offset: 0 }, leaseUntil: timestamp + leaseMs, completedAt: 0 };
     record.updatedAt = timestamp;
+    if (record.stream && !record.stream.heardAt) { record.stream.heardAt = timestamp; persist(); }
     if (['weather_preset','time_shift'].includes(record.kind)) {
       const target = audioControl?.snapshot?.()?.target;
       log(`SIM_ENV_VOICE_PLAYBACK data=${JSON.stringify({effectId,kind:record.kind,stage:'claimed',
@@ -1919,6 +2125,11 @@ function createTrackerVoiceService(options = {}) {
       : { status: retryable ? 'available' : 'released', ownerClientId: '', leaseUntil: 0, completedAt: 0, position };
     record.updatedAt = timestamp;
     const result = { released: true, completed, job: publicRecord(record) };
+    if (streamOpen(record)) {
+      if (completed) { record.stream.played += 1; advanceStream(record.stream); }
+      else if (!retryable) closeStream(record.stream, 'released');
+      return result;
+    }
     if (!record.clips) persist();
     if (!retryable) settlePlaybackWaiters(effectId, { status: completed ? 'completed' : 'released', completed, job: result.job });
     if (completed) settlePlaybackClaimWaiters(effectId, { status: 'completed', claimed: true, job: result.job });
@@ -1949,6 +2160,7 @@ function createTrackerVoiceService(options = {}) {
     for (const record of records.values()) {
       if (record.status !== 'ready' || !['available'].includes(record.playback?.status)
           || audioControl.canPlay(target, record)) continue;
+      if (streamOpen(record)) { closeStream(record.stream, 'released', 'audio_settings'); continue; }
       record.playback.status = 'released';
       settlePlaybackWaiters(record.effectId, { status: 'released', completed: false, job: publicRecord(record) });
       settlePlaybackClaimWaiters(record.effectId, { status: 'released', claimed: false, job: publicRecord(record) });
@@ -2006,7 +2218,7 @@ function createTrackerVoiceService(options = {}) {
       ? await generateOpenAiText({ apiKey, request, fetchRemote, json })
       // Antworttabelle: mehrere Antworten in einem Abruf, darum laengeres Zeitlimit je Versuch.
       : await generateGeminiText({ apiKey, request, fetchRemote, json, responseSchema: input.responseSchema,
-          router: modelRouter, now, attemptTimeoutMs: ANSWER_TABLE_ATTEMPT_MS });
+          router: modelRouter, now, purpose: 'pax', attemptTimeoutMs: ANSWER_TABLE_ATTEMPT_MS });
     return { text: String(generated.generatedText || '').trim(), textModel: generated.textModel || '' };
   }
 

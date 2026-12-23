@@ -1524,3 +1524,14 @@ test('fuel reminder: the pilot always hears the fixed promise with amount and un
     await turn('Zu viel');
     assert.match(heard(), /So viel passt gar nicht hinein/);
 });
+
+test('weather reminder: without a generated sentence the fixed report with the measured state is spoken (plan §23.16)', async () => {
+    const events = [];
+    const {seen, box} = eventToolbox(events);
+    const {core, state, calls} = setup({toolbox: box, plain: ''});
+    events.push({kind: 'reminder', id: 1, facts: {worum: 'Regen', wetter_meldung: 'Es regnet hier bei uns.'}});
+    state.now += 1000;
+    core.observe({observedAt: state.now, lat: 48, lon: 8, onGround: false, gsKts: 95, aglFt: 2480, simPaused: false, inMenuOrMap: false});
+    for (let i = 0; i < 10 && !seen.done.length; i++) await settle();
+    assert.match(JSON.stringify(calls.find(c => c.stage === 'tts').body), /Es regnet hier bei uns\./);
+});

@@ -2,7 +2,7 @@
 // Antwortzug des Missionspassagiers (docs/Freiflug-Passagier Umbauplan.md §26, Paket M1): die freie Frage
 // (voice.flight, kind pax_query) bekommt den Function-Calling-Zug des Freiflug-Passagiers mit denselben
 // Fachbausteinen. Lebt im Hauptprozess und ersetzt nur die Texterzeugung: Tore, Abwehr, Verlauf, Wiedergabe
-// und Missionsbefehle bleiben, wo sie sind. Schalter: mission-intercom.json {"core":"v2"} (tracker.js).
+// und Missionsbefehle bleiben, wo sie sind. Standard bei Gemini; zurück mit mission-intercom.json {"core":"legacy"} (tracker.js).
 // - Zustand (gesehene Orte, Nachgeschlagenes, Umgebungsspeicher) gilt je Mission und Lauf, sonst nichts.
 // - Werkzeuge laufen je effectId höchstens einmal; Aufträge von vor dem Tracker-Start bekommen keine mehr.
 // - merken, verkehr_beobachten und aufgabe führt weiter der Missionsprozess aus (Notizen, Ausguck, Planer);
@@ -72,15 +72,16 @@ const SENTENCES = {
 };
 
 /** Schalter beim Tracker-Start: 'v2' nur ausdrücklich, sonst und bei jedem Lesefehler der alte Weg. */
+/** v2 ist Standard (User 23.12.2026). Nur ein ausdrückliches "legacy" schaltet auf den alten Weg zurück. */
 function readMissionIntercomSwitch(directory, {env = process.env, io = fs} = {}) {
     try {
-        if (env.GA_MISSION_INTERCOM) return env.GA_MISSION_INTERCOM === 'v2' ? 'v2' : 'legacy';
+        if (env.GA_MISSION_INTERCOM) return env.GA_MISSION_INTERCOM === 'legacy' ? 'legacy' : 'v2';
         const file = path.join(directory, 'mission-intercom.json');
-        if (!io.existsSync(file)) return 'legacy';
+        if (!io.existsSync(file)) return 'v2';
         const stat = io.statSync(file);
-        if (!stat.isFile() || stat.size > 1024) return 'legacy';
-        return JSON.parse(io.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))?.core === 'v2' ? 'v2' : 'legacy';
-    } catch { return 'legacy'; }
+        if (!stat.isFile() || stat.size > 1024) return 'v2';
+        return JSON.parse(io.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))?.core === 'legacy' ? 'legacy' : 'v2';
+    } catch { return 'v2'; }
 }
 
 /** Gewicht zum Vorlesen: beide Einheiten ausgeschrieben, dann muss das Modell nicht umrechnen. */

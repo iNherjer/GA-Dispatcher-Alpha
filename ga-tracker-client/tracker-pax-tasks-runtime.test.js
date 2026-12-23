@@ -81,3 +81,23 @@ test('fuel gauge lookup: amount always, endurance only once measured in flight',
   fd.fuelWeightLbs = 0;
   assert.equal(runtime.fuelText(snap), '');
 });
+
+test('weather tasks: every state from the telemetry, missing values count as no', async () => {
+  for (const [weather, on, off] of [['rain', { precipState: 4 }, { precipState: 8 }], ['rain', { precipState: 12 }, { precipState: null }],
+    ['snow', { precipState: 8 }, { precipState: 2 }], ['cloud', { inCloud: true }, { inCloud: null }],
+    ['poor_visibility', { visKm: 4.9 }, { visKm: null }], ['strong_wind', { windKts: 20 }, { windKts: null }], ['strong_wind', { windKts: 5, windGustKts: 25 }, { windKts: 19 }]]) {
+    const { runtime, fd, submitted, setPlan } = setup();
+    setPlan({ op: 'create', feasible: true, reason: 'ok', trigger: 'weather', weather, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'x', spoken: 'Mach ich.' });
+    Object.assign(fd, off);
+    await runtime.decide(snap, { effectId: 'e1', question: 'x' });
+    submitted.length = 0;
+    let at = 1000;
+    for (let i = 0; i < 3; i++) runtime.observe(snap, at += 10000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(submitted.length, 0, `${weather} off`);
+    Object.assign(fd, on);
+    for (let i = 0; i < 3; i++) runtime.observe(snap, at += 10000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(submitted.length, 1, `${weather} on`);
+  }
+});

@@ -151,7 +151,7 @@ function createTrackerMissionFarewellVoice(options = {}) {
 
   const prewarmKeys = new Map();
   const scopeAllowed = createMissionVoiceScopeGuard(authorityManager);
-  const voiceRequest = (effectId, recipe, deferPlayback = false, scope = null) => ({
+  const voiceRequest = (effectId, recipe, deferPlayback = false, scope = null, prewarm = false) => ({
     missionScope: scope, isPlaybackAllowed: () => scopeAllowed(scope),
     effectId,
     kind: 'farewell',
@@ -167,7 +167,7 @@ function createTrackerMissionFarewellVoice(options = {}) {
     ttsHedgeEnabled: recipe.ttsHedgeEnabled,
     ttsHedgeDelayMs: recipe.ttsHedgeDelayMs,
     synthesizeAudio: recipe.audioEnabled === true,
-    deferPlayback
+    deferPlayback, ...(prewarm ? { prewarm: true } : {})
   });
 
   const prepare = (request = {}) => {
@@ -195,7 +195,7 @@ function createTrackerMissionFarewellVoice(options = {}) {
     }
     const effectId = preloadEffectId(run.runId);
     try {
-      const job = voiceService.request(voiceRequest(effectId, recipe, true, missionVoiceScope(request)));
+      const job = voiceService.request(voiceRequest(effectId, recipe, true, missionVoiceScope(request), true));
       const materialKey = farewellMaterialKey(run, request, recipe);
       if (materialKey) prewarmKeys.set(run.runId, materialKey); else prewarmKeys.delete(run.runId);
       log(`MISSION_FAREWELL_VOICE_PREWARM effect=${effectId} status=${job?.status || 'pending'}`);
@@ -244,9 +244,11 @@ function createTrackerMissionFarewellVoice(options = {}) {
       const preparedEffectId = preloadEffectId(run.runId);
       try {
         const prepared = voiceService.get?.(preparedEffectId);
-        const needsAudio = prepared?.status === 'ready' && recipe.audioEnabled && !prepared.audioAvailable;
+        // streamed ohne Ton: Der Abschied war vor einem Neustart schon zu hören. Nicht neu sprechen, normal abschließen.
+        const heard = prepared?.status === 'ready' && prepared.streamed === true;
+        const needsAudio = prepared?.status === 'ready' && recipe.audioEnabled && !prepared.audioAvailable && !heard;
         const materialKey = farewellMaterialKey(run, request, recipe);
-        if (materialKey && prewarmKeys.get(run.runId) === materialKey && !needsAudio
+        if (heard || materialKey && prewarmKeys.get(run.runId) === materialKey && !needsAudio
             && ['pending', 'ready'].includes(prepared?.status)) {
           // Same outcome and landing as at touchdown: play the prepared farewell without regenerating.
           log(`MISSION_FAREWELL_VOICE_PREWARM_REUSED effect=${preparedEffectId} status=${prepared.status}`);
@@ -292,7 +294,7 @@ function createTrackerMissionFarewellVoice(options = {}) {
       return completed(request, { voiceStatus: 'mission_end' });
     }
     if (job?.synthesizeAudio === false && job.audioAvailable !== true) recipe = { ...recipe, audioEnabled: false };
-    if (!job || job.status !== 'ready' || (recipe.audioEnabled === true && job.audioAvailable !== true)) {
+    if (!job || job.status !== 'ready' || (recipe.audioEnabled === true && job.audioAvailable !== true && job.streamed !== true)) {
       log(`MISSION_FAREWELL_VOICE_BEST_EFFORT effect=${effectId} reason=${job?.error || job?.status || 'voice_generation_failed'}`);
       return completed(request, {
         voiceStatus: job?.error || job?.status || 'voice_generation_failed',

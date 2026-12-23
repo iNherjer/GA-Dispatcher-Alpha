@@ -1327,6 +1327,10 @@ function createTrackerMissionExecutionAdapter(options = {}) {
               } : {}), ...(['pax_distress', 'cargo_distress'].includes(request.payload?.kind) ? {
                 stage: ['queasy', 'sick', 'damaged', 'broken'].includes(request.payload.stage) ? request.payload.stage : '',
                 ...(cleanString(request.payload.ttsStyle, 800) ? { ttsStyle: cleanString(request.payload.ttsStyle, 800) } : {})
+              } : {}), ...(request.payload?.kind === 'landing_roll' ? {
+                landing: { form: request.payload.landing?.form === 'comment' ? 'comment' : 'roll',
+                  stage: ['soft', 'smooth', 'firm', 'hard'].includes(request.payload.landing?.stage) ? request.payload.landing.stage : '' },
+                fallbackText: cleanString(request.payload.fallbackText, 600)
               } : {}), ...(request.payload?.kind === 'premature_taxi' ? {
                 stage: ['taxi', 'taxi_again', 'airborne'].includes(request.payload.stage) ? request.payload.stage : '',
                 phase: request.payload.phase === 'prepare' ? 'prepare' : 'boarding',

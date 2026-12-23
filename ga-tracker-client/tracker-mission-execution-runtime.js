@@ -15,6 +15,7 @@ const routeMapCore = require('./tracker-efb-map-snapshot-core.js');
 const { createFlightMotionBuffer } = require('./tracker-flight-motion-buffer.js');
 const { observeFlightVoice } = require('./tracker-flight-voice-core.js');
 const distressVoiceCore = require('./tracker-mission-distress-voice-core.js');
+const landingVoiceCore = require('./tracker-mission-landing-voice-core.js');
 const prematureTaxiCore = require('./tracker-mission-premature-taxi-core.js');
 const locationCore = require('../mission-location-core.js');
 const farewellVoiceCore = require('../mission-farewell-voice-core.js');
@@ -310,6 +311,8 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const voiceOperations = new Map();
   let voiceLane = Promise.resolve();
   let bushPrewarmRun = '';
+  // Landungskommentar: letzter Takt einer Pause (eine Pause ist keine Datenlücke) und zuletzt geloggter Wartegrund.
+  let landingPausedAt = null, landingReason = '';
   const bushPrewarmClaims = new Set();
   const backgroundVoice = handler => request => {
     const id = request.effect.effectId;
@@ -1298,6 +1301,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
         }
       }
       if (sample && (sample.simPaused === true || sample.paused === true || sample.isPaused === true || sample.inMenuOrMap === true || sample.simRunning === 0)) {
+        landingPausedAt = Number(sample.observedAt) || null;
         const previous = adapter.getFlightVoiceState();
         const suspended = { ...previous };
         let changed = false;
@@ -1426,7 +1430,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
                 previous.offDestLastPos = { lat: Number(payload.lat), lon: Number(payload.lon) };
               }
               previous.offDestLastAt = Math.max(Number(previous.offDestLastAt) || 0, Number(payload.triggerAt) || 0);
-            } else if (payload.kind === 'landing_roll') previous.landingRollTriggered = true;
+            } else if (payload.kind === 'landing_roll') { if (payload.landing?.form !== 'comment') previous.landingRollTriggered = true; }
             else if (payload.kind === 'wrong_start') previous.wrongStartContinueDone = true;
             else if (payload.kind === 'private_return_departure') previous.privateReturnDeparture = { ...previous.privateReturnDeparture, done: true };
           }
@@ -1439,6 +1443,12 @@ function createTrackerMissionExecutionRuntime(options = {}) {
             ending: snapshot.state.flags.closingPending || snapshot.state.flags.farewellStarted,
             busy: voiceOperations.size > 0 || (options.getAudioSettings ? !(options.getAudioSettings()?.enabled === true && options.getAudioSettings()?.paxEnabled === true) : context.audioEnabled === false) || comfortPending || snapshot.state.effects.some(effect => effect.type.startsWith('voice.') && effect.status === 'requested')
           });
+          const destinationNms = [result.destination?.dArrivalNm, result.destination?.dMissionNm].filter(nm => nm != null && Number.isFinite(Number(nm)));
+          const nearDestination = result.destination?.atDestination === true || destinationNms.some(nm => Number(nm) <= 1.2);
+          const touchdownAtDestination = result.acceptedEvent?.type !== 'TOUCHDOWN' || isPoi || authorityManager.getExecutionTrainingRecipe?.() ? null
+            : result.destination?.atDestination === true
+              || (Number.isFinite(Number(result.destination?.dArrivalNm)) && Number(result.destination.dArrivalNm) <= 1.2)
+              || (Number.isFinite(Number(result.destination?.dMissionNm)) && Number(result.destination.dMissionNm) <= 1.2);
           const detected = observeFlightVoice(context, previous, {
             now: triggerAt, missionId: snapshot.missionId, active: snapshot.state.flags.active,
             audioEnabled: options.getAudioSettings ? (options.getAudioSettings()?.enabled === true && options.getAudioSettings()?.paxEnabled === true) : context.audioEnabled !== false,
@@ -1455,11 +1465,9 @@ function createTrackerMissionExecutionRuntime(options = {}) {
             // APT arrival: did this touchdown happen at the destination? Touch-and-go elsewhere
             // gets the off-destination remark instead of the landing-roll call (field test 09.11.2026).
             // POI and training missions keep the previous behaviour (null).
-            touchdownAtDestination: result.acceptedEvent?.type !== 'TOUCHDOWN' || isPoi || authorityManager.getExecutionTrainingRecipe?.() ? null
-              : result.destination?.atDestination === true
-                || (Number.isFinite(Number(result.destination?.dArrivalNm)) && Number(result.destination.dArrivalNm) <= 1.2)
-                || (Number.isFinite(Number(result.destination?.dMissionNm)) && Number(result.destination.dMissionNm) <= 1.2),
-            offDestinationLanding: sample.onGround === true && Number(sample.gsKts) <= 3
+            touchdownAtDestination,
+            // Je Landung nur eine Ansage: Nach Kommentar oder Ankunftsansage folgt dieser Hinweis nicht mehr.
+            offDestinationLanding: previous.landing?.said !== true && sample.onGround === true && Number(sample.gsKts) <= 3
               && snapshot.state.flags.groundStill && result.destination?.atDestination !== true
               && (!isPoi || snapshot.state.poiLifecycle?.canEndHere !== true)
               && adapter.hasRecordedAirbornePhase(),
@@ -1534,6 +1542,47 @@ function createTrackerMissionExecutionRuntime(options = {}) {
               if (accepted?.ok) { distressTriggered = true; observationSnapshot = undefined; }
               else detected.state.distress = previous.distress;
             }
+          }
+          // Landungskommentar nach Rolle (Umbauplan §26.14); nach allen Ansagen, die Vorrang haben.
+          let landingTriggered = false;
+          {
+            const fresh = authorityManager.getExecutionSnapshot();
+            const flags = fresh.state.flags;
+            const settings = options.getAudioSettings?.();
+            const paxItems = fresh.state.manifest.items.filter(item => item.itemType === 'passenger');
+            const pickup = fresh.state.bushTask?.kind === 'pickup_return';
+            const returnLeg = fresh.state.progress.returnLeg === true || fresh.state.bushTask?.progress?.returnLeg === true;
+            const voices = fresh.state.effects.filter(effect => effect.type.startsWith('voice.'));
+            const remark = detected.state.offDestLastPos;
+            const newPlace = !remark || locationCore.haversineNm(Number(remark.lat), Number(remark.lon), Number(sample.lat), Number(sample.lon)) >= 10;
+            const observed = landingVoiceCore.observe(previous.landing, {
+              now: triggerAt, resumedAt: landingPausedAt, sample, lastVoiceId: voices.at(-1)?.effectId,
+              arrival: result.acceptedEvent?.type === 'TOUCHDOWN' && nearDestination && !!context.hasAptArrivalRuntimePoint
+                && !!context.afterLandingHint && !detected.state.landingRollTriggered,
+              aboard: flags.active && flags.boardingConfirmed && !!context.passenger && (!pickup || returnLeg)
+                && (!paxItems.length || paxItems.some(item => item.status === 'loaded')),
+              voiceOn: settings ? settings.enabled === true && settings.paxEnabled === true : context.audioEnabled !== false,
+              protectedMotion: context.motionProtectionEnabled === true,
+              ending: flags.closingPending || flags.farewellStarted || flags.farewellCompleted || flags.unloadConfirmed,
+              busy: voiceOperations.size > 0 || voices.some(effect => effect.status === 'requested'),
+              // POI-Missionen dürfen überall enden: Dort gibt es den Hinweis „falscher Platz“ nicht.
+              offDestinationDue: !isPoi && destinationNms.length > 0 && !nearDestination && newPlace
+            });
+            detected.state.landing = observed.state;
+            if (observed.request) {
+              const { form, stage, at } = observed.request;
+              const feeling = landingVoiceCore.feelingOf(context, adapter.getDistressInputs?.()?.nausea, triggerAt);
+              const text = form === 'comment' ? { kind: 'landing_roll', label: 'Nach der Landung', prompt: landingVoiceCore.commentPrompt(context, stage, feeling) }
+                : observeFlightVoice(context, {}, { now: triggerAt, flightData: sample, motionProtectionEnabled: context.motionProtectionEnabled,
+                  landingRoll: { landing: landingVoiceCore.rollFacts(stage, feeling) } }).effects[0];
+              if (form === 'roll') detected.state.landingRollTriggered = true;
+              const accepted = text?.prompt ? adapter.applySystemEvent({ missionId: fresh.missionId, runId: fresh.runId, type: 'APT_FLIGHT_VOICE_REQUESTED',
+                eventId: `landing:${fresh.runId}:${form}:${at}`, payload: { ...text, delayMs: 0, landing: { form, stage },
+                  fallbackText: landingVoiceCore.fallbackText(stage, feeling), triggerAt } }) : null;
+              if (accepted?.ok) { landingTriggered = true; observationSnapshot = undefined; }
+              log(`MISSION_LANDING_VOICE form=${form} stage=${stage || 'unknown'} queasy=${!!feeling} accepted=${accepted?.ok === true}`);
+            } else if (observed.reason && observed.reason !== landingReason) log(`MISSION_LANDING_VOICE reason=${observed.reason}`);
+            landingReason = observed.request ? '' : observed.reason;
           }
           // Bush chapters share the same central voice lane and persistent claim state.
           const bushPlan = bushNarrativeCore.normalizePlan(context.bushNarrative);
@@ -1629,8 +1678,8 @@ function createTrackerMissionExecutionRuntime(options = {}) {
               }
             } else routeState = observed.state;
           }
-          adapter.setFlightVoiceState({ ...detected.state, routeVoice: routeState }, detected.effects.length > 0 || routeTriggered || bushTriggered || distressTriggered);
-          if (detected.effects.length || distressTriggered) effectRunner.drain().catch(error => log(`MISSION_FLIGHT_VOICE_ERROR ${error?.message || error}`));
+          adapter.setFlightVoiceState({ ...detected.state, routeVoice: routeState }, detected.effects.length > 0 || routeTriggered || bushTriggered || distressTriggered || landingTriggered);
+          if (detected.effects.length || distressTriggered || landingTriggered) effectRunner.drain().catch(error => log(`MISSION_FLIGHT_VOICE_ERROR ${error?.message || error}`));
         }
       }
       const distance = result?.destination?.dMissionNm;

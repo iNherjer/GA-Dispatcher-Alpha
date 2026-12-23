@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v744';
-const TRACKER_VERSION_CODE = 744;
+const TRACKER_VERSION = 'v745';
+const TRACKER_VERSION_CODE = 745;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -5265,8 +5265,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
   const planPaxTask = request => (paxTaskPlanner ? paxTaskPlanner(request) : Promise.resolve({ ok: false, error: 'planner_unavailable' }));
   const tunePaxRadio = payload => (paxTaskRadio ? paxTaskRadio(payload) : Promise.resolve({ ok: false, error: 'radio_unavailable' }));
   // Missions-Intercom v2 (Umbauplan §26, Paket M1): der Missionspassagier beantwortet freie Fragen im Antwortzug des
-  // Freiflug-Passagiers. Standard bleibt der alte Weg, bis v2 im Sim abgenommen ist. Einschalten: Datei
-  // mission-intercom.json {"core":"v2"} im Tracker-Datenordner oder GA_MISSION_INTERCOM=v2; wirkt ab Tracker-Start.
+  // Freiflug-Passagiers. Standard seit 23.12.2026; ohne Gemini gilt der alte Weg. Zurückschalten: Datei
+  // mission-intercom.json {"core":"legacy"} im Tracker-Datenordner oder GA_MISSION_INTERCOM=legacy; wirkt ab Tracker-Start.
   const missionIntercom = (() => {
     const chosen = require('./tracker-mission-pax-turn.js').readMissionIntercomSwitch(TRACKER_DATA_DIR);
     const possible = voiceCredentials?.provider === 'gemini' && !!voiceCredentials?.apiKey;
@@ -5386,6 +5386,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     // Testschalter: Erkennung fest auf Flash-Lite (VFR_MULTITOOL_PAX_STT_MODEL=lite), siehe tracker-gemini-model-router.js.
     sttPin: process.env.VFR_MULTITOOL_PAX_STT_MODEL,
     storageFile: TRACKER_VOICE_CACHE_FILE,
+    // Missionsansagen sprechen gestreamt (Umbauplan §26.13).
+    streamSpeech: require('./tracker-companion-speech-stream.js').streamSpeech,
     log: debugLog
   });
   paxTaskPlanner = request => trackerVoiceService.planPaxTask(request);

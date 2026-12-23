@@ -120,7 +120,8 @@ function createTrackerMissionComplianceVoice(options = {}) {
     if (job?.status === 'ready' && job.synthesizeAudio === false && job.audioAvailable !== true) return completed(request, {
       voiceStatus: 'generation_disabled', voiceOutcome: voiceOutcome(kind, text, speaker, { status: 'ok', playback: 'generation_disabled' })
     });
-    if (!job || job.status !== 'ready' || job.audioAvailable !== true) {
+    // streamed ohne Ton: vor einem Neustart schon zu hören, nicht neu sprechen.
+    if (!job || job.status !== 'ready' || (job.audioAvailable !== true && job.streamed !== true)) {
       log(`MISSION_COMPLIANCE_VOICE_BEST_EFFORT effect=${effectId} reason=${job?.error || job?.status || 'voice_generation_failed'}`);
       return completed(request, {
         voiceStatus: job?.error || job?.status || 'voice_generation_failed',

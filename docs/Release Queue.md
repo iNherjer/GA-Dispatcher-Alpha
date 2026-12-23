@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **23.12.2026 · Tracker v745 Alpha, Web v2738:** Missions-Intercom v2 ist Standard, Missionsansagen gestreamt, ehrlicher Landungskommentar nach Rolle, kurze Reaktionen mit Flash-Lite, Frist vorbereiteter Ansagen ab Abruf, Wettererinnerungen im Freiflug. [Release-Doku](Tracker-v745-Release.md)
 - **23.12.2026 · Tracker v744 Alpha:** Freiflug-Passagier achtet auf den Tankstand (gesamt oder je Tank) und sagt bei anderen Messwerten fest ab. Missions-Intercom v2 mit Werkzeugen eingebaut, ausgeschaltet. [Release-Doku](Tracker-v744-Release.md)
 - **22.12.2026 · Tracker v743 Alpha:** Freiflug-Passagier bemerkt auffällige Landschaftswechsel und Landesgrenzen und beginnt Gespräche aus dem Gedächtnis; schnelles „Ja“ und Vorrang der Übelkeit korrigiert. [Release-Doku](Tracker-v743-Release.md)
 - **22.12.2026 · Tracker v742 Alpha:** Landungskommentar des Freiflug-Passagiers, abgestuft nach Härte. [Release-Doku](Tracker-v742-Release.md)

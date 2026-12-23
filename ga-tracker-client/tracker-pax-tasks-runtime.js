@@ -8,6 +8,7 @@ const engineCore = require('../mission-pax-task-engine.js');
 const registry = require('../mission-pax-task-registry.js');
 const prompts = require('../mission-pax-task-prompts.js');
 const radioCore = require('../radio-tuning-core.js');
+const { weatherStates } = require('./tracker-weather-states.js');
 
 const SPEAK_GAP_MS = 8000;        // hoechstens eine Meldung je 8 s
 const MAX_QUEUE = 8;
@@ -52,7 +53,6 @@ function createPaxTasksRuntime(deps = {}) {
     const remainingNm = facts ? finite(facts.remainingNm) : null;
     const dest = deps.destination ? deps.destination() || {} : {};
     const destNm = [dest.dArrivalNm, dest.dMissionNm, remainingNm].map(finite).find(value => value != null);
-    const precip = finite(fd.precipState);
     const lbs = finite(fd.fuelWeightLbs);
     const onGround = fd.onGround === true;
     const gs = finite(fd.gsKts ?? fd.gs);
@@ -63,8 +63,8 @@ function createPaxTasksRuntime(deps = {}) {
       waypoints, waypointsNm, nextIndex, destination: waypoints.length ? waypoints[waypoints.length - 1] : '', destNm: destNm ?? null,
       routeFraction: totalNm && remainingNm != null ? Math.max(0, Math.min(1, 1 - remainingNm / totalNm)) : null,
       airspacesAhead: [],
-      weather: { rain: precip === 4 || precip === 12, snow: precip === 8 || precip === 12, cloud: fd.inCloud === true,
-        poor_visibility: finite(fd.visKm) != null && fd.visKm < 5, strong_wind: (finite(fd.windKts) || 0) >= 20 || (finite(fd.windGustKts) || 0) >= 25 },
+      // Unbekannt (null) zaehlt hier wie bisher als nein.
+      weather: Object.fromEntries(Object.entries(weatherStates(fd)).map(([key, on]) => [key, on === true])),
       fuel: { lbs, gal: finite(fd.fuelTotalGallons), lbsPerGal: finite(fd.fuelWeightPerGallonLbs) ?? finite(fd.fuelDensityLbsPerGal),
         enduranceMin: lbs != null ? entry.fuelRate.enduranceMin(lbs) : null, capGal: finite(fd.fuelCapacityGal),
         leftGal: finite(fd.fuelLeftGal), rightGal: finite(fd.fuelRightGal), leftCapGal: finite(fd.fuelLeftCapacityGal), rightCapGal: finite(fd.fuelRightCapacityGal) }
