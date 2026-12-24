@@ -1405,7 +1405,7 @@ Anlass war der Flug mit v747: 160 ft/min, 3,8 m neben der Mitte einer 16 m breit
 - Log: `COMPANION_LANDING … hop off`, `MISSION_LANDING_VOICE … hop off`.
 - Offen: Feldtest: passt das Urteil, werden Hüpfer erkannt, kommen jetzt Bemerkungen und nicht zu viele?
 
-## 26. Missions-Intercom auf den neuen Gesprächskern (Plan 23.12.2026, M1 gebaut)
+## 26. Missions-Intercom auf den neuen Gesprächskern (M0 bis M3 und M5 bis M7 ausgeliefert, M4 offen)
 
 **Ziel:** Der Missionspassagier versteht Anliegen so zuverlässig wie Maren, ohne dass sich am Missionsablauf etwas ändert. Seit 23.12.2026 ist v2 bei Gemini Standard, der alte Weg bleibt als Rückfall (§26.12).
 
@@ -1901,3 +1901,41 @@ In den echten Aufzeichnungen fiel je ein doppelt gezähltes Abfangen weg (g-Kraf
 **Tests:** Neu ist `tracker-mission-pax-actions.test.js` (jede Aufgabenart, Vorlauf, Standby mit Ja und Nein, fremder Beitrag, wiederholter Zug, Missionswechsel, Neustart, Ausfall, Englisch). Tracker 2966 Tests, 2964 bestanden, 2 übersprungen, 0 rot. Hauptordner 271 von 271. Langer Probeflug 45 von 45. In einem Lauf unter Last blieb `tracker-efb-tile-proxy.test.js` ohne Ergebnis hängen, danach sechsmal grün; die Datei ist unverändert.
 
 **Nicht geprüft:** Sim-Flug, echte Spracherkennung und Wiedergabe über den Desktop, Überflug mit echten Kacheln in einer Mission.
+
+## 27. Stand und nächste Schritte (24.12.2026)
+
+Live: Tracker v751 Alpha, Desktop 1.7.27, Web v2749, Stable-Tracker v666. Nichts wartet auf ein Release.
+
+### 27.1 Reihenfolge
+
+1. **Feldtest v738 bis v751 auswerten.** Der User arbeitet die Punkte im Feldtest-Plan nach und nach ab, M2 läuft in derselben Testreihe mit. Danach Logs prüfen und kleine Funde aus §27.3 beheben.
+2. **M4 (§26.6), erst nach Abnahme von M2 im Sim und eigener Freigabe.** v2 ist schon Standard (§26.12). Übrig ist, bei Gemini Textaktionen, Zusatzabruf und Planer zu entfernen. Der alte Weg für OpenAI, ohne Schlüssel und mit KI aus bleibt (§26.4). Beim Freiflug-Kern vorher klären, was OpenAI noch vom alten Kern braucht.
+3. **Beziehung entwickelt sich (§25):** erst planen, setzt den Feldtest von Magen, Flugangst und Landung voraus.
+4. **Später:** Bordbibliothek (§24), Restflugzeit und Tankunterschied als Auslöser (§23.15), Etappe 8 (§7), englische Freiflug-Begleitung, Stable-Freigabe.
+
+Das Gespräch mit dem Fluglehrer (`docs/Training Fluglehrer Plan.md`, T3/T4) plant ein eigener Chat. Es nutzt dieselben Dateien wie M4 (`tracker-mission-pax-turn.js`), deshalb nicht gleichzeitig bauen.
+
+### 27.2 Entscheidungen des Users
+
+- Rückfrage und kurzes Ja bleiben. Beim Missionspassagier gilt das für Standby, einfache Erinnerungen und die Verkehrsausschau bestätigt er nur kurz (24.12.2026).
+- Der Schutz gegen mehrfach gezählte Auslöser gilt für Missionen und Freiflug-Passagier.
+- Der Banner mit Folgemissionen bleibt im Hauptmenü. Unerwünscht war nur der Briefing-Banner auf der EFB-Karte.
+- Spracherkennung: im Flug noch nicht sicher bestätigt, bei jeder Auswertung mitprüfen.
+- **Vorgeschlagen, nicht entschieden:** Testerseite auf den heutigen Funktionsstand bringen, Messwerte im Freiflug feiner aufzeichnen (für den Probeflug), Tonurteil zu M7 (§26.15).
+
+### 27.3 Bekannte Fehler, die sonst nirgends stehen
+
+- „Ja“ in Marens eigene Ansage hinein kann verloren gehen.
+- Zurückgehaltene Aufnahmen haben keinen Text in der `-erkannt.txt`.
+- Funk, den nur der Sim abspielt, erkennt der Tracker nicht. Sofortantworten nach dem Funken gibt es nur bei Maren, nicht beim Missionspassagier.
+- Zweimal exakt dieselbe Aufsetzrate hintereinander: Der zweite Landungskommentar bleibt aus.
+- Flächen für Landschaftswechsel fehlen auf der Alb und in der Ostschweiz. Beim Einflug nach Deutschland fehlt oft der Landesname.
+- Die Mission nennt bei „starker Wind“ schon eine einzelne Böe.
+- Reine Frachtflüge zahlen schwere Manöver doppelt. Das Befinden erholt sich im Flug nie.
+- Die Flugbewertung kann eine kurze G-Spitze beim Aufsetzen verpassen.
+- Der Rückflug-Rückblick schlug einmal fehl und brauchte einmal gut 15 s.
+- `mission-pax-query-core.js` ist von seiner Quelle abgewichen: `tools/generate-mission-pax-query-core.mjs` nicht schreibend laufen lassen, bevor das geklärt ist.
+- Jede Logzeile des Trackers baut die Oberfläche der Desktop-App neu auf.
+- EFB: Wolkenstil springt nach einem Sim-Neustart auf Classic, Ursache offen (`docs/Technische Befunde.md`). Beim Start erscheint ein TypeError.
+
+Weitere offene Punkte stehen je Paket unter „Offen“ in §23.12 bis §23.17 und §26.11 bis §26.17.
