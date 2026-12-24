@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v751';
-const TRACKER_VERSION_CODE = 751;
+const TRACKER_VERSION = 'v752';
+const TRACKER_VERSION_CODE = 752;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -8159,6 +8159,18 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   touchdownFpm: Number.isFinite(touchdownFps) ? Math.round(touchdownFps * 60) : null,
                   simPaused,
                   inMenuOrMap: missionTelemetryInMenu
+                }, {
+                  // Nur fuer den lokalen Rohverlauf (tracker-free-flight-raw-log.js).
+                  hdg: Number.isFinite(hdg) ? Math.round(hdg) : null,
+                  windKts: Number.isFinite(windKts) ? Math.round(windKts * 10) / 10 : null,
+                  windDeg: Number.isFinite(windDeg) ? Math.round(windDeg) : null,
+                  windGustKts: Number.isFinite(windGustKts) ? Math.round(windGustKts * 10) / 10 : null,
+                  tempC: Number.isFinite(tempC) ? Math.round(tempC * 10) / 10 : null,
+                  visKm: Number.isFinite(visMeters) ? Math.round(visMeters / 100) / 10 : null,
+                  ...precipitation,
+                  inCloud: Number.isFinite(inCloud) ? inCloud > 0.5 : null,
+                  turbulencePct: Number.isFinite(turbulencePct) ? Math.round(turbulencePct) : null,
+                  parkingBrake: Number.isFinite(parkingBrake) ? parkingBrake > 0.5 : null
                 });
                 const completed = freeFlightResult?.status === 'recorded' ? freeFlightResult.entry : null;
                 // Eine Probe fuer beide Passagiere: Freiflug und Missions-Intercom v2.

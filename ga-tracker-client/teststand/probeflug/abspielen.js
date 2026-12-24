@@ -1,6 +1,7 @@
 'use strict';
-// Spielt einen aufgezeichneten Flug ab statt eines Drehbuchs. Zwei Formen aus der Lieferung des Sim-Rechners:
+// Spielt einen aufgezeichneten Flug ab statt eines Drehbuchs. Drei Formen vom Sim-Rechner:
 //   telemetrie.csv  Halbsekunden-Werte, werden übernommen (zwischen zwei Punkten gerade verbunden, G und Wind gehalten)
+//   *.jsonl         Flugprotokoll des Trackers im selben Takt (flightlogs/free-<Start>.jsonl oder mission-….jsonl)
 //   spur.csv        ausgedünnte Spur (alle 4–10 s): Steigrate, Querlage und G werden daraus errechnet, dazu die geeichte Unruhe
 // Der Weg beginnt an einem festen Ort des Teststands. Aufzeichnungen bleiben außerhalb des Repos, nur der Pfad wird übergeben.
 const fs = require('node:fs'), path = require('node:path');
@@ -13,9 +14,15 @@ function csv(datei) {
     const wert = x => (x === 'true' ? true : x === 'false' ? false : x === '' || x === 'null' || x === '?' || x === undefined ? null : Number.isFinite(Number(x)) ? Number(x) : x);
     return rest.map(z => Object.fromEntries(kopf.map((k, i) => [k, wert(z[i])])));
 }
+// Zeilen des Flugprotokolls in dieselbe Form wie telemetrie.csv, Meter ab dem ersten Punkt.
+function protokoll(datei) {
+    const werte = fs.readFileSync(datei, 'utf8').split('\n').map(z => { try { return JSON.parse(z); } catch { return null; } })
+        .filter(z => z?.type === 'telemetry' && z.sample?.lat != null && z.sample.lon != null).map(z => z.sample).sort((a, b) => a.observedAt - b.observedAt), start = werte[0];
+    return werte.map(s => ({...s, t_s: (s.observedAt - start.observedAt) / 1000, nord_m: (s.lat - start.lat) * 111320, ost_m: (s.lon - start.lon) * 111320 * Math.cos(start.lat * RAD)}));
+}
 function ausTelemetrie(datei) {
     let versatz = 0, vorher = null; const punkte = [];
-    for (const p of csv(datei)) {
+    for (const p of datei.endsWith('.jsonl') ? protokoll(datei) : csv(datei)) {
         // Pausen werden herausgeschnitten.
         if (p.simPaused) { if (vorher !== null) versatz += p.t_s - vorher; vorher = p.t_s; continue; }
         vorher = p.t_s;
@@ -109,9 +116,11 @@ class Abspiel extends Flug {
 const lies = datei => (path.basename(datei) === 'spur.csv' ? ausSpur(path.dirname(datei)) : ausTelemetrie(datei));
 // Testflüge aus einem Ordner: je Unterordner einer. Der Name ist nur eine laufende Nummer.
 function fluegeAus(ordner, ort) {
-    const dateien = fs.readdirSync(ordner, {recursive: true}).filter(d => /(^|[\\/])(telemetrie|spur)\.csv$/.test(d)).sort(), fluege = {};
+    const dateien = fs.readdirSync(ordner, {recursive: true}).filter(d => /(^|[\\/])((telemetrie|spur)\.csv|(free-\d+|mission-.+--.+)\.jsonl)$/.test(d)).sort(), fluege = {};
+    let logs = 0;
     for (const d of dateien) {
-        const datei = path.resolve(ordner, d), {punkte} = lies(datei), nr = path.basename(path.dirname(datei)).slice(0, 2), art = d.endsWith('spur.csv') ? 'spur' : 'telemetrie';
+        const datei = path.resolve(ordner, d), {punkte} = lies(datei), log = d.endsWith('.jsonl'),
+            nr = log ? String(++logs).padStart(2, '0') : path.basename(path.dirname(datei)).slice(0, 2), art = log ? 'protokoll' : d.endsWith('spur.csv') ? 'spur' : 'telemetrie';
         // Zeiten, zu denen der Pilot gesprochen hat (Anfang der Aufnahme, rund 2 s vor dem Eingang).
         const zeiten = path.join(path.dirname(datei), 'gespraech-zeiten.csv'), beginn = art === 'spur' && fs.existsSync(zeiten) ? Date.parse(csv(datei)[0].zeit_utc) : 0;
         const gespraeche = beginn ? csv(zeiten).filter(z => z.art === 'COMPANION_TURN' && z.ereignis === 'received').map(z => (Date.parse(z.zeit_utc) - beginn) / 1000 - 2).filter(s => s > 0) : [];
@@ -120,7 +129,7 @@ function fluegeAus(ordner, ort) {
         fluege[`${art}-${nr}`] = {text: `Aufzeichnung ${art} ${nr}, ${Math.round(punkte.at(-1).t / 60)} min`, echt: true, inDerLuft: !punkte.at(-1).boden, flug: {ort, datei, abschnitte: []}};
         if (gespraeche.length) fluege[`${art}-${nr}-gespraech`] = {...fluege[`${art}-${nr}`], text: `wie ${art}-${nr}, dazu ${gespraeche.length} Gespräche zu den echten Zeiten`, flug: {ort, datei, abschnitte: [], gespraeche}};
     }
-    if (!dateien.length) throw new Error('keine telemetrie.csv oder spur.csv gefunden');
+    if (!dateien.length) throw new Error('keine telemetrie.csv, spur.csv oder Flugprotokolle (free-….jsonl, mission-….jsonl) gefunden');
     return fluege;
 }
 module.exports = {Abspiel, fluegeAus, lies, landungen};

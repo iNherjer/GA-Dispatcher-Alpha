@@ -5,6 +5,7 @@
 
 const { createFlightTrackStore } = require('./tracker-flight-track-store.js');
 const { createFreeFlightRecorder } = require('./tracker-free-flight-recorder.js');
+const { createFreeFlightRawLog } = require('./tracker-free-flight-raw-log.js');
 
 function createFreeFlightRuntime(options = {}) {
   const log = typeof options.log === 'function' ? options.log : () => {};
@@ -31,12 +32,23 @@ function createFreeFlightRuntime(options = {}) {
     }
   });
 
+  // Fine-grained local recording next to the thinned logbook track.
+  const rawLog = options.rawLog || createFreeFlightRawLog({ directory: store.directory, log });
+
   let simStopTimer = null;
   let recoveryTimer = null;
   let stopped = false;
 
   const guard = (name, fn) => {
     try { return fn(); } catch (error) { log(`FREE_FLIGHT_ERROR step=${name} error=${error.message}`); return null; }
+  };
+
+  // Closes the raw file once its flight is over: kept if the logbook took the flight, removed otherwise.
+  const settleRaw = settings => {
+    const id = rawLog.activeId();
+    const state = recorder.publicState();
+    if (id && id !== `free-${state.startTs}`) rawLog.end(state.pending.includes(id), settings);
+    return state;
   };
 
   const start = () => {
@@ -58,10 +70,15 @@ function createFreeFlightRuntime(options = {}) {
     return recovered;
   };
 
-  const observe = sample => {
+  // rawExtras: heading, wind and weather for the raw file; the recorder itself does not use them.
+  const observe = (sample, rawExtras = null) => {
     if (stopped) return null;
     if (simStopTimer) { timers.clearTimeout(simStopTimer); simStopTimer = null; }
     const result = guard('observe', () => recorder.observe(sample, { missionActive: isMissionActive() === true }));
+    guard('raw-log', () => {
+      const state = settleRaw();
+      if (state.recording) rawLog.record(state.startTs, { ...rawExtras, ...sample });
+    });
     if (recoveryTimer && !recorder.publicState().suspended) { timers.clearTimeout(recoveryTimer); recoveryTimer = null; }
     return result;
   };
@@ -71,14 +88,18 @@ function createFreeFlightRuntime(options = {}) {
     if (simStopTimer) timers.clearTimeout(simStopTimer);
     simStopTimer = timers.setTimeout(() => {
       simStopTimer = null;
-      if (isStillStopped()) guard('sim-stopped', () => recorder.flush('sim-stopped'));
+      if (!isStillStopped()) return;
+      guard('sim-stopped', () => recorder.flush('sim-stopped'));
+      guard('raw-log', () => settleRaw());
     }, simStopDelayMs);
     simStopTimer?.unref?.();
   };
 
   const simClosed = () => {
     if (simStopTimer) { timers.clearTimeout(simStopTimer); simStopTimer = null; }
-    return guard('sim-closed', () => recorder.flush('sim-closed'));
+    const entry = guard('sim-closed', () => recorder.flush('sim-closed'));
+    guard('raw-log', () => settleRaw());
+    return entry;
   };
 
   // Synchronous: safe inside process 'exit' and signal handlers.
@@ -87,7 +108,9 @@ function createFreeFlightRuntime(options = {}) {
     stopped = true;
     if (simStopTimer) timers.clearTimeout(simStopTimer);
     if (recoveryTimer) timers.clearTimeout(recoveryTimer);
-    return guard('shutdown', () => recorder.flush(reason));
+    const entry = guard('shutdown', () => recorder.flush(reason));
+    guard('raw-log', () => settleRaw({ sync: true }));
+    return entry;
   };
 
   const installProcessHandlers = (proc = process) => {
@@ -104,6 +127,7 @@ function createFreeFlightRuntime(options = {}) {
   return Object.freeze({
     store,
     recorder,
+    rawLog,
     start,
     observeLanding(sample, lookup) {
       if (!stopped) guard('landing', () => recorder.observeLanding(sample, lookup));

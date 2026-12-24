@@ -76,7 +76,9 @@ Flugende (Wunsch: Abstellen und „Stecker ziehen" muss den Flug sichern):
 
 Lokale Ablage (`flightlogs/`): `tracks/<runId>.json` für freie Flüge und Missionen (Missionsspur
 entsteht nach `finalize` im Flight-Log-Store, Altbestand per Backfill 30 s nach Start),
-je Art max. 50; `free-flight-pending.json` = Postausgang freier Flüge.
+je Art max. 50; `free-flight-pending.json` = Postausgang freier Flüge. `free-<startTs>.jsonl` =
+Rohverlauf eines Freiflugs mit rund zwei Werten je Sekunde im Format des Missions-Flugprotokolls,
+nur lokal, höchstens 20 Flüge. Verworfene Flüge hinterlassen keine Datei.
 
 ### 2. Verdichtung (`flight-track-codec-core.js`, geteilt Tracker/Web)
 

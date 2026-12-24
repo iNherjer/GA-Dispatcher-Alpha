@@ -1455,7 +1455,7 @@ Aktionen stehen als Textzeile `[AKTION: …]` in der Antwort. Für einen Blick a
 - **Eigene Meldungen:** Ankunft, Abschied, Rückblick, Landung, Übelkeit und Ladungsschaden laufen weiter über die Mission. Marens Bemerkungen und Flugangst kommen nicht dazu, sonst spräche der Pax doppelt. Ein Landungskommentar nach Rolle ist seit 23.12.2026 gewünscht (M6, §26.12).
 - **Gedächtnis:** nur innerhalb des Laufs. Marens Langzeitdatei bleibt unberührt.
 - Menüknöpfe samt vorbereiteter Antworten, Abwehr von Beleidigungen, „Anweisung wiederholen“, Schweigen ohne Passagier.
-- **Alter Weg dauerhaft** für OpenAI, ohne Schlüssel und mit ausgeschalteter KI. Bei Gemini entfällt er nach der Abnahme.
+- **Alter Weg dauerhaft** für OpenAI (überholt, §27.2), ohne Schlüssel und mit ausgeschalteter KI. Bei Gemini entfällt er nach der Abnahme.
 
 ### 26.5 Schalter
 
@@ -1904,12 +1904,13 @@ In den echten Aufzeichnungen fiel je ein doppelt gezähltes Abfangen weg (g-Kraf
 
 ## 27. Stand und nächste Schritte (24.12.2026)
 
-Live: Tracker v751 Alpha, Desktop 1.7.27, Web v2749, Stable-Tracker v666. Nichts wartet auf ein Release.
+Live: Tracker v752 Alpha, Desktop 1.7.27, Web v2751, Stable-Tracker v666. Nichts wartet auf ein Release.
 
 ### 27.1 Reihenfolge
 
-1. **Feldtest v738 bis v751 auswerten.** Der User arbeitet die Punkte im Feldtest-Plan nach und nach ab, M2 läuft in derselben Testreihe mit. Danach Logs prüfen und kleine Funde aus §27.3 beheben.
-2. **M4 (§26.6), erst nach Abnahme von M2 im Sim und eigener Freigabe.** v2 ist schon Standard (§26.12). Übrig ist, bei Gemini Textaktionen, Zusatzabruf und Planer zu entfernen. Der alte Weg für OpenAI, ohne Schlüssel und mit KI aus bleibt (§26.4). Beim Freiflug-Kern vorher klären, was OpenAI noch vom alten Kern braucht.
+1. **Feldtest v738 bis v752 auswerten.** Der User arbeitet die Punkte im Feldtest-Plan nach und nach ab, M2 läuft in derselben Testreihe mit. Danach Logs prüfen und kleine Funde aus §27.3 beheben.
+2. **M4 (§26.6), erst nach Abnahme von M2 im Sim und eigener Freigabe.** v2 ist schon Standard (§26.12). Übrig ist, bei Gemini Textaktionen, Zusatzabruf und Planer zu entfernen. Als Reserve bleibt eine einfache Antwort ohne Aktionen. Ohne Schlüssel und mit KI aus bleibt alles wie heute, vorher prüfen, was beide noch vom alten Code brauchen (auch vom alten Freiflug-Kern).
+   **Dazu ein eigenes Paket: OpenAI entfernen** (User 24.12.2026), im Tracker, in der Desktop-App, in der Web-App samt Missionserzeugung, in Einrichtung und Anleitungen. Wer OpenAI eingestellt hat, bekommt einen klaren Hinweis auf Gemini. Gespeicherte Profile und Einstellungen mit OpenAI-Feldern müssen lesbar bleiben.
 3. **Beziehung entwickelt sich (§25):** erst planen, setzt den Feldtest von Magen, Flugangst und Landung voraus.
 4. **Später:** Bordbibliothek (§24), Restflugzeit und Tankunterschied als Auslöser (§23.15), Etappe 8 (§7), englische Freiflug-Begleitung, Stable-Freigabe.
 
@@ -1920,8 +1921,10 @@ Das Gespräch mit dem Fluglehrer (`docs/Training Fluglehrer Plan.md`, T3/T4) pla
 - Rückfrage und kurzes Ja bleiben. Beim Missionspassagier gilt das für Standby, einfache Erinnerungen und die Verkehrsausschau bestätigt er nur kurz (24.12.2026).
 - Der Schutz gegen mehrfach gezählte Auslöser gilt für Missionen und Freiflug-Passagier.
 - Der Banner mit Folgemissionen bleibt im Hauptmenü. Unerwünscht war nur der Briefing-Banner auf der EFB-Karte.
+- OpenAI wird derzeit nicht verfolgt und kommt überall raus, auch in der Web-App, als eigenes Paket zusammen mit M4 (24.12.2026). Das ersetzt „Alter Weg dauerhaft für OpenAI“ in §26.4.
+- Messwerte im Freiflug werden so fein mitgeschrieben wie bei Missionen (24.12.2026): `tracker-free-flight-raw-log.js`, nur lokal, höchstens 20 Flüge. Ausgeliefert mit Tracker v752 Alpha, im Sim noch nicht geprüft.
 - Spracherkennung: im Flug noch nicht sicher bestätigt, bei jeder Auswertung mitprüfen.
-- **Vorgeschlagen, nicht entschieden:** Testerseite auf den heutigen Funktionsstand bringen, Messwerte im Freiflug feiner aufzeichnen (für den Probeflug), Tonurteil zu M7 (§26.15).
+- **Vorgeschlagen, nicht entschieden:** Testerseite (`testboard.html`) auf den heutigen Funktionsstand bringen, Tonurteil zu M7 (§26.15).
 
 ### 27.3 Bekannte Fehler, die sonst nirgends stehen
 

@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **24.12.2026 · Tracker v752 Alpha, Web v2750/v2751:** Freiflüge werden lokal so fein mitgeschrieben wie Missionen, rund zwei Messwerte je Sekunde, höchstens 20 Flüge. Der Probeflug spielt diese Dateien ab. [Release-Doku](Tracker-v752-Release.md)
 - **24.12.2026 · Tracker v751 Alpha, Web v2748/v2749:** Missionspassagier und Fluglehrer stellen Frequenzen nach Rückfrage und Ja ins Standby und erinnern nach Zeit, Ort, Strecke, Überflug, Flugwert, Tank und Wetter. Höhenband im EFB fragt gespeichertes DWD-Wetter wiederholt ab. [Release-Doku](Tracker-v751-Release.md)
 - **23.12.2026 · Tracker v750 Alpha, Web v2746/v2747:** Flugtraining mit Noten je Übung, alle Übungen freiwillig und beliebig oft wiederholbar, Rückflug jederzeit, Lehrer bewertet Endteil und Landung. Flugplatz-Training wird nicht mehr angeboten. [Release-Doku](Tracker-v750-Release.md)
 - **23.12.2026 · Tracker v749 Alpha, Web v2744/v2745:** Flugbewertung zählt einen Vorgang nur einmal, wenn ein Wert um seine Grenze pendelt; wird er schwer, zählt das einmal dazu. [Release-Doku](Tracker-v749-Release.md)

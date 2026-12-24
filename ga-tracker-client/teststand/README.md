@@ -91,7 +91,7 @@ abgelehnten Ziele stehen unter der Tabelle. Es gibt keinen Schluessel und keine 
   Sim-Rechner und gibt nur Kennzahlen aus, keine Texte, Namen oder Orte.
 
 - `--abspielen <ordner>` fliegt Aufzeichnungen vom Sim-Rechner (`telemetrie.csv` oder `spur.csv` je
-  Unterordner). Bei `spur.csv` sind Steigrate, Querlage und G nur errechnet. Pausen werden
+  Unterordner, oder Flugprotokolle `free-….jsonl` und `mission-….jsonl` aus `flightlogs`). Bei `spur.csv` sind Steigrate, Querlage und G nur errechnet. Pausen werden
   herausgeschnitten, Fluege mit Ortswechsel ausgelassen, Kartenkacheln wiederholt. Es wird immer als
   Freiflug abgespielt. Aufzeichnungen nie ins Repo legen.
 

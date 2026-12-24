@@ -5,6 +5,7 @@
 //   free-flight-pending.json   finished free flights not yet taken over by the web app
 //   free-flight-active.json    recorder checkpoint of the flight in progress
 //   free-flight-active.jsonl   samples of the flight in progress (crash recovery)
+//   free-<startTs>.jsonl       raw 2 Hz log per free flight, newest 20 (tracker-free-flight-raw-log.js)
 // Concept: docs/Flugbuch Kruemelweg Konzept.md
 
 const fs = require('fs');
