@@ -19,3 +19,5 @@ Flugbuch, Cloud, Missionen und Freiflug-Passagier sind unverändert.
 
 - Unter Windows und im Sim noch nicht geprüft.
 - Tracker-Tests: 2974, davon 2972 bestanden, 2 übersprungen, 0 rot. Probeflug mit `--lang`: 45 von 45. Drei vom Tracker selbst geschriebene Dateien und fünf echte Missionsflüge ließen sich abspielen.
+- Release-Commit `5f82df5fd`. Öffentlicher Download bytegenau geprüft. Web v2751 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 201622626 Bytes · SHA-256 `8f6f9fd852d6534fbf7dccf5fde7d1b91aebad864e739a312c46cca6f4ce0382`
