@@ -1,6 +1,9 @@
 'use strict';
 const { EventEmitter } = require('node:events');
 const { RawBuffer, SimConnectDataType: T, SimConnectPeriod: P } = require('node-simconnect');
+// Feste Stringlängen der SimConnect-Typen; der Tracker liest Kennung und Titel damit.
+const TEXT = Object.fromEntries([8, 32, 64, 128, 256].map(n => [T[`STRING${n}`], n]));
+const size = d => TEXT[d.type] || (d.type === T.INT32 ? 4 : 8);
 const position = p => ({ 'PLANE LATITUDE': p.latitude, 'PLANE LONGITUDE': p.longitude, 'PLANE ALTITUDE': p.altitude, 'PLANE HEADING DEGREES TRUE': p.heading || 0 });
 class Simulator extends EventEmitter {
   constructor() {
@@ -23,7 +26,7 @@ class Simulator extends EventEmitter {
     if (key === 'TOTAL WEIGHT') return this.value('EMPTY WEIGHT') + this.value('FUEL TOTAL QUANTITY WEIGHT') + Object.entries(this.vars).filter(([k]) => k.startsWith('PAYLOAD STATION WEIGHT:')).reduce((n, [, v]) => n + v, 0);
     return obj[key] ?? (key === 'TITLE' ? obj.title : 0);
   }
-  addToDataDefinition(id, name, units, type) { const defs = this.definitions.get(id) || []; defs.push({ name, units, type }); this.definitions.set(id, defs); return 0; }
+  addToDataDefinition(id, name, units, type) { const defs = this.definitions.get(id) || []; defs.push({ name, units, type }); this.definitions.set(id, defs); return ++this.serial; }
   requestDataOnSimObject(requestID, definitionID, objectID, period) {
     if (period === P.NEVER) { this.subscriptions.delete(requestID); return 0; }
     const request = { requestID, definitionID, objectID };
@@ -35,9 +38,12 @@ class Simulator extends EventEmitter {
     if (!this.connected || (this.fault === 'telemetry' && this.subscriptions.has(request.requestID))) return;
     const defs = this.definitions.get(request.definitionID); if (!defs) throw new Error('teststand_unknown_definition');
     if (this.fault === 'payload-read' && defs.some(d => d.name.toUpperCase() === 'TITLE')) return;
-    const data = new RawBuffer(defs.reduce((n, d) => n + (d.type === T.STRING256 ? 256 : d.type === T.INT32 ? 4 : 8), 0));
-    for (const d of defs) { const v = this.value(d.name, request.objectID); if (d.type === T.STRING256) data.writeString256(String(v)); else if (d.type === T.INT32) data.writeInt32(v); else if (d.type === T.FLOAT64) data.writeFloat64(v); else throw new Error('teststand_unsupported_read_type'); }
-    data.setOffset(0); this.emit('simObjectData', { ...request, data });
+    const data = new RawBuffer(defs.reduce((n, d) => n + size(d), 0));
+    for (const d of defs) {
+      const v = this.value(d.name, request.objectID);
+      if (TEXT[d.type]) data[`writeString${TEXT[d.type]}`](String(v)); else if (d.type === T.INT32) data.writeInt32(v); else if (d.type === T.FLOAT64) data.writeFloat64(v); else throw new Error('teststand_unsupported_read_type');
+    }
+    data.setOffset(0); this.emit('simObjectData', { ...request, defineID: request.definitionID, defineCount: defs.length, entryNumber: 1, outOf: 1, data });
   }
   respond(kind, action, details = {}) {
     const sendId = this.log(kind, details);
@@ -97,6 +103,10 @@ class Simulator extends EventEmitter {
       for (const key of ['PLANE LATITUDE', 'PLANE LONGITUDE', 'PLANE ALTITUDE', 'PLANE ALT ABOVE GROUND']) this.vars[key] = f.from[key] + (f.to[key] - f.from[key]) * t;
       if (t >= 1) { this.flight = null; this.vars['VERTICAL SPEED'] = 0; this.log('segment-complete'); }
     }
+    this.moveObjects(seconds);
+    for (const request of this.subscriptions.values()) this.sendData(request);
+  }
+  moveObjects(seconds) {
     for (const obj of this.objects.values()) {
       const p = obj.route?.[0]; if (!p) continue;
       const dist = Math.hypot((p.latitude - obj['PLANE LATITUDE']) * 60, (p.longitude - obj['PLANE LONGITUDE']) * 60 * Math.cos(p.latitude * Math.PI / 180));
@@ -104,7 +114,6 @@ class Simulator extends EventEmitter {
       obj['PLANE LATITUDE'] += (p.latitude - obj['PLANE LATITUDE']) * t; obj['PLANE LONGITUDE'] += (p.longitude - obj['PLANE LONGITUDE']) * t;
       if (t === 1) obj.route.shift();
     }
-    for (const request of this.subscriptions.values()) this.sendData(request);
   }
   control(input) {
     const action = input.action;

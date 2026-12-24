@@ -190,6 +190,12 @@ Gilt fuer Codex, Claude und jeden weiteren Agenten. Stand 03.11.2026, erprobt mi
 4. **Tests vor dem Commit:** `cd ga-tracker-client && node --test *.test.js` (Referenz v614:
    1540/1542, 2 uebersprungen). Neue Fehler gegen einen sauberen Stand von `origin/main`
    vergleichen (`git archive origin/main | tar -x -C <tmp>`), bevor sie als „alt“ gelten.
+   - **Probeflug (Pflicht seit 24.12.2026):** aus dem Hauptordner
+     `node ga-tracker-client/teststand/probeflug.js` (20 Fluege, gut 1 bis 2 Minuten); bei Aenderungen an
+     Flugerkennung, Bewertung, Voice, Mission oder Passagier zusaetzlich mit `--lang` (45 Fluege, 4 bis 5 Minuten).
+     Alle Fluege muessen „ok“ sein, sonst kein Release. Wurde eine Regel absichtlich geaendert,
+     `teststand/probeflug/pruefer.js` mitziehen und das im Bericht nennen. Er ersetzt keinen Sim-Flug
+     (Grenzen in `ga-tracker-client/teststand/README.md`).
 5. **Release-Commit:** nur die eigenen Dateien explizit stagen (nie `git add -A`), committen,
    `git push origin main`.
 6. **EXE im sauberen Worktree des Release-Commits bauen**, nie im gemischten Hauptordner:

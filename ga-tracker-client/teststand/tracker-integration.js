@@ -14,8 +14,8 @@ const storagePath = require.resolve('../tracker-storage'); const storage = requi
 require.cache[storagePath].exports = { ...storage, prepareTrackerStorage: () => ({ dataDirectory: directory, migrated: [], events: [] }) };
 process.env.VFR_MULTITOOL_TRACKER_CHANNEL = 'alpha'; process.env.VFR_MULTITOOL_APT_EXECUTION = '1';
 const filename = require.resolve('../tracker.js'); const subject = new Module(filename, module); subject.filename = filename; subject.paths = Module._nodeModulePaths(path.dirname(filename));
-const source = fs.readFileSync(filename, 'utf8'); assert.match(source, /\nmain\(\);\s*$/);
-subject._compile(source.replace(/\nmain\(\);\s*$/, '\nmodule.exports = { connectSimConnect, createMissionSmokeController };'), filename);
+const source = fs.readFileSync(filename, 'utf8'); const entry = /\nmain\(\);(?=\s*\}?\s*$)/; assert.match(source, entry);
+subject._compile(source.replace(entry, '\nmodule.exports = { connectSimConnect, createMissionSmokeController };'), filename);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check, label, timeout = 12000) { const end = Date.now() + timeout; while (Date.now() < end) { const value = check(); if (value) return value; await wait(50); } throw Error(`Timeout: ${label}`); }
 async function run() {

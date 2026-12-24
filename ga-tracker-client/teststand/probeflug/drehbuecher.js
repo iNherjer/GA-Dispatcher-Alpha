@@ -1,0 +1,58 @@
+'use strict';
+// Die festen Testflüge. Was am Ende gelten muss, steht in `erwartet`; Stufe, Hüpfer und Ablage jeder Landung rechnet der
+// Prüfer selbst aus dem Drehbuch. Landungen, zu denen sie schweigen soll, tragen `still` mit dem Grund.
+const {ROUTE} = require('../../fixtures/companion-remark-flight');
+const EDTF = {lat: 48.0208, lon: 7.8342}, EDTL = {lat: 48.3693, lon: 7.8277};
+
+const STARTEN = [['stand', {s: 20, motor: true}], ['rollen', {s: 40}], ['start']];
+const SCHLUSS = [['ausrollen'], ['stand', {s: 30}]];
+const frei = (abschnitte, extra) => ({flug: {ort: ROUTE[0], kurs: 120, abschnitte}, ...extra});
+// Kurzer Hüpfer bis 1200 ft und wieder herunter.
+const landung = (p, extra) => frei([...STARTEN, ['steigen', {hoehe: 1200}], ['reise', {s: 30, hoehe: 1200}], ['anflug'], ['landung', p], ...SCHLUSS], extra);
+const RUNDE = [['start'], ['steigen', {hoehe: 1000}], ['platzrunde'], ['anflug']];
+const reise = (s, unruhe) => [...STARTEN, ['steigen', {hoehe: 2500}], ['reise', {s, hoehe: 2500, strecke: ROUTE.slice(1), unruhe}]];
+const mission = (unruhe, p, extra = {}, unterwegs = []) => ({mission: {start: EDTF, ziel: EDTL}, flug: {ort: EDTF, kurs: 0, abschnitte: [
+    ['stand', {s: 20, motor: false}], ['melden', {typ: 'befehl', schritt: 'einsteigen'}], ['warte', {auf: 'einsteigen'}], ['stand', {s: 5, motor: true}],
+    ['rollen'], ['start', {unruhe}], ['steigen', {hoehe: 2500, ziel: EDTL}], ...unterwegs, ['reise', {ziel: EDTL, bisM: 14000, hoehe: 2500}], ['anflug', {ziel: EDTL}],
+    ['landung', p], ['ausrollen'], ['rollen', {ziel: EDTL}], ['stand', {s: 15}], ['stand', {s: 3, motor: false}],
+    ['melden', {typ: 'befehl', schritt: 'aussteigen'}], ['warte', {auf: 'aussteigen'}]]}, erwartet: {verabschiedung: 1}, ...extra});
+const EMPFINDLICH = {traits: {anxiety: 8}, stomach: 9};
+
+const FLUEGE = {
+    'reise-ruhig': {text: 'Freiflug mit Maren, 30 min ruhiger Reiseflug', ...frei([...reise(1800), ['anflug'], ['landung', {fpm: 160, ablage: 3.8}], ...SCHLUSS], {erwartet: {bemerkungen: 1}})},
+    'landung-weich': {text: 'sehr weich, 60 ft/min', ...landung({fpm: 60})},
+    'landung-normal': {text: '160 ft/min, 3,8 m rechts auf 16 m Bahn', ...landung({fpm: 160, ablage: 3.8})},
+    'landung-hart': {text: '560 ft/min', ...landung({fpm: 560})},
+    'landung-huepfer': {text: '90 ft/min, 1,5 s Hüpfer, dann 260 ft/min', ...landung({fpm: 90, huepfer: {s: 1.5, fpm: 260}})},
+    'landung-daneben': {text: '200 ft/min, 6 m links auf 16 m Bahn', ...landung({fpm: 200, ablage: -6})},
+    'landung-bahn-unbekannt': {text: 'Platz ohne Bahndaten im Sim', ...landung({fpm: 200, ablage: 6, bahn: 'leer'})},
+    'landung-bahn-stumm': {text: 'Sim beantwortet die Bahnabfrage nicht', ...landung({fpm: 200, ablage: 6, bahn: 'stumm'})},
+    'platzrunden': {text: 'Landung, gleich noch eine, nach 16 min die dritte', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug'], ['landung', {fpm: 160}], ['ausrollen', {s: 5}],
+        ...RUNDE, ['landung', {fpm: 420, ablage: 7}], ['ausrollen', {s: 5}], ['start'], ['steigen', {hoehe: 1400}], ['reise', {s: 960, hoehe: 1400}], ['anflug'], ['landung', {fpm: 60}], ...SCHLUSS])},
+    'durchstarten': {text: 'Durchstarten in 60 ft, dann Aufsetzen und wieder los, dann Landung', ...frei([...STARTEN, ['steigen', {hoehe: 1000}], ['anflug'], ['durchstarten'], ['steigen', {hoehe: 1000}],
+        ['platzrunde'], ['anflug'], ['landung', {fpm: 300, still: 'gleich wieder gestartet'}], ['durchstarten'], ['steigen', {hoehe: 1000}], ['platzrunde'], ['anflug'], ['landung', {fpm: 160}], ...SCHLUSS])},
+    'manoever': {text: 'harte Manöver, empfindlicher Magen, Gespräch davor', maren: EMPFINDLICH, ...frei([...STARTEN, ['steigen', {hoehe: 3000}], ['reise', {s: 60, hoehe: 3000}],
+        ['melden', {typ: 'sprich'}], ['reise', {s: 4, hoehe: 3000}], ['toben', {s: 150}], ['reise', {s: 240, hoehe: 3000, unruhe: 'ruhig'}], ['anflug'], ['landung', {fpm: 160}], ...SCHLUSS],
+        {erwartet: {uebelkeit: true, angst: true, pilotAntwort: true}})},
+    'unruhige-luft': {text: '20 min Böen, danach ruhig', maren: EMPFINDLICH, ...frei([...reise(1200, 'boeig'), ['reise', {s: 900, unruhe: 'ruhig'}], ['anflug'], ['landung', {fpm: 160}], ...SCHLUSS])},
+    'mission-ruhig': {text: 'Passagier A nach B, ruhig', ...mission('normal', {fpm: 160, ablage: 3.8})},
+    'mission-boeig': {text: 'Passagier A nach B, böig, harte Landung mit Hüpfer', ...mission('boeig', {fpm: 520, huepfer: {s: 1.5, fpm: 200}})},
+    'mission-manoever': {text: 'Passagier A nach B, 90 s harte Manöver, danach ein steiler Sinkflug', ...mission('normal', {fpm: 160}, {}, [['toben', {s: 90}], ['sturz', {s: 20}]])},
+    'luecke-lang': {text: '8 s ohne Pakete kurz vor dem Aufsetzen', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug', {luecke: 8}], ['landung', {fpm: 160, still: 'Datenlücke im Endanflug'}], ...SCHLUSS])},
+    'luecke-kurz': {text: '3 s ohne Pakete kurz vor dem Aufsetzen', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug', {luecke: 3}], ['landung', {fpm: 160}], ...SCHLUSS])},
+    'neustart-reiseflug': {text: 'Tracker stürzt im Reiseflug ab, 20 s später wieder da', neustart: {bei: 500, pause: 20}, ...frei([...reise(900), ['anflug'], ['landung', {fpm: 160}], ...SCHLUSS])},
+    'neustart-mission': {text: 'Tracker stürzt mit Passagier an Bord ab', neustart: {bei: 500, pause: 20}, ...mission('normal', {fpm: 160})},
+    'ki-aus': {text: 'KI-Dienst antwortet von 5 min an 15 min lang nicht', kiAus: [[300, 1200]], ...frei([...reise(1500), ['anflug'], ['landung', {fpm: 160}], ...SCHLUSS], {erwartet: {bemerkungen: 1}})}
+};
+// Langer Satz: viele Zufallsverläufe und lange Flüge.
+const LANG = {
+    'reise-3h': {text: '3 Stunden Reiseflug', ...frei([...reise(5400), ['reise', {s: 5400, strecke: [...ROUTE].reverse()}], ['anflug'], ['landung', {fpm: 160}], ...SCHLUSS], {erwartet: {bemerkungen: 4}})},
+    'sturm': {text: '40 min starke Turbulenz', maren: EMPFINDLICH, ...frei([...reise(2400, 'sturm'), ['anflug', {unruhe: 'boeig'}], ['landung', {fpm: 380, ablage: 4}], ...SCHLUSS])}
+};
+for (let i = 2; i <= 6; i++) {
+    LANG[`reise-ruhig-${i}`] = {...FLUEGE['reise-ruhig'], startwert: i};
+    LANG[`unruhige-luft-${i}`] = {...FLUEGE['unruhige-luft'], startwert: i};
+    LANG[`mission-boeig-${i}`] = {...FLUEGE['mission-boeig'], startwert: i};
+}
+for (const [i, fpm] of [30, 119, 121, 349, 351, 499, 501, 800].entries()) LANG[`landung-${fpm}`] = {text: `${fpm} ft/min, Zufall ${i + 1}`, startwert: i + 1, ...landung({fpm, ablage: i % 2 ? 0 : 3})};
+module.exports = {FLUEGE, LANG};

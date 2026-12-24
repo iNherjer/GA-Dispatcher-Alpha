@@ -65,6 +65,53 @@ Das sichtbare Protokoll ist begrenzt; `simulator-events.jsonl` im Testordner
 enthaelt den gesamten Lauf. Daneben liegen die regulaeren Tracker-/Missionslogs.
 Das Simulatorprotokoll enthaelt keine Pilot-PIN oder Voice-Schluessel.
 
+## Automatischer Probeflug
+
+```sh
+node ga-tracker-client/teststand/probeflug.js                     # kurzer Satz, 20 Fluege, gut 1 bis 2 Minuten
+node ga-tracker-client/teststand/probeflug.js --lang              # 45 Fluege mit anderem Zufall und langen Fluegen, 4 bis 5 Minuten
+node ga-tracker-client/teststand/probeflug.js --nur landung-hart,mission-boeig
+node ga-tracker-client/teststand/probeflug.js --liste
+```
+
+Jeder Flug laeuft durch den echten `tracker.js` samt Missions- und Voice-Prozess und dem echten
+Desktop-Player, nur in einer virtuellen Uhr. Nachgestellt sind SimConnect, KI-Text, Sprachausgabe,
+Spracherkennung, Cloud, Relay und Lautsprecher. Netzzugriffe nach aussen sind gesperrt, die
+abgelehnten Ziele stehen unter der Tabelle. Es gibt keinen Schluessel und keine Anmeldung.
+
+- Rueckgabewert 0 = alle Fluege in Ordnung, 1 = mindestens einer rot.
+- Je Lauf ein eigener temporaerer Ordner (`PROBEFLUG_ABLAGE` legt ihn woanders an), darin je Flug
+  `daten/ga-tracker-debug.txt`, `ereignisse.jsonl` (Welt, KI-Auftraege, Wiedergabe), `konsole.txt`,
+  dazu `ergebnis.json`. Die Ordner bleiben liegen.
+- Gleicher Code und gleicher Flug ergeben dieselben Entscheidungen an denselben Flugsekunden.
+- `--gleichzeitig 1` schont den Rechner, Standard sind hoechstens 4 Fluege nebeneinander.
+- `--tracker <ordner>` prueft eine andere Kopie von `ga-tracker-client`. So laesst sich zeigen, dass ein
+  eingebauter Fehler auffaellt. Vorher die unveraenderte Kopie laufen lassen: Sie muss gruen sein.
+- `--auswerten <datei …>` liest `ga-tracker-debug.txt` oder ein Flugprotokoll (`flightlogs/*.jsonl`) vom
+  Sim-Rechner und gibt nur Kennzahlen aus, keine Texte, Namen oder Orte.
+
+- `--abspielen <ordner>` fliegt Aufzeichnungen vom Sim-Rechner (`telemetrie.csv` oder `spur.csv` je
+  Unterordner). Bei `spur.csv` sind Steigrate, Querlage und G nur errechnet. Pausen werden
+  herausgeschnitten, Fluege mit Ortswechsel ausgelassen, Kartenkacheln wiederholt. Es wird immer als
+  Freiflug abgespielt. Aufzeichnungen nie ins Repo legen.
+
+| Datei in `probeflug/` | Aufgabe |
+|---|---|
+| `drehbuecher.js` | die Testfluege, zusammengesetzt aus Flugabschnitten |
+| `abspielen.js` | Aufzeichnungen statt Drehbuch, erwartete Landungen daraus |
+| `flug.js` | Flugabschnitte, Unruhe, Boeen, Aufsetzen |
+| `pruefer.js` | Regeln nach dem Flug, nur Logkennungen und Zustaende, kein Wortlaut |
+| `vorlader.js`, `uhr.js`, `sim.js`, `netz.js`, `player.js` | Uhr und Nachbau der Umgebung |
+| `mission.js`, `pilot.js` | Passagiermission anlegen und bedienen |
+| `auswerten.js`, `kachel.js` | Sim-Logs lesen, Kartenkacheln |
+
+Die Pruefregeln wiederholen den Umbauplan (§23.13 bis 23.17, §26.12 bis 26.16) absichtlich, statt sie aus
+dem Tracker zu uebernehmen. Aendert sich dort eine Regel, muss sie auch in `pruefer.js` geaendert werden.
+
+**Nicht pruefbar:** Inhalt und Klang der Saetze, echte Antwortzeiten der KI, MSFS-Physik, die echte
+Paketfolge beim Aufsetzen, Windows, EXE, Coherent-EFB, VR und die Uebergabe der Mission aus der Web-App.
+Hoehen- und Hinderniskacheln fehlen, der Boden ist eben.
+
 ## Automatisierte Pruefungen
 
 ```sh
