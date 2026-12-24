@@ -1880,7 +1880,7 @@ In den echten Aufzeichnungen fiel je ein doppelt gezähltes Abfangen weg (g-Kraf
 
 ### 26.17 Paket M2: Handeln und Erinnern (24.12.2026)
 
-**Stand:** auf dem Zweig `claude/mission-intercom-m2-8e5923` fertig, nicht ausgerollt. Gilt für die Missionsantwort v2 mit Gemini. Der alte Weg bleibt für OpenAI, ohne Schlüssel, mit KI aus und bis M4 als Rückfall.
+**Stand:** ausgeliefert mit Tracker v751 Alpha (24.12.2026), Feldtest offen. Gilt für die Missionsantwort v2 mit Gemini, auch für den Fluglehrer im Training: Im nachgestellten Trainingsflug lief eine Frage über diesen Weg, und eine Erinnerung kam während des laufenden Trainings. Übungen steuert er damit nicht, das bleibt Paket T3/T4 im Trainingsplan. Der alte Weg bleibt für OpenAI, ohne Schlüssel, mit KI aus und bis M4 als Rückfall.
 
 **Gemeinsames Modul:** Die Regeln für Vorschlag, Rückfrage und Ja liegen in `tracker-companion-proposals.js`, Maren und der Missionspassagier nutzen dasselbe. Der Vergleich alter gegen neuer Stand über 7000 nachgestellte Züge ergab für Maren keinen Unterschied. Die Erkennung von Flüssen, Straßen und Grenzen liegt ebenso gemeinsam in `tracker-overflight.js`.
 
