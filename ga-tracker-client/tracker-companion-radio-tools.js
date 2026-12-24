@@ -12,12 +12,13 @@ const {S, clean, decimal, readResult} = require('./tracker-companion-tool-base')
 // 119.155 -> „119,155“, 118.500 -> „118,5“: so liest es die Stimme wie ein Pilot.
 // Stationsname zum Vorlesen: ohne ICAO-Kennung, Kürzel der Funkliste als Wort („EDTF Freiburg TWR“ -> „Freiburg Turm“).
 const LABEL_SPOKEN = [[/\bTWR\b/g, 'Turm'], [/\bGND\b/g, 'Rollkontrolle'], [/\bAPP\b/g, 'Anflug'], [/\b(?:INFO|AFIS)\b/g, 'Information']];
-function spokenStation(station) {
+const LABEL_ENGLISH = [[/\bTWR\b/g, 'Tower'], [/\bGND\b/g, 'Ground'], [/\bAPP\b/g, 'Approach'], [/\b(?:INFO|AFIS)\b/g, 'Information']];
+function spokenStation(station, language = 'de') {
     let out = String(station || '').replace(/\s*\[[^\]]*\]/g, '').replace(/^[A-Z]{4}\s+/, '')
         // Großgeschriebene Namen aus der Datenbank („LANGEN INFORMATION“) nicht buchstabieren lassen.
         .replace(/\b(\p{Lu})(\p{Lu}{4,})\b/gu, (_, first, rest) => first + rest.toLowerCase());
-    for (const [pattern, word] of LABEL_SPOKEN) out = out.replace(pattern, word);
-    return out.replace(/\b(\p{L}+)(\s+\1)+\b/giu, '$1').replace(/\s+/g, ' ').trim() || 'die Frequenz';
+    for (const [pattern, word] of language === 'en' ? LABEL_ENGLISH : LABEL_SPOKEN) out = out.replace(pattern, word);
+    return out.replace(/\b(\p{L}+)(\s+\1)+\b/giu, '$1').replace(/\s+/g, ' ').trim() || (language === 'en' ? 'the frequency' : 'die Frequenz');
 }
 const spokenFrequency = value => decimal(Number(value).toFixed(3).replace(/0+$/, '').replace(/\.$/, '.0'));
 
@@ -73,7 +74,17 @@ function createRadioTools({radioList = () => null, radioCatalog = () => [], tune
         return pick ? {pick, icao: apt.icao || '', nm: Number.isFinite(apt.distNm) ? Math.max(1, Math.round(apt.distNm)) : null} : null;
     }
 
-    function standbyProposal(station, value = '') {
+    // language, com und said (seine Worte) nutzt nur der Missionspassagier (Umbauplan §26.17): Eine Frequenz, die der Pilot
+    // selbst als Zahl sagt, gilt dort auch, wenn sie in keiner Liste steht.
+    function namedFrequency(value, said) {
+        const wanted = String(value || '').replace(',', '.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+        const number = Number(wanted);
+        if (!wanted || !(number >= 118 && number <= 136.99)) return null;
+        const spoken = (String(said || '').replace(/(\d),(\d)/g, '$1.$2').match(/\d+(?:\.\d+)?/g) || []).some(item => Math.abs(Number(item) - number) < 0.0005);
+        return spoken ? {station: '', value: number.toFixed(3)} : null;
+    }
+
+    function standbyProposal(station, value = '', {language = 'de', com = 1, said = ''} = {}) {
         const list = radioList();
         const usable = lookups.radioListUsable(list, now());
         let pick = null;
@@ -83,16 +94,20 @@ function createRadioTools({radioList = () => null, radioCatalog = () => [], tune
             pick = far.pick;
             log(`COMPANION_TOOL standby_catalog icao=${clean(far.icao, 8) || '-'} nm=${far.nm ?? '-'}`);
         }
+        if (!pick && said) pick = namedFrequency(value, said);
         if (!pick) return {fehler: !usable ? 'Funkliste gerade leer' : clean(value, 20) ? 'diese Frequenz steht nicht in der Funkliste' : 'keine passende Frequenz in der Funkliste'};
-        const spoken = spokenFrequency(pick.value);
-        const name = spokenStation(pick.station);
+        const en = language === 'en', index = com === 2 ? 2 : 1;
+        const spoken = en ? spokenFrequency(pick.value).replace(',', '.') : spokenFrequency(pick.value);
+        const name = spokenStation(pick.station, language);
         const lead = far ? `Laut Flugplatzverzeichnis${far.nm ? `, ${far.nm === 1 ? 'eine Meile' : `${far.nm} Meilen`} entfernt` : ''}: ` : '';
+        const leadEn = far ? `According to the airfield directory${far.nm ? `, ${far.nm === 1 ? 'one mile' : `${far.nm} miles`} away` : ''}: ` : '';
         return {proposal: {
-            key: pick.value,
-            label: `${name} ${spoken} ins Standby von COM 1`,
-            question: `${lead}Soll ich dir ${name} auf ${spoken} ins Standby drehen?`,
+            key: index === 2 ? `${pick.value}|2` : pick.value,
+            label: `${name} ${spoken} ins Standby von COM ${index}`,
+            question: en ? `${leadEn}Shall I put ${name} ${spoken} into standby${index === 2 ? ' on COM 2' : ''} for you?`
+                : `${lead}Soll ich dir ${name} auf ${spoken} ins Standby${index === 2 ? ' von COM 2' : ''} drehen?`,
             apply: async () => {
-                const tuned = await tuneRadio({index: 1, value: pick.value});
+                const tuned = await tuneRadio({index, value: pick.value});
                 log(`COMPANION_TOOL standby ok=${tuned?.ok === true}${tuned?.ok ? '' : ` error=${clean(tuned?.error, 40) || 'failed'}`}`);
                 if (tuned?.ok !== true) throw new Error('tune_failed');
                 return {frequenz: spoken, station: name};

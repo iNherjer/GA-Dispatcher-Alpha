@@ -89,6 +89,8 @@ function dueFacts(due = {}, input = {}) {
   }
   const tools = (Array.isArray(input.tools) ? input.tools : []).filter(item => item && item.text);
   if (tools.length) lines.push(`Was du gerade eben dafuer nachgeschaut oder getan hast:\n${tools.map(item => `- ${clip(item.text, 1600)}`).join('\n')}`);
+  // Antwortzug v2: Die feste Rueckfrage haengt der Tracker an (Umbauplan §26.17).
+  if (tools.some(item => item.offer)) lines.push('Ob du die Frequenz einstellen sollst, wird er gleich nach deiner Meldung gefragt; das laesst du hier weg.');
   const tuned = tools.some(item => item.tool === 'radio_standby' && item.ok);
   if ((task.steps || []).some(step => step.tool === 'radio_lookup' || step.tool === 'radio_standby') && !tuned) lines.push('Am Funkgeraet hast du nichts verstellt.');
   return lines.join('\n');

@@ -15,9 +15,12 @@ const TRIGGERS = Object.freeze([
   { id: 'fuel', text: 'der Kraftstoff: fuelMeasure = quantity (Menge an Bord) | endurance (Restflugzeit in Minuten) | percent (Fuellstand in Prozent der Tankgroesse: halb = 50, ein Viertel = 25) | imbalance (Unterschied zwischen linkem und rechtem Tank); fuelUnit = gal | l | lbs | kg | min; fuelTarget = die Zahl der Grenze, die der Pilot nennt; nennt er keine Zahl, fuelTarget leer lassen; fuelTank = total (alle Tanks zusammen, wenn er keinen bestimmten meint) | left | right', capability: 'fuel' },
   { id: 'weather', text: 'eine Wetteraenderung draussen: weather = rain | snow | cloud (ihr fliegt in Wolken) | poor_visibility | strong_wind', capability: 'weather' },
   { id: 'route_fraction', text: 'nach einem Anteil der Strecke: fraction 0..1 (Halbzeit = 0.5)', capability: 'route' },
-  { id: 'landing', text: 'nach der Landung (wenn ihr steht)' }
+  { id: 'landing', text: 'nach der Landung (wenn ihr steht)' },
+  // Nur im Antwortzug v2 (Umbauplan §26.17): Der Hauptprozess sucht den Ort, der Planer des alten Wegs kann das nicht.
+  { id: 'place', text: 'ueber einem Ort oder Platz abseits der Route, auch einige Minuten davor', capability: 'places' },
+  { id: 'line', text: 'beim Ueberfliegen eines Flusses, einer Strasse oder einer Landesgrenze', capability: 'lines' }
 ]);
-const LEAD_TRIGGERS = Object.freeze(['waypoint', 'destination', 'airspace']);
+const LEAD_TRIGGERS = Object.freeze(['waypoint', 'destination', 'airspace', 'place']);
 
 const TOOLS = Object.freeze([
   { id: 'remind', text: 'den Piloten an etwas erinnern oder ihm Bescheid sagen, auch an Handgriffe im Cockpit, die er selbst macht (task = woran)' },

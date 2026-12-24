@@ -591,9 +591,6 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
     let turned = null;
     try { turned = await request.paxTurn({ apiKey, fetchRemote, language: request.language, signal: request.paxTurnSignal }); } catch (_) {}
     const actions = Array.isArray(turned?.actions) && turned.actions.length ? turned.actions.slice() : [];
-    if (turned?.task === true && typeof request.onTextReady === 'function') {
-      return { text: '', textModel: turned.model || '', paxActions: actions, decisionOnly: true, discardedText: '' };
-    }
     // Auch hier nie eine Steuerzeile vorlesen.
     const turnText = boardingVoiceCore.normalizeSpokenText(paxIntentCore.splitPaxActions(String(turned?.text || ''), []).text);
     if (turnText) return { text: turnText, textModel: turned.model || '', ...(actions.length ? { paxActions: actions } : {}) };
@@ -1523,6 +1520,12 @@ function createTrackerVoiceService(options = {}) {
         : request.kind === 'cargo' ? { text: '', textModel: '' }
         : await resolveRequestText({ provider, apiKey, request, fetchRemote, router: modelRouter });
       if (record.cancelled === true) return publicRecord(record);
+      // Fester Schlusssatz (Rueckfrage zu einer faelligen Aufgabe, Umbauplan §26.17): steht wortgleich hinter dem Text.
+      if (typeof request.closing === 'function' && resolvedText.text && resolvedText.decisionOnly !== true) {
+        let closing = '';
+        try { closing = String(request.closing(request.language) || '').trim(); } catch (_) {}
+        if (closing) resolvedText = { ...resolvedText, text: `${resolvedText.text} ${closing}` };
+      }
       if (resolvedText.decisionOnly === true) {
         // Stumme Entscheidung: keine Sprachausgabe, kein Text fuer den Verlauf; die Mission uebernimmt.
         record.text = '';
@@ -1724,6 +1727,7 @@ function createTrackerVoiceService(options = {}) {
     // alter the immutable prompt fingerprint. Only the POI dispatcher uses them.
     if (typeof rawRequest.onTextReady === 'function') request.onTextReady = rawRequest.onTextReady;
     if (typeof rawRequest.paxTurn === 'function') request.paxTurn = rawRequest.paxTurn;
+    if (typeof rawRequest.closing === 'function') request.closing = rawRequest.closing;
     // Alle Ansagen einer Mission streamen, wo der Weg am Stück dasselbe Modell nähme. Aufträge ohne Mission holen den
     // Ton teils selbst ab und bleiben ganz. Töne danach brauchen als eigener Schlussteil die zentrale Audiosteuerung.
     request.streamAudio = (rawRequest.streamAudio ?? !!missionScope) === true && !!streamSpeech && provider === 'gemini'

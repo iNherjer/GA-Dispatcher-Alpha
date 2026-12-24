@@ -7,7 +7,8 @@
 //     waypoints: [Name], waypointsNm: [NM bis dorthin|null wenn vorbei], nextIndex, destination, destNm|null,
 //     routeFraction|null, airspacesAhead: [{ id, kind, name, seconds, lower, upper, frequencies }],
 //     weather: { rain, snow, cloud, poor_visibility, strong_wind },
-//     fuel: { lbs, gal, lbsPerGal, enduranceMin, capGal, leftGal, rightGal, leftCapGal, rightCapGal } }
+//     fuel: { lbs, gal, lbsPerGal, enduranceMin, capGal, leftGal, rightGal, leftCapGal, rightCapGal },
+//     lat, lon (Ortsaufgaben), linesHit: [Aufgaben-ID, deren Fluss/Strasse/Grenze gerade unter euch liegt] }
 
 const DEFAULT_TOLERANCE = Object.freeze({ altitude: 200, speed: 10, vertical_speed: 500 });
 const HYSTERESIS = Object.freeze({ altitude: 60, speed: 3, vertical_speed: 150 });
@@ -25,12 +26,15 @@ const MIN_GS_KT = 40;
 const LBS_PER_KG = 2.20462;
 const L_PER_GAL = 3.78541;
 const AVGAS_LBS_PER_GAL = 6;
-const ONE_SHOT = Object.freeze(['now', 'clock', 'waypoint', 'destination', 'route_fraction', 'landing', 'fuel']);
+const ONE_SHOT = Object.freeze(['now', 'clock', 'waypoint', 'destination', 'route_fraction', 'landing', 'fuel', 'place', 'line']);
+const PLACE_RADIUS_NM = 2;     // naeher als so gilt ein Ort als ueberflogen
+const LINE_KINDS = Object.freeze(['river', 'road', 'border']);
 
 const norm = text => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const num = value => (value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
 const clean = (value, max) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
 const fmtMin = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const distanceNm = (a, b) => Math.hypot((b.lat - a.lat) * 60, (b.lon - a.lon) * 60 * Math.cos(a.lat * Math.PI / 180));
 const gsFor = state => Math.max(MIN_GS_KT, num(state.gsKt) || 0);
 
 // Luftraumart aus OpenAIP-Typ/Klasse (wie „Was ist hier?“); E, F, G, FIS: nie gemeldet.
@@ -118,6 +122,9 @@ function buildTask(plan, request, state, previous = null) {
   const src = previous
     ? { ...previous.plan, ...Object.fromEntries(Object.entries(plan || {}).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length) && v !== '')) }
     : (plan || {});
+  // Neuer Vorlauf in Minuten ersetzt einen alten in Meilen und umgekehrt.
+  if (previous && plan.leadMinutes != null && plan.leadNm == null) delete src.leadNm;
+  if (previous && plan.leadNm != null && plan.leadMinutes == null) delete src.leadMinutes;
   const trigger = src.trigger;
   if (!trigger) return { error: 'trigger_missing' };
   const quote = norm(src.repeatWords);
@@ -196,9 +203,20 @@ function buildTask(plan, request, state, previous = null) {
       task.fraction = f; break;
     }
     case 'landing': break;
+    case 'place': {
+      const lat = num(src.place?.lat), lon = num(src.place?.lon);
+      if (lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return { error: 'place_unknown' };
+      task.place = { name: clean(src.place.name, 60), lat, lon }; task.lastNm = null; break;
+    }
+    case 'line': {
+      const kind = src.line?.kind;
+      const words = (Array.isArray(src.line?.words) ? src.line.words : []).map(word => clean(word, 40)).filter(Boolean).slice(0, 8);
+      if (!LINE_KINDS.includes(kind) || (kind !== 'border' && !words.length)) return { error: 'place_unknown' };
+      task.line = { name: clean(src.line.name, 60), kind, words, country: kind === 'border' ? clean(src.line.country, 3) : '' }; break;
+    }
     default: return { error: 'trigger_unknown' };
   }
-  if (['waypoint', 'destination', 'airspace'].includes(trigger)) { task.leadNm = num(src.leadNm); task.leadMinutes = num(src.leadMinutes); }
+  if (['waypoint', 'destination', 'airspace', 'place'].includes(trigger)) { task.leadNm = num(src.leadNm); task.leadMinutes = num(src.leadMinutes); }
   // Werkzeugkette: Standby braucht vorher die Frequenz.
   const steps = (Array.isArray(src.steps) ? src.steps : []).filter(step => step && step.tool).slice(0, 4);
   for (const step of steps) {
@@ -223,7 +241,7 @@ function buildTask(plan, request, state, previous = null) {
 // Nur die Felder des Plans, die fuer eine spaetere Aenderung gebraucht werden (ohne spoken).
 function sanitizePlan(src) {
   const keep = ['trigger', 'minutes', 'clock', 'waypoint', 'airspaceKinds', 'value', 'condition', 'target', 'tolerance', 'fuelMeasure', 'fuelUnit', 'fuelTarget', 'fuelTank',
-    'weather', 'fraction', 'leadMinutes', 'leadNm', 'repeat', 'repeatWords', 'steps', 'task'];
+    'weather', 'fraction', 'place', 'line', 'leadMinutes', 'leadNm', 'repeat', 'repeatWords', 'steps', 'task'];
   return JSON.parse(JSON.stringify(Object.fromEntries(keep.filter(key => src[key] != null).map(key => [key, src[key]]))));
 }
 
@@ -256,6 +274,8 @@ function describe(task, state = {}, options = {}) {
     case 'weather': when = `wenn ${WEATHER_LABEL[task.weather]} aufkommt`; break;
     case 'route_fraction': when = `nach ${Math.round(task.fraction * 100)} % der Strecke`; break;
     case 'landing': when = 'nach der Landung'; break;
+    case 'place': when = `${lead || 'ueber '}${task.place.name || 'dem Ort'}`; break;
+    case 'line': when = task.line.kind === 'border' ? `an der Landesgrenze${task.line.country ? ` (${task.line.country})` : ''}` : `beim Ueberfliegen: ${task.line.name}`; break;
   }
   const lasting = task.repeat && !['time', 'airspace'].includes(task.trigger) && !ONE_SHOT.includes(task.trigger) ? ', dauerhaft' : '';
   const tools = task.steps.map(s => toolLabel(s)).join(' > ');
@@ -286,12 +306,14 @@ function createEngine(options = {}) {
     return leads.length ? Math.min(AIRSPACE_MAX_LEAD_S, Math.max(...leads) + 15) : 0;
   }
 
+  // taskId (Antwortzug v2) statt Nummer: gilt auch, wenn seit der Frage eine Aufgabe erledigt wurde.
+  const refOf = plan => (num(plan.taskId) == null ? num(plan.ref) : tasks.findIndex(task => task.id === num(plan.taskId)) + 1 || -1);
   // Ergebnis: { kind: created|changed|cancelled|refused|ask_back, task?, error?, reason?, count? }
   function apply(plan = {}, request, state) {
     const op = OPS_SET.has(plan.op) ? plan.op : 'create';
     if (plan.feasible !== true) return { kind: 'refused', reason: plan.reason || 'unclear' };
     if (op === 'cancel') {
-      const ref = num(plan.ref);
+      const ref = refOf(plan);
       if (ref === 0) { const count = tasks.length; tasks = []; return count ? { kind: 'cancelled', count } : { kind: 'ask_back', error: 'no_tasks' }; }
       const index = ref != null ? ref - 1 : (tasks.length === 1 ? 0 : -1);
       if (index < 0 || index >= tasks.length) return { kind: 'ask_back', error: tasks.length ? 'which_task' : 'no_tasks' };
@@ -299,7 +321,7 @@ function createEngine(options = {}) {
       return { kind: 'cancelled', task: removed, count: 1 };
     }
     if (op === 'change') {
-      const ref = num(plan.ref);
+      const ref = refOf(plan);
       const index = ref != null ? ref - 1 : (tasks.length === 1 ? 0 : -1);
       if (index < 0 || index >= tasks.length) return { kind: 'ask_back', error: tasks.length ? 'which_task' : 'no_tasks' };
       const built = buildTask(plan, request, state, tasks[index]);
@@ -401,6 +423,16 @@ function createEngine(options = {}) {
         }
         case 'route_fraction': if (!beforeTakeoff(state) && num(state.routeFraction) != null && state.routeFraction >= task.fraction) info = {}; break;
         case 'landing': if (state.landed) info = {}; break;
+        case 'place': {
+          if (state.onGround !== false || num(state.lat) == null || num(state.lon) == null) break;
+          const dist = distanceNm(state, task.place);
+          const closing = task.lastNm != null && dist < task.lastNm;
+          task.lastNm = dist;
+          const lead = leadNmFor(task, state);
+          if (dist <= PLACE_RADIUS_NM || (lead && closing && num(state.gsKt) >= MIN_GS_KT && dist <= lead)) info = { distNm: dist, minutes: dist / gsFor(state) * 60 };
+          break;
+        }
+        case 'line': if (state.onGround === false && state.linesHit?.includes(task.id)) info = {}; break;
       }
       if (info) { task.fired++; due.push({ task, info }); }
     }
@@ -444,6 +476,7 @@ function createFuelRate(options = {}) {
 
 const ASK_BACK = Object.freeze({
   de: {
+    place_unknown: 'Den Ort finde ich gerade nicht sicher. Kannst du ihn genauer sagen, mit Nachbarort oder Kennung?',
     trigger_missing: 'Moment, wann genau soll ich das machen?',
     time_invalid: 'Wie viele Minuten genau?',
     clock_invalid: 'Um welche Uhrzeit genau?',
@@ -472,6 +505,7 @@ const ASK_BACK = Object.freeze({
     planner_failed: 'Entschuldige, das hab ich gerade nicht mitbekommen. Sagst du es nochmal?'
   },
   en: {
+    place_unknown: 'I cannot place that for sure. Can you be more precise, with a nearby town or the airfield code?',
     trigger_missing: 'Hang on, when exactly should I do that?',
     time_invalid: 'How many minutes exactly?',
     clock_invalid: 'At what time exactly?',
@@ -505,5 +539,77 @@ function askBackText(error, language = 'de') {
   return table[error] || table.trigger_missing;
 }
 
-module.exports = { createEngine, createFuelRate, buildTask, describe, askBackText, airspaceKind, airspaceMatches, ASK_BACK,
+// ---- Antwortzug v2 (Umbauplan §26.17): feste Saetze statt der Worte eines Planers ----
+// Was gemerkt wurde, zum Vorlesen; nur aus der Aufgabe, damit nie mehr zugesagt wird, als die Engine tut.
+const SPOKEN = Object.freeze({
+  de: {
+    values: { altitude: 'die Höhe', speed: 'die Geschwindigkeit', vertical_speed: 'die Steigrate' }, units: { altitude: 'Fuß', speed: 'Knoten', vertical_speed: 'Fuß pro Minute' },
+    fuelUnits: { gal: 'Gallonen', l: 'Liter', lbs: 'Pfund', kg: 'Kilogramm', min: 'Minuten', '%': 'Prozent' },
+    weather: { rain: 'es regnet', snow: 'es schneit', cloud: 'wir in Wolken kommen', poor_visibility: 'die Sicht schlecht wird', strong_wind: 'starker Wind aufkommt' },
+    airspace: { alle: 'Luftraum', ctr: 'Kontrollzone', c: 'Luftraum Charlie', d: 'Luftraum Delta', tmz: 'Transponderzone', rmz: 'Funkzone', sperr: 'Sperrgebiet', gefahr: 'Gefahrengebiet' }
+  },
+  en: {
+    values: { altitude: 'our altitude', speed: 'our speed', vertical_speed: 'our vertical speed' }, units: { altitude: 'feet', speed: 'knots', vertical_speed: 'feet per minute' },
+    fuelUnits: { gal: 'gallons', l: 'litres', lbs: 'pounds', kg: 'kilograms', min: 'minutes', '%': 'percent' },
+    weather: { rain: 'it starts raining', snow: 'it starts snowing', cloud: 'we get into clouds', poor_visibility: 'visibility gets poor', strong_wind: 'strong wind picks up' },
+    airspace: { alle: 'airspace', ctr: 'control zone', c: 'class Charlie airspace', d: 'class Delta airspace', tmz: 'transponder zone', rmz: 'radio zone', sperr: 'restricted area', gefahr: 'danger area' }
+  }
+});
+function spokenWhen(task, language = 'de') {
+  const en = language === 'en', words = SPOKEN[en ? 'en' : 'de'];
+  const amount = value => (en ? String(value) : String(value).replace('.', ','));
+  const count = (value, one, many) => (Number(value) === 1 ? one : `${amount(value)} ${many}`);
+  const minutes = value => count(value, en ? 'one minute' : 'eine Minute', en ? 'minutes' : 'Minuten');
+  const lead = task.leadMinutes ? minutes(task.leadMinutes) : task.leadNm ? count(task.leadNm, en ? 'one mile' : 'eine Meile', en ? 'miles' : 'Meilen') : '';
+  const at = (name, plain) => (lead ? `${lead} ${en ? 'before' : 'vor'} ${name}` : `${plain} ${name}`);
+  switch (task.trigger) {
+    case 'now': return en ? 'right now' : 'jetzt gleich';
+    case 'time': { const m = Math.round(task.intervalS / 6) / 10; return task.repeat ? (m === 1 ? (en ? 'every minute' : 'jede Minute') : `${en ? 'every' : 'alle'} ${minutes(m)}`) : `in ${m === 1 && !en ? 'einer Minute' : minutes(m)}`; }
+    case 'clock': return en ? `at ${task.clock}` : `um ${task.clock} Uhr`;
+    case 'waypoint': return at(task.waypointName || `${en ? 'waypoint' : 'Wegpunkt'} ${task.waypoint}`, en ? 'at' : 'bei');
+    case 'destination': return lead ? `${lead} ${en ? 'before the destination' : 'vor dem Ziel'}` : en ? 'at the destination' : 'am Ziel';
+    case 'airspace': {
+      const kinds = task.kinds.map(kind => words.airspace[kind]).join(en ? ' or ' : ' oder ');
+      return `${lead ? `${lead} ` : ''}${en ? 'before' : 'vor'} ${task.repeat ? (en ? 'every' : 'jedem Einflug') : (en ? 'the next' : 'dem nächsten Einflug')}: ${kinds}`;
+    }
+    case 'flight_value': {
+      const value = words.values[task.value], unit = words.units[task.value], target = task.target == null ? '' : `${amount(Math.abs(task.target))} ${unit}`;
+      if (task.condition === 'hold') return en ? `when ${value} is off by more than ${amount(task.tolerance)} ${unit}` : `wenn ${value} mehr als ${amount(task.tolerance)} ${unit} abweicht`;
+      // Sinkrate: negativ gerechnet, gesprochen als Betrag.
+      if (task.value === 'vertical_speed' && task.target < 0) return en ? `when we ${task.condition === 'reach' ? 'reach' : task.condition === 'below' ? 'go beyond' : 'drop under'} ${target} of descent`
+        : `wenn die Sinkrate ${target} ${task.condition === 'reach' ? 'erreicht' : task.condition === 'below' ? 'überschreitet' : 'unterschreitet'}`;
+      if (task.condition === 'reach') return en ? `when ${value} reaches ${target}` : `wenn ${value} ${target} erreicht`;
+      return en ? `when ${value} goes ${task.condition} ${target}` : `wenn ${value} ${task.condition === 'below' ? 'unter' : 'über'} ${target} geht`;
+    }
+    case 'fuel': {
+      const target = `${amount(task.fuelTarget)} ${words.fuelUnits[task.fuelUnit] || task.fuelUnit}`;
+      const side = task.fuelTank === 'left' ? (en ? 'the left tank' : 'der linke Tank') : task.fuelTank === 'right' ? (en ? 'the right tank' : 'der rechte Tank') : (en ? 'the fuel' : 'der Sprit');
+      if (task.fuelMeasure === 'imbalance') return en ? `when the tanks are ${target} apart` : `wenn die Tanks ${target} auseinander sind`;
+      if (task.fuelMeasure === 'endurance') return en ? `when the fuel only lasts ${target}` : `wenn der Sprit nur noch ${target} reicht`;
+      return en ? `when ${side} drops to ${target}` : `wenn ${side} auf ${target} fällt`;
+    }
+    case 'weather': return `${en ? 'when' : 'wenn'} ${words.weather[task.weather]}`;
+    case 'route_fraction': return en ? `after ${Math.round(task.fraction * 100)} percent of the route` : `nach ${Math.round(task.fraction * 100)} Prozent der Strecke`;
+    case 'landing': return en ? 'after landing' : 'nach der Landung';
+    case 'place': return at(task.place.name || (en ? 'that place' : 'dem Ort'), en ? 'over' : 'über');
+    case 'line': return task.line.kind === 'border' ? (en ? 'when we cross the border' : 'wenn wir die Grenze überfliegen') : en ? `when we cross ${task.line.name}` : `beim Überfliegen von ${task.line.name}`;
+    default: return '';
+  }
+}
+// Zusage, Aenderung, Streichung oder ehrliche Absage zu einem Ergebnis von apply().
+function resultText(result = {}, language = 'de') {
+  const en = language === 'en';
+  if (result.kind === 'ask_back') return askBackText(result.error, en ? 'en' : 'de');
+  if (result.kind === 'cancelled') return result.count > 1 ? (en ? 'All right, all of that is off my list.' : 'Gut, das ist alles gestrichen.') : en ? 'All right, that is off my list.' : 'Gut, das ist gestrichen.';
+  if (result.kind !== 'created' && result.kind !== 'changed') return en ? 'I am afraid I cannot do that.' : 'Das kann ich leider nicht.';
+  const { task } = result;
+  const what = clean(task.what, 120).replace(/[.!?]+$/, '');
+  const lasting = task.repeat && !['time', 'airspace'].includes(task.trigger) && !ONE_SHOT.includes(task.trigger);
+  const standby = task.steps.some(step => step.tool === 'radio_standby');
+  return [`${result.kind === 'changed' ? (en ? 'Changed' : 'Geändert') : en ? 'Got it' : 'Ist notiert'}, ${spokenWhen(task, language)}${what ? `: ${what}` : ''}.`,
+    lasting ? (en ? 'I will keep watching that.' : 'Darauf achte ich ab jetzt laufend.') : '',
+    standby ? (en ? 'I will ask you then before I touch the radio.' : 'Bevor ich dann am Funk drehe, frag ich dich.') : ''].filter(Boolean).join(' ');
+}
+
+module.exports = { createEngine, createFuelRate, buildTask, describe, askBackText, spokenWhen, resultText, LINE_KINDS, PLACE_RADIUS_NM, airspaceKind, airspaceMatches, ASK_BACK,
   DEFAULT_TOLERANCE, MAX_TASKS, UNIT, VALUE_LABEL, WEATHER_LABEL, AIRSPACE_LABEL, AIRSPACE_DEFAULT_LEAD_S, AIRSPACE_MAX_LEAD_S };

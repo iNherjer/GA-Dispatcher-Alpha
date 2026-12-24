@@ -1876,3 +1876,28 @@ In den echten Aufzeichnungen fiel je ein doppelt gezähltes Abfangen weg (g-Kraf
 **Tests:** `tools/mission-comfort-events.test.cjs` mit 14 Tests. Suite: Tracker 2867 Tests, 2864 bestanden, 2 übersprungen, 1 rot. Hauptordner 271 von 271 bestanden. Rot ist „warning sequence …“ in `tracker-navigation-audio.test.js`, mit derselben Abweichung auch ohne die Änderung. Allein gestartet war der Test achtmal grün.
 
 **Nicht geprüft:** Sim-Flug, echte Missionsflüge mit Wind und Turbulenz (lokal liegen keine), Zusammenspiel im Browser.
+
+
+### 26.17 Paket M2: Handeln und Erinnern (24.12.2026)
+
+**Stand:** auf dem Zweig `claude/mission-intercom-m2-8e5923` fertig, nicht ausgerollt. Gilt für die Missionsantwort v2 mit Gemini. Der alte Weg bleibt für OpenAI, ohne Schlüssel, mit KI aus und bis M4 als Rückfall.
+
+**Gemeinsames Modul:** Die Regeln für Vorschlag, Rückfrage und Ja liegen in `tracker-companion-proposals.js`, Maren und der Missionspassagier nutzen dasselbe. Der Vergleich alter gegen neuer Stand über 7000 nachgestellte Züge ergab für Maren keinen Unterschied. Die Erkennung von Flüssen, Straßen und Grenzen liegt ebenso gemeinsam in `tracker-overflight.js`.
+
+**Standby**
+- Der Passagier fragt mit festem Satz und Frequenz, in der Missionssprache. Erst ein Ja auf die gehörte Rückfrage stellt die Frequenz, nur im Standby.
+- Es gilt höchstens 60 s, nur für dieselbe Mission und nur, wenn der Pilot nach der Rückfrage zu sprechen begann. Ein fremder Beitrag oder ein wiederholter Zug stellt nichts.
+- Eine fällige Aufgabe mit Frequenz stellt ebenfalls nur die Rückfrage.
+- Fällt das Modell bei offener Rückfrage aus, wiederholt er sie. Fällt es nach dem Stellen aus, sagt ein fester Satz das wahre Ergebnis.
+
+**Aufgaben**
+- Feste Werkzeuge statt `aufgabe` mit Ja/Nein-Abruf und Planer, Liste in `docs/Pax Tasks.md`. Der Code baut daraus den Plan, `mission-pax-task-engine.js` bleibt einziger Taktgeber.
+- Kein extra Ja, dafür eine kurze Bestätigung mit Auslöser und Inhalt. Die Sätze kommen aus dem Code, deutsch und englisch.
+- Neu sind Ort (mit Vorlauf in Minuten oder Meilen) und Überflug von Fluss, Straße und Grenze (ohne Vorlauf, das sagt er dazu). Beides übersteht einen Neustart des Trackers.
+- Cockpit-Bedienung und nicht überwachbare Werte sagt er ehrlich ab. Route, Ziel und Missionsbefehle sind keine Werkzeuge.
+
+**Live-Probe:** `tools/mission-intercom-m2-probe.cjs`, 40 Gemini-Abrufe. Erster Durchgang streng gezählt 18 von 25 Sätzen richtig: Bei sieben fehlte der Vorlauf, die Einheit, das Land oder der Funk-Schritt, oder er nahm das Tank- statt des Zeitwerkzeugs. Nach Änderung an Pflichtfeldern, Beschreibungen und einem Werkzeugnamen trafen alle sieben, zum Teil erst im zweiten Anlauf. Die übrigen Sätze sind mit der endgültigen Fassung nicht erneut live gelaufen. Kleine Ausreißer bleiben: Der Inhalt klingt in der Bestätigung manchmal holprig oder doppelt.
+
+**Tests:** Neu ist `tracker-mission-pax-actions.test.js` (jede Aufgabenart, Vorlauf, Standby mit Ja und Nein, fremder Beitrag, wiederholter Zug, Missionswechsel, Neustart, Ausfall, Englisch). Tracker 2966 Tests, 2964 bestanden, 2 übersprungen, 0 rot. Hauptordner 271 von 271. Langer Probeflug 45 von 45. In einem Lauf unter Last blieb `tracker-efb-tile-proxy.test.js` ohne Ergebnis hängen, danach sechsmal grün; die Datei ist unverändert.
+
+**Nicht geprüft:** Sim-Flug, echte Spracherkennung und Wiedergabe über den Desktop, Überflug mit echten Kacheln in einer Mission.

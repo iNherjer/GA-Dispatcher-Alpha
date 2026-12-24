@@ -133,6 +133,11 @@ async function createTrackerMissionProcess(options) {
       background(ipc.request('paxTextReady', info));
       return { ok: true, status: 'sent' };
     },
+    // Mit Ergebnis (fester Satz): Der Antwortzug spricht erst, wenn die Aufgabe wirklich steht.
+    async paxTaskApply(info) {
+      if (disconnected) return { ok: false, status: 'disconnected' };
+      return ipc.request('paxTaskApply', info);
+    },
     async executeIntent(request) {
       const started = Date.now();
       try { return await ipc.request('intent', request, context()); }

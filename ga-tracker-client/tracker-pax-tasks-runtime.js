@@ -9,6 +9,8 @@ const registry = require('../mission-pax-task-registry.js');
 const prompts = require('../mission-pax-task-prompts.js');
 const radioCore = require('../radio-tuning-core.js');
 const { weatherStates } = require('./tracker-weather-states.js');
+const { checkLines, LINE_CHECK_MS } = require('./tracker-overflight.js');
+const { norm: placeNorm } = require('./tracker-place-knowledge.js');
 
 const SPEAK_GAP_MS = 8000;        // hoechstens eine Meldung je 8 s
 const MAX_QUEUE = 8;
@@ -23,6 +25,7 @@ const clip = (value, max) => String(value == null ? '' : value).replace(/\s+/g, 
 
 // deps: log, now, store, planPaxTask, tunePaxRadio, airspaceAhead, telemetry(), route() -> { plan, facts },
 //   context(), flightState(snapshot), situation(snapshot, flightState), lookupData(id, snapshot), radioList(), nextRadio(),
+//   surroundings (Kacheln fuer Fluss/Strasse/Grenze), offerStandby (Antwortzug v2: Funk nur nach Rueckfrage),
 //   canSpeak(snapshot), submit(snapshot, cue, eventId, reason), speechQueued(), hadAirborne(), manifestAvailable(snapshot)
 function createPaxTasksRuntime(deps = {}) {
   const log = typeof deps.log === 'function' ? deps.log : () => {};
@@ -34,7 +37,7 @@ function createPaxTasksRuntime(deps = {}) {
     if (run && run.runId === runId) return run;
     const saved = store ? store.load(runId) : { t: 0, engine: { tasks: [], nextId: 1 } };
     run = { runId, engine: engineCore.createEngine(saved.engine), t: saved.t || 0, lastAt: null, fuelRate: engineCore.createFuelRate(),
-      queue: [], lastSpokeAt: 0, busy: false, decided: new Set() };
+      queue: [], lastSpokeAt: 0, busy: false, decided: new Set(), linesHit: new Set(), lineCheckAt: -Infinity, lineChecking: false };
     return run;
   }
   const persist = (entry, force) => { if (store) store.save(entry.runId, { t: entry.t, engine: entry.engine.exportState() }, now(), force); };
@@ -62,7 +65,7 @@ function createPaxTasksRuntime(deps = {}) {
       landed: onGround && (gs == null || gs < LANDED_MAX_GS_KT) && deps.hadAirborne() === true,
       waypoints, waypointsNm, nextIndex, destination: waypoints.length ? waypoints[waypoints.length - 1] : '', destNm: destNm ?? null,
       routeFraction: totalNm && remainingNm != null ? Math.max(0, Math.min(1, 1 - remainingNm / totalNm)) : null,
-      airspacesAhead: [],
+      airspacesAhead: [], lat: finite(fd.lat), lon: finite(fd.lon), linesHit: [...entry.linesHit],
       // Unbekannt (null) zaehlt hier wie bisher als nein.
       weather: Object.fromEntries(Object.entries(weatherStates(fd)).map(([key, on]) => [key, on === true])),
       fuel: { lbs, gal: finite(fd.fuelTotalGallons), lbsPerGal: finite(fd.fuelWeightPerGallonLbs) ?? finite(fd.fuelDensityLbsPerGal),
@@ -110,6 +113,49 @@ function createPaxTasksRuntime(deps = {}) {
     const entry = current(snapshot.runId);
     const s = state(entry);
     return entry.engine.list().map(task => engineCore.describe(task, s).replace(/\s*\[[^\]]*\]$/, '').slice(0, 240));
+  }
+
+  const taskIds = snapshot => (snapshot?.runId ? current(snapshot.runId).engine.list().map(task => task.id) : []);
+
+  // Wegpunkt nach Namen („naechster“ = 0): gleicher Name vor Teilnamen, was noch kommt vor dem, was schon vorbei ist.
+  function waypointIndex(name, s) {
+    const said = placeNorm(name);
+    if (!said) return null;
+    if (/^\d+$/.test(said) && Number(said) < s.waypoints.length) return Number(said);
+    const words = said.split(' ');
+    const rows = s.waypoints.map((title, index) => ({ index, title: placeNorm(title) })).filter(row => row.index > 0 && row.title);
+    const hits = rows.filter(row => row.title === said).concat(rows.filter(row => words.every(word => row.title.split(' ').includes(word))));
+    return (hits.find(row => s.nextIndex == null || row.index >= s.nextIndex) || hits[0])?.index ?? null;
+  }
+
+  // Antwortzug v2 (Umbauplan §26.17): fertiger Plan aus festen Werkzeugfeldern, kein Planer. Liefert den festen Satz.
+  function apply(snapshot, input = {}) {
+    if (!snapshot?.runId || !input.plan) return { ok: false, status: 'ignored' };
+    const entry = current(snapshot.runId);
+    const s = state(entry);
+    const { waypointName, ...plan } = input.plan;
+    if (waypointName != null) plan.waypoint = waypointName === '' ? 0 : waypointIndex(waypointName, s) ?? -1;
+    const missing = (plan.trigger === 'airspace' && !deps.airspaceAhead) || (plan.trigger === 'line' && !deps.surroundings);
+    const result = missing ? { kind: 'refused', reason: 'not_possible' } : entry.engine.apply({ ...plan, feasible: true }, clip(input.question, 400), s);
+    const task = result.task;
+    if (result.kind === 'changed') entry.linesHit.delete(task.id);
+    log(`PAX_TASK apply op=${clip(plan.op, 10) || 'create'} result=${result.kind}${result.error ? ` reason=${result.error}` : ''}`
+      + `${task ? ` trigger=${task.trigger} tools=${task.steps.map(step => step.tool).join('>')} repeat=${task.repeat ? 1 : 0}${task.repeatDropped ? ' repeatDropped=1' : ''}` : ''}`
+      + `${result.count != null ? ` count=${result.count}` : ''} open=${entry.engine.list().length}`);
+    persist(entry, true);
+    return { ok: ['created', 'changed', 'cancelled'].includes(result.kind), status: result.kind, text: engineCore.resultText(result, input.language) };
+  }
+
+  // Fluss, Strasse, Grenze: hoechstens alle 15 s in der Luft die Kacheln unter dem Flugzeug (wie beim Freiflug-Passagier).
+  function watchLines(entry, fd, observedAt) {
+    const open = entry.engine.list().filter(task => task.trigger === 'line' && !entry.linesHit.has(task.id));
+    if (!open.length || !deps.surroundings || fd.onGround !== false || entry.lineChecking || observedAt - entry.lineCheckAt < LINE_CHECK_MS) return;
+    const lat = finite(fd.lat), lon = finite(fd.lon);
+    if (lat == null || lon == null) return;
+    entry.lineCheckAt = observedAt; entry.lineChecking = true;
+    const ids = new Map(open.map(task => [task.line, task.id]));
+    checkLines(deps.surroundings, { lat, lon, hdg: finite(fd.hdg) }, [...ids.keys()], line => entry.linesHit.add(ids.get(line)))
+      .catch(() => {}).finally(() => { entry.lineChecking = false; });
   }
 
   function routeText(s) {
@@ -176,6 +222,13 @@ function createPaxTasksRuntime(deps = {}) {
         const value = step.frequency != null ? Number(step.frequency).toFixed(3) : found?.value || null;
         const index = step.radio === 'COM2' ? 2 : 1;
         let ok = false; let reason = 'no_frequency';
+        // Antwortzug v2: nie von selbst drehen; die Meldung endet mit der festen Rueckfrage, gestellt wird nach dem Ja.
+        if (value && deps.offerStandby === true) {
+          log(`PAX_TASK radio_standby offered=1 com=${index}`);
+          out.push({ tool: step.tool, ok: false, offer: { value, station: step.frequency == null ? clip(found?.station, 80) : '', com: index },
+            text: `Funkgeraet: gefunden ist ${value}${found && step.frequency == null ? ` (${found.station})` : ''}, noch nicht eingestellt.` });
+          continue;
+        }
         if (value) {
           try { radioCore.normalize({ kind: 'COM', index, slot: 'standby', value }); reason = ''; } catch (error) { reason = 'invalid'; }
           if (!reason) {
@@ -209,6 +262,7 @@ function createPaxTasksRuntime(deps = {}) {
       entry.t += delta;
       if (finite(fd.fuelWeightLbs) != null && delta) entry.fuelRate.add(entry.t, Number(fd.fuelWeightLbs), fd.onGround !== true);
       if (!entry.engine.list().length && !entry.queue.length) return;
+      watchLines(entry, fd, observedAt);
       const s = state(entry);
       if (entry.engine.needs('airspace') && deps.airspaceAhead && fd.onGround !== true) {
         deps.airspaceAhead.ensure({ lat: Number(fd.lat), lon: Number(fd.lon) });
@@ -245,6 +299,8 @@ function createPaxTasksRuntime(deps = {}) {
     const prompt = context.baseContext ? prompts.duePrompt(item, { base: context.baseContext, situationText: deps.situation(snapshot, flightState), tools,
       minutesAgo: (entry.t - (item.task.createdS || 0)) / 60, state: item.state, toneHint: context.toneHint || '' }) : null;
     const cue = { kind: 'pax_query', action: TASK_DUE, prompt, label: 'Aufgabe', question: DUE_QUESTION, delayMs: 0, fallbackText: prompts.dueFallback(item) };
+    const offer = tools.find(row => row.offer)?.offer;
+    if (offer) cue.paxOffer = offer;
     const result = deps.submit(snapshot, cue, `${snapshot.runId}:task-due:${item.task.id}:${item.task.fired}:${Math.round(entry.t)}`, 'telemetry:pax_task_due');
     log(`PAX_TASK spoken trigger=${item.task.trigger} ok=${result?.ok === true ? 1 : 0}`);
     if (result?.ok) deps.speechQueued();
@@ -255,7 +311,7 @@ function createPaxTasksRuntime(deps = {}) {
     if (store) store.clear();
   }
 
-  return { decide, observe, listLines, clear, capabilities, fuelText };
+  return { decide, apply, observe, listLines, taskIds, clear, capabilities, fuelText };
 }
 
 module.exports = { createPaxTasksRuntime, TASK_DUE };

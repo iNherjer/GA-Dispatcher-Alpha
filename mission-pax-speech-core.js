@@ -34,13 +34,15 @@ function clean(text) {
 }
 function words(text) { return text.split(/\s+/).filter(Boolean).length; }
 
-// view: { allowedActions: [...], freeQuestion: true|false }
+// view: { allowedActions: [...], freeQuestion: true|false, awaitingReply: true, wenn der Pax auf eine Antwort wartet }
 // Ergebnis: { intent, payload, matchedBy } oder { intent: null, reason }.
 function match(transcript, view = {}) {
-  const text = clean(transcript);
+  // Auf eine Rueckfrage zaehlt auch „Ja“ oder „Ok“ (Umbauplan §26.17); clean() naehme ein fuehrendes „Okay,“ weg.
+  const reply = view.awaitingReply === true && view.freeQuestion === true;
+  const text = reply ? intentCore.cleanQuestion(transcript) : clean(transcript);
   if (!text) return { intent: null, reason: 'empty' };
   const allowed = new Set(Array.isArray(view.allowedActions) ? view.allowedActions : []);
-  const free = view.freeQuestion === true && text.length >= MIN_FREE_CHARS;
+  const free = view.freeQuestion === true && (reply || text.length >= MIN_FREE_CHARS);
   const [repeatIntent, repeatPattern] = RULES[0];
   if (words(text) <= MAX_CATALOG_WORDS && allowed.has(repeatIntent) && repeatPattern.test(text)) {
     return { intent: repeatIntent, payload: {}, matchedBy: 'catalog' };

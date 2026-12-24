@@ -5405,6 +5405,9 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     createSurroundings: options => require('./tracker-surroundings.js').createSurroundings({ ...options, log: debugLog }),
     placeKnowledge: require('./tracker-place-knowledge').createPlaceKnowledge({ fetchRemote: globalThis.fetch, log: debugLog }),
     fetchRemote: globalThis.fetch,
+    // Handeln (Umbauplan §26.17): Standby erst nach seinem Ja, Aufgaben in die Engine des Missionsprozesses.
+    tuneRadio: tunePaxRadio,
+    applyTask: info => missionExecutionRuntime?.paxTaskApply?.(info),
     log: debugLog
   }) : null;
   const missionBoardingVoice = createTrackerMissionBoardingVoice({
@@ -6137,6 +6140,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
         const execution = missionAuthorityManager.getPublicSnapshot()?.execution || {};
         return { allowedActions: execution.allowedActions, paxFreeQuestion: execution.paxFreeQuestion === true, paxAnswering: execution.paxAnswering === true };
       },
+      // Wartet der Missionspassagier auf ein Ja, zählt auch „Ja“ oder „Ok“ als Beitrag.
+      awaitingReply: () => missionPaxTurn?.awaitingReply?.() === true,
       getLanguage: createMissionVoiceLanguage(missionAuthorityManager),
       getTranscriptionHints: async language => {
         const speech = await missionAuthorityManager.getExecutionPaxSpeechContext?.();

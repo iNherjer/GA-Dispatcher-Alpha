@@ -1083,7 +1083,12 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if (!cue) return errorResult('pax_query_not_available');
       // Geplante Aufgaben: kleiner Ja/Nein-Abruf parallel zur Antwort (tracker-voice-service.js), nur Fragetext und Liste.
       // Nur die Kennung des Zugs, keine Missionsdaten (Checkpoint): at trennt Auftraege von vor einem Neustart.
-      if (turnV2 && cue.prompt) cue.paxTurn = { at: now(), watch: canWatch === true, watching: trafficSpotter.watching(snapshot.runId, now()) };
+      // capturedAt: ab wann er gesprochen oder getippt hat (ein Ja zaehlt nur nach der Rueckfrage, Umbauplan §26.17).
+      if (turnV2 && cue.prompt) {
+        const at = now(), captured = Number(safeObject(request.payload).capturedAt);
+        cue.paxTurn = { at, watch: canWatch === true, watching: trafficSpotter.watching(snapshot.runId, at), tasks: paxTasks.taskIds(current),
+          capturedAt: safeObject(request.payload).spoken !== true ? at : captured > 0 && captured <= at ? captured : null };
+      }
       if (paxActions.includes('task')) cue.taskProbe = paxTaskPrompts.detectPrompt({ question, tasks: paxTaskLines });
       const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
       if (result?.ok && guard.verdict === 'ok') observations.paxQuestions = { runId: snapshot.runId, list: recent.concat(question).slice(-3) };
@@ -1620,6 +1625,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       : createPaxTasksStore({ directory: options.paxTasksDirectory || options.paxNotesDirectory }),
     planPaxTask: typeof options.planPaxTask === 'function' ? options.planPaxTask : null,
     tunePaxRadio: typeof options.tunePaxRadio === 'function' ? options.tunePaxRadio : null,
+    surroundings, offerStandby: missionIntercomV2,
     airspaceAhead: options.airspaceAhead && typeof options.airspaceAhead.check === 'function' ? options.airspaceAhead : null,
     // Vor dem Start (Pax sitzt, Mission noch nicht gestartet) laufen Timer und Tankanzeige mit der Bodentelemetrie
     // (User 11.12.2026); der Flugschreiber bekommt sie weiterhin nicht.
@@ -2178,6 +2184,19 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     hasNewLandingApproachCandidate: () => landingApproachCandidate,
     // Pax-Ausguck: true einmal nach einer neuen Verkehrsmeldung (die Laufzeit spielt sie dann ab).
     // Such-Aktion (v690): Die Stimme meldet die stumme KI-Entscheidung look_outside sofort.
+    // Antwortzug v2 (Umbauplan §26.17): Aufgabe mit festen Feldern zu genau dieser offenen Frage; Ergebnis mit festem Satz.
+    paxTaskApply: (info = {}) => {
+      try {
+        const snapshot = authorityManager.getExecutionSnapshot();
+        const effect = (snapshot?.state?.effects || []).find(item => item.effectId === info.effectId);
+        if (!missionIntercomV2 || !snapshot || snapshot.runId !== info.runId || effect?.status !== 'requested' || !effect.payload?.question
+          || effect.payload.action !== paxIntentCore.FREE_QUESTION) return { ok: false, status: 'ignored' };
+        return paxTasks.apply(snapshot, { plan: safeObject(info.plan), question: effect.payload.question, language: info.language });
+      } catch (error) {
+        log(`PAX_TASK error=${cleanString(error?.message, 120)}`);
+        return { ok: false, status: 'error' };
+      }
+    },
     paxTextReady: (info = {}) => {
       try {
         const snapshot = authorityManager.getExecutionSnapshot();
@@ -2194,11 +2213,6 @@ function createTrackerMissionExecutionAdapter(options = {}) {
           const pending = observations.paxLookup && observations.paxLookup.runId === snapshot.runId ? observations.paxLookup : null;
           paxTasks.decide(snapshot, { effectId: info.effectId, question, cueQuestion: question, action: paxIntentCore.FREE_QUESTION, spoken: pending?.spoken === true })
             .catch(error => log(`PAX_TASK error=${cleanString(error?.message, 120)}`));
-          // Antwortzug v2: weitere Aktionen im selben Zug haengen sonst am gesprochenen Text, den es hier nicht gibt.
-          if (effect.payload.paxTurn) {
-            if (actions.includes('watch_airspace')) trafficSpotter.watch(snapshot.runId, now());
-            if (actions.includes('remember')) paxNotes.add(snapshot.runId, { question, answer: '', at: now() });
-          }
           return { ok: true, status: 'accepted' };
         }
         // Beides gleichzeitig: der Blick hinaus hat Vorrang (die Frage gilt dann meist draussen).

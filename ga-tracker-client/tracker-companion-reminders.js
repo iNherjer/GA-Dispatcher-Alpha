@@ -23,18 +23,16 @@
 const {norm: placeNorm} = require('./tracker-place-knowledge');
 const {S, finite, clean, distanceNm, KIND_WORDS, KIND_LIST, decimal} = require('./tracker-companion-tool-base');
 const {fuelAmounts, L_PER_GAL} = require('./tracker-companion-instruments');
+const {LINE_KINDS, LINE_CHECK_MS, PLACE_RADIUS_NM, lineWords, checkLines, riverNearby} = require('./tracker-overflight');
 const {weatherStates, precipStateOf, POOR_VISIBILITY_KM, STRONG_WIND_KT, STRONG_GUST_KT} = require('./tracker-weather-states');
 
 const MAX_NOTES = 12;
 const MAX_REMINDERS = 5;
 const REMINDER_MAX_DELAY_MS = 3 * 60 * 1000; // länger blockiert (Mission, Pause): verfällt
 // Ortserinnerung: fällig im Umkreis; mit „Minuten vorher“ zählt die Restflugzeit über Grund.
-const PLACE_RADIUS_NM = 2;
 // Flüsse, Straßen und Landesgrenzen sind Linien: Ihre Erinnerung prüft die Kartenkacheln unter dem Flugzeug
 // (Umgebungsspeicher). Fällig beim Überflug, also höchstens so weit von der Linie (etwa 1 NM, Umbauplan §23.7).
-const LINE_KINDS = new Set(['river', 'road', 'border']);
-const LINE_CHECK_MS = 15000;
-const BORDER_RADIUS_M = 1852;
+// Die Prüfung selbst ist mit den Missionsaufgaben gemeinsam: tracker-overflight.js.
 // Nur hier: Landesgrenze als Art der Ortserinnerung (die Kartenauswertung der Landschaft kennt sie nicht).
 const REMINDER_KINDS = {...KIND_WORDS, grenze: 'border'};
 // Ein eben gefundener Ort gilt beim erneuten Aufruf mit demselben Namen weiter, ohne neue Suche (Feldtest v732, Rhein).
@@ -109,11 +107,6 @@ const TOOLS = [
     {name: 'erinnerung_beenden', kind: 'direct', flight: true, description: 'Beendet eine offene Erinnerung, auch eine wiederkehrende.',
         parameters: S({id: {type: 'integer', description: 'Nummer der Erinnerung aus den offenen Erinnerungen'}}, ['id'])}
 ];
-
-// Straßennummern ohne Leerzeichen vergleichen: „A 81“ = „A81“, „I 95“ = „I-95“, „M25“; „A8“ bleibt nicht „A81“.
-const lineWords = value => placeNorm(value).replace(/\b([a-z]{1,3}) (\d+[a-z]?)\b/g, '$1$2').split(' ').filter(Boolean);
-// Gleich, wenn alle Wörter des einen Namens im anderen stehen („den Rhein“ / „Rhein“ / „Alter Rhein“).
-const sameLine = (said, map) => said.length > 0 && map.length > 0 && (said.every(word => map.includes(word)) || map.every(word => said.includes(word)));
 
 /**
  * sample: createFlightSample; surroundings: createSurroundingsLease; locate(name, kind): Ortswissen;
@@ -484,22 +477,13 @@ function createReminders({sample, surroundings, locate = async () => null, radio
             return {line: {name, kind, words: lineWords(name), ...(kind === 'border' ? {country} : {})}};
         }
         if (!kind && surroundings.available()) {
-            const river = await riverNearby(name);
+            const here = position();
+            const river = await riverNearby(here && surroundings.get(), here, name);
             if (river) return {line: {name, kind: 'river', words: lineWords(name)}};
         }
         const place = await locate(name, kind);
         if (!place) return {fehler: 'Ort nicht sicher gefunden', hinweis: 'sag ehrlich, dass du diesen Ort nicht kennst; er kann ihn genauer nennen, etwa mit Nachbarort oder Kennung'};
         return {place};
-    }
-    // Ohne Art: Liegt ein Fluss oder Kanal mit genau diesem Namen in den Kacheln der Umgebung, ist er eine Linie.
-    async function riverNearby(name) {
-        const here = position();
-        const cache = here && surroundings.get();
-        if (!cache) return false;
-        const said = lineWords(name);
-        let found = null;
-        try { found = await cache.lookup(here, {kinds: ['river']}, {waitMs: 2500}); } catch { found = null; }
-        return (found?.features || []).some(feature => sameLine(said, lineWords(feature.name)));
     }
     let found = []; // [{key, target, at}]
     const foundKey = (name, kind) => `${kind}|${placeNorm(name)}`;
@@ -590,28 +574,11 @@ function createReminders({sample, surroundings, locate = async () => null, radio
         if (!cache) return;
         lineCheckAt = now();
         lineChecking = true;
-        const named = open.filter(row => row.line.kind !== 'border');
-        const borders = open.filter(row => row.line.kind === 'border');
-        const kinds = [...new Set(named.map(row => row.line.kind))];
-        const checks = [];
-        if (kinds.length) checks.push(Promise.resolve(cache.lookup(here, {direction: 'below', kinds}, {waitMs: 4000})).then(hit => {
-            for (const feature of hit?.features || []) {
-                const map = lineWords(feature.name);
-                for (const row of named) {
-                    if (!row.due && reminders.includes(row) && row.line.kind === feature.kind && sameLine(row.line.words, map)) row.due = now();
-                }
-            }
-        }, () => {}));
-        // Landesgrenze: nächste Grenze (zum genannten Land oder jede) höchstens etwa 1 NM entfernt.
-        if (borders.length && typeof cache.borderNear === 'function') {
-            for (const country of new Set(borders.map(row => row.line.country || ''))) {
-                checks.push(Promise.resolve(cache.borderNear(here, {country}, {waitMs: 4000})).then(hit => {
-                    if (!(hit?.distanceM != null && hit.distanceM <= BORDER_RADIUS_M)) return;
-                    for (const row of borders) if (!row.due && reminders.includes(row) && (row.line.country || '') === country) row.due = now();
-                }, () => {}));
-            }
-        }
-        Promise.all(checks).finally(() => { lineChecking = false; });
+        const rows = new Map(open.map(row => [row.line, row]));
+        checkLines(cache, here, [...rows.keys()], line => {
+            const row = rows.get(line);
+            if (!row.due && reminders.includes(row)) row.due = now();
+        }).finally(() => { lineChecking = false; });
     }
 
     // Telemetrie je Takt: Orts- und Linienerinnerungen prüfen, zu lange blockierte verfallen lassen.

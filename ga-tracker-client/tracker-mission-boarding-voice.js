@@ -80,7 +80,13 @@ function createTrackerMissionBoardingVoice(options = {}) {
   const commitGeneratedText = (request, text) => typeof authorityManager.recordGeneratedText === 'function'
     ? authorityManager.recordGeneratedText(request, text)
     : recordGeneratedText(authorityManager, request, text);
+  // Antwortzug v2 (Umbauplan §26.17): Danach weiss er, ob seine Rueckfrage zu hoeren war; erst dann zaehlt ein Ja.
   const dispatch = async (request = {}) => {
+    const spoken = { report: null, heard: false };
+    try { return await dispatchOnce(request, spoken); }
+    finally { if (spoken.report) { try { paxTurn.played({ ...spoken.report, heard: spoken.heard, heardFrom: spoken.heardFrom }); } catch (_) {} } }
+  };
+  const dispatchOnce = async (request, spoken) => {
     let effectId = cleanString(request?.effect?.effectId || request.commandId, 220);
     const run = authorityManager.getActiveRun({ includeBundle: true });
     if (!run?.missionId || !run?.runId) return completed(request, { voiceStatus: 'no_active_run' });
@@ -305,6 +311,9 @@ function createTrackerMissionBoardingVoice(options = {}) {
       }
       const turnMark = paxTurn && recipe.prompt && request.effect?.type === 'voice.flight' && request.effect.payload?.kind === 'pax_query'
         && request.effect.payload.paxTurn ? object(request.effect.payload.paxTurn) : null;
+      const offerMark = paxTurn && request.prepareOnly !== true && request.effect?.type === 'voice.flight' && request.effect.payload?.action === 'pax_task_due'
+        && request.effect.payload.paxOffer ? object(request.effect.payload.paxOffer) : null;
+      if (turnMark || offerMark) spoken.report = { missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId };
       const voiceRequest = {
         deferPlayback: request.prepareOnly === true || usePrepared || cancelAtMissionEnd,
         missionScope: scope, isPlaybackAllowed,
@@ -325,9 +334,11 @@ function createTrackerMissionBoardingVoice(options = {}) {
         ...(onPaxTextReady && request.effect?.payload?.kind === 'pax_query' && (turnMark || (Array.isArray(recipe.paxActions) && recipe.paxActions.length)) ? {
           onTextReady: ({ text, actions }) => { if (actions.length) onPaxTextReady({ missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId, text, actions }); }
         } : {}),
+        // Faellige Aufgabe mit Funk (Umbauplan §26.17): die feste Rueckfrage haengt der Antwortzug hinten an.
+        ...(offerMark ? { closing: language => paxTurn.offer({ missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId, offer: offerMark, language }) } : {}),
         ...(turnMark ? { paxTurn: turn => paxTurn.run({ ...turn, missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId,
-          prompt: recipe.prompt, question: cleanString(request.effect.payload.question, 600), at: turnMark.at, watch: turnMark.watch === true, watching: turnMark.watching === true,
-          tasks: !!onPaxTextReady, isAllowed: isPlaybackAllowed }) } : {}),
+          prompt: recipe.prompt, question: cleanString(request.effect.payload.question, 600), at: turnMark.at, capturedAt: turnMark.capturedAt, watch: turnMark.watch === true, watching: turnMark.watching === true,
+          taskIds: Array.isArray(turnMark.tasks) ? turnMark.tasks : [], isAllowed: isPlaybackAllowed }) } : {}),
         prompt: recipe.prompt,
         fallbackText: recipe.fallbackText,
         taskDomain: recipe.taskDomain,
@@ -470,6 +481,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
       if (typeof voiceService.waitForPlaybackClaim === 'function') {
         const claim = await voiceService.waitForPlaybackClaim(effectId, { timeoutMs: playbackClaimTimeoutMs });
         if (claim?.claimed === true) {
+          // Abholen durch das Abspielgeraet plus Anlauf: spaetester Hoerbeginn.
+          if (claim.status === 'claimed') spoken.heardFrom = Date.now() + 500;
           playback = claim.status === 'completed'
             ? { status: 'completed', completed: true, job: claim.job || null }
             : await voiceService.waitForPlayback(effectId, { timeoutMs: effectivePlaybackTimeoutMs });
@@ -485,6 +498,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
     if (environmentVoice) log(`SIM_ENV_VOICE_PLAYBACK data=${JSON.stringify({effectId,
       kind:recipe.kind,stage:'result',status:playback.status,candidates,
       clientId:playback.job?.playback?.ownerClientId || null})}`);
+    // Ohne Ton steht die Antwort als Text da.
+    spoken.heard = playback.status === 'completed' || playback.status === 'audio_disabled';
     log(`MISSION_BOARDING_VOICE_COMPLETE effect=${effectId} job=${job.status} playback=${playback.status} candidates=${candidates}`);
     return completed(request, {
       sideEffect: true,

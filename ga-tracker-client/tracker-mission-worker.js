@@ -155,6 +155,10 @@ function runMissionWorker() {
       const result = runtime ? runtime.paxTextReady(info) : { ok: false, status: 'not_initialized' };
       publish(); return result;
     },
+    paxTaskApply(info) {
+      const result = runtime ? runtime.paxTaskApply(info) : { ok: false, status: 'not_initialized' };
+      publish(); return result;
+    },
     recordGeneratedText(request, text) {
       // Read revisions and commit on the authority's loop, never against the
       // possibly older presentation snapshot held by the voice process.

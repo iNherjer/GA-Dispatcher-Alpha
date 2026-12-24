@@ -51,6 +51,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       flush: () => ({ ok: true, status: 'ignored', sideEffect: false }),
       observeTelemetry: () => ({ ok: false, status: 'blocked', error: 'mission_execution_runtime_disabled', sideEffect: false }),
       paxTextReady: () => ({ ok: false, status: 'ignored' }),
+      paxTaskApply: () => ({ ok: false, status: 'ignored' }),
       observeStartReadiness: () => null,
       publicState: () => ({ enabled: false, executionAuthority: 'web', simulatorAttached: false })
     });
@@ -1344,6 +1345,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       return !task.ok ? task : !recorder.ok ? recorder : task;
     },
     paxTextReady: info => adapter.paxTextReady(info),
+    paxTaskApply: info => adapter.paxTaskApply(info),
     observeMotionTelemetry: sample => {
       motionInputConnected = true;
       if (interruption.record() || clockNow() < motionGraceUntil) return;

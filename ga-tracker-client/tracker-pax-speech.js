@@ -68,6 +68,7 @@ function createPaxSpeech(options = {}) {
   // Schreibhilfe fuer die Erkennung (Flugkontext als kurzer Text); Fehler duerfen nie die Erkennung kosten.
   const getTranscriptionHints = typeof options.getTranscriptionHints === 'function' ? options.getTranscriptionHints : () => '';
   const getLanguage = typeof options.getLanguage === 'function' ? options.getLanguage : () => 'de';
+  const awaitingReply = typeof options.awaitingReply === 'function' ? options.awaitingReply : () => false;
   const submitIntent = typeof options.submitIntent === 'function' ? options.submitIntent : null;
   const log = typeof options.log === 'function' ? options.log : () => {};
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
@@ -141,7 +142,7 @@ function createPaxSpeech(options = {}) {
       const preview = test && !(current?.missionId && current?.runId);
       const matchFresh = () => speechCore.match(transcript, preview
         ? { allowedActions: speechCore.RULES.map(([intent]) => intent), freeQuestion: true }
-        : { allowedActions: fresh.allowedActions, freeQuestion: fresh.paxFreeQuestion === true });
+        : { allowedActions: fresh.allowedActions, freeQuestion: fresh.paxFreeQuestion === true, awaitingReply: awaitingReply() === true });
       let matched = matchFresh();
       let answeringWaitMs = 0;
       if (!test && !matched.intent && fresh.paxAnswering === true) {
@@ -167,7 +168,8 @@ function createPaxSpeech(options = {}) {
       const submit = (run, suffix = '') => submitIntent({
         commandId: `pax-speech-${startedAt}-${counter}${suffix}`,
         intent: matched.intent,
-        payload: matched.payload,
+        // Beginn der Aufnahme (Desktop); aeltere Desktops nennen ihn nicht, dann Empfang minus Laenge der Aufnahme.
+        payload: matched.payload?.spoken === true ? { ...matched.payload, capturedAt: Number(options.capturedAt) || startedAt - info.durationMs } : matched.payload,
         missionId: run.missionId,
         runId: run.runId,
         expectedRevision: Number.isFinite(run.revision) ? run.revision : run.authorityRevision

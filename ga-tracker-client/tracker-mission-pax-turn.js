@@ -5,8 +5,11 @@
 // und Missionsbefehle bleiben, wo sie sind. Standard bei Gemini; zurück mit mission-intercom.json {"core":"legacy"} (tracker.js).
 // - Zustand (gesehene Orte, Nachgeschlagenes, Umgebungsspeicher) gilt je Mission und Lauf, sonst nichts.
 // - Werkzeuge laufen je effectId höchstens einmal; Aufträge von vor dem Tracker-Start bekommen keine mehr.
-// - merken, verkehr_beobachten und aufgabe führt weiter der Missionsprozess aus (Notizen, Ausguck, Planer);
-//   hier entsteht nur die Aktion dafür. Missionsbefehle sind nie ein Werkzeug.
+// - merken und verkehr_beobachten führt weiter der Missionsprozess aus (Notizen, Ausguck); hier entsteht nur die
+//   Aktion dafür. Aufgaben gehen mit festen Feldern an seine Aufgaben-Engine (tracker-mission-pax-tasks.js, §26.17).
+// - Standby-Frequenz: Vorschlag mit fester Rückfrage, gedreht wird erst nach dem Ja; dieselben Zugregeln wie beim
+//   Freiflug-Passagier (tracker-companion-proposals.js). played() meldet, ob die Frage zu hören war.
+// - Missionsbefehle, Route und Ziel sind nie ein Werkzeug.
 // - Liefert der Zug nichts, antwortet der Aufrufer mit dem bisherigen Prompt ohne Aktionen.
 // Ins Log kommen Werkzeugname, Status und Dauer, nie Worte oder Daten.
 
@@ -19,6 +22,9 @@ const {createRadioTools} = require('./tracker-companion-radio-tools');
 const {createPosition} = require('./tracker-companion-position');
 const {createPlaceTools} = require('./tracker-companion-place-tools');
 const {createTraffic} = require('./tracker-companion-traffic');
+const {createDialogState} = require('./tracker-companion-dialog');
+const {createProposals, newEffects} = require('./tracker-companion-proposals');
+const missionTasks = require('./tracker-mission-pax-tasks');
 const lookups = require('./tracker-pax-lookups');
 const missionViewCore = require('./tracker-efb-mission-view-core');
 const dataPools = require('../mission-pax-data-pools-core');
@@ -27,7 +33,6 @@ const outputLanguage = require('../mission-output-language');
 const TELEMETRY_MAX_AGE_MS = 30000;
 const RUN_CHECK_MS = 2000;
 const USED_MAX = 200;
-const TASK_MARK = 'aufgabe';
 
 // Fassung B (§26.10): die Werkzeugregel steht vor dem Missionstext, dessen Ausgabezeile für diesen Zug entfällt.
 const FRONT = 'Du bist Passagier in einem Kleinflugzeug und sprichst mit dem Piloten über die Bordsprechanlage. '
@@ -63,15 +68,16 @@ const OWN_TOOLS = [
     {name: 'ladung_ansehen', description: 'Schaut aufs Ladungsmanifest: was an Ladung, Gepäck und Ausrüstung dabei ist, ob es geladen ist, Zustand und Gewicht.'},
     {name: 'merken', description: 'Merkt sich etwas, um das der Pilot ausdrücklich bittet.',
         parameters: S({inhalt: {type: 'string', description: 'Was du dir merken sollst, knapp mit Zusammenhang, über ihn in der dritten Person'}}, ['inhalt'])},
-    {name: 'aufgabe', description: 'Nimmt eine Aufgabe des Piloten für später oder laufend an: erinnern, Bescheid sagen, sobald etwas eintritt, einen Flugwert oder den Tank im Blick behalten, eine Frequenz am Funkgerät vorbereiten; auch ändern oder streichen. Nicht für die Ausschau nach anderen Flugzeugen. Das Werkzeug prüft, ob es geht, und antwortet dem Piloten selbst.',
-        parameters: S({auftrag: {type: 'string', description: 'Was der Pilot will, vollständig mit Zeitpunkt oder Auslöser'}}, ['auftrag'])}
+    missionTasks.STANDBY,
+    ...missionTasks.TOOLS
 ];
+// Wirkung je Werkzeug für die Zugregeln: act fragt erst, direct ist folgenarm und gilt sofort, alles andere schaut nur nach.
+const KIND = name => (name === 'standby_frequenz' ? 'act' : ['merken', 'verkehr_beobachten'].includes(name) || missionTasks.TASK_TOOLS.has(name) ? 'direct' : 'read');
 const SENTENCES = {
     de: {remember: 'Alles klar, hab ich mir gemerkt.', watch_airspace: 'Mach ich, ich halte die Augen offen und melde mich.'},
     en: {remember: 'All right, I will remember that.', watch_airspace: 'Will do, I will keep my eyes open and let you know.'}
 };
 
-/** Schalter beim Tracker-Start: 'v2' nur ausdrücklich, sonst und bei jedem Lesefehler der alte Weg. */
 /** v2 ist Standard (User 23.12.2026). Nur ein ausdrückliches "legacy" schaltet auf den alten Weg zurück. */
 function readMissionIntercomSwitch(directory, {env = process.env, io = fs} = {}) {
     try {
@@ -92,9 +98,10 @@ function spokenWeight(lbs) {
 
 /**
  * authorityManager: Missionsstand (Hauptprozess); radioList(), radioCatalog(): wie beim Freiflug-Passagier;
+ * tuneRadio({index, value}): Standby drehen; applyTask(info): Aufgabe in den Missionsprozess (ok, status, text);
  * createSurroundings(options), placeKnowledge, fetchRemote: für rausschauen und nachschlagen.
  */
-function createMissionPaxTurn({authorityManager, radioList = () => null, radioCatalog = () => [], createSurroundings = null,
+function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = null, radioList = () => null, radioCatalog = () => [], createSurroundings = null,
     placeKnowledge = null, fetchRemote = null, now = Date.now, log = () => {}, turn = runTurn} = {}) {
     if (!authorityManager || typeof authorityManager.getActiveRun !== 'function') throw new TypeError('mission_pax_turn_authority_required');
     const startedAt = now();
@@ -108,7 +115,7 @@ function createMissionPaxTurn({authorityManager, radioList = () => null, radioCa
     function createContext(key) {
         const sample = createFlightSample();
         const surroundings = createSurroundingsLease({createSurroundings, now});
-        const deps = {sample, surroundings, radioList, radioCatalog, now, log: toolLog};
+        const deps = {sample, surroundings, radioList, radioCatalog, tuneRadio, now, log: toolLog};
         const instruments = createInstruments(deps), radio = createRadioTools(deps), position = createPosition(deps),
             places = createPlaceTools({...deps, placeKnowledge, fetchRemote}), traffic = createTraffic(deps);
         const owners = new Map();
@@ -116,12 +123,14 @@ function createMissionPaxTurn({authorityManager, radioList = () => null, radioCa
             [position, ['position_bestimmen']], [places, ['rausschauen', 'nachschlagen']], [traffic, ['verkehr_ansehen', 'verkehr_beobachten']]]) {
             for (const name of names) owners.set(name, {block, tool: block.tools.find(item => item.name === name)});
         }
-        return {key, sample, surroundings, instruments, radio, position, places, traffic, owners};
+        const dialog = createDialogState({now});
+        return {key, sample, surroundings, instruments, radio, position, places, traffic, owners, dialog, proposals: createProposals({dialog}), waiting: null};
     }
 
     function drop(reason) {
         if (!context) return;
         context.surroundings.close();
+        context.proposals.clear();
         context = null;
         log(`MISSION_PAX_TURN reset=${reason}`);
     }
@@ -185,7 +194,7 @@ function createMissionPaxTurn({authorityManager, radioList = () => null, radioCa
     }
 
     // Nur anbieten, wofür es Daten gibt.
-    function offered(ctx, {watch, tasks}) {
+    function offered(ctx, {watch}) {
         const last = now() - lastInputAt <= TELEMETRY_MAX_AGE_MS ? ctx.sample.get() : null;
         const safe = read => { try { return !!read(); } catch { return false; } };
         const checks = {
@@ -201,8 +210,9 @@ function createMissionPaxTurn({authorityManager, radioList = () => null, radioCa
             auftrag_ansehen: () => missionStatus(ctx.key),
             ladung_ansehen: () => cargoItems().length,
             merken: () => true,
-            aufgabe: () => tasks
+            standby_frequenz: () => tuneRadio
         };
+        for (const name of missionTasks.TASK_TOOLS) checks[name] = () => applyTask;
         const list = [];
         for (const [name, {tool}] of ctx.owners) if (safe(checks[name])) list.push({name, description: DESCRIPTIONS[name] || tool.description, ...(tool.parameters ? {parameters: tool.parameters} : {})});
         for (const tool of OWN_TOOLS) if (safe(checks[tool.name])) list.push({...tool});
@@ -210,11 +220,11 @@ function createMissionPaxTurn({authorityManager, radioList = () => null, radioCa
     }
 
     /**
-     * Ein Zug für eine freie Frage. Liefert {text, model, actions} oder {task: true, model, actions}
-     * (Entscheidung ohne Text, der Planer antwortet), {stopped: true} (Mission vorbei, nichts mehr sprechen)
-     * oder null: dann antwortet der bisherige Prompt ohne Aktionen.
+     * Ein Zug für eine freie Frage. Liefert {text, model, actions}, {stopped: true} (Mission vorbei, nichts mehr
+     * sprechen) oder null: dann antwortet der bisherige Prompt ohne Aktionen. capturedAt: Beginn der Aufnahme oder
+     * Zeitpunkt des Tippens; taskIds: Kennungen seiner Aufgaben in der Reihenfolge der Liste im Prompt.
      */
-    async function run({missionId, runId, effectId, prompt, question, at, watch = false, watching = false, tasks = false, language = 'de',
+    async function run({missionId, runId, effectId, prompt, question, at, capturedAt = null, watch = false, watching = false, taskIds = [], language = 'de',
         isAllowed = () => true, apiKey, fetchRemote: fetchModel, signal} = {}) {
         const key = keyOf({missionId, runId}), started = now();
         const skip = reason => { log(`MISSION_PAX_TURN skipped=${reason}`); return null; };
@@ -230,8 +240,14 @@ function createMissionPaxTurn({authorityManager, radioList = () => null, radioCa
         if (!ctx) return skip('closed');
         if (fresh && lastInput) { try { feed(lastInput, lastInputAt); } catch {} }
         const actions = new Set();
-        let task = false;
-        const declarations = offered(ctx, {watch, tasks});
+        const {proposals} = ctx;
+        // Eine nie zu Ende gemeldete Antwort war nicht zu hören: ihr Vorschlag gilt nicht.
+        if (ctx.waiting) { proposals.abandon(ctx.waiting.effects); ctx.waiting = null; }
+        const effects = newEffects();
+        const own = offered(ctx, {watch});
+        const kinds = new Map(own.map(item => [item.name, KIND(item.name)]));
+        const zug = proposals.turn({effects, capturedAt: Number.isFinite(capturedAt) ? capturedAt : -Infinity, kinds, invoke: call => execute(call)});
+        const declarations = [...own, ...zug.confirmTools];
         const names = new Set(declarations.map(item => item.name));
         const sentences = SENTENCES[language === 'en' ? 'en' : 'de'];
         // Der Lauf muss vor jeder Ausführung noch derselbe sein; sonst endet der Zug über das Abbruchsignal.
@@ -242,8 +258,7 @@ function createMissionPaxTurn({authorityManager, radioList = () => null, radioCa
         const valid = () => context === ctx && isAllowed();
 
         async function execute(call) {
-            const name = call?.name, args = call?.args && typeof call.args === 'object' ? call.args : {};
-            if (!names.has(name)) return {response: {fehler: 'gibt es nicht'}};
+            const {name, args} = call;
             if (name === 'auftrag_ansehen') { const daten = missionStatus(ctx.key); return {response: daten ? {daten} : {fehler: 'kein Missionsstatus verfügbar'}}; }
             if (name === 'ladung_ansehen') return cargo();
             if (name === 'merken') { actions.add('remember'); return {response: {status: 'gemerkt'}, final: true, confirm: sentences.remember}; }
@@ -251,18 +266,24 @@ function createMissionPaxTurn({authorityManager, radioList = () => null, radioCa
                 actions.add('watch_airspace');
                 return {response: {status: 'du achtest jetzt zehn Minuten besonders auf Verkehr'}, final: true, confirm: sentences.watch_airspace};
             }
-            // Der Planer im Missionsprozess entscheidet und spricht selbst: Zusage, Rückfrage oder ehrliche Ablehnung.
-            if (name === 'aufgabe') { task = true; return {response: {status: 'weitergegeben'}, final: true, speak: TASK_MARK}; }
+            if (missionTasks.TASK_TOOLS.has(name)) return missionTasks.runTask(name, args, {ctx, applyTask, taskIds, language, isCurrent: valid, run: {missionId, runId, effectId}});
+            if (name === 'standby_frequenz') {
+                const made = ctx.radio.standbyProposal(args.station, args.frequenz, {language, com: finite(args.com), said: question});
+                return made.fehler ? {response: {fehler: made.fehler, tipp: 'schau in die Funkliste'}} : made;
+            }
             const owner = ctx.owners.get(name);
             return owner.block.run(name, args) || {response: {fehler: 'nicht verfügbar'}};
         }
         const tools = {
             declarations: () => declarations.map(item => ({...item})),
-            run: async call => {
+            run: async (call, batch) => {
                 if (!valid()) { abort(); return {response: {fehler: 'Mission beendet'}}; }
                 const t0 = now();
                 let outcome;
-                try { outcome = await execute(call); } catch { outcome = {response: {fehler: 'nicht verfügbar'}}; }
+                try {
+                    outcome = names.has(call?.name) ? await zug.run({name: call.name, args: call.args && typeof call.args === 'object' ? call.args : {}}, batch)
+                        : {response: {fehler: 'gibt es nicht'}};
+                } catch { outcome = {response: {fehler: 'nicht verfügbar'}}; }
                 if (!valid()) abort();
                 log(`MISSION_PAX_TOOL call name=${names.has(call?.name) ? call.name : 'unknown'} status=${outcome?.response?.fehler ? 'empty' : 'ok'} ms=${Math.max(0, now() - t0)}`);
                 return outcome;
@@ -272,21 +293,60 @@ function createMissionPaxTurn({authorityManager, radioList = () => null, radioCa
         try {
             result = await turn({fetchRemote: fetchModel, apiKey, input: question, tools, signal: stop.signal, now,
                 system: buildSystem({prompt, question, language, glance: !names.has('verkehr_ansehen'),
-                    extra: [...ctx.places.promptLines(), ...(names.has('verkehr_beobachten') ? [watching ? WATCH_STATE.on : WATCH_STATE.off] : [])]}),
+                    extra: [...ctx.places.promptLines(), ...(names.has('verkehr_beobachten') ? [watching ? WATCH_STATE.on : WATCH_STATE.off] : []),
+                        ...(zug.open ? [`Offener Vorschlag ${zug.open.id}, du hast nachgefragt und wartest auf seine Antwort: ${zug.open.label}.`] : [])]}),
                 log: line => log(String(line).replace('COMPANION_API CORE_TURN', 'MISSION_PAX_TURN api'))});
         } catch { result = {ok: false, error: 'error'}; }
         finally { signal?.removeEventListener?.('abort', abort); }
         const current = valid() && !stop.signal.aborted;
         log(`MISSION_PAX_TURN ok=${result.ok && current ? 1 : 0}${result.ok ? '' : ` error=${result.error}`}${current ? '' : ' stale=1'} steps=${result.steps ?? '-'} tools=${(result.calls || []).map(item => names.has(item.name) ? item.name : 'unknown').join(',') || '-'} offered=${names.size} ms=${Math.max(0, now() - started)}`);
-        if (!current) return {stopped: true};
+        if (!current) { proposals.abandon(effects); return {stopped: true}; }
         const list = [...actions];
-        if (task) return {task: true, model: result.model || '', actions: ['task', ...list]};
-        if (result.ok) return {text: result.text, model: result.model || '', actions: list};
-        // Etwas ist schon übernommen, nur die Antwort fehlt: fester Bestätigungssatz statt einer Antwort, die davon nichts weiß.
-        return list.length ? {text: list.map(id => sentences[id]).join(' '), model: '', actions: list} : null;
+        let reply = result.ok ? proposals.withNotices(effects, result, result.text) : '';
+        if (!result.ok) {
+            // Etwas ist schon übernommen, nur die Antwort fehlt: feste Sätze statt einer Antwort, die davon nichts weiß.
+            proposals.abandon(effects);
+            // Ist eine Rückfrage offen, kommt genau sie noch einmal: Der alte Prompt kennt sie nicht und würde zu einem Ja etwas zusagen.
+            const words = missionTasks.say(language), tried = (result.calls || []).some(item => item.name === 'bestaetigen' && item.outcome?.response?.fehler);
+            reply = [proposals.noticeText(effects), effects.executed.length ? words.tuned : tried ? words.untuned : ''].filter(Boolean).join(' ');
+            const still = ctx.dialog.pending();
+            if (still) { effects.held = still.id; effects.resolved = true; }
+            else if (!reply) return null;
+        }
+        const asked = proposals.withHeld(effects, reply);
+        asked.reply = asked.reply.trim();
+        if (!asked.reply) return null;
+        ctx.waiting = {effectId, effects, reply: asked.reply, held: asked.held};
+        return {text: asked.reply, model: result.model || '', actions: list};
     }
 
-    return Object.freeze({observe, run, reset, state: () => ({key: context?.key || '', used: used.size})});
+    // Fällige Aufgabe mit Funk: feste Rückfrage hinter der Meldung. Vorschlag wird sie erst, wenn sie zu hören war.
+    function offer({missionId, runId, effectId, offer: wanted, language = 'de'} = {}) {
+        const ctx = bind(keyOf(authorityManager.getActiveRun()));
+        if (!ctx || !tuneRadio || !wanted || ctx.key !== keyOf({missionId, runId})) return '';
+        const com = wanted.com === 2 ? 2 : 1;
+        const {proposal} = ctx.radio.standbyProposal(wanted.station || '', wanted.value, {language, com, said: String(wanted.value)});
+        if (!proposal) return '';
+        if (ctx.waiting) ctx.proposals.abandon(ctx.waiting.effects);
+        ctx.waiting = {effectId, offer: {...proposal, name: 'standby_frequenz', args: {station: wanted.station || '', frequenz: wanted.value, ...(com === 2 ? {com} : {})}}};
+        log(`MISSION_PAX_TURN offer=standby com=${com}`);
+        return proposal.question;
+    }
+
+    /** Wiedergabe der Antwort beendet. heard: ganz zu hören (oder ohne Ton als Text gezeigt); heardFrom: ihr Beginn, falls belegt. */
+    function played({missionId, runId, effectId, heard = false, heardFrom} = {}) {
+        const ctx = context, waiting = ctx?.waiting;
+        if (!waiting || waiting.effectId !== effectId || ctx.key !== keyOf({missionId, runId})) return;
+        ctx.waiting = null;
+        if (waiting.offer) { if (heard) ctx.dialog.arm(ctx.proposals.putAction(waiting.offer).id); }
+        else if (heard) ctx.proposals.heard(waiting.effects, {reply: waiting.reply, held: waiting.held, heardFrom});
+        else ctx.proposals.abandon(waiting.effects);
+    }
+
+    // Wartet der Pax auf ein Ja oder Nein? Dann zählt auch ein sehr kurzer Beitrag (mission-pax-speech-core.js).
+    const awaitingReply = () => !!context?.dialog.pending();
+
+    return Object.freeze({observe, run, offer, played, awaitingReply, reset, state: () => ({key: context?.key || '', used: used.size})});
 }
 
-module.exports = {createMissionPaxTurn, readMissionIntercomSwitch, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS, TASK_MARK};
+module.exports = {createMissionPaxTurn, readMissionIntercomSwitch, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS};

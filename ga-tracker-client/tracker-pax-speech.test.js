@@ -82,7 +82,9 @@ test('pax speech transcribes, maps and submits like a button press',async()=>{
  assert.doesNotMatch(logs.join('\n'),/Wie lange/,'the log never contains what the pilot said');
  heardText='Warst du schon mal hier?';
  assert.equal((await speech.handle(wav(1200))).intent,'pax_free_question');
- assert.deepEqual(submitted[2].payload,{text:'Warst du schon mal hier?',spoken:true});
+ const {capturedAt,...said}=submitted[2].payload;
+ assert.deepEqual(said,{text:'Warst du schon mal hier?',spoken:true});
+ assert.ok(capturedAt<=Date.now()-1200,'start of the recording');
  heardText='';
  assert.equal((await speech.handle(wav(1200))).error,'nothing_heard');
  assert.equal((await speech.handle(wav(100))).error,'audio_too_short');
@@ -414,4 +416,19 @@ test('a lost question makes the pax say she did not catch it; noise, silence and
  await make(async()=>({ok:true,text:'Hallo'}),{allowedActions:[],paxFreeQuestion:false}).handle(wav(1200));
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(submitted.filter(item=>item.intent==='pax_not_understood').length,0,'nothing heard / closed: quiet');
+});
+
+test('a short yes counts while the passenger waits for an answer, with the start of the recording (Umbauplan §26.17)',async()=>{
+ const view={allowedActions:menu,freeQuestion:true};
+ for(const text of ['Ja','Ok','Okay.','Yes']) {
+  assert.deepEqual(speechCore.match(text,{...view,awaitingReply:true}).payload,{text,spoken:true},text);
+  if(text.length<4) assert.equal(speechCore.match(text,view).intent,null,text);
+ }
+ assert.equal(speechCore.match('Ja',{allowedActions:menu,freeQuestion:false,awaitingReply:true}).intent,null);
+ const sent=[];
+ const speech=createPaxSpeech({voiceService:{transcribe:async()=>({ok:true,text:'Ja'})},now:()=>50000,awaitingReply:()=>true,
+  getActiveRun:()=>({missionId:'m',runId:'r',revision:1}),getExecutionView:()=>({allowedActions:[],paxFreeQuestion:true}),submitIntent:async request=>{sent.push(request);return {ok:true};}});
+ assert.equal((await speech.handle(wav(800),{capturedAt:48000})).ok,true);
+ assert.equal((await speech.handle(wav(800))).ok,true);
+ assert.deepEqual(sent.map(request=>request.payload.capturedAt),[48000,49200]);
 });

@@ -1,13 +1,29 @@
 # Pax-Aufgaben (geplante Aufgaben per Intercom)
 
-Stand 11.12.2026, Tracker v705 Alpha. Ersetzt die zurückgenommenen „Pax Reminders“ (9ec49e60a/a63da2df2).
+Stand 24.12.2026: Missionsantwort v2 mit festen Werkzeugen (Paket M2, noch nicht ausgerollt), davor Tracker v705–v707. Ersetzt die zurückgenommenen „Pax Reminders“ (9ec49e60a/a63da2df2).
 
 Der Pilot gibt dem Passagier über die Intercom frei formulierte Aufträge. Der Pax macht daraus eine Aufgabe:
 **Auslöser × Vorlauf × Werkzeugkette**. Er kann Aufgaben ändern und streichen und unterscheidet einmalige
 von dauerhaften Aufgaben. Bedienwünsche im Cockpit lehnt er ehrlich ab. Die einzige Ausnahme ist der
 Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
 
-## Ablauf
+## Ablauf mit Missionsantwort v2 (Gemini, Paket M2)
+
+Der Passagier wählt im selben Abruf wie seine Antwort ein Werkzeug mit festen Feldern (`tracker-mission-pax-tasks.js`).
+Ja/Nein-Abruf und Planer entfallen. Regeln und Prüfstand: `Freiflug-Passagier Umbauplan.md` §26.17.
+
+- Werkzeuge: `erinnern_zeit`, `erinnern_strecke`, `erinnern_ort`, `erinnern_luftraum`, `erinnern_flugwert`,
+  `spritstand_ueberwachen`, `erinnern_wetter`, `aufgabe_streichen`, `nicht_moeglich`. Ändern geht über `aufgabe_nr`.
+- `buildPlan` macht aus den Feldern denselben Plan wie der Planer. Prüfen, Speichern, Takt und die gesprochene Bestätigung
+  bleiben in `mission-pax-task-engine.js`. Es gibt keine zweite Engine.
+- Eine Aufgabe braucht kein Ja, der Pax bestätigt mit Auslöser und Inhalt. Fehlt eine Angabe, fragt er nach.
+- Standby stellt er nur nach Rückfrage und Ja, sofort (`standby_frequenz`) wie auch bei einer fälligen Aufgabe mit
+  `radio_standby`.
+- Schritte 4 (Sprechen) und 5 (Fälligkeit) unten gelten weiter, englische Sätze kommen aber direkt aus dem Code.
+
+## Ablauf auf dem alten Weg
+
+Gilt für OpenAI, ohne Schlüssel, mit KI aus und bis M4 als Rückfall.
 
 1. **Erkennung.** Die Intercom-Antwort kann die stumme Aktion `[AKTION: task]` wählen; die Regel steht in
    `mission-pax-intent-core.js`. Parallel dazu läuft ein kleiner Ja/Nein-Abruf (`detectPrompt`, Flash-Lite,
@@ -60,11 +76,14 @@ Standby-Kanal am Funkgerät, und den stellt er über denselben Weg wie die UI.
   - `weather`: rain, snow, cloud, poor_visibility, strong_wind aus Sim-Variablen. Vereisung gibt es nicht,
     weil es keine Sim-Variable dafür gibt.
   - `route_fraction`
+  - `place`: ein gesuchter Ort mit Koordinaten, im Umkreis oder mit Vorlauf in Minuten oder Meilen (nur v2)
+  - `line`: Fluss, Straße oder Landesgrenze beim Überfliegen, dieselbe Erkennung wie bei Maren (`tracker-overflight.js`),
+    ohne Vorlauf (nur v2)
 - **Werkzeuge.**
   - `remind`
   - `radio_lookup`: Funk-Liste aus dem EFB
   - `radio_standby`: über `tunePaxRadio` → cockpitTools `radio_tune` slot standby; nur COM 118–136,99;
-    Auswahl über `pickStandbyFrequency`
+    Auswahl über `pickStandbyFrequency`. Im v2-Weg wird daraus erst eine Rückfrage
   - `manifest_lookup`, `mission_status`, `nearest_airports`
   - `look_outside` ist in v1 aus.
 
@@ -116,7 +135,6 @@ Solche Ausreißer korrigiert der Pilot per Intercom. Wir schärfen dafür keine 
 
 ## Backlog
 
-- Eigene Orte und Grenzen als Auslöser (Datenvorrat)
 - Instrumentenüberwachung (Ladedruck, Fuel Flow)
 - `look_outside` als Werkzeug
 - Desktop-Hinweis „Der Pax antwortet noch“
@@ -125,6 +143,7 @@ Solche Ausreißer korrigiert der Pilot per Intercom. Wir schärfen dafür keine 
 
 - Tests:
   - `mission-pax-task-engine.test.js`
+  - `tracker-mission-pax-actions.test.js` (v2: jede Aufgabenart, Standby, Ja/Nein, Neustart, Englisch)
   - `tracker-pax-tasks-store.test.js`
   - Pax-Aufgaben-Fälle in `tracker-voice-service.test.js`, `tracker-pax-lookups.test.js` und
     `tracker-mission-execution-runtime.test.js`

@@ -1049,7 +1049,7 @@ test('desktop mission speech still reaches the EFB HTTP server after companion s
   // Run the production setup with a failing constructor. Use real HTTP and
   // mission speech routing, with synthetic transcription and mission authority.
   const setup={
-    trackerCompanion:null,syncId:'pilot',TRACKER_COMPANION_SUPPORTED:true,
+    trackerCompanion:null,missionPaxTurn:null,syncId:'pilot',TRACKER_COMPANION_SUPPORTED:true,
     voiceCredentials:null,TRACKER_DATA_DIR:'unused',TRACKER_APT_EXECUTION_ENABLED:true,
     writeDebugLog:()=>{},debugLog:line=>logs.push(line),createMissionVoiceLanguage:()=>()=>'de',
     trackerVoiceService:{transcribe:async()=>({ok:true,text:'Wie lange noch?'})},

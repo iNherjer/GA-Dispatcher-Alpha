@@ -181,8 +181,10 @@ function createProposals({dialog, ask = label => `Soll ich das machen: ${label}?
             // Fester Satz für Bestätigung oder Fehler, falls das Modell nichts dazu sagt (§23.8).
             const notice = response.fehler ? outcome?.failSpeak : outcome?.confirm;
             if (typeof notice === 'string' && notice.trim()) effects.notices.push({name, text: notice.trim(), failed: !!response.fehler,
+                spoken: typeof outcome?.speak === 'string',
                 always: !response.fehler && outcome?.confirmAlways === true});
-            return {response, final: outcome?.final === true,
+            // speak bei einem folgenarmen Werkzeug: feste Absage, die den Zug beendet (Missions-Aufgaben, Umbauplan §26.17).
+            return {response, final: outcome?.final === true, ...(kind === 'direct' && typeof outcome?.speak === 'string' ? {speak: outcome.speak} : {}),
                 ...(!response.fehler && typeof outcome?.confirm === 'string' ? {confirm: outcome.confirm} : {})};
         }
         function stillOpen() {
@@ -232,7 +234,8 @@ function createProposals({dialog, ask = label => `Soll ich das machen: ${label}?
         // Modell den Fehler gesehen hat und ihn überspielt (Probe F4: „mach ich“). Hat ein späterer Aufruf
         // desselben Werkzeugs im Zug geklappt, entfällt er (Umbauplan §23.8).
         const lastCall = name => (answer?.calls || []).filter(call => call.name === name).pop();
-        const failedNow = effects.notices.filter(row => row.failed && lastCall(row.name)?.outcome?.response?.fehler);
+        const failedNow = effects.notices.filter(row => row.failed && lastCall(row.name)?.outcome?.response?.fehler
+            && !(row.spoken && reply.includes(row.text)));
         if (reply && !answer?.confirmed && failedNow.length) {
             reply = `${[...new Set(failedNow.map(row => row.text))].join(' ')} ${reply}`.slice(0, 900);
             note('failed');

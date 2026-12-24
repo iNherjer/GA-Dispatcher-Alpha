@@ -1011,3 +1011,11 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beleg Stil:** `ga_weather_render_mode=kontur` überstand denselben Ablauf. Der Rückfall auf Classic ist damit nicht nachgestellt, die Ursache ist offen.
 - **Konsequenz:** `tracker-efb-profile-bridge.js` wiederholt die DWD-Abfrage nach 5, 15, 30 und dann alle 60 s, bis DWD antwortet oder eine andere Quelle gewählt ist. **Beleg:** echte EFB-Seite, zwei Abfragen absichtlich gescheitert, die dritte stellte DWD ohne Bedienung wieder her, dazu ein fester Test in `tracker-efb-display-settings.test.js`. Noch nicht ausgerollt.
 - **Offene Gegenprobe:** Auf dem Sim-PC `efbDisplay.ui.storage` in der Tracker-Konfiguration nach dem Umstellen und nach dem Neustart vergleichen. Fehlt der Stil dort, scheitert das Speichern, steht er dort, das Zurückspielen.
+
+## 24.12.2026 – Missions-Intercom: Werkzeugfelder und kurzes Ja
+
+- **Beobachtung 1:** Ein kurzes „Ja“ oder „Ok“ wurde in Missionen vor dem Passagier verworfen. **Beleg:** `mission-pax-speech-core.js` wertete solche Kurzantworten als Rauschen. **Konsequenz:** Bei offener Rückfrage des Passagiers kommen sie durch, sonst bleibt die Regel.
+- **Beobachtung 2:** Optionale Werkzeugfelder lässt das kleine Modell leicht weg. **Beleg:** Live-Probe, „zehn Minuten vor dem Ziel“ wurde ohne Vorlauf angelegt, „zehn Gallonen“ ohne Einheit und damit als Pfund. **Konsequenz:** Vorlauf und Einheit sind Pflichtfelder mit fester Auswahl, danach trafen beide Fälle.
+- **Beobachtung 3:** Der Werkzeugname lenkt stärker als die Beschreibung. **Beleg:** „in zehn Minuten an den Tank“ landete bei `erinnern_tank`, auch nach einer klareren Beschreibung. **Konsequenz:** umbenannt in `spritstand_ueberwachen`, danach zweimal richtig.
+- **Beobachtung 4:** Die Missions-Engine vergleicht Höhen mit `fd.altFt`, Maren mit der angezeigten Höhe. **Konsequenz:** nicht geändert, es betrifft alle Missionen.
+- **Offene Gegenprobe:** Im Sim bei abweichender Höhenmessereinstellung eine Höhen-Aufgabe in einer Mission stellen.
