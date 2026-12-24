@@ -176,12 +176,20 @@ function formatAsLimit(lim) {
         }, function() { return false; });
     };
     // A stored DWD choice for the Höhenband shows as METAR until DWD is confirmed; the map only checks while
-    // it is visible. Check once early so the restored choice comes back without opening the map.
-    setTimeout(function() {
-        try {
-            if (!window.GA_DWD_WEATHER_URL && localStorage.getItem('ga_weather_source') === 'dwd') window.gaCheckDwdWeather();
-        } catch (_) {}
-    }, 1500);
+    // it is visible. Check early and repeat until DWD answers or another source is chosen, so one failed
+    // check after a simulator restart does not leave the Höhenband on METAR.
+    var dwdRestoreDelays = [1500, 5000, 15000, 30000, 60000];
+    function restoreStoredDwd(attempt) {
+        setTimeout(function() {
+            var wanted = false;
+            try { wanted = localStorage.getItem('ga_weather_source') === 'dwd'; } catch (_) {}
+            if (!wanted || window.GA_DWD_WEATHER_URL) return;
+            window.gaCheckDwdWeather().then(function(available) {
+                if (!available) restoreStoredDwd(attempt + 1);
+            });
+        }, dwdRestoreDelays[Math.min(attempt, dwdRestoreDelays.length - 1)]);
+    }
+    restoreStoredDwd(0);
     window.fetchRouteAirspaces = function(points) {
         return request('airspaces', {points: points.map(function(p,i) {return {lat:p.lat,lon:p.lon == null ? p.lng : p.lon,distNM:i};})})
             .then(function(value) {activeAirspaces=Array.isArray(value)?value:[];window._activeAirspacesVersion=(window._activeAirspacesVersion||0)+1;window._vpAsCache=null;});

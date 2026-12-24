@@ -193,3 +193,34 @@ test('weather and Höhenband choices are kept per key and seeded into the EFB pa
   const hostKeys = JSON.parse(host.match(/var uiStorageKeys = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
   assert.deepEqual(hostKeys, UI_STORAGE_KEYS);
 });
+
+test('a stored DWD choice is checked again until DWD answers or another source is chosen', async () => {
+  const fs = require('node:fs');
+  const bridge = fs.readFileSync(require.resolve('./tracker-efb-profile-bridge.js'), 'utf8');
+  const code = bridge.match(/var dwdRestoreDelays[\s\S]*?restoreStoredDwd\(0\);/)[0];
+  async function run(answers, { stored = 'dwd', onCheck = () => {} } = {}) {
+    const timers = [];
+    const store = { ga_weather_source: stored };
+    const window = {};
+    let checks = 0;
+    window.gaCheckDwdWeather = () => {
+      const ok = answers[checks++] === true;
+      if (ok) window.GA_DWD_WEATHER_URL = '/dwd';
+      onCheck(checks, store);
+      return Promise.resolve(ok);
+    };
+    new Function('window', 'localStorage', 'setTimeout', code)(window, { getItem: key => store[key] ?? null }, (fn, ms) => timers.push([fn, ms]));
+    const delays = [];
+    while (timers.length && delays.length < 8) {
+      const [fn, ms] = timers.shift();
+      delays.push(ms); fn();
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    return { checks, delays };
+  }
+  assert.deepEqual(await run([false, false, true]), { checks: 3, delays: [1500, 5000, 15000] });
+  // Offline: keeps asking, at most once a minute.
+  assert.deepEqual((await run([])).delays, [1500, 5000, 15000, 30000, 60000, 60000, 60000, 60000]);
+  assert.equal((await run([], { stored: 'metar' })).checks, 0);
+  assert.equal((await run([], { onCheck: (n, store) => { if (n === 2) store.ga_weather_source = 'openmeteo'; } })).checks, 2);
+});

@@ -27,6 +27,15 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-24 · Höhenband im EFB findet nach dem Neustart zu DWD zurück
+- **Artefakt:** Tracker-EXE (EFB-Webassets, `EFB_WEB_ASSET_REVISION` beim Release erhöhen)
+- **Dateien:** `ga-tracker-client/tracker-efb-profile-bridge.js`, Test in `tracker-efb-display-settings.test.js`
+- **Was:** Ist DWD gespeichert, aber noch nicht bestätigt, wird die Abfrage nach 5, 15, 30 und dann alle 60 s wiederholt, bis DWD antwortet oder eine andere Quelle gewählt ist.
+- **Warum:** Feldtest 24.12.2026: Nach einem Sim-Neustart stand die Wolkenquelle auf METAR. Eine einzige fehlgeschlagene Abfrage reichte dafür.
+- **Tests:** drei EFB-Testdateien grün (52), echte EFB-Seite im Browser mit zwei gescheiterten Abfragen.
+- **Doku beim Release:** Release-Notiz.
+- **Pruefen im Feld:** Feldtest-Plan, Punkt `efb-schalter`: durch einen Nachtest mit neuer ID ersetzen (DWD und Kontur wählen, Sim neu starten). Der Rückfall des Stils auf Classic ist nicht erklärt und nicht behoben.
+
 ## Ausgeliefert
 
 - **23.12.2026 · Tracker v750 Alpha, Web v2746/v2747:** Flugtraining mit Noten je Übung, alle Übungen freiwillig und beliebig oft wiederholbar, Rückflug jederzeit, Lehrer bewertet Endteil und Landung. Flugplatz-Training wird nicht mehr angeboten. [Release-Doku](Tracker-v750-Release.md)
