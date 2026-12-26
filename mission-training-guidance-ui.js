@@ -72,6 +72,11 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
       canStart: source.canStart === true && allowed('training_ready'),
       preparing: source.preparing === true,
       canAbort: source.canAbort === true && allowed('training_abort'),
+      canEnd: source.canEnd === true && allowed('training_end'),
+      // Kurz gesperrte Knöpfe (zum Beispiel während einer Ansage) bleiben grau stehen, statt zu verschwinden.
+      showRepeat: source.canRepeat === true,
+      showAbort: source.canAbort === true,
+      showEnd: source.canEnd === true,
       repeatable: allowed('training_repeat_exercise') && Array.isArray(source.repeatable)
         ? source.repeatable.filter(function (entry) { return entry && entry.id; }).map(function (entry) { return { id: String(entry.id), label: text(entry.label, 'Übung') }; }) : [],
       rows: rows.map(function (row, index) {
@@ -116,13 +121,14 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
   function resizeHeight(node, requested) {
     var head = node.querySelector('.training-guidance-head');
     var actions = node.querySelector('.training-guidance-actions');
+    var more = node.querySelector('.training-guidance-more');
     var grip = node.querySelector('.training-guidance-resize');
     var body = node.querySelector('.training-guidance-body');
     var row = node.querySelector('.training-guidance-row');
     var intro = node.querySelector('.training-guidance-instruction');
     var notice = node.querySelector('.training-guidance-notice');
     var height = function (element) { return element ? tgEfbRect(element).height : 0; };
-    var minimum = height(head) + height(actions) + height(grip) + height(row) + height(intro) + height(notice) + 38;
+    var minimum = height(head) + height(actions) + height(more) + height(grip) + height(row) + height(intro) + height(notice) + 38;
     var maximum = Math.max(100, tgEfbViewport().height - tgEfbRect(node).top - 8);
     var chosen = Math.min(maximum, Math.max(minimum, requested));
     node.style.height = chosen + 'px';
@@ -133,6 +139,43 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
       grip.setAttribute('aria-valuenow', String(Math.round(chosen)));
     }
     return chosen;
+  }
+
+  // Kopf und Hauptknöpfe müssen immer ganz zu sehen sein, auch bei tiefer gespeicherter Position, auf kleinen
+  // Flächen, mit großer Schrift und eingeklappt. Dafür weicht zuerst der Rest in den rollbaren Bereich, dann die Position.
+  function fit(node) {
+    if (node.hidden) return;
+    var viewport = tgEfbViewport();
+    var part = function (name) { return node.querySelector('.training-guidance-' + name); };
+    var height = function (element) { return element ? tgEfbRect(element).height : 0; };
+    var actions = part('actions'), more = part('more'), body = part('body'), saved = node._trainingPosition;
+    var collapsed = node.classList.contains('is-collapsed');
+    node.classList.remove('is-tight', 'is-dense');
+    if (actions) actions.style.maxHeight = '';
+    if (more && actions) node.insertBefore(more, actions.nextSibling);
+    node.style.maxHeight = '';
+    if (collapsed || !node._trainingHeight) node.style.height = '';
+    node.style.top = saved ? saved.top + 'px' : '';
+    if (saved) {
+      node.style.transform = 'none';
+      node.style.left = Math.max(8, Math.min(viewport.width - tgEfbRect(node).width - 8, saved.left)) + 'px';
+      node.style.right = 'auto';
+      node.style.bottom = 'auto';
+    }
+    var available = viewport.height - 16;
+    var fixed = function () { return height(part('head')) + height(actions) + (collapsed ? 0 : height(part('resize'))) + 4; };
+    if (!collapsed && fixed() + height(more) + 90 > available) {
+      node.classList.add('is-tight');
+      if (more) body.insertBefore(more, part('rows'));
+    }
+    if (actions && fixed() + (collapsed ? 0 : 40) > available) node.classList.add('is-dense');
+    // Letzter Ausweg: Die Knopfreihe selbst rollt.
+    if (actions && fixed() > available) actions.style.maxHeight = Math.max(44, available - fixed() + height(actions)) + 'px';
+    var needed = Math.min(available, fixed() + (collapsed ? 0 : (node.classList.contains('is-tight') ? 0 : height(more)) + 60));
+    var top = tgEfbRect(node).top, lowest = viewport.height - 8 - needed;
+    if (top > lowest) node.style.top = Math.max(8, lowest) + 'px';
+    else if (saved && top < 8) node.style.top = '8px';
+    if (!collapsed) resizeHeight(node, node._trainingHeight || tgEfbRect(node).height);
   }
 
   function bindControls(node) {
@@ -146,6 +189,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
           button.textContent = collapsed ? 'Aufklappen' : 'Einklappen';
           translateNode(button);
         }
+        fit(node);
       } else if (action === 'again') {
         if (node._trainingBusy || event.target.disabled || typeof node._trainingActions.again !== 'function') return;
         var exerciseId = event.target.getAttribute('data-training-exercise');
@@ -153,9 +197,11 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
         Promise.resolve().then(function () { return node._trainingActions.again(exerciseId); }).catch(function (error) {
           if (root.console) root.console.warn('Training action failed', error);
         }).finally(function () { node._trainingBusy = false; });
-      } else if (action === 'start' || action === 'restart' || action === 'abort') {
+      } else if (action === 'start' || action === 'restart' || action === 'abort' || action === 'end') {
         if (node._trainingBusy || event.target.disabled) return;
-        if (action !== 'start' && !root.confirm(displayText(action === 'restart'
+        if (action !== 'start' && !root.confirm(displayText(action === 'end'
+          ? 'Training für diesen Flug beenden? Geflogene Übungen und Noten bleiben erhalten.'
+          : action === 'restart'
           ? 'Aktuellen Durchgang neu ansetzen? Bestandene Übungen bleiben erhalten.'
           : 'Aktuellen Durchgang abbrechen? Bestandene Übungen bleiben erhalten.'))) return;
         var callback = node._trainingActions[action];
@@ -213,7 +259,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
       var left = Math.max(8, Math.min(tgEfbViewport().width - node.offsetWidth - 8, start.left + tgEfbDelta(event.clientX) - start.x));
       var top = Math.max(8, Math.min(tgEfbViewport().height - 40, start.top + tgEfbDelta(event.clientY) - start.y));
       node.style.transform = 'none';
-      node._trainingHasSavedPosition = true;
+      node._trainingPosition = { left: left, top: top };
       node.style.left = left + 'px';
       node.style.top = top + 'px';
       node.style.right = 'auto';
@@ -228,6 +274,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
         return;
       }
       try { root.localStorage.setItem('ga_training_guidance_position_v2', JSON.stringify({ left: node.style.left, top: node.style.top })); } catch (_) {}
+      fit(node);
     }
     handle.addEventListener('pointerup', finish);
     handle.addEventListener('pointercancel', finish);
@@ -239,12 +286,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
       try { root.localStorage.setItem('ga_training_guidance_height', String(node._trainingHeight)); } catch (_) {}
     });
     root.addEventListener('resize', function () {
-      if (node._trainingHeight && !node.hidden && !node.classList.contains('is-collapsed')) resizeHeight(node, node._trainingHeight);
-      if (!node.hidden && node.isConnected && node._trainingHasSavedPosition) {
-        var rect = tgEfbRect(node);
-        node.style.left = Math.max(8, Math.min(tgEfbViewport().width - rect.width - 8, rect.left)) + 'px';
-        node.style.top = Math.max(8, Math.min(tgEfbViewport().height - 40, rect.top)) + 'px';
-      }
+      if (node.isConnected) fit(node);
     });
   }
 
@@ -258,11 +300,8 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     try {
       var saved = JSON.parse(root.localStorage.getItem('ga_training_guidance_position_v2') || 'null');
       if (saved && typeof saved.left === 'string' && typeof saved.top === 'string') {
-        node.style.transform = 'none';
-        node.style.left = saved.left;
-        node.style.top = saved.top;
-        node.style.right = 'auto';
-        node._trainingHasSavedPosition = true;
+        var left = parseFloat(saved.left), top = parseFloat(saved.top);
+        if (isFinite(left) && isFinite(top)) node._trainingPosition = { left: left, top: top };
       }
     } catch (_) {}
   }
@@ -313,7 +352,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     var id = options && options.id || 'trainingGuidanceBanner';
     var node = getRoot(root.document, id);
     node._trainingRepeat = options && options.onRepeat;
-    node._trainingActions = { start: options && options.onStart, restart: options && options.onRestart, abort: options && options.onAbort, again: options && options.onRepeatExercise };
+    node._trainingActions = { start: options && options.onStart, restart: options && options.onRestart, abort: options && options.onAbort, end: options && options.onEnd, again: options && options.onRepeatExercise };
     node.hidden = !view.visible;
     if (!view.visible) return node;
     var signature = JSON.stringify(view);
@@ -350,31 +389,28 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     }
     body.appendChild(renderRows(root.document, view.rows));
     var actions = el(root.document, 'div', 'training-guidance-actions', null);
-    if (view.preparing || view.canAbort) {
-      function actionButton(action, label, disabled) {
-        var button = el(root.document, 'button', 'training-guidance-' + action, label);
-        button.type = 'button'; button.disabled = disabled || node._trainingBusy === true;
-        button.setAttribute('data-training-action', action); actions.appendChild(button);
-      }
-      if (view.preparing) actionButton('start', 'Übung starten', !view.canStart);
-      if (view.canAbort) {
-        actionButton('restart', 'Übung neu starten', false);
-        actionButton('abort', 'Übung abbrechen', false);
-      }
+    var more = el(root.document, 'div', 'training-guidance-more', null);
+    function actionButton(action, label, disabled) {
+      var button = el(root.document, 'button', 'training-guidance-' + action, label);
+      button.type = 'button'; button.disabled = disabled || node._trainingBusy === true;
+      button.setAttribute('data-training-action', action); actions.appendChild(button);
+    }
+    if (view.preparing) actionButton('start', 'Übung starten', !view.canStart);
+    if (view.showAbort) {
+      actionButton('restart', 'Übung neu starten', !view.canAbort);
+      actionButton('abort', 'Übung abbrechen', !view.canAbort);
     }
     view.repeatable.forEach(function (exercise) {
       var again = el(root.document, 'button', 'training-guidance-again', 'Nochmal: ' + exercise.label);
       again.type = 'button'; again.setAttribute('data-training-action', 'again'); again.setAttribute('data-training-exercise', exercise.id);
-      actions.appendChild(again);
+      more.appendChild(again);
     });
-    if (view.canRepeat) {
-      var repeat = el(root.document, 'button', 'training-guidance-repeat', 'Anweisung wiederholen');
-      repeat.type = 'button'; repeat.setAttribute('data-training-action', 'repeat'); actions.appendChild(repeat);
-    }
+    if (view.showRepeat) actionButton('repeat', 'Anweisung wiederholen', !view.canRepeat);
+    if (view.showEnd) actionButton('end', 'Training beenden', !view.canEnd);
     if (view.history.length) {
       var historyButton = el(root.document, 'button', 'training-guidance-history-toggle', (historyWasOpen ? 'Verlauf ausblenden (' : 'Verlauf anzeigen (') + view.history.length + ')');
       historyButton.type = 'button'; historyButton.setAttribute('data-training-action', 'history'); historyButton.setAttribute('aria-expanded', historyWasOpen ? 'true' : 'false');
-      actions.appendChild(historyButton);
+      more.appendChild(historyButton);
     }
     // Controls stay outside the scrolling detail area.
     if (view.history.length) {
@@ -385,6 +421,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     }
     node.appendChild(body);
     if (actions.childNodes.length) node.appendChild(actions);
+    if (more.childNodes.length) node.appendChild(more);
     var grip = el(root.document, 'div', 'training-guidance-resize', null);
     grip.tabIndex = 0; grip.setAttribute('role', 'slider');
     grip.setAttribute('aria-label', 'Bannerhöhe anpassen');
@@ -392,15 +429,8 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     grip.title = 'Zum Verändern der Höhe nach oben oder unten ziehen';
     node.appendChild(grip);
     translateNode(node);
-    if (!node.classList.contains('is-collapsed')) resizeHeight(node, node._trainingHeight || tgEfbRect(node).height);
+    fit(node);
     body.scrollTop = previousScrollTop;
-    if (node._trainingHasSavedPosition) {
-      var rect = tgEfbRect(node);
-      node.style.left = Math.max(8, Math.min(tgEfbViewport().width - rect.width - 8, rect.left)) + 'px';
-      node.style.top = Math.max(8, Math.min(tgEfbViewport().height - rect.height - 8, rect.top)) + 'px';
-      node.style.right = 'auto';
-      try { root.localStorage.setItem('ga_training_guidance_position_v2', JSON.stringify({ left: node.style.left, top: node.style.top })); } catch (_) {}
-    }
     return node;
   }
 

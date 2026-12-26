@@ -373,6 +373,8 @@
             optionalActive: false,
             // Wiederholung einer schon geflogenen Uebung: { index, optionalRequested } fuer die Rueckkehr zum Plan.
             repeat: null,
+            // Vom Piloten beendet: keine Uebung mehr offen, die Noten bleiben.
+            ended: false,
             lastGateEventAt: {},
             activeIndex: 0,
             active: null,
@@ -409,7 +411,9 @@
         state.optionalActive = !!saved.optionalActive;
         state.repeat = saved.repeat && typeof saved.repeat === 'object' ? { ...saved.repeat } : null;
         state.lastGateEventAt = saved.lastGateEventAt && typeof saved.lastGateEventAt === 'object' ? { ...saved.lastGateEventAt } : {};
-        state.activeIndex = Math.max(0, Math.min(state.exercises.length - 1, Math.round(Number(saved.activeIndex || 0))));
+        state.ended = !!saved.ended;
+        state.activeIndex = state.ended ? state.exercises.length
+            : Math.max(0, Math.min(state.exercises.length - 1, Math.round(Number(saved.activeIndex || 0))));
         state.active = saved.active && typeof saved.active === 'object' ? { ...saved.active } : null;
         if (Array.isArray(saved.exercises)) {
             state.exercises = state.exercises.map((base, idx) => {
@@ -450,7 +454,8 @@
             startAvailable: !!state.startAvailable,
             optionalRequested: !!state.optionalRequested,
             repeating: !!state.repeat,
-            repeatable: !state.active && !state.repeat && Array.isArray(state.exercises)
+            ended: !!state.ended,
+            repeatable: !state.ended && !state.active && !state.repeat && Array.isArray(state.exercises)
                 ? state.exercises.filter(isFlown).map(ex => ({ id: ex.id, label: ex.label })) : [],
             optionalAvailable: !!(state.requiredComplete && Number(state.activeIndex || 0) < Number((state.exercises || []).length || 0)),
             activeIndex: Math.max(0, Number(state.activeIndex || 0)),
@@ -1386,6 +1391,10 @@
             state.updatedAt = Number(sample.nowMs || Date.now());
             return { handled: true, state, events, satisfied: !!state.requiredComplete, progress: snapshotState(state), recipe };
         }
+        if (state.ended) {
+            state.updatedAt = Number(sample.nowMs || Date.now());
+            return { handled: true, state, events, satisfied: true, progress: snapshotState(state), recipe };
+        }
         if (!state.departureGatePassed) {
             const minDepartureDistanceNm = Number(recipe.minDepartureDistanceNm || 0);
             if (minDepartureDistanceNm <= 0 || (Number.isFinite(sample.departureDistanceNm) && sample.departureDistanceNm >= minDepartureDistanceNm)) {
@@ -1549,6 +1558,8 @@
     function signalReady(missionData = null, passenger = null) {
         const ctx = ensureStateForControl(missionData, passenger);
         if (!ctx) return { ok: false, reason: 'no_training' };
+        if (ctx.state.ended) return { ok: false, reason: 'ended', state: snapshotState(ctx.state), recipe: ctx.recipe };
+        if (ctx.state.active) return { ok: false, reason: 'active', state: snapshotState(ctx.state), recipe: ctx.recipe };
         if (ctx.state.requiredComplete && !ctx.state.optionalRequested) return { ok: false, reason: 'required_complete', state: snapshotState(ctx.state), recipe: ctx.recipe };
         if (!ctx.state.departureGatePassed) return { ok: false, reason: 'departure_distance', state: snapshotState(ctx.state), recipe: ctx.recipe };
         if (!ctx.state.readyPrompted) return { ok: false, reason: 'not_briefed', state: snapshotState(ctx.state), recipe: ctx.recipe };
@@ -1563,6 +1574,7 @@
     function requestOptionalExercise(missionData = null, passenger = null) {
         const ctx = ensureStateForControl(missionData, passenger);
         if (!ctx) return { ok: false, reason: 'no_training' };
+        if (ctx.state.ended) return { ok: false, reason: 'ended', state: snapshotState(ctx.state), recipe: ctx.recipe };
         if (!ctx.state.requiredComplete) return { ok: false, reason: 'required_open', state: snapshotState(ctx.state), recipe: ctx.recipe };
         if (ctx.state.active) return { ok: false, reason: 'active', state: snapshotState(ctx.state), recipe: ctx.recipe };
         if (Number(ctx.state.activeIndex || 0) >= ctx.recipe.exercises.length) {
@@ -1581,6 +1593,7 @@
         if (!ctx) return { ok: false, reason: 'no_training' };
         const state = ctx.state;
         const fail = reason => ({ ok: false, reason, state: snapshotState(state), recipe: ctx.recipe });
+        if (state.ended) return fail('ended');
         if (state.active) return fail('active');
         if (state.repeat) return fail('repeat_pending');
         const flown = state.exercises.filter(isFlown);
@@ -1625,6 +1638,28 @@
         return { ok: true, repeatEnded, state: snapshotState(ctx.state), recipe: ctx.recipe, report };
     }
 
+    // Der Pilot beendet das Training, jederzeit und auch mitten in einer Uebung. Der laufende Versuch zaehlt nicht,
+    // die Noten bleiben, und der Auftrag gilt als erfuellt: Uebungen sind freiwillig.
+    function endTraining(missionData = null, passenger = null) {
+        const ctx = ensureStateForControl(missionData, passenger);
+        if (!ctx) return { ok: false, reason: 'no_training' };
+        const state = ctx.state;
+        if (state.ended) return { ok: false, reason: 'ended', state: snapshotState(state), recipe: ctx.recipe };
+        const report = state.active ? abortExercise(missionData, passenger, 'aborted').report : null;
+        endRepeat(state);
+        state.exercises.forEach(rec => { if (rec.status !== 'complete') rec.status = isFlown(rec) ? 'complete' : 'pending'; });
+        state.ended = true;
+        state.satisfied = true;
+        state.requiredComplete = true;
+        state.optionalRequested = false;
+        state.optionalActive = false;
+        state.activeIndex = state.exercises.length;
+        state.lastSample = null;
+        resetExerciseStartGate(state);
+        state.updatedAt = Date.now();
+        return { ok: true, state: snapshotState(state), recipe: ctx.recipe, report };
+    }
+
     const api = {
         defaults: DEFAULTS,
         grading: GRADING,
@@ -1650,6 +1685,7 @@
         abortExercise,
         requestOptionalExercise,
         requestRepeatExercise,
+        endTraining,
         _test: {
             angleDiffAbs,
             signedAngleDelta,

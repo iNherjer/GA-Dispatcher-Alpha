@@ -13,8 +13,10 @@ function memory(state) {
   return state.coaching.speech ||= {lastSpokenAt:null,lastFeedbackAt:null,lastCorrectionAt:null,lastKey:'',scope:'',candidate:'',since:0,corrected:false};
 }
 function mark(state,now) { memory(state).lastSpokenAt=now; }
+const ENDED='Das Training ist für diesen Flug beendet.';
 function instruction(recipe,state,starting=false) {
-  const {ex,a}=context(recipe,state);
+  const {raw,ex,a}=context(recipe,state);
+  if(raw.ended)return ENDED;
   if(!ex)return 'Die Übungen sind abgeschlossen.';
   const direction=ex.direction==='left'?' nach links':ex.direction==='right'?' nach rechts':'';
   if(a && !starting) return phase(recipe,state) || (ex.type==='altitude_step_hold'
@@ -25,7 +27,7 @@ function instruction(recipe,state,starting=false) {
   if(starting) return ex.type==='altitude_step_hold'?'Gut, halte jetzt Kurs und Höhe.'
     :ex.type==='stall_recovery'?'Gut, stabilisiere jetzt die Ausgangslage.'
       :`Gut, beginne jetzt mit ${maneuver}. Achte dabei auf deine Höhe.`;
-  return `Als Nächstes beginnen wir mit ${maneuver}. Stabilisiere dich und starte über das Banner, sobald du bereit bist.`;
+  return `Als Nächstes beginnen wir mit ${maneuver}. Stabilisiere dich und sag mir Bescheid oder starte über das Banner, sobald du bereit bist.`;
 }
 function phase(recipe,state) {
   const {ex,a}=context(recipe,state);
@@ -152,9 +154,20 @@ function banner(report) {
   return report?`Letzter Versuch: ${GRADES[report.grade]?`Note ${GRADES[report.grade]}`:'zählt nicht'}.${why?` ${why}`:''}`:'';
 }
 function advice(event) { return `${ADVICE[event.criterion]?.[event.direction]||'Die Abweichung ist deutlich zu groß.'} Brich den Versuch besser ab.`; }
+// Absagen und Bestätigungen der Trainingsbefehle; '' heißt: der bisherige feste Satz bleibt.
+function reply(intent,result) {
+  if(result.reason==='ended')return ENDED;
+  if(intent==='training_end')return result.ok
+    ? result.state?.exercises?.some(ex=>GRADES[ex.grade])?'In Ordnung, wir beenden das Training. Deine Noten bleiben.':'In Ordnung, wir beenden das Training.'
+    : 'Das Beenden hat gerade nicht geklappt.';
+  if(intent==='training_ready'&&result.reason==='active')return 'Du bist schon mitten in der Übung.';
+  if(intent==='training_abort'&&result.ok&&!result.repeatEnded)
+    return 'Übung abgebrochen. Geh zurück in eine ruhige Ausgangslage. Ich sage die Übung gleich noch einmal an; danach startest du sie erneut per Sprache oder Knopf.';
+  return '';
+}
 function again(result) {
   if(result.ok)return 'Gut, die Übung noch einmal. Der beste Versuch zählt.';
   return {active:'Du fliegst gerade noch eine Übung.',repeat_pending:'Eine Wiederholung ist schon angesetzt.',
     not_flown:'Diese Übung hast du heute noch nicht geflogen.'}[result.reason]||'Du hast heute noch keine Übung geflogen, die wir wiederholen können.';
 }
-module.exports={again,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};
+module.exports={reply,again,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};

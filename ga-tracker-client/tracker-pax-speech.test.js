@@ -31,6 +31,13 @@ test('with the free question everything goes to the passenger freely, only repea
  assert.equal(match('Wie geht es dir?').matchedBy,'free');
 });
 
+test('an instructor with tools hears every repeat request himself: exercise and instruction are different things',()=>{
+ const view={allowedActions:menu,freeQuestion:true,tools:true,awaitingReply:true};
+ for(const text of ['Übung wiederholen','Kannst du das nochmal wiederholen?','Los.']) assert.equal(speechCore.match(text,view).intent,'pax_free_question',text);
+ // Ohne freie Frage bleibt der feste Befehl.
+ assert.equal(speechCore.match('Bitte wiederholen',{...view,freeQuestion:false}).intent,'training_repeat_instruction');
+});
+
 test('without the free question short clear questions still reach the menu',()=>{
  const view={allowedActions:[...menu,'pax_watch_airspace'],freeQuestion:false};
  const id=text=>speechCore.match(text,view).intent;

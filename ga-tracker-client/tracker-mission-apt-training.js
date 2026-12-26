@@ -28,7 +28,7 @@ function action(recipe,previous,intent,now,choice) {
   if(!previous)throw Error('training_not_active');
   const task=clone(previous), result=training.action(recipe,task.state,intent,now,choice);
   task.state=result.state;task.sequence++;task.observedAt=Math.max(now,task.observedAt+1);
-  return {trainingTask:task,voiceEffects:result.voices.map(c=>({...c,aptTraining:true})),action:intent};
+  return {trainingTask:task,voiceEffects:result.voices.map(c=>({...c,aptTraining:true})),action:intent,outcome:result.outcome};
 }
 function createDriver({authorityManager,applySystemEvent}) {
   let runId=null,base=null,task=null,voices=[],dirty=false,recovered=false;

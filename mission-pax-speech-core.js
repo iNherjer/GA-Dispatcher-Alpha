@@ -44,7 +44,8 @@ function match(transcript, view = {}) {
   const allowed = new Set(Array.isArray(view.allowedActions) ? view.allowedActions : []);
   const free = view.freeQuestion === true && (reply || text.length >= MIN_FREE_CHARS);
   const [repeatIntent, repeatPattern] = RULES[0];
-  if (words(text) <= MAX_CATALOG_WORDS && allowed.has(repeatIntent) && repeatPattern.test(text)) {
+  // Kann der Fluglehrer selbst handeln (view.tools), entscheidet er: „Übung wiederholen“ ist etwas anderes als „Anweisung wiederholen“.
+  if (!(free && view.tools === true) && words(text) <= MAX_CATALOG_WORDS && allowed.has(repeatIntent) && repeatPattern.test(text)) {
     return { intent: repeatIntent, payload: {}, matchedBy: 'catalog' };
   }
   // Landschaftsfragen brauchen Karte und Lagezettel; die Kennung dient nur dem Log.

@@ -494,7 +494,7 @@ function trainingAction(recipe, previous, action, now, choice) {
     if (!state.trainingState) throw new TypeError('training_required');
     const result = trainingTask.action(recipe, state.trainingState, action, now, choice);
     state.trainingState = result.state; state.sequence++; state.observedAt = Math.max(now, (state.observedAt || 0) + 1);
-    return {poiTask:state, voiceEffects:result.voices};
+    return {poiTask:state, voiceEffects:result.voices, outcome:result.outcome};
 }
 module.exports = { isTrainingRecipe, sarAction: sarTask.action, trainingAction, fireAction, validateBundle, RECIPE_SCHEMA, RUNTIME_SCHEMA, DOMAINS, CHECKPOINT_INTERVAL_MS,
     hasLifecycle: recipe => recipe?.lifecycle?.schema === lifecycleCore.SCHEMA && !validateRecipe(recipe),

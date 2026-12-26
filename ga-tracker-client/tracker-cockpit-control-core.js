@@ -37,6 +37,7 @@ const MISSION_INTENTS = new Set([
   'training_extra',
   'training_repeat_exercise',
   'training_repeat_instruction',
+  'training_end',
   // Pax-Menue (mission-pax-intent-core.js): Fragen und Missionsmeldungen. Ob sie
   // gerade erlaubt sind, entscheidet der Missionsadapter.
   'pax_wellbeing',

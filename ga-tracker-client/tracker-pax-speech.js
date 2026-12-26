@@ -142,7 +142,7 @@ function createPaxSpeech(options = {}) {
       const preview = test && !(current?.missionId && current?.runId);
       const matchFresh = () => speechCore.match(transcript, preview
         ? { allowedActions: speechCore.RULES.map(([intent]) => intent), freeQuestion: true }
-        : { allowedActions: fresh.allowedActions, freeQuestion: fresh.paxFreeQuestion === true, awaitingReply: awaitingReply() === true });
+        : { allowedActions: fresh.allowedActions, freeQuestion: fresh.paxFreeQuestion === true, awaitingReply: awaitingReply() === true, tools: fresh.tools === true });
       let matched = matchFresh();
       let answeringWaitMs = 0;
       if (!test && !matched.intent && fresh.paxAnswering === true) {

@@ -5408,6 +5408,11 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     // Handeln (Umbauplan §26.17): Standby erst nach seinem Ja, Aufgaben in die Engine des Missionsprozesses.
     tuneRadio: tunePaxRadio,
     applyTask: info => missionExecutionRuntime?.paxTaskApply?.(info),
+    // Trainingsbefehle des Fluglehrers nehmen denselben Weg wie der Knopf im Banner.
+    submitTraining: request => (TRACKER_APT_EXECUTION_ENABLED && typeof trackerCockpitControl?.submitTrustedIntent === 'function'
+      ? trackerCockpitControl.submitTrustedIntent({ ...request, deferEffects: true }, {
+          clientId: 'mission-instructor', role: 'web', appVersion: 'desktop', capabilities: ['mission.intent.v1'] })
+      : Promise.resolve({ ok: false, error: 'mission_execution_authority_not_enabled' })),
     log: debugLog
   }) : null;
   const missionBoardingVoice = createTrackerMissionBoardingVoice({
@@ -6138,7 +6143,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       getActiveRun: () => missionAuthorityManager.getActiveRun(),
       getExecutionView: () => {
         const execution = missionAuthorityManager.getPublicSnapshot()?.execution || {};
-        return { allowedActions: execution.allowedActions, paxFreeQuestion: execution.paxFreeQuestion === true, paxAnswering: execution.paxAnswering === true };
+        return { allowedActions: execution.allowedActions, paxFreeQuestion: execution.paxFreeQuestion === true, paxAnswering: execution.paxAnswering === true, tools: !!missionPaxTurn };
       },
       // Wartet der Missionspassagier auf ein Ja, zählt auch „Ja“ oder „Ok“ als Beitrag.
       awaitingReply: () => missionPaxTurn?.awaitingReply?.() === true,

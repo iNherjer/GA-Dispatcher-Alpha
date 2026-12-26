@@ -57,7 +57,9 @@ async function flight(t, b, options = {}) {
       payloadSyncBeforeStart: done, ...(options.settings ? {getAudioSettings: options.settings} : {}),
       playBoardingVoice: request => { spoken.push(request.effect); return options.onVoice ? options.onVoice(request, manager) : done(); },
       playFarewellVoice: request => { farewells.push(request); return options.onFarewell ? options.onFarewell(request, manager) : done(); },
-      prepareFarewellVoice: request => { prepares.push({at: now, ...request}); return options.onPrepare ? options.onPrepare(request, manager) : done(); }});
+      prepareFarewellVoice: request => { prepares.push({at: now, ...request}); return options.onPrepare ? options.onPrepare(request, manager) : done(); },
+      ...(options.runtime || {})});
+    options.onRuntime?.({manager, runtime, now: () => now});
     bridge = runtime.attachSimulator({getLivePosition: () => ({...HOME, altFt: 500, hdg: 90}), dispatchCommand: command => { commands.push(command);
       if (command.type === 'mission_scene_deboarding') return {ok: true, status: 'pending'};
       return ['mission_scene_manual_pax', 'mission_scene_boarding'].includes(command.type) && options.pendingBoarding ? {ok: true, status: 'pending'} : done(); },

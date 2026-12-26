@@ -1,0 +1,127 @@
+{
+ "repeat-low": {
+  "attempt": 2,
+  "canAbort": true,
+  "canRepeat": true,
+  "canStart": false,
+  "currentInstruction": "Vorbereitung. Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 1200 ft AGL",
+  "history": [
+   {
+    "at": 1117000,
+    "text": "Gut gemacht, die geplanten Übungen sind geflogen. Du kannst zurückfliegen oder eine Übung wiederholen."
+   },
+   {
+    "at": 1149000,
+    "text": "Gut, die Übung noch einmal. Der beste Versuch zählt."
+   },
+   {
+    "at": 1150000,
+    "text": "Für die nächste Übung brauchst du noch mehr Höhe."
+   }
+  ],
+  "instruction": "Höhenwechsel mit Halten. 1. Starthöhen-Vorschau 2200 ft MSL · ±100 ft 2. Startkurs bei „Übung starten“ festlegen · aktuell 000° 3. Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 1200 ft AGL 4. 5 s auf 2200 ft ±100 ft halten · Kurs 000° ±10°, Bank ≤10°, Geschwindigkeit bei Übungsstart ±10 kt halten · Abweichungen zählen in die Note 5. Steigen auf 2700 ft MSL · Höhe ±100 ft · VS maximal 1150 ft/min · am Ziel ≤350 ft/min für 4 s · Kurs 000° ±10°, Bank ≤10° · Abweichungen zählen in die Note 6. 5 s auf 2700 ft MSL · ±100 ft halten · Kurs 000° ±10°, Bank ≤10°, Geschwindigkeit bei Übungsstart ±10 kt halten · Abweichungen zählen in die Note Stabilisiere die Ausgangslage. Kurs und Höhe laufen im Banner als Vorschau mit. Mit Übung starten legst du sie fest; dann beginnt die Fortschrittsanzeige. ",
+  "notice": "Mindestens 1200 ft AGL erforderlich.",
+  "phaseLabel": "Vorbereitung",
+  "preparing": true,
+  "rows": [
+   {
+    "detail": "Aktuell 2200 ft",
+    "id": "altitude",
+    "label": "Starthöhen-Vorschau 2200 ft MSL · ±100 ft",
+    "progress": 1,
+    "status": "complete"
+   },
+   {
+    "detail": "Aktuell 000°",
+    "id": "heading",
+    "label": "Startkurs bei „Übung starten“ festlegen · aktuell 000°",
+    "progress": 1,
+    "status": "complete"
+   },
+   {
+    "detail": "Drei Sekunden stabilisieren · Bank 0° (max. 10°), VS 0 ft/min, AGL 1001 ft",
+    "id": "ready",
+    "label": "Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 1200 ft AGL",
+    "progress": 0,
+    "status": "error"
+   },
+   {
+    "detail": "",
+    "id": "hold_initial",
+    "label": "5 s auf 2200 ft ±100 ft halten · Kurs 000° ±10°, Bank ≤10°, Geschwindigkeit bei Übungsstart ±10 kt halten · Abweichungen zählen in die Note",
+    "progress": 0,
+    "status": "pending"
+   },
+   {
+    "detail": "Höhe 2200 ft · Kurs 000° · Bank 0° · IAS 90 kt · VS 0 ft/min",
+    "id": "altitude_change",
+    "label": "Steigen auf 2700 ft MSL · Höhe ±100 ft · VS maximal 1150 ft/min · am Ziel ≤350 ft/min für 4 s · Kurs 000° ±10°, Bank ≤10° · Abweichungen zählen in die Note",
+    "progress": 0,
+    "status": "pending"
+   },
+   {
+    "detail": "",
+    "id": "hold_final",
+    "label": "5 s auf 2700 ft MSL · ±100 ft halten · Kurs 000° ±10°, Bank ≤10°, Geschwindigkeit bei Übungsstart ±10 kt halten · Abweichungen zählen in die Note",
+    "progress": 0,
+    "status": "complete"
+   }
+  ],
+  "title": "Höhenwechsel mit Halten",
+  "visible": true,
+  "needed": [
+   "collapse",
+   "restart",
+   "abort",
+   "repeat",
+   "start",
+   "end"
+  ],
+  "canEnd": true
+ },
+ "between": {
+  "visible": true,
+  "title": "Training abgeschlossen",
+  "rows": [],
+  "history": [
+   {
+    "at": 1117000,
+    "text": "Gut gemacht, die geplanten Übungen sind geflogen. Du kannst zurückfliegen oder eine Übung wiederholen."
+   },
+   {
+    "at": 1149000,
+    "text": "Gut, die Übung noch einmal. Der beste Versuch zählt."
+   },
+   {
+    "at": 1150000,
+    "text": "Für die nächste Übung brauchst du noch mehr Höhe."
+   }
+  ],
+  "notice": "Letzter Versuch: Note gut.",
+  "instruction": "Die geplanten Übungen sind geflogen. Du kannst jederzeit zurückfliegen.",
+  "repeatable": [
+   {
+    "id": "turn1",
+    "label": "180°-Kurve"
+   },
+   {
+    "id": "alt1",
+    "label": "Höhenwechsel mit Halten"
+   },
+   {
+    "id": "full1",
+    "label": "Vollkreis nach links"
+   },
+   {
+    "id": "stall1",
+    "label": "Strömungsabriss"
+   }
+  ],
+  "needed": [
+   "collapse",
+   "again",
+   "end"
+  ],
+  "canEnd": true
+ }
+}

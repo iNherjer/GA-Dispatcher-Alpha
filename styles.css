@@ -21517,23 +21517,23 @@ body.theme-win95 #mapTableOverlay .leaflet-control-layers-expanded {
 #mapTableOverlay .leaflet-control-layers.ga-layer-menu-open { position: absolute !important; top: 10px; right: 10px; margin: 0; float: none; }
 
 /* Persistent Tracker-authoritative POI training guidance. */
-.training-guidance { position:fixed; z-index:120010; top:var(--ga-training-guidance-top,max(12px,env(safe-area-inset-top))); left:50%; right:auto; transform:translateX(-50%); width:640px; max-width:calc(100vw - 20px); max-height:65vh; max-height:65dvh; display:flex; flex-direction:column; box-sizing:border-box; animation:training-guidance-enter .22s ease-out; overflow:hidden; border:1px solid rgba(115,235,170,.72); border-radius:9px; background:rgba(9,25,24,.97); color:#eafff3; box-shadow:0 10px 28px rgba(0,0,0,.52); font:13px/1.35 Arial,sans-serif; }
+.training-guidance { position:fixed; z-index:120010; top:var(--ga-training-guidance-top,max(12px,env(safe-area-inset-top))); left:50%; right:auto; transform:translateX(-50%); width:640px; max-width:96%; max-height:65vh; max-height:65dvh; display:flex; flex-direction:column; box-sizing:border-box; animation:training-guidance-enter .22s ease-out; overflow:hidden; border:1px solid rgba(115,235,170,.72); border-radius:9px; background:rgba(9,25,24,.97); color:#eafff3; box-shadow:0 10px 28px rgba(0,0,0,.52); font:13px/1.35 Arial,sans-serif; }
 .training-guidance[hidden] { display:none !important; }
-.training-guidance.is-collapsed { width:340px; max-width:calc(100vw - 24px); max-height:none; }
+.training-guidance.is-collapsed { width:340px; max-width:94%; max-height:none; }
 .training-guidance.has-error { border-color:rgba(255,79,79,.9); }
 .training-guidance-head { display:flex; align-items:center; gap:8px; min-height:36px; padding:6px 8px 6px 11px; background:rgba(25,64,48,.96); cursor:move; touch-action:none; }
-.training-guidance-title-block { display:grid; flex:1; min-width:0; }
+.training-guidance-title-block { display:flex; flex-direction:column; flex:1; min-width:0; }
 .training-guidance-title { font-size:14px; }
 .training-guidance-phase,.training-guidance-attempt { color:#b8d9cb; font-size:11px; }
-.training-guidance-collapse,.training-guidance-actions button { border:1px solid rgba(195,235,210,.35); border-radius:5px; background:rgba(12,30,25,.9); color:#edfff3; padding:5px 8px; font:inherit; cursor:pointer; }
+.training-guidance-collapse,.training-guidance-actions button,.training-guidance-more button { border:1px solid rgba(195,235,210,.35); border-radius:5px; background:rgba(12,30,25,.9); color:#edfff3; padding:5px 8px; font:inherit; cursor:pointer; }
 .training-guidance-body { min-height:0; flex:1 1 auto; overflow:auto; overscroll-behavior:contain; padding:9px 11px 11px; }
 .training-guidance.is-collapsed .training-guidance-body { display:none; }
 .training-guidance-notice { margin:0 0 6px; color:#f1dfa0; font-weight:700; }
 .training-guidance-instruction { margin:0 0 8px; white-space:pre-wrap; }
 .training-guidance-rows,.training-guidance-history-list { list-style:none; margin:0; padding:0; }
 .training-guidance-row { display:flex; align-items:flex-start; gap:8px; padding:6px 0; border-top:1px solid rgba(255,255,255,.09); }
-.training-guidance-number { display:grid; place-items:center; flex:0 0 22px; width:22px; height:22px; border:1px solid rgba(174,220,193,.42); border-radius:50%; color:#c6ead5; font-weight:700; }
-.training-guidance-row-copy { display:grid; gap:3px; flex:1; min-width:0; }
+.training-guidance-number { display:flex; align-items:center; justify-content:center; flex:0 0 22px; width:22px; height:22px; border:1px solid rgba(174,220,193,.42); border-radius:50%; color:#c6ead5; font-weight:700; }
+.training-guidance-row-copy { display:flex; flex-direction:column; gap:3px; flex:1; min-width:0; }
 .training-guidance-row-label { font-weight:700; overflow-wrap:anywhere; }
 .training-guidance-row-label.is-struck { color:#7add9f; text-decoration:line-through; text-decoration-thickness:2px; }
 .training-guidance-row-detail { color:#c0d2c8; font-size:11px; }
@@ -21542,13 +21542,17 @@ body.theme-win95 #mapTableOverlay .leaflet-control-layers-expanded {
 .training-guidance-progress { height:5px; overflow:hidden; border-radius:5px; background:rgba(255,255,255,.12); }
 .training-guidance-progress-fill { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#31b967,#76f3a1); transition:width .25s linear; }
 .training-guidance-row.is-error .training-guidance-progress-fill { background:#ed4d4d; }
-.training-guidance-actions { display:flex; flex:0 0 auto; flex-wrap:wrap; gap:6px; padding:8px 11px; border-top:1px solid rgba(255,255,255,.15); background:rgba(9,25,24,.99); }
+.training-guidance-actions,.training-guidance-more { display:flex; flex:0 0 auto; flex-wrap:wrap; gap:6px; padding:8px 11px; border-top:1px solid rgba(255,255,255,.15); background:rgba(9,25,24,.99); }
+.training-guidance-actions { overflow-y:auto; }
+.training-guidance-body .training-guidance-more { padding:0 0 8px; border-top:0; }
+.training-guidance.is-tight .training-guidance-actions { gap:4px; padding:4px 8px; }
+.training-guidance.is-tight .training-guidance-body { padding:4px 8px; }
 .training-guidance-head { flex:0 0 auto; }
-.training-guidance.is-collapsed .training-guidance-actions { display:none; }
-.training-guidance-actions button:disabled { opacity:.5; cursor:default; }
+.training-guidance.is-collapsed .training-guidance-more { display:none; }
+.training-guidance-actions button:disabled,.training-guidance-more button:disabled { opacity:.5; cursor:default; }
 .training-guidance-actions .training-guidance-start { background:#1d6241; border-color:#57cc82; font-weight:700; }
 @keyframes training-guidance-enter { from { opacity:0; margin-top:-16px; } to { opacity:1; margin-top:0; } }
-@media (max-width:600px) { .training-guidance { width:calc(100vw - 16px); max-width:calc(100vw - 16px); } .training-guidance-actions button { min-height:44px; flex:1 1 auto; } .training-guidance-collapse { min-height:40px; } }
+@media (max-width:600px) { .training-guidance { width:96%; } .training-guidance-actions button,.training-guidance-more button { min-height:44px; flex:1 1 auto; } .training-guidance-collapse { min-height:40px; } }
 .training-guidance-actions .training-guidance-repeat { background:#1d6241; border-color:#57cc82; font-weight:700; }
 .training-guidance-history { max-height:150px; overflow:auto; margin-top:8px; padding-top:6px; border-top:1px solid rgba(255,255,255,.15); }
 .training-guidance-history-entry { display:flex; gap:8px; padding:4px 0; color:#cfe4d7; font-size:11px; }
@@ -21556,12 +21560,19 @@ body.theme-win95 #mapTableOverlay .leaflet-control-layers-expanded {
 @keyframes training-guidance-error { 50% { opacity:.35; } }
 @media (prefers-reduced-motion:reduce) { .training-guidance { animation:none; } .training-guidance-row.is-error .training-guidance-row-label { animation:none; color:#ff5555; } .training-guidance-progress-fill { transition:none; } }
 
-.training-guidance-resize { flex:0 0 24px; display:grid; place-items:center; cursor:ns-resize; touch-action:none; user-select:none; border-top:1px solid rgba(255,255,255,.1); }
+.training-guidance-resize { flex:0 0 24px; display:flex; align-items:center; justify-content:center; cursor:ns-resize; touch-action:none; user-select:none; border-top:1px solid rgba(255,255,255,.1); }
 .training-guidance-resize::after { content:""; width:48px; height:4px; border-radius:4px; background:#8ebba3; }
 .training-guidance-resize:focus-visible { outline:2px solid #75ec9d; outline-offset:-3px; }
 .training-guidance.is-collapsed { height:auto !important; }
 .training-guidance.is-collapsed .training-guidance-resize { display:none; }
 @media (pointer:coarse) { .training-guidance-resize { flex-basis:32px; } }
+/* Small pane with a large font: the action buttons stay complete, everything else gives way. */
+.training-guidance.is-dense .training-guidance-head { min-height:0; padding:3px 8px; }
+.training-guidance.is-dense .training-guidance-title { font-size:12px; line-height:1.15; }
+.training-guidance.is-dense .training-guidance-phase,.training-guidance.is-dense .training-guidance-attempt,.training-guidance.is-dense .training-guidance-resize { display:none; }
+.training-guidance.is-dense .training-guidance-collapse { min-height:26px; padding:2px 6px; font-size:11px; }
+.training-guidance.is-dense .training-guidance-actions { gap:3px; padding:3px 6px; }
+.training-guidance.is-dense .training-guidance-actions button { min-height:30px; padding:2px 6px; font-size:11px; }
 
 /* Missing-key preflight: native modal keeps focus inside the form. */
 .dispatch-api-key-dialog { box-sizing: border-box; width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 24px; border: 1px solid #657080; border-radius: 16px; background: #1c2430; color: #eef2f7; box-shadow: 0 16px 60px #0008; }

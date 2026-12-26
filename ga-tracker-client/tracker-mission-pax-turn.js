@@ -9,7 +9,8 @@
 //   Aktion dafür. Aufgaben gehen mit festen Feldern an seine Aufgaben-Engine (tracker-mission-pax-tasks.js, §26.17).
 // - Standby-Frequenz: Vorschlag mit fester Rückfrage, gedreht wird erst nach dem Ja; dieselben Zugregeln wie beim
 //   Freiflug-Passagier (tracker-companion-proposals.js). played() meldet, ob die Frage zu hören war.
-// - Missionsbefehle, Route und Ziel sind nie ein Werkzeug.
+// - Missionsbefehle, Route und Ziel sind nie ein Werkzeug. Ausnahme: der Fluglehrer steuert auf Zuruf die Übungen
+//   (tracker-mission-training-dialog.js), auf demselben Weg wie der Knopf im Banner.
 // - Liefert der Zug nichts, antwortet der Aufrufer mit dem bisherigen Prompt ohne Aktionen.
 // Ins Log kommen Werkzeugname, Status und Dauer, nie Worte oder Daten.
 
@@ -25,6 +26,7 @@ const {createTraffic} = require('./tracker-companion-traffic');
 const {createDialogState} = require('./tracker-companion-dialog');
 const {createProposals, newEffects} = require('./tracker-companion-proposals');
 const missionTasks = require('./tracker-mission-pax-tasks');
+const trainingDialog = require('./tracker-mission-training-dialog');
 const lookups = require('./tracker-pax-lookups');
 const missionViewCore = require('./tracker-efb-mission-view-core');
 const dataPools = require('../mission-pax-data-pools-core');
@@ -40,6 +42,15 @@ const FRONT = 'Du bist Passagier in einem Kleinflugzeug und sprichst mit dem Pil
     + 'Ohne Aufruf ist nichts nachgesehen und nichts übernommen. Bittet er um etwas, wofür du kein Werkzeug hast, sag das ehrlich; '
     + 'Meldungen, Einträge und das Beenden des Auftrags macht der Pilot selbst im Missionsmenü.';
 
+// Im Training spricht der Fluglehrer: Er gibt Anweisungen, und die Übungen steuert er selbst.
+const INSTRUCTOR_FRONT = 'Du bist Fluglehrer, sitzt in einem Kleinflugzeug neben deinem Flugschüler und sprichst mit ihm über die Bordsprechanlage; er fliegt. '
+    + 'Was du sagst, gibst du mit sprechen aus. Alles, was du nachsehen oder für ihn übernehmen kannst, geht nur über deine Werkzeuge: '
+    + 'Ohne Aufruf ist nichts nachgesehen und nichts übernommen. Auch Übungen starten, abbrechen oder wiederholen und das Training beenden geschieht nur durch einen Aufruf; '
+    + 'sag nie, dass etwas davon geschehen ist oder gleich geschieht, ohne das Werkzeug aufzurufen. Bittet er um etwas, wofür du kein Werkzeug hast, sag das ehrlich. '
+    + 'Wo ihr im Training steht, sagt der TRAININGSSTAND; nach ihm und deinem Fachwissen als Fluglehrer beantwortest du seine Fragen und sagst ihm, was er tun soll.';
+// Aus dem Auftrag für Passagiere; gilt für den Fluglehrer nicht.
+const PASSENGER_RULE = 'Gib keine Flug- oder Navigationsanweisungen und versprich keine Aenderungen an der Mission.';
+
 // Steht der Zustand nicht da, gilt dem Modell „ich halte die Augen offen“ schon als erledigt und das Werkzeug bleibt
 // aus (Probe §26.11: ohne Zustand 0 von 9, mit Zustand 3 von 3; Regel am Ende oder fehlender Blick halfen nicht).
 const WATCH_STATE = {
@@ -49,13 +60,14 @@ const WATCH_STATE = {
 // Der vorab getane Blick (mission-pax-data-pools-core trafficPool) entfällt, wenn verkehr_ansehen angeboten ist.
 const dropGlance = text => text.replace(/\n\nZUSATZDATEN [\s\S]*?(?=\n\n|$)/, block => block.replace(/\n- Verkehr: .*/, ''));
 
-function buildSystem({prompt, question = '', extra = [], language = 'de', glance = true}) {
+function buildSystem({prompt, question = '', extra = [], language = 'de', glance = true, instructor = false}) {
     let text = String(prompt || '').replace(/^AUSGABE: Nur gesprochener Text.*(?:\n|$)/m, '');
     if (!glance) text = dropGlance(text);
+    if (instructor) text = text.replace(PASSENGER_RULE, 'Flughinweise gibst du nur zu Übung und Training.');
     // Die Äußerung ist die Eingabe des Zugs und steht deshalb nicht noch einmal im Auftrag.
     const said = `Der Pilot sagt zu dir: „${question}“`, at = question ? text.indexOf(said) : -1;
     if (at >= 0) text = text.slice(0, at) + text.slice(at + said.length).replace(/^\n/, '').replace(/^\(Gesprochen und/, 'Was der Pilot sagt: (Gesprochen und');
-    return `${FRONT}\n\n${text}${extra.length ? `\n\n${extra.join('\n')}` : ''}${language === 'en' ? outputLanguage.DIRECTIVE : ''}`;
+    return `${instructor ? INSTRUCTOR_FRONT : FRONT}\n\n${text}${extra.length ? `\n\n${extra.join('\n')}` : ''}${language === 'en' ? outputLanguage.DIRECTIVE : ''}`;
 }
 
 // Ergänzungen in der Mission; Marens Deklarationen bleiben, wie sie sind.
@@ -72,7 +84,7 @@ const OWN_TOOLS = [
     ...missionTasks.TOOLS
 ];
 // Wirkung je Werkzeug für die Zugregeln: act fragt erst, direct ist folgenarm und gilt sofort, alles andere schaut nur nach.
-const KIND = name => (name === 'standby_frequenz' ? 'act' : ['merken', 'verkehr_beobachten'].includes(name) || missionTasks.TASK_TOOLS.has(name) ? 'direct' : 'read');
+const KIND = name => trainingDialog.KIND(name) || (name === 'standby_frequenz' ? 'act' : ['merken', 'verkehr_beobachten'].includes(name) || missionTasks.TASK_TOOLS.has(name) ? 'direct' : 'read');
 const SENTENCES = {
     de: {remember: 'Alles klar, hab ich mir gemerkt.', watch_airspace: 'Mach ich, ich halte die Augen offen und melde mich.'},
     en: {remember: 'All right, I will remember that.', watch_airspace: 'Will do, I will keep my eyes open and let you know.'}
@@ -98,11 +110,11 @@ function spokenWeight(lbs) {
 
 /**
  * authorityManager: Missionsstand (Hauptprozess); radioList(), radioCatalog(): wie beim Freiflug-Passagier;
- * tuneRadio({index, value}): Standby drehen; applyTask(info): Aufgabe in den Missionsprozess (ok, status, text);
+ * submitTraining(request): Trainingsbefehl auf dem Weg des Banner-Knopfs; tuneRadio({index, value}): Standby drehen; applyTask(info): Aufgabe in den Missionsprozess (ok, status, text);
  * createSurroundings(options), placeKnowledge, fetchRemote: für rausschauen und nachschlagen.
  */
-function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = null, radioList = () => null, radioCatalog = () => [], createSurroundings = null,
-    placeKnowledge = null, fetchRemote = null, now = Date.now, log = () => {}, turn = runTurn} = {}) {
+function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = null, submitTraining = null, radioList = () => null, radioCatalog = () => [], createSurroundings = null,
+    placeKnowledge = null, fetchRemote = null, now = Date.now, trainingWait = undefined, log = () => {}, turn = runTurn} = {}) {
     if (!authorityManager || typeof authorityManager.getActiveRun !== 'function') throw new TypeError('mission_pax_turn_authority_required');
     const startedAt = now();
     const used = new Set();
@@ -171,6 +183,18 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         if (!key || context?.key === key) drop(reason);
     }
 
+    const missionState = () => authorityManager.getExecutionSnapshot?.()?.state;
+    // Trainingszustand für Lagebild und Werkzeuge; null bei allen anderen Missionen.
+    const trainingState = () => { try { return trainingDialog.read(missionState()); } catch { return null; } };
+    // Vor dem ersten Messwert im Flug stehen die Übungen nur im Auftrag.
+    const trainingPlan = () => {
+        try {
+            const bundle = authorityManager.getActiveRun({includeBundle: true})?.resumeBundle;
+            return bundle?.executionTrainingRecipe?.trainingRecipe || bundle?.executionPoiRecipe?.trainingRecipe || null;
+        } catch { return null; }
+    };
+    const trainingLines = training => { try { return trainingDialog.situationLines(training, now()); } catch { return []; } };
+
     const manifestItems = () => {
         const items = authorityManager.getExecutionSnapshot?.()?.state?.manifest?.items;
         return Array.isArray(items) ? items : [];
@@ -194,7 +218,7 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
     }
 
     // Nur anbieten, wofür es Daten gibt.
-    function offered(ctx, {watch}) {
+    function offered(ctx, {watch, training}) {
         const last = now() - lastInputAt <= TELEMETRY_MAX_AGE_MS ? ctx.sample.get() : null;
         const safe = read => { try { return !!read(); } catch { return false; } };
         const checks = {
@@ -216,6 +240,8 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         const list = [];
         for (const [name, {tool}] of ctx.owners) if (safe(checks[name])) list.push({name, description: DESCRIPTIONS[name] || tool.description, ...(tool.parameters ? {parameters: tool.parameters} : {})});
         for (const tool of OWN_TOOLS) if (safe(checks[tool.name])) list.push({...tool});
+        // Übungen steuert der Fluglehrer nur, solange das Training läuft.
+        if (submitTraining && training?.live && !training.ended) list.push(...trainingDialog.TOOLS.map(tool => ({...tool})));
         return list;
     }
 
@@ -244,7 +270,8 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         // Eine nie zu Ende gemeldete Antwort war nicht zu hören: ihr Vorschlag gilt nicht.
         if (ctx.waiting) { proposals.abandon(ctx.waiting.effects); ctx.waiting = null; }
         const effects = newEffects();
-        const own = offered(ctx, {watch});
+        const training = trainingState() || trainingDialog.read(null, trainingPlan());
+        const own = offered(ctx, {watch, training});
         const kinds = new Map(own.map(item => [item.name, KIND(item.name)]));
         const zug = proposals.turn({effects, capturedAt: Number.isFinite(capturedAt) ? capturedAt : -Infinity, kinds, invoke: call => execute(call)});
         const declarations = [...own, ...zug.confirmTools];
@@ -271,6 +298,15 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
                 const made = ctx.radio.standbyProposal(args.station, args.frequenz, {language, com: finite(args.com), said: question});
                 return made.fehler ? {response: {fehler: made.fehler, tipp: 'schau in die Funkliste'}} : made;
             }
+            if (trainingDialog.COMMANDS[name]) {
+                const options = {read: () => trainingState() || trainingDialog.read(null, trainingPlan()), language, isCurrent: valid, ...(trainingWait === undefined ? {} : {waitMs: trainingWait}),
+                    submit: ({intent, payload, suffix}) => {
+                        const current = authorityManager.getActiveRun();
+                        return submitTraining({missionId, runId, intent, payload, commandId: `pax-training-${effectId}-${name}-${suffix}`.slice(-200),
+                            expectedRevision: Number.isFinite(current?.revision) ? current.revision : current?.authorityRevision});
+                    }};
+                return name === 'training_beenden' ? trainingDialog.endProposal(options) : trainingDialog.perform(name, args, options);
+            }
             const owner = ctx.owners.get(name);
             return owner.block.run(name, args) || {response: {fehler: 'nicht verfügbar'}};
         }
@@ -292,8 +328,8 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         let result;
         try {
             result = await turn({fetchRemote: fetchModel, apiKey, input: question, tools, signal: stop.signal, now,
-                system: buildSystem({prompt, question, language, glance: !names.has('verkehr_ansehen'),
-                    extra: [...ctx.places.promptLines(), ...(names.has('verkehr_beobachten') ? [watching ? WATCH_STATE.on : WATCH_STATE.off] : []),
+                system: buildSystem({prompt, question, language, instructor: !!training, glance: !names.has('verkehr_ansehen'),
+                    extra: [...(training ? trainingLines(training) : []), ...ctx.places.promptLines(), ...(names.has('verkehr_beobachten') ? [watching ? WATCH_STATE.on : WATCH_STATE.off] : []),
                         ...(zug.open ? [`Offener Vorschlag ${zug.open.id}, du hast nachgefragt und wartest auf seine Antwort: ${zug.open.label}.`] : [])]}),
                 log: line => log(String(line).replace('COMPANION_API CORE_TURN', 'MISSION_PAX_TURN api'))});
         } catch { result = {ok: false, error: 'error'}; }
@@ -344,9 +380,10 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
     }
 
     // Wartet der Pax auf ein Ja oder Nein? Dann zählt auch ein sehr kurzer Beitrag (mission-pax-speech-core.js).
-    const awaitingReply = () => !!context?.dialog.pending();
+    // Ebenso, wenn eine angesagte Übung startbereit ist und der Pilot nur noch „Los“ sagt.
+    const awaitingReply = () => !!context?.dialog.pending() || !!(submitTraining && trainingState()?.ready);
 
     return Object.freeze({observe, run, offer, played, awaitingReply, reset, state: () => ({key: context?.key || '', used: used.size})});
 }
 
-module.exports = {createMissionPaxTurn, readMissionIntercomSwitch, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS};
+module.exports = {createMissionPaxTurn, readMissionIntercomSwitch, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS, INSTRUCTOR_FRONT, PASSENGER_RULE};

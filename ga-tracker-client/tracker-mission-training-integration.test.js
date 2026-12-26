@@ -460,5 +460,5 @@ test('training, intercom v2: the instructor answers with tools', async t => {
   await start(h);
   await h.sample({ lat: 48.1, lon: 8.2 });
   v2.attach(h);
-  await assertMissionTurn(v2, h.intent);
+  await assertMissionTurn(v2, h.intent, { front: 'Du bist Fluglehrer, sitzt in einem Kleinflugzeug' });
 });

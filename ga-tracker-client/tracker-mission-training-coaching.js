@@ -106,7 +106,7 @@ function after(recipe,state,sample,events) {
 }
 // Geflogene Übungen bekommen im Banner je einen Knopf zum Wiederholen, solange keine läuft.
 function project(recipe,state) {
-  const view=projectView(recipe,state),repeatable=state.progress?.repeatable||[];
+  const view={...projectView(recipe,state),canEnd:!raw(state).ended},repeatable=state.progress?.repeatable||[];
   if(!repeatable.length) return view;
   // Zwischen den Übungen und danach bleibt das Banner dafür in der Luft sichtbar.
   if(!view.visible&&state.coaching.sample?.onGround===false) return {...view,visible:true,repeatable,
@@ -115,6 +115,8 @@ function project(recipe,state) {
 }
 function projectView(recipe,state) {
   const c=init(state),s=raw(state),ex=exercise(recipe,state),a=s.active,sample=c.sample||{};
+  if(s.ended) return {visible:false,title:'Training beendet',rows:[],history:c.history,notice:'',
+    instruction:`Du hast das Training beendet. Deine Noten bleiben. ${recipe.missionMode==='APT'?'Weiter zum Zielflugplatz und dort gemäß Flugplan landen.':'Du kannst jederzeit zurückfliegen.'}`};
   if(!ex || (s.requiredComplete&&!s.optionalRequested&&!a)) {
     const nextStep=recipe.missionMode==='APT'
       ? 'Weiter zum Zielflugplatz und dort gemäß Flugplan landen.'
@@ -122,7 +124,7 @@ function projectView(recipe,state) {
     return {visible:false,title:'Training abgeschlossen',rows:[],history:c.history,notice:c.notice,
       instruction:`Die geplanten Übungen sind geflogen. ${nextStep} Zusatzübungen findest du im PAX-Menü.`};
   }
-  if(!s.active && !s.readyPrompted && s.completedCount>0) return {visible:false,title:'Übung abgeschlossen',rows:[],history:c.history};
+  if(!s.active && !s.readyPrompted && s.completedCount>0 && !s.repeat) return {visible:false,title:'Übung abgeschlossen',rows:[],history:c.history};
   if(!c.reference || c.reference.exerciseId!==ex.id) {
     const distanceRequired=departureMinimum(recipe);
     const altitudeRequired=altitudeGateMinimum(recipe,state,ex);
@@ -145,7 +147,9 @@ function projectView(recipe,state) {
     const notice=[c.notice,telemetryNotice,suspended&&!c.notice?'Training pausiert. Auf gültige Simulatordaten warten.':''].filter(Boolean).join(' ');
     const instruction='Vor der Einweisung müssen Entfernung und Sicherheitshöhe passen.';
     return {visible:true,title:'Training freischalten',phaseLabel:'Freigabe',rows,history:c.history,notice,instruction,
-      currentInstruction:distanceReady&&altitudeReady?'Voraussetzungen erfüllt. Ausgangslage stabilisieren.':'Voraussetzungen für die Einweisung herstellen.',canRepeat:true};
+      currentInstruction:distanceReady&&altitudeReady?'Voraussetzungen erfüllt. Ausgangslage stabilisieren.':'Voraussetzungen für die Einweisung herstellen.',canRepeat:true,
+      // Auch vor der Freigabe: Eine angesetzte Wiederholung lässt sich hier abbrechen, der Startknopf ist noch gesperrt.
+      preparing:true,canAbort:!!s.repeat};
   }
   const x=checks(recipe,state,sample),phase=a?.phase||'preparation',done=s.exercises[s.activeIndex]?.status==='complete';
   const rows=[];const row=(id,label,status,progress=0,detail='')=>rows.push({id,label,status,progress:Math.max(0,Math.min(1,progress)),detail});
@@ -206,4 +210,4 @@ function projectView(recipe,state) {
     notice:c.notice||c.result||((s.exercises[s.activeIndex]?.attempts||0)>=Number(ex.maxAttempts||4)?'Mehrere Versuche: Anweisung erneut lesen. Bei Bedarf Durchgang abbrechen und in Ruhe neu ansetzen.':'')||(!x.altitudeGate?`Mindestens ${currentMinAgl} ft AGL erforderlich.`:''),instruction,
     currentInstruction:`${phaseLabel}. ${activeRow?.label||'Abschnitt abgeschlossen.'}`,history:c.history,canRepeat:true,preparing:preparing&&!s.ready,canStart:s.startAvailable===true&&!s.ready&&!c.suspended,canAbort:!!a||!!s.repeat};
 }
-module.exports={init,indicated,pickSample,prepare,after,project,record,minimum,readyMinimum,departureMinimum,checks};
+module.exports={init,indicated,pickSample,prepare,after,project,record,minimum,readyMinimum,departureMinimum,altitudeGateMinimum,checks};

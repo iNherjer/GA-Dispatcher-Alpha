@@ -4633,6 +4633,7 @@
       onStart: function () { return submitMissionIntent('training_ready', {}); },
       onRestart: function () { return submitMissionIntent('training_abort', { restart: true }); },
       onAbort: function () { return submitMissionIntent('training_abort', {}); },
+      onEnd: function () { return submitMissionIntent('training_end', {}); },
       onRepeatExercise: function (exerciseId) { return submitMissionIntent('training_repeat_exercise', { exerciseId: exerciseId }); }
     });
   }

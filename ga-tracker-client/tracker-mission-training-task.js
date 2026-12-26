@@ -133,6 +133,8 @@ function createAdapter(options = {}) {
             result = core.requestOptionalExercise(missionData, passenger);
         } else if (type === 'repeat') {
             result = core.requestRepeatExercise(missionData, passenger, intent?.exerciseId);
+        } else if (type === 'end') {
+            result = core.endTraining(missionData, passenger);
         } else return { ok: false, reason: 'unknown_intent', state: state || createState(spec) };
         return { ...cloneJson(result), state: stateEnvelope(core, initialized) };
     }

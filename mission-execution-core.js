@@ -1070,8 +1070,8 @@
                 && !!trainingTask.state?.checkpoint?.procedureState && !!trainingTask.state?.progress
                 && (event.type !== 'APT_TRAINING_ACTION_OBSERVED' || allowedActions(state).includes(eventPayload.action));
         }
-        if (event.type === 'TRAINING_ACTION_OBSERVED') return poiActionAllowed(state) && state.flags.active
-            && !!state.poiTask?.trainingState && ['training_ready','training_abort','training_extra','training_repeat_exercise','training_repeat_instruction','poi_status'].includes(eventPayload.action)
+        if (event.type === 'TRAINING_ACTION_OBSERVED') return (eventPayload.action === 'training_end' ? trainingEndAllowed(state) : poiActionAllowed(state)) && state.flags.active
+            && !!state.poiTask?.trainingState && ['training_end','training_ready','training_abort','training_extra','training_repeat_exercise','training_repeat_instruction','poi_status'].includes(eventPayload.action)
             && validPoiObservation(eventPayload.poiTask, state.missionId)
             && eventPayload.poiTask.sequence === state.poiTask.sequence + 1
             && eventPayload.poiTask.observedAt > state.poiTask.observedAt;
@@ -1955,14 +1955,23 @@
             && !state.effects.some(function (effect) { return effect.type === 'voice.poi' && effect.status === 'requested' && effect.payload.action; });
     }
 
+    // Training beenden geht im Flug immer: auch in der Pause, bei fehlenden Messwerten und waehrend einer Ansage.
+    function trainingEndAllowed(state) {
+        var progress = state.recipe === 'apt' ? state.trainingTask?.state?.progress : state.poiTask?.trainingState?.progress;
+        return !!progress && progress.ended !== true && state.flags.active && state.progress.airborneSeen === true
+            && !state.flags.closed && !state.flags.closingPending && !state.flags.farewellStarted
+            && !state.flags.farewellCompleted && !state.flags.unloadConfirmed;
+    }
+
     function allowedActions(rawState) {
         var state = normalizeState(rawState);
         var actions = [];
+        if (trainingEndAllowed(state)) actions.push('training_end');
         if (state.recipe === 'apt' && state.trainingTask && state.flags.active && !state.flags.closingPending
             && !state.flags.farewellStarted && !state.flags.farewellCompleted
             && !state.effects.some(e=>e.type==='voice.poi' && e.status==='requested' && e.payload.action)) {
-            actions.push('training_repeat_instruction');
             var aptTraining=state.trainingTask.state.progress;
+            if(!aptTraining.ended) actions.push('training_repeat_instruction');
             if(!state.trainingTask.suspended) {
                 if(!aptTraining.ready && aptTraining.readyPrompted && aptTraining.startAvailable && (!aptTraining.requiredComplete || aptTraining.optionalRequested)) actions.push('training_ready');
                 if(aptTraining.activeExercise?.status==='active' || aptTraining.repeating) actions.push('training_abort');
@@ -1973,7 +1982,7 @@
         if (poiActionAllowed(state)) {
             actions.push('poi_status', 'poi_orientation');
             if (state.flags.active) actions.push('poi_tell_more');
-            if (state.flags.active && state.poiTask?.trainingState) actions.push('training_repeat_instruction');
+            if (state.flags.active && state.poiTask?.trainingState && !state.poiTask.trainingState.progress?.ended) actions.push('training_repeat_instruction');
             if (state.flags.active && state.poiTask?.trainingState && state.poiTask.suspendedAt === null) {
                 var training = state.poiTask.trainingState.progress || {};
                 if (!training.ready && training.readyPrompted && training.startAvailable && (!training.requiredComplete || training.optionalRequested)) actions.push('training_ready');

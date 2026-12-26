@@ -117,7 +117,7 @@ async function v2Mission(t, options = {}, intercom = {}) {
 }
 
 /** Standardprüfung je Missionsart: eine Frage mit Blick auf Auftrag und Ladung, Antwort im Verlauf, nichts Verborgenes sichtbar. */
-async function assertMissionTurn(v2, intent, { secrets = [], cargo = true } = {}) {
+async function assertMissionTurn(v2, intent, { secrets = [], cargo = true, front = 'Du bist Passagier in einem Kleinflugzeug' } = {}) {
   v2.script.push([call('auftrag_ansehen'), ...(cargo ? [call('ladung_ansehen')] : [])], [say('Schau ich gern, alles dabei.')]);
   const before = v2.requests.length;
   const asked = await intent('pax_free_question', { text: 'Wie weit sind wir und was haben wir dabei?' });
@@ -133,7 +133,7 @@ async function assertMissionTurn(v2, intent, { secrets = [], cargo = true } = {}
   const offered = v2.offered(before);
   for (const name of ['tank_ansehen', 'wetter_ansehen', 'funkliste_ansehen', 'naechste_plaetze', 'position_bestimmen', 'verkehr_ansehen', 'auftrag_ansehen', 'merken', 'standby_frequenz', 'erinnern_zeit', 'erinnern_strecke', 'erinnern_luftraum', 'erinnern_flugwert', 'spritstand_ueberwachen', 'erinnern_wetter', 'aufgabe_streichen', ...(cargo ? ['ladung_ansehen'] : [])]) assert.ok(offered.includes(name), `${name} fehlt: ${offered}`);
   const system = v2.system(before);
-  assert.ok(system.startsWith('Du bist Passagier in einem Kleinflugzeug'));
+  assert.ok(system.startsWith(front));
   assert.doesNotMatch(system, /AUSGABE: Nur gesprochener Text|\[AKTION:/);
   const sent = JSON.stringify(v2.requests.slice(before));
   assert.match(sent, /functionResponse[\s\S]*daten/, 'tool data came back');

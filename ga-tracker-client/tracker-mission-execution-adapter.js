@@ -37,6 +37,7 @@ const fireWatchCore = require('../mission-fire-watch-core.js');
 const { createPaxTasksRuntime } = require('./tracker-pax-tasks-runtime.js');
 const paxTaskPrompts = require('../mission-pax-task-prompts.js');
 const { createPaxTasksStore } = require('./tracker-pax-tasks-store.js');
+const TRAINING_INTENTS = ['training_ready', 'training_abort', 'training_extra', 'training_repeat_exercise', 'training_repeat_instruction', 'training_end'];
 
 const AIRBORNE_EVIDENCE_MS = 2000;
 const GROUND_STILL_EVIDENCE_MS = 0;
@@ -1132,22 +1133,27 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       return submitEvent(snapshot, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
     }
     // Nochmal fliegen: die Uebung steht in der Nutzlast, ohne Angabe die zuletzt geflogene.
-    const trainingChoice = { exerciseId: String(safeObject(request.payload).exerciseId || '').slice(0, 120), restart: safeObject(request.payload).restart === true };
-    if (snapshot.recipe==='apt' && ['training_ready','training_abort','training_extra','training_repeat_exercise','training_repeat_instruction'].includes(intent)) {
+    const trainingChoice = { exerciseId: String(safeObject(request.payload).exerciseId || '').slice(0, 120), restart: safeObject(request.payload).restart === true,
+      spoken: safeObject(request.payload).spoken === true };
+    // Der feste Satz und der Grund einer Absage gehen an den Aufrufer (Sprachbefehl des Fluglehrers).
+    const submitTraining = (type, { outcome, ...payload }) => {
+      const result = submitEvent(snapshot, type, { ...payload, action: intent }, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
+      return result?.ok ? { ...result, training: outcome } : result;
+    };
+    if (snapshot.recipe==='apt' && TRAINING_INTENTS.includes(intent)) {
       const recipe=authorityManager.getExecutionTrainingRecipe?.();
       if(!recipe || !snapshot.state.trainingTask)return errorResult('training_not_active');
       const sample=observations.latestTelemetry;
-      if(intent!=='training_repeat_instruction' && (snapshot.state.trainingTask.suspended || !sample || now()-sample.observedAt>5000
+      if(!['training_repeat_instruction','training_end'].includes(intent) && (snapshot.state.trainingTask.suspended || !sample || now()-sample.observedAt>5000
           || sample.simPaused || sample.inMenuOrMap || sample.onGround)) return errorResult('training_suspended');
-      return submitEvent(snapshot,'APT_TRAINING_ACTION_OBSERVED',aptTraining.action(recipe,snapshot.state.trainingTask,intent,now(),trainingChoice),`${snapshot.runId}:intent:${commandId}`,`intent:${intent}`);
+      return submitTraining('APT_TRAINING_ACTION_OBSERVED', aptTraining.action(recipe,snapshot.state.trainingTask,intent,now(),trainingChoice));
     }
-    if (['training_ready','training_abort','training_extra','training_repeat_exercise','training_repeat_instruction'].includes(intent) || (intent==='poi_status' && snapshot.state.poiTask?.trainingState)) {
+    if (TRAINING_INTENTS.includes(intent) || (intent==='poi_status' && snapshot.state.poiTask?.trainingState)) {
       if (!snapshot.state.flags.active || !snapshot.state.poiTask?.trainingState) return errorResult('training_not_active');
       const sample = observations.latestTelemetry;
-      if (!['training_repeat_instruction','poi_status'].includes(intent) && (snapshot.state.poiTask.suspendedAt !== null || !sample || !Number.isFinite(sample.observedAt)
+      if (!['training_repeat_instruction','training_end','poi_status'].includes(intent) && (snapshot.state.poiTask.suspendedAt !== null || !sample || !Number.isFinite(sample.observedAt)
           || now() - sample.observedAt > 5000 || sample.simPaused || sample.inMenuOrMap || sample.onGround)) return errorResult('training_suspended');
-      const payload = poiRuntime.trainingAction(authorityManager.getExecutionPoiRecipe(), snapshot.state.poiTask, intent, now(), trainingChoice);
-      return submitEvent(snapshot, 'TRAINING_ACTION_OBSERVED', {...payload, action:intent}, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
+      return submitTraining('TRAINING_ACTION_OBSERVED', poiRuntime.trainingAction(authorityManager.getExecutionPoiRecipe(), snapshot.state.poiTask, intent, now(), trainingChoice));
     }
     if (intent === 'poi_report_found') {
       const recipe=authorityManager.getExecutionPoiRecipe?.();

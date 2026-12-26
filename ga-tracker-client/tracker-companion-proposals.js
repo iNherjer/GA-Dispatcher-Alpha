@@ -196,13 +196,15 @@ function createProposals({dialog, ask = label => `Soll ich das machen: ${label}?
             if (typeof apply !== 'function') return {response: {fehler: 'nicht mehr verfügbar'}, final: false};
             try {
                 const raw = await apply();
+                // Vom Empfänger abgelehnt, mit festem Satz und wahrem Grund (Training beenden): nichts gilt als ausgeführt.
+                if (raw?.refused) return {response: {fehler: String(raw.refused)}, final: true, ...(raw.speak ? {speak: raw.speak} : {})};
                 effects.executed.push(kind);
                 effects.done.push({kind, args, key});
                 if (flightScoped(kind)) effects.flight = true;
                 effects.facts.push(fact(kind, raw, flightScoped(kind)));
                 // Folgefrage des Werkzeugs (Ziel markiert → „Direct-To gleich dazu?“, User 17.12.2026): wird ein neuer
                 // offener Vorschlag mit fester Rückfrage; erst ein weiteres Ja führt ihn aus.
-                const {folgefrage: next, ...result} = raw && typeof raw === 'object' ? raw : {};
+                const {folgefrage: next, speak: spoken, ...result} = raw && typeof raw === 'object' ? raw : {};
                 if (next && typeof next.apply === 'function' && typeof next.name === 'string' && kinds.get(next.name) === 'act') {
                     const proposal = put(next.name, next.args || {}, {label: next.label, apply: next.apply,
                         key: typeof next.key === 'string' ? `${next.name}:${next.key}` : '', question: next.question});
@@ -210,7 +212,7 @@ function createProposals({dialog, ask = label => `Soll ich das machen: ${label}?
                     const question = [next.lead, next.question].filter(Boolean).join(' ');
                     return {response: {status: 'ausgeführt', ...result, folgefrage: {id: proposal.id, frage: question}}, final: true, speak: question};
                 }
-                return {response: {status: 'ausgeführt', ...result}, final: true};
+                return {response: {status: 'ausgeführt', ...result}, final: true, ...(typeof spoken === 'string' && spoken ? {speak: spoken} : {})};
             } catch {
                 return {response: {fehler: 'konnte nicht ausgeführt werden'}, final: false};
             }

@@ -73,7 +73,15 @@ function interruptionNotice(sample) {
     if (sample?.onGround === true) return 'Flugzeug am Boden. Das Training wird erst im Flug freigegeben.';
     return 'Flugdaten unterbrochen oder unvollständig. Auf gültige Simulatordaten warten.';
 }
+const ended = state => state.checkpoint.procedureState.activeState.ended === true;
 function pause(recipe, state, now, reason, sample = null) {
+    // Beendetes Training: nichts mehr zu unterbrechen, also auch keine Ansage.
+    if (ended(state)) {
+        const c = coaching.init(state);
+        if (sample) captureSample(recipe, state, sample);
+        c.suspended = true; c.pendingNotice = ''; state.lastSampleAt = null; state.guidance = coaching.project(recipe, state);
+        return state;
+    }
     reason = reason || interruptionNotice(sample);
     if (sample) captureSample(recipe, state, sample);
     const c = coaching.init(state);
@@ -118,18 +126,39 @@ function observe(recipe, state, sample) {
         ...messages
     ] };
 }
+/**
+ * Trainingsbefehl aus Knopf oder Sprache. outcome: {ok, reason, text} mit dem festen Satz dazu.
+ * choice.spoken: Der Fluglehrer sagt den Satz selbst als Antwort; dann entsteht hier keine zweite Ansage.
+ */
 function action(recipe, state, intent, now, choice = {}) {
+    const done = perform(recipe, state, intent, now, choice);
+    const text = done.voices.map(cue => cue.resolvedRecipe.fallbackText).filter(Boolean).join(' ');
+    if (choice.spoken) speech.mark(state, now);
+    return { state: done.state, voices: choice.spoken ? [] : done.voices,
+        outcome: { ok: done.ok !== false, reason: done.ok === false ? String(done.reason || 'refused') : '', text } };
+}
+function perform(recipe, state, intent, now, choice) {
     if (intent === 'training_repeat_instruction' || intent === 'poi_status') {
         state.guidance=coaching.project(recipe,state);
-        return {state,voices:announce(recipe,state,state.coaching.suspended ? speech.notice(state.guidance.notice) : speech.instruction(recipe,state),now,intent)};
+        return {state,voices:announce(recipe,state,state.coaching.suspended && !ended(state) ? speech.notice(state.guidance.notice) : speech.instruction(recipe,state),now,intent)};
     }
     if (intent === 'training_repeat_exercise') {
         const result = adapter.action(spec(recipe), state.checkpoint, {type:'repeat', exerciseId:choice.exerciseId}, now);
         if (result.ok) {
             state.checkpoint = result.state; state.progress = progress(result.state);
-            const c = coaching.init(state); c.notice = ''; c.result = ''; c.phaseKey = '';
+            const c = coaching.init(state); c.notice = ''; c.result = ''; c.phaseKey = ''; c.heightAsk = null;
         }
-        return { state, voices: announce(recipe, state, speech.again(result), now, intent) };
+        return { state, voices: announce(recipe, state, speech.reply(intent, result) || speech.again(result), now, intent), ok: result.ok, reason: result.reason };
+    }
+    if (intent === 'training_end') {
+        const result = adapter.action(spec(recipe), state.checkpoint, {type:'end'}, now);
+        if (result.ok) {
+            state.checkpoint = result.state; state.progress = progress(result.state);
+            const c = coaching.init(state);
+            c.notice = ''; c.pendingNotice = ''; c.result = ''; c.phaseKey = ''; c.heightAsk = null;
+            recorder.track(recipe, state);
+        }
+        return { state, voices: announce(recipe, state, speech.reply(intent, result), now, intent), ok: result.ok, reason: result.reason };
     }
     const type = { training_ready:'ready', training_abort:'abort', training_extra:'optional' }[intent];
     if (!type) throw new TypeError('training_action_invalid');
@@ -144,7 +173,7 @@ function action(recipe, state, intent, now, choice = {}) {
         const started = c.sample && !c.suspended
             ? adapter.observe(spec(recipe), result.state, sample) : null;
         if (!started?.state.procedureState.activeState.active) {
-            return { state, voices: voice.prepare({ ...recipe.voiceContext, speaker:recipe.voiceContext.trainingSpeaker || recipe.voiceContext.speaker },
+            return { state, ok: false, reason: 'not_stable', voices: voice.prepare({ ...recipe.voiceContext, speaker:recipe.voiceContext.trainingSpeaker || recipe.voiceContext.speaker },
                 { action: intent, result: { ok: false, reason: 'not_stable' } }, now) };
         }
         state.checkpoint = started.state;
@@ -168,9 +197,13 @@ function action(recipe, state, intent, now, choice = {}) {
         coaching.init(state).notice = '';
         return { state, voices: announce(recipe, state, 'Wiederholung beendet. Deine bisherige Note bleibt.', now, intent) };
     }
-    if (intent==='training_abort') {const c=coaching.init(state);c.notice='Durchgang abgebrochen. Nach fünf Sekunden erneut stabilisieren und starten.'; coaching.record(state,c.notice,now);}
+    if (intent==='training_abort' && result.ok) {const c=coaching.init(state);c.notice='Durchgang abgebrochen. Nach fünf Sekunden erneut stabilisieren und starten.'; coaching.record(state,c.notice,now);}
+    if (intent === 'training_extra' && result.ok) coaching.init(state).heightAsk = null;
     state.guidance=coaching.project(recipe,state);
-    return { state, voices:voice.prepare({ ...recipe.voiceContext, speaker:recipe.voiceContext.trainingSpeaker || recipe.voiceContext.speaker }, {action:intent,result},now) };
+    const voices = voice.prepare({ ...recipe.voiceContext, speaker:recipe.voiceContext.trainingSpeaker || recipe.voiceContext.speaker }, {action:intent,result},now);
+    const own = speech.reply(intent, result);
+    if (own) voices.forEach(cue => { cue.resolvedRecipe.fallbackText = own; cue.resolvedRecipe.staticClipKey = null; });
+    return { state, voices, ok: result.ok, reason: result.reason };
 }
 function scope(state) {
     const s=state.checkpoint.procedureState.activeState;
@@ -185,6 +218,16 @@ function announce(recipe,state,text,now,action) {
         schema:'ga.mission-poi-voice-recipe.v1',missionId:recipe.missionId,kind:'poi',enabled:true,audioEnabled:recipe.voiceContext.audioEnabled,
         taskDomain:recipe.taskDomain,prompt:'',fallbackText:text,playCue:false,speaker:recipe.voiceContext.trainingSpeaker||recipe.voiceContext.speaker,
         textModels:recipe.voiceContext.textModels,ttsModels:recipe.voiceContext.ttsModels}}];
+}
+// Die Bitte um mehr Höhe kommt höchstens zweimal je angesetzter Übung und nicht mehr, sobald die Landung ansteht.
+function mayAskForHeight(state) {
+    if (state.flight?.landingBriefDone || state.flight?.aptLandingBriefDone) return false;
+    const c = coaching.init(state), s = state.checkpoint.procedureState.activeState;
+    const key = `${s.activeIndex}:${s.exercises[s.activeIndex]?.attempts || 0}`;
+    if (c.heightAsk?.key !== key) c.heightAsk = { key, count: 0 };
+    if (c.heightAsk.count >= 2) return false;
+    c.heightAsk.count++;
+    return true;
 }
 function trainingMessages(recipe,state,events,now) {
     const c=coaching.init(state);
@@ -215,7 +258,7 @@ function trainingMessages(recipe,state,events,now) {
     else if(has('exercise_instruction'))text=speech.instruction(recipe,state);
     else if(has('phase_started'))text=speech.phase(recipe,state);
     else if(has('exercise_pass_clean'))text=speech.result(passed.report,true,passed);
-    else if(has('training_wait_altitude'))text='Für die nächste Übung brauchst du noch mehr Höhe.';
+    else if(has('training_wait_altitude')&&mayAskForHeight(state))text='Für die nächste Übung brauchst du noch mehr Höhe.';
     else if(events.some(e=>e.type==='training_caution'&&e.caution==='rollout_soon'))text='Gleich ausleiten.';
     // No automatic reading of checklist rows, readiness pings or routine praise.
     if(pending)text=speech.notice(pending);
