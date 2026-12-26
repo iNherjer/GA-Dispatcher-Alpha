@@ -55,7 +55,9 @@
                 offboardInventoryInherited: false });
             changed.push(item.id);
         });
-        if (changed.length) clearDispatchSignature(manifest);
+        // Nach bestaetigter Verladung bleibt die Unterschrift gueltig: verlorene
+        // Ausruestung darf die Mission nicht ins Einsteigen zurueckwerfen (26.12.2026).
+        if (changed.length && facts.loadConfirmed !== true) clearDispatchSignature(manifest);
         return changed;
     }
 

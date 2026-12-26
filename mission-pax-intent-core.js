@@ -46,9 +46,10 @@ function flightState(execution = {}, telemetry = {}, destination = {}) {
   const progress = execution.progress || {};
   const phase = String(execution.phase || '');
   if (phase === 'closing' || phase === 'closed' || flags.closingPending || flags.farewellStarted || flags.farewellCompleted) return 'farewell';
-  if (!flags.active) return 'boarding';
-  if (!progress.airborneSeen) return 'taxi_out';
   const onGround = typeof telemetry?.onGround === 'boolean' ? telemetry.onGround : flags.onGround;
+  // Abgehoben, bevor die Mission gestartet ist: ihr seid in der Luft (Testflug 26.12.2026).
+  if (!flags.active && onGround !== false) return 'boarding';
+  if (flags.active && !progress.airborneSeen) return 'taxi_out';
   if (onGround === true) return 'landed';
   const nm = finite(destination?.dArrivalNm);
   return nm != null && nm <= APPROACH_NM ? 'approach' : 'enroute';

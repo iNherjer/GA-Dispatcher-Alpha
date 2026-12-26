@@ -85,7 +85,7 @@ test('taxi auto-start never runs outside the boarded start state or with a pause
     const { f, roll } = taxiFixture(context); f.ready();
     for (let n = 0; n < 5; n++) assert.equal(roll().due, false, JSON.stringify(context));
   }
-  for (const patch of [{ simPaused: true }, { inMenuOrMap: true }, { onGround: false }, { cameraState: 12 }, { gsKts: 0.8 }]) {
+  for (const patch of [{ simPaused: true }, { inMenuOrMap: true }, { cameraState: 12 }, { gsKts: 0.8 }]) {
     const { f, roll } = taxiFixture(); f.ready(); roll(); roll();
     assert.equal(roll(1000, patch).snapshot, null, JSON.stringify(patch));
     assert.equal(roll().snapshot.remainingS, 3, 'countdown restarts');
@@ -95,4 +95,25 @@ test('a failed taxi start returns to the countdown instead of retrying in the sa
   const { f, taxi, roll } = taxiFixture(); f.ready(); roll(); roll(); roll();
   assert.equal(roll().due, true); taxi.settle(false, 'run-1');
   assert.equal(taxi.snapshot(), null); assert.equal(roll().snapshot.remainingS, 3);
+});
+test('a packet stamped a few milliseconds ahead by the other process keeps readiness and the taxi countdown (26.12.2026)', () => {
+  let at = 100000;
+  const guard = createMissionStartReadiness({ now: () => at });
+  const packet = (skew, gsKts) => { at += 1000; return { observedAt: at + skew, simRunning: 1, simPaused: false, inMenuOrMap: false,
+    slewActive: false, cameraState: 2, lat: 51.5, lon: 7, altFt: 600, onGround: true, gsKts }; };
+  for (const skew of [0, 3, 0, 15]) guard.observe(packet(skew, 0));
+  assert.equal(guard.snapshot().ready, true);
+  for (const skew of [12, 0, 15, 2]) { const p = packet(skew, 6); assert.equal(guard.observe(p).reason, 'ground_stop_required'); }
+  assert.equal(guard.observe(packet(5000, 0)).reason, 'telemetry_stale', 'a clearly future stamp stays unusable');
+});
+test('a takeoff before the countdown ends still starts a run that was boarded on the ground, never one loaded in the air (26.12.2026)', () => {
+  const run = first => {
+    let at = 100000; const guard = createMissionStartReadiness({ now: () => at }), taxi = createTaxiAutoStart({ now: () => at });
+    const step = (onGround, gsKts) => { at += 1000; const p = { observedAt: at, simRunning: 1, simPaused: false, inMenuOrMap: false,
+      slewActive: false, cameraState: 2, lat: 51.5, lon: 7, altFt: 600, onGround, gsKts };
+      return taxi.observe(p, guard.observe(p), { runId: 'r', phase: 'boarded', startAllowed: true }).due; };
+    return [step(first, first ? 40 : 70), step(false, 70), step(false, 72), step(false, 75)];
+  };
+  assert.deepEqual(run(true), [false, false, false, true]);
+  assert.deepEqual(run(false), [false, false, false, false]);
 });
