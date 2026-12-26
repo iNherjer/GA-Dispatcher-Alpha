@@ -74,6 +74,20 @@ function createFreeFlightPlanExport(route, request = {}) {
   return { ...plan, routeHash: crypto.createHash('sha256').update(JSON.stringify(plan)).digest('hex') };
 }
 
+// 'POI' is the app's own marker for a mission target without an airport, never an
+// airport. The World Map needs a real destination: the airport the route ends at,
+// for a round trip the departure airport (field test 26.12.2026).
+const SAME_PLACE_DEG = 0.02;
+function missionDestinationIcao(candidates, points, departureIcao) {
+  const idents = candidates.map(value => String(value || '').trim().toUpperCase()).filter(Boolean);
+  if (idents[0] !== 'POI') return idents[0] || '';
+  const last = points[points.length - 1];
+  const own = airportIdent(last.icao);
+  if (own && own !== 'POI') return own;
+  const back = Math.abs(last.lat - points[0].lat) < SAME_PLACE_DEG && Math.abs(last.lon - points[0].lon) < SAME_PLACE_DEG;
+  return back ? airportIdent(departureIcao) : '';
+}
+
 // Read the private, complete route. Never export the bounded map projection.
 // A detour (Direct-To with the mission kept) is flown instead of the mission
 // route while it exists; mission identity and checks stay the same.
@@ -87,7 +101,8 @@ function createFlightPlanExport(run, request = {}, detour = null) {
   const contract = mission.missionContract || state.activeMissionContract || {};
   const raw = detour ? detour.points : missionRouteSource(run);
   if (!raw || raw.length > 512) throw new Error('flightplan_route_invalid');
-  let points = raw.map(exportPoint);
+  const routePoints = raw.map(exportPoint);
+  let points = routePoints;
   // Only the World Map air start uses the save point; everything else gets the
   // complete mission plan.
   const savePoint = resumeStart(request.startAt);
@@ -104,7 +119,8 @@ function createFlightPlanExport(run, request = {}, detour = null) {
     departureIcao: resume ? '' : (detour ? airportIdent(detour.departureIcao) || airportIdent(points[0].icao)
       : String(context.departureIcao || state.currentStartICAO || state.mDepICAO || points[0].icao || '').toUpperCase()),
     destinationIcao: detour ? airportIdent(detour.destinationIcao) || airportIdent(points[points.length - 1].icao)
-      : String(context.destinationIcao || state.currentDestICAO || state.mDestICAO || points[points.length - 1].icao || '').toUpperCase(),
+      : missionDestinationIcao([context.destinationIcao, state.currentDestICAO, state.mDestICAO, points[points.length - 1].icao], routePoints,
+        context.departureIcao || state.currentStartICAO || state.mDepICAO || routePoints[0].icao),
     cruiseAltitudeFt: altitude == null ? null : Number(altitude), isVfr: true, points,
     ...(detour ? { detour: true, routeId: String(detour.id || '') } : {}),
     ...(resume ? { resumeFrom: { lat: resume.lat, lon: resume.lon }, airStart: 'spawn-only' } : {}) };

@@ -27,14 +27,14 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-26 · EFB-Feldtest: Suchfeld, Avionik-Flugplan, Wetterwahl
+### 2026-12-26 · EFB-Feldtest: Suchfeld, Avionik-Flugplan, Wetterwahl, Ziel beim Rundflug
 - **Artefakt:** Tracker-EXE (kein neues EFB-Paket)
-- **Dateien:** `map-search.js`, `ga-tracker-client/efb-web-assets/map-search.js`, `tracker-efb-kartentisch-host.js/.css`, `tracker-efb-profile-bridge.js`, `tracker-efb-http-server.js`
-- **Was:** Suchfeld liegt im EFB frei über der Karte. Geholte Flugpläne behalten Start, Ziel und Flugplätze unterwegs auch ohne Navigationsdatenbank des Simulators. Wetterwahl wird sofort gespeichert und steht im Log.
+- **Dateien:** `map-search.js`, `ga-tracker-client/efb-web-assets/map-search.js`, `tracker-efb-kartentisch-host.js/.css`, `tracker-efb-profile-bridge.js`, `tracker-efb-http-server.js`, `tracker-flightplan-export.js`
+- **Was:** Suchfeld liegt im EFB frei über der Karte. Geholte Flugpläne behalten Start, Ziel und Flugplätze unterwegs auch ohne Navigationsdatenbank des Simulators. Wetterwahl wird sofort gespeichert und steht im Log. Rundflüge gehen mit echtem Zielflugplatz statt „POI“ an den Simulator.
 - **Warum:** Drei Meldungen aus dem Feldtest vom 24. und 26.12. Der Rückfall auf Classic ist nicht nachgestellt, siehe `Technische Befunde.md`.
-- **Tests:** `tracker-efb-map-search-panel.test.js`, `tracker-flightplan-host.test.js`, `tracker-efb-display-settings.test.js`, `tools/efb-map-search-ui-selftest.cjs` (Electron)
+- **Tests:** `tracker-efb-map-search-panel.test.js`, `tracker-flightplan-host.test.js`, `tracker-flightplan-export.test.js`, `tracker-efb-display-settings.test.js`, `tools/efb-map-search-ui-selftest.cjs` (Electron)
 - **Doku beim Release:** `EFB_WEB_ASSET_REVISION` erhöhen, sonst zeigt das EFB die alte Suche. `sw.js` wie üblich, `map-search.js` liegt auch im Web.
-- **Pruefen im Feld:** Suche in Toolbar, Popout und VR. Trainingsflugplan aus der Avionik holen, im EFB und in der Toolbar. DWD und Kontur wählen, Sim neu starten.
+- **Pruefen im Feld:** Suche in Toolbar, Popout und VR. Trainingsflugplan aus der Avionik holen, im EFB und in der Toolbar. DWD und Kontur wählen, Sim neu starten. Rundflug-Mission aus der EFB-Weltkarte an die Flugsicherung senden: Start und Ziel müssen eingetragen sein.
 
 ## Ausgeliefert
 

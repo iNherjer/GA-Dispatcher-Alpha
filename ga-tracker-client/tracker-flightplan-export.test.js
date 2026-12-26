@@ -90,3 +90,32 @@ test('the air start plan carries the save point altitude (rounded up) as cruise;
     'without a known altitude the mission cruise stays');
   assert.equal(createFlightPlanExport(run, { missionId: 'm', runId: 'r' }).cruiseAltitudeFt, 8800);
 });
+
+test('a round trip with the POI marker as destination ends at the real airport', async () => {
+  const Core = require('./efb-app/flightplan-bridge-core');
+  const start = { lat: 48.279, lon: 8.428, name: 'Winzeln', icao: 'EDTW' }, poi = { lat: 48.4, lon: 8.6, name: 'Burg' };
+  const mission = (points, dest = 'POI') => ({ missionId: 'm', runId: 'r', navigationRoute: { revision: 1, points },
+    resumeBundle: { missionState: { currentStartICAO: 'EDTW', currentDestICAO: dest } } });
+  const plan = (points, dest, extra) => createFlightPlanExport(mission(points, dest), { missionId: 'm', runId: 'r', ...extra });
+  // Back home, with and without an ident on the last point.
+  assert.equal(plan([start, poi, { ...start }]).destinationIcao, 'EDTW');
+  const round = plan([start, poi, { lat: 48.28, lon: 8.43, name: 'Ziel' }]);
+  assert.equal(round.destinationIcao, 'EDTW');
+  assert.equal(plan([start, poi, { ...start }], 'POI', { startAt: { lat: 48.3, lon: 8.5 }, airStart: true }).destinationIcao, 'EDTW');
+  // Another landing airport wins; a route that ends at the POI has none.
+  assert.equal(plan([start, poi, { lat: 48.0, lon: 7.8, name: 'Freiburg', icao: 'EDTF' }]).destinationIcao, 'EDTF');
+  assert.equal(plan([start, { ...poi, icao: 'POI' }]).destinationIcao, '');
+  assert.equal(plan([start, poi, { ...start }], 'EDTF').destinationIcao, 'EDTF', 'a real destination stays');
+  // What the simulator receives: departure and destination as airports, only the POI in between.
+  const icao = ident => ({ __Type: 'JS_ICAO', type: 'A', region: '', airport: '', ident });
+  let filed = null, saved = null;
+  const bridge = Core.create({ resolveAirport: async ident => ident === 'EDTW' ? icao(ident) : null, getManager: async () => ({
+    saveEfbRoute: async route => { saved = route; }, sendRouteToEfb: async () => {}, getEfbRoute: async () => saved,
+    fileRouteWithAtc: async route => { filed = route; }, getAtcRoute: async () => filed }) });
+  const result = await bridge.execute({ jobId: 'round', target: 'atc', plan: round });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.warnings, []);
+  assert.equal(filed.departureAirport.ident, 'EDTW');
+  assert.equal(filed.destinationAirport.ident, 'EDTW');
+  assert.equal(filed.enroute.length, 1);
+});
