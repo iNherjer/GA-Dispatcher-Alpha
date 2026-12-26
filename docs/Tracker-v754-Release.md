@@ -27,3 +27,5 @@
 - Unter Windows, im Simulator und im EFB noch nicht geprüft.
 - Tracker-Tests: 3003 bestanden, 2 übersprungen, 0 rot. Übrige Tests: 1660 von 1678 bestanden, 17 rot; dieselben 17 sind auch auf v753 rot. Zwei EFB-Dateien wegen TypeScript getrennt geprüft: 14 bestanden. Kartensuche im Electron-Test bestanden.
 - Probeflug: 20 von 20.
+- Release-Commit `227550881`. Öffentlicher Download bytegenau geprüft. Web v2756 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 201674597 Bytes · SHA-256 `2779d6144c11fd4abe67e53a4aa563a62f2d29ba8be88052e66a2baf9d9b5455`
