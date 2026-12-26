@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **26.12.2026 · Tracker v755 Alpha, Web v2757/v2758:** Beim Aussteigen beginnen Verabschiedung und Türöffnen sofort, während das Fahrzeug noch vorfährt. [Release-Doku](Tracker-v755-Release.md)
 - **26.12.2026 · Tracker v754 Alpha, Web v2755/v2756:** Kartensuche im EFB frei über der Karte, Rundflüge mit echtem Zielflugplatz an MSFS, Flugsicherung und Avionik, geholte Flugpläne mit Start und Ziel, Wetterwahl sofort gespeichert. [Release-Doku](Tracker-v754-Release.md)
 - **26.12.2026 · Tracker v753 Alpha, Web v2753/v2754:** Fluglehrer steuert Übungen per Sprache und kennt den Übungsstand, Training jederzeit im Flug beenden. Szene neu setzen, automatischer Start, Verladung beim Abheben und Lagebild des Passagiers vor dem Start korrigiert. [Release-Doku](Tracker-v753-Release.md)
 - **24.12.2026 · Tracker v752 Alpha, Web v2750/v2751:** Freiflüge werden lokal so fein mitgeschrieben wie Missionen, rund zwei Messwerte je Sekunde, höchstens 20 Flüge. Der Probeflug spielt diese Dateien ab. [Release-Doku](Tracker-v752-Release.md)

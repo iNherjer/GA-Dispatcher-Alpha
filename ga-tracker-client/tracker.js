@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v754';
-const TRACKER_VERSION_CODE = 754;
+const TRACKER_VERSION = 'v755';
+const TRACKER_VERSION_CODE = 755;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -3024,6 +3024,7 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
     let vehicleRouteSent = false;
     let vehicleArrivalMs = 0;
     let arrivalVehicle = null;
+    let vehicleArrival = Promise.resolve();
     trackerLog(`Scene ${sceneId}: Deboarding-Sequenz startet${vehicleArrivalEnabled ? ' mit Fahrzeug' : ' ohne Fahrzeug'} (${requestedBoarders} Pax${groupPlan.enabled ? ', Gruppe' : ''}).`);
     if (vehicleArrivalEnabled) {
       const vehicleStart = vehicleReturnRoute[0];
@@ -3062,16 +3063,17 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
       vehicleRouteSent = sendWaypointRoute(vehicle.objectId, vehicleReturnRoute.slice(1), vehicleSpeedKts);
       vehicleArrivalMs = clampInt((pathDistanceM(vehicleReturnRoute) / Math.max(0.5, vehicleSpeedKts * 0.514444)) * 1000 + 1200, 2500, 24000);
       debugLog(`SCENE_DEBOARDING_VEHICLE scene=${sceneId} objectId=${vehicle.objectId} routeSent=${vehicleRouteSent ? 1 : 0} arrivalMs=${vehicleArrivalMs}`);
-      if (vehicleRouteSent) {
-        await sleep(vehicleArrivalMs);
-      } else {
+      if (!vehicleRouteSent) vehicleArrivalMs = 600;
+      // Das Fahrzeug faehrt vor, waehrend Verabschiedung und Tuer schon beginnen
+      // (Feldtest 26.12.2026: 14 s ohne Reaktion nach dem Klick). Ausgestiegen wird
+      // erst, wenn es steht. Nach einem Abbruch kann die Szene schon geraeumt sein.
+      vehicleArrival = sleep(vehicleArrivalMs).then(() => {
+        if (scenes.get(sceneId) !== rec || !rec.objects.includes(vehicle)) return;
         // Einige Ground-SimObjects akzeptieren sporadisch keine AI-Waypoints.
         // Dann wenigstens sauber am Abholpunkt bereitstellen statt fernab zu warten.
-        await sleep(600);
-        teleportObject(vehicle.objectId, vehiclePark);
-        vehicleArrivalMs = 600;
-      }
-      holdVehicleAtPoint(vehicle.objectId, vehiclePark, 'scene-deboarding-arrival-park');
+        if (!vehicleRouteSent) teleportObject(vehicle.objectId, vehiclePark);
+        holdVehicleAtPoint(vehicle.objectId, vehiclePark, 'scene-deboarding-arrival-park');
+      }).catch(error => debugLog(`SCENE_DEBOARDING_VEHICLE_PARK_ERROR scene=${sceneId} error=${error?.message || error}`));
     } else {
       debugLog(`SCENE_DEBOARDING_NO_VEHICLE scene=${sceneId}`);
     }
@@ -3130,6 +3132,9 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
         return;
       }
     }
+    const vehicleWaitStartedAt = Date.now();
+    await vehicleArrival;
+    if (arrivalVehicle) debugLog(`SCENE_DEBOARDING_VEHICLE_READY scene=${sceneId} waitedMs=${Date.now() - vehicleWaitStartedAt}`);
 
     const personTitles = Array.isArray(command?.personTitleCandidates) ? command.personTitleCandidates : [];
     const primaryPersonTitle = String(command?.personTitle || command?.personObjectTitle || MISSION_SCENE_PERSON_TITLE).trim() || MISSION_SCENE_PERSON_TITLE;
