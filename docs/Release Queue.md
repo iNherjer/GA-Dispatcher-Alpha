@@ -27,17 +27,9 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-26 · EFB-Feldtest: Suchfeld, Avionik-Flugplan, Wetterwahl, Ziel beim Rundflug
-- **Artefakt:** Tracker-EXE (kein neues EFB-Paket)
-- **Dateien:** `map-search.js`, `ga-tracker-client/efb-web-assets/map-search.js`, `tracker-efb-kartentisch-host.js/.css`, `tracker-efb-profile-bridge.js`, `tracker-efb-http-server.js`, `tracker-flightplan-export.js`
-- **Was:** Suchfeld liegt im EFB frei über der Karte. Geholte Flugpläne behalten Start, Ziel und Flugplätze unterwegs auch ohne Navigationsdatenbank des Simulators. Wetterwahl wird sofort gespeichert und steht im Log. Rundflüge gehen mit echtem Zielflugplatz statt „POI“ an den Simulator.
-- **Warum:** Drei Meldungen aus dem Feldtest vom 24. und 26.12. Der Rückfall auf Classic ist nicht nachgestellt, siehe `Technische Befunde.md`.
-- **Tests:** `tracker-efb-map-search-panel.test.js`, `tracker-flightplan-host.test.js`, `tracker-flightplan-export.test.js`, `tracker-efb-display-settings.test.js`, `tools/efb-map-search-ui-selftest.cjs` (Electron)
-- **Doku beim Release:** `EFB_WEB_ASSET_REVISION` erhöhen, sonst zeigt das EFB die alte Suche. `sw.js` wie üblich, `map-search.js` liegt auch im Web.
-- **Pruefen im Feld:** Suche in Toolbar, Popout und VR. Trainingsflugplan aus der Avionik holen, im EFB und in der Toolbar. DWD und Kontur wählen, Sim neu starten. Rundflug-Mission aus der EFB-Weltkarte an die Flugsicherung senden: Start und Ziel müssen eingetragen sein.
-
 ## Ausgeliefert
 
+- **26.12.2026 · Tracker v754 Alpha, Web v2755/v2756:** Kartensuche im EFB frei über der Karte, Rundflüge mit echtem Zielflugplatz an MSFS, Flugsicherung und Avionik, geholte Flugpläne mit Start und Ziel, Wetterwahl sofort gespeichert. [Release-Doku](Tracker-v754-Release.md)
 - **26.12.2026 · Tracker v753 Alpha, Web v2753/v2754:** Fluglehrer steuert Übungen per Sprache und kennt den Übungsstand, Training jederzeit im Flug beenden. Szene neu setzen, automatischer Start, Verladung beim Abheben und Lagebild des Passagiers vor dem Start korrigiert. [Release-Doku](Tracker-v753-Release.md)
 - **24.12.2026 · Tracker v752 Alpha, Web v2750/v2751:** Freiflüge werden lokal so fein mitgeschrieben wie Missionen, rund zwei Messwerte je Sekunde, höchstens 20 Flüge. Der Probeflug spielt diese Dateien ab. [Release-Doku](Tracker-v752-Release.md)
 - **24.12.2026 · Tracker v751 Alpha, Web v2748/v2749:** Missionspassagier und Fluglehrer stellen Frequenzen nach Rückfrage und Ja ins Standby und erinnern nach Zeit, Ort, Strecke, Überflug, Flugwert, Tank und Wetter. Höhenband im EFB fragt gespeichertes DWD-Wetter wiederholt ab. [Release-Doku](Tracker-v751-Release.md)
