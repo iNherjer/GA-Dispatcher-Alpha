@@ -1730,6 +1730,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       const changed = manifestCore.reconcileOffboardEquipment(manifest, {
         now: now(), departed: sample.onGround === false && now() - sample.observedAt >= 0 && now() - sample.observedAt <= 5000,
         beforeDeparture: !snapshot.state.flags.started && now() - sample.observedAt >= 0 && now() - sample.observedAt <= 5000,
+        loadConfirmed: snapshot.state.phase === 'boarded' && snapshot.state.flags.loadConfirmed === true,
         position: { lat: sample.lat, lon: sample.lon },
         simPaused: sample.simPaused, inMenuOrMap: sample.inMenuOrMap
       });
@@ -2015,7 +2016,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       return { ok: true, status: 'ignored', reason: 'simulation_not_running', sideEffect: false, destination, view: snapshot.view };
     }
 
-    if (onGround === false && snapshot.state.flags.onGround !== false) {
+    // Start erst nach dem Abheben (26.12.2026): onGround steht dann schon auf false, der Flug ist aber noch nicht erfasst.
+    const lateStart = snapshot.state.phase === 'active' && snapshot.state.progress.airborneSeen !== true;
+    if (onGround === false && (snapshot.state.flags.onGround !== false || lateStart)) {
       observations.groundStillCandidateAt = null;
       if (observations.airborneCandidateAt == null) {
         observations.airborneCandidateAt = observedAt;

@@ -27,6 +27,15 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-26 · Missionsstart, Szene und Passagier nach dem Trainingsflug
+- **Artefakt:** Tracker-EXE
+- **Dateien:** `tracker-cockpit-control-core.js`, `tracker-mission-start-readiness.js`, `tracker-mission-worker.js`, `tracker-mission-execution-adapter.js`, `mission-manifest-core.js`, `mission-pax-intent-core.js`
+- **Was:** „Szene neu setzen“ und Verschieben kommen beim Tracker an. Startbereitschaft und Rollzähler vertragen 250 ms Uhrenversatz. Vergessene Ausrüstung hebt die bestätigte Verladung nicht mehr auf. Ein am Boden bestätigter Lauf startet auch kurz nach dem Abheben. Der Passagier erkennt vor dem Missionsstart, ob ihr in der Luft seid.
+- **Warum:** Befunde aus dem Trainingsflug mit v752, siehe `Technische Befunde.md`, 26.12.2026.
+- **Tests:** Tracker- und Hauptordner-Tests grün, Probeflug 20 von 20. Im Sim noch ungeprüft.
+- **Doku beim Release:** Feldtest-Plan auf den Release-Stand ziehen („Erst ab v753“ entfernen).
+- **Pruefen im Feld:** `reaktion753`, `rollen753`, `draussen753`, `szene753`.
+
 ## Ausgeliefert
 
 - **24.12.2026 · Tracker v752 Alpha, Web v2750/v2751:** Freiflüge werden lokal so fein mitgeschrieben wie Missionen, rund zwei Messwerte je Sekunde, höchstens 20 Flüge. Der Probeflug spielt diese Dateien ab. [Release-Doku](Tracker-v752-Release.md)

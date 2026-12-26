@@ -7,6 +7,13 @@ const START_INTENTS = new Set(['prepare_mission', 'start_boarding', 'confirm_loa
 // restarted stillness check. Pause, menu and SimStop still revoke at once
 // through their own system events, independent of this age.
 const START_READINESS_MAX_AGE_MS = 6000;
+// Packets are stamped in the tracker process and judged in the mission process.
+// The clocks of two processes can differ by some milliseconds, so a fresh packet
+// may look slightly younger than "now" (26.12.2026: start gate and taxi countdown
+// kept resetting). A clearly future stamp is still no evidence.
+const START_READINESS_CLOCK_SKEW_MS = 250;
+const isFreshReadinessAge = (age, maxAgeMs = START_READINESS_MAX_AGE_MS) => typeof age === 'number'
+  && Number.isFinite(age) && age >= -START_READINESS_CLOCK_SKEW_MS && age <= maxAgeMs;
 // Camera enum values 2..8 are live aircraft views, including external/VR views.
 // Waiting, world map, hangar, menu, cinematics and transitions are not ready.
 function createMissionStartReadiness({ now = Date.now, stableMs = 3000, maxAgeMs = START_READINESS_MAX_AGE_MS } = {}) {
@@ -17,7 +24,7 @@ function createMissionStartReadiness({ now = Date.now, stableMs = 3000, maxAgeMs
     const previous = sample;
     sample = value;
     reason = !value || typeof value.observedAt !== 'number' || !Number.isFinite(value.observedAt)
-      || at - value.observedAt < 0 || at - value.observedAt > maxAgeMs ? 'telemetry_stale'
+      || !isFreshReadinessAge(at - value.observedAt, maxAgeMs) ? 'telemetry_stale'
       : value.simRunning !== 1 || value.simPaused === true || value.inMenuOrMap === true
         || value.slewActive !== false ? 'simulator_not_ready'
       : !Number.isInteger(value.cameraState) || value.cameraState < 2 || value.cameraState > 8 ? 'cockpit_not_loaded'
@@ -38,7 +45,7 @@ function createMissionStartReadiness({ now = Date.now, stableMs = 3000, maxAgeMs
   };
   const snapshot = () => {
     const age = sample && now() - sample.observedAt;
-    const fresh = sample && typeof age === 'number' && Number.isFinite(age) && age >= 0 && age <= maxAgeMs;
+    const fresh = sample && isFreshReadinessAge(age, maxAgeMs);
     const stableForMs = fresh && since !== null ? Math.max(0, sample.observedAt - since) : 0;
     const worldReady = Boolean(fresh && !['telemetry_stale', 'simulator_not_ready', 'cockpit_not_loaded', 'position_not_ready'].includes(reason));
     return { worldReady, ready: Boolean(fresh && !reason && stableForMs >= stableMs),
@@ -57,18 +64,23 @@ const TAXI_AUTOSTART_MIN_KTS = 1;
 const TAXI_AUTOSTART_NOTICE_MS = 3000;
 function createTaxiAutoStart({ now = Date.now, rollMs = TAXI_AUTOSTART_ROLL_MS, minKts = TAXI_AUTOSTART_MIN_KTS,
   noticeMs = TAXI_AUTOSTART_NOTICE_MS } = {}) {
-  let runId = null, rollingSince = null, rollingAt = null, pending = false, startedUntil = 0, startedRunId = null;
+  let runId = null, rollingSince = null, rollingAt = null, pending = false, startedUntil = 0, startedRunId = null, groundSeen = false;
   const clearCount = () => { rollingSince = null; rollingAt = null; };
-  const reset = () => { runId = null; clearCount(); pending = false; startedUntil = 0; startedRunId = null; };
+  const reset = () => { runId = null; groundSeen = false; clearCount(); pending = false; startedUntil = 0; startedRunId = null; };
   // context: { runId, phase, startAllowed } from the unprojected execution view.
   const observe = (sample, readiness, context = {}) => {
     const run = context.runId || null;
-    if (run !== runId) { clearCount(); pending = false; runId = run; }
+    if (run !== runId) { clearCount(); pending = false; groundSeen = false; runId = run; }
     if (!run || context.phase !== 'boarded' || context.startAllowed !== true || pending) {
       clearCount(); return { due: false, snapshot: snapshot() };
     }
-    const rolling = Boolean(readiness && readiness.worldReady === true && readiness.reason === 'ground_stop_required'
-      && sample && sample.onGround === true && typeof sample.gsKts === 'number' && Number.isFinite(sample.gsKts)
+    if (readiness?.worldReady === true && sample?.onGround === true) groundSeen = true;
+    // A takeoff before the countdown ended continues it: this run was boarded on
+    // the ground, so the mission must not stay behind in the air (26.12.2026).
+    const taxiing = readiness?.reason === 'ground_stop_required' && sample?.onGround === true;
+    const tookOff = groundSeen && readiness?.reason === 'ground_required' && sample?.onGround === false;
+    const rolling = Boolean(readiness && readiness.worldReady === true && (taxiing || tookOff)
+      && typeof sample.gsKts === 'number' && Number.isFinite(sample.gsKts)
       && sample.gsKts >= minKts && Number.isFinite(sample.observedAt));
     if (!rolling) { clearCount(); return { due: false, snapshot: snapshot() }; }
     if (rollingSince === null || sample.observedAt < rollingAt || sample.observedAt - rollingAt > START_READINESS_MAX_AGE_MS) rollingSince = sample.observedAt;
@@ -93,10 +105,11 @@ function createTaxiAutoStart({ now = Date.now, rollMs = TAXI_AUTOSTART_ROLL_MS, 
 }
 function projectStartReadiness(control, readiness, now = Date.now()) {
   if (!control || !readiness) return control;
-  if ((readiness.ready || readiness.worldReady) && (!Number.isFinite(readiness.observedAt) || now - readiness.observedAt < 0 || now - readiness.observedAt > START_READINESS_MAX_AGE_MS)) readiness = { ...readiness, ready: false, worldReady: false, reason: 'telemetry_stale' };
+  if ((readiness.ready || readiness.worldReady) && (!Number.isFinite(readiness.observedAt) || !isFreshReadinessAge(now - readiness.observedAt))) readiness = { ...readiness, ready: false, worldReady: false, reason: 'telemetry_stale' };
   const allowedActions = (control.allowedActions || []).filter(action => readiness.ready || !START_INTENTS.has(action));
   return { ...control, startReadiness: readiness, allowedActions,
     nextStep: START_INTENTS.has(control.nextStep) && !readiness.ready ? null : control.nextStep };
 }
 module.exports = { createMissionStartReadiness, createTaxiAutoStart, projectStartReadiness, START_INTENTS, START_READINESS_MAX_AGE_MS,
+  START_READINESS_CLOCK_SKEW_MS, isFreshReadinessAge,
   TAXI_AUTOSTART_ROLL_MS, TAXI_AUTOSTART_MIN_KTS, TAXI_AUTOSTART_NOTICE_MS };

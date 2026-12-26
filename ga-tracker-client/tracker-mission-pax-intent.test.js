@@ -280,3 +280,15 @@ test('intercom marks weather and cargo as background; the task planner gets no t
  const planner=core.situation(ctx,{...facts,recentQuestions:['Wie geht es dir?']},'enroute',{withTalk:false});
  assert.doesNotMatch(planner,/Wie geht es dir|Bisheriges Gespraech|Vorher hat der Pilot/);
 });
+
+test('before the mission start the flight state follows the real ground contact (26.12.2026)',()=>{
+ const execution=onGround=>({phase:'boarded',flags:{active:false,onGround},progress:{}});
+ assert.equal(core.flightState(execution(true)),'boarding');
+ assert.equal(core.flightState(execution(null)),'boarding');
+ assert.equal(core.flightState(execution(false)),'enroute');
+ assert.equal(core.flightState(execution(true),{onGround:false}),'enroute');
+ assert.equal(core.flightState({phase:'active',flags:{active:true,onGround:false},progress:{}}),'taxi_out','the started mission keeps its own airborne evidence');
+ assert.equal(core.flightState({phase:'closed',flags:{active:false,onGround:false},progress:{}}),'farewell');
+ const cue=core.renderFreeQuestion('Wo sind wir?',{hasPassenger:true,baseContext:'Rolle: Fluggast.'},{flightData:{},destination:{}},core.flightState(execution(false)));
+ assert.match(cue.prompt,/Ihr seid in der Luft/);assert.doesNotMatch(cue.prompt,/noch am Boden/);
+});

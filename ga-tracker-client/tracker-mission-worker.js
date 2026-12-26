@@ -1,5 +1,5 @@
 'use strict';
-const { projectStartReadiness, START_READINESS_MAX_AGE_MS } = require('./tracker-mission-start-readiness');
+const { projectStartReadiness, isFreshReadinessAge } = require('./tracker-mission-start-readiness');
 const { createMissionIpc, difference, missionRequestTimeout } = require('./tracker-mission-ipc.js');
 const { recordGeneratedText } = require('./tracker-mission-poi-voice.js');
 const { createMissionAuthorityManager } = require('./mission-authority-core.js');
@@ -196,7 +196,7 @@ function runMissionWorker() {
       const simulatorCall = (name, ...args) => { publish(); return ipc.request('callback', name, args, generation); };
       bridge = runtime.attachSimulator({
         getLivePosition: () => readinessPosition && runtime.publicState().startReadiness?.worldReady
-          && Date.now()-readinessPosition.observedAt >= 0 && Date.now()-readinessPosition.observedAt <= START_READINESS_MAX_AGE_MS
+          && isFreshReadinessAge(Date.now()-readinessPosition.observedAt)
           ? readinessPosition : livePosition,
         // Freigabe (Journal-Eintrag) direkt im Worker statt per Rueckfrage aus
         // dem Hauptprozess: spart pro Effekt eine komplette Prozess-Runde.

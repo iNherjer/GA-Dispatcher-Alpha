@@ -2346,6 +2346,56 @@ test('a ground interruption before take-off points back to the departure airport
   assert.equal(manager.getPublicSnapshot().execution.interruption.zone.label, 'EDTF');
 });
 
+test('equipment left outside at takeoff is lost, but the confirmed load holds and the mission still starts in the air (26.12.2026)', async (t) => {
+  const bundle = aptBundle();
+  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'loaded', passengerCount: 1 },
+    { id: 'chocks', itemType: 'equipment', persistentEquipment: true, required: false, status: 'unloaded', unloadManifestKey: bundle.runtime.cargoManifest.key }];
+  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
+  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
+  const manager = committedManager(t, bundle);
+  const commands = [], logs = [], changes = [];
+  let clock = 400000;
+  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true,
+    requireCockpitReady: true, independentStartReadiness: true, now: () => clock,
+    playBoardingVoice: () => ({ ok: true, status: 'completed', sideEffect: false }),
+    onAuthorityChanged: reason => changes.push(reason), log: line => logs.push(line) });
+  const bridge = runtime.attachSimulator({
+    getLivePosition: () => ({ lat: 48.01, lon: 8.02, alt: 1200, hdg: 180 }),
+    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed', sideEffect: false }),
+    dispatchCommand: command => { commands.push(command); return { ok: true, status: 'pending', sideEffect: true }; }
+  });
+  const sample = (over = {}) => runtime.observeStartReadiness({ observedAt: clock, simRunning: 1, simPaused: false,
+    inMenuOrMap: false, slewActive: false, cameraState: 2, lat: 48.01, lon: 8.02, altFt: 1200, onGround: true, gsKts: 0, ...over });
+  const stand = () => { for (let n = 0; n < 7; n++) { sample(); clock += 500; } sample(); };
+  const taxi = () => runtime.publicState().startReadiness.taxiAutoStart || null;
+  const intent = async name => {
+    const run = manager.getActiveRun();
+    return runtime.executeIntent({ commandId: `taxi-${name}`, intent: name, missionId: run.missionId, runId: run.runId, expectedRevision: run.revision });
+  };
+  stand();
+  assert.equal((await intent('prepare_mission')).ok, true);
+  bridge.handleAck({ type: 'mission_scene_spawn_ack', commandId: commands[0].commandId, status: 'ok' });
+  assert.equal(await waitUntil(() => manager.getExecutionSnapshot().view.allowedActions.includes('start_boarding')), true);
+  assert.equal((await intent('start_boarding')).ok, true);
+  assert.equal(await waitUntil(() => commands.length === 2), true);
+  assert.equal((await intent('confirm_load')).ok, true);
+  bridge.handleAck({ type: 'mission_scene_boarding_ack', commandId: commands[1].commandId, status: 'ok' });
+  assert.equal(await waitUntil(() => manager.getExecutionSnapshot().state.phase === 'boarded'), true);
+  assert.equal(taxi(), null, 'standing still keeps the normal start button');
+
+  const step = over => { clock += 1000; sample(over); runtime.observeTelemetry({ observedAt: clock, simRunning: 1, simPaused: false, inMenuOrMap: false,
+    slewActive: false, lat: 48.01, lon: 8.02, altFt: 1200, aglFt: 0, hdg: 90, onGround: true, gsKts: 0, ...over }); };
+  step({ gsKts: 40 });
+  step({ gsKts: 60, onGround: false });
+  const lifted = manager.getExecutionSnapshot().state;
+  assert.equal(lifted.manifest.items.find(item => item.id === 'chocks').status, 'lost');
+  assert.deepEqual([lifted.phase, lifted.cargo.signatureScope, lifted.flags.loadConfirmed], ['boarded', 'departure', true]);
+  step({ gsKts: 65, onGround: false }); step({ gsKts: 70, onGround: false });
+  assert.equal(await waitUntil(() => manager.getExecutionSnapshot().state.flags.active === true), true);
+  for (let n = 0; n < 12; n++) step({ gsKts: 80, onGround: false, aglFt: 300 + n * 50 });
+  assert.equal(manager.getExecutionSnapshot().state.progress.airborneSeen, true, 'the flight counts as airborne after the late start');
+});
+
 test('taxiing for three seconds after the confirmed load starts the mission without the final button', async (t) => {
   const bundle = aptBundle();
   bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'loaded', passengerCount: 1 }];

@@ -20,6 +20,7 @@ const MISSION_INTENTS = new Set([
   'poi_tell_more',
   'prepare_mission',
   'start_boarding',
+  'update_boarding_layout',
   'open_cargo_window',
   'close_cargo_window',
   'set_manifest_item',

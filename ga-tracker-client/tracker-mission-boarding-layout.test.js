@@ -205,3 +205,15 @@ test('runtime rebuilds the start scene with the new layout, places markers and c
   assert.equal((await intent('update_boarding_layout', { layout: layout({ spawn: oldSpawn, path: [oldSpawn, newCargo, newTarget] }) })).error,
     'boarding_layout_locked');
 });
+
+test('the layout update passes the cockpit intent allowlist and reaches the runtime (26.12.2026)', async () => {
+  const cockpit = require('./tracker-cockpit-control-core.js');
+  const seen = [];
+  const control = cockpit.createTrackerCockpitControl({ getMissionRun: () => ({ missionId: 'm', runId: 'r', executionAuthority: 'tracker' }),
+    executeIntent: async request => { seen.push(request); return { ok: true, status: 'completed', boardingLayout: { changed: true, scene: 'respawned' } }; } });
+  const result = await control.submitTrustedIntent({ commandId: 'layout-1', intent: 'update_boarding_layout', missionId: 'm', runId: 'r',
+    expectedRevision: 0, payload: { respawn: true } }, { clientId: 'web-1', role: 'web' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(seen[0].payload.respawn, true);
+  assert.equal(result.boardingLayout.scene, 'respawned', 'the web needs the outcome for its message');
+});
