@@ -24,3 +24,5 @@
 
 - Unter Windows und im Sim noch nicht geprüft.
 - Tracker- und Web-Tests: 3264 bestanden, 2 übersprungen, 0 rot. Probeflug mit `--lang`: 45 von 45.
+- Release-Commit `7581cb972`. Öffentlicher Download bytegenau geprüft. Web v2754 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 201665004 Bytes · SHA-256 `b4eb74ccf4a512a82056144ac4f68a5907f4c0fa320eacdf73f71ca7e4b1ef64`
