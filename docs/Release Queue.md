@@ -27,17 +27,9 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-26 · Missionsstart, Szene und Passagier nach dem Trainingsflug
-- **Artefakt:** Tracker-EXE
-- **Dateien:** `tracker-cockpit-control-core.js`, `tracker-mission-start-readiness.js`, `tracker-mission-worker.js`, `tracker-mission-execution-adapter.js`, `mission-manifest-core.js`, `mission-pax-intent-core.js`
-- **Was:** „Szene neu setzen“ und Verschieben kommen beim Tracker an. Startbereitschaft und Rollzähler vertragen 250 ms Uhrenversatz. Vergessene Ausrüstung hebt die bestätigte Verladung nicht mehr auf. Ein am Boden bestätigter Lauf startet auch kurz nach dem Abheben. Der Passagier erkennt vor dem Missionsstart, ob ihr in der Luft seid.
-- **Warum:** Befunde aus dem Trainingsflug mit v752, siehe `Technische Befunde.md`, 26.12.2026.
-- **Tests:** Tracker- und Hauptordner-Tests grün, Probeflug 20 von 20. Im Sim noch ungeprüft.
-- **Doku beim Release:** Feldtest-Plan auf den Release-Stand ziehen („Erst ab v753“ entfernen).
-- **Pruefen im Feld:** `reaktion753`, `rollen753`, `draussen753`, `szene753`.
-
 ## Ausgeliefert
 
+- **26.12.2026 · Tracker v753 Alpha, Web v2753/v2754:** Fluglehrer steuert Übungen per Sprache und kennt den Übungsstand, Training jederzeit im Flug beenden. Szene neu setzen, automatischer Start, Verladung beim Abheben und Lagebild des Passagiers vor dem Start korrigiert. [Release-Doku](Tracker-v753-Release.md)
 - **24.12.2026 · Tracker v752 Alpha, Web v2750/v2751:** Freiflüge werden lokal so fein mitgeschrieben wie Missionen, rund zwei Messwerte je Sekunde, höchstens 20 Flüge. Der Probeflug spielt diese Dateien ab. [Release-Doku](Tracker-v752-Release.md)
 - **24.12.2026 · Tracker v751 Alpha, Web v2748/v2749:** Missionspassagier und Fluglehrer stellen Frequenzen nach Rückfrage und Ja ins Standby und erinnern nach Zeit, Ort, Strecke, Überflug, Flugwert, Tank und Wetter. Höhenband im EFB fragt gespeichertes DWD-Wetter wiederholt ab. [Release-Doku](Tracker-v751-Release.md)
 - **23.12.2026 · Tracker v750 Alpha, Web v2746/v2747:** Flugtraining mit Noten je Übung, alle Übungen freiwillig und beliebig oft wiederholbar, Rückflug jederzeit, Lehrer bewertet Endteil und Landung. Flugplatz-Training wird nicht mehr angeboten. [Release-Doku](Tracker-v750-Release.md)
