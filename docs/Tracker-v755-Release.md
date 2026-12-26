@@ -19,3 +19,5 @@
 - Unter Windows und im Simulator noch nicht geprüft.
 - Tracker-Tests: 3007 bestanden, 2 übersprungen, 0 rot, darunter vier neue zum Ablauf auf virtueller Uhr. Übrige Tests: 17 rot, dieselben wie auf v753.
 - Probeflug mit `--lang`: 45 von 45. Er spielt keine Szenen im Simulator.
+- Release-Commit `691bc467e`. Öffentlicher Download bytegenau geprüft. Web v2758 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 201675290 Bytes · SHA-256 `cecfcc213786e929d47fa2e35b227852ac616ca29f5fae2024bb838a8108479b`
