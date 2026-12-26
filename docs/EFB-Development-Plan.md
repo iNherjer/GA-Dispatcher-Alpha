@@ -127,6 +127,8 @@ Höhe (`--ga-efb-context-height`), die Detailspalte scrollt. Host-CSS ersetzt
 Pfeil erhalten eine eigene Ebene (`translateZ(0)`), ohne Schatten und Animation.
 Scrim, Panel und Suche reagieren zusätzlich auf mousedown/touchstart, weil
 Coherent keine Pointer-Events kennt. Coherent-/VR-Abnahme steht aus.
+Seit 26.12.2026 liegt das offene Suchfeld im EFB direkt auf dem Kartentisch, nicht im Kopf:
+Der Kopf scrollt in Toolbar, Popout und bei Skalierung selbst und schnitt das Feld ab.
 
 ## DWD-Wetter: zuverlässiger Auslöser, längere Reserve, Stundenwahl nach Bestand (25.11.2026)
 

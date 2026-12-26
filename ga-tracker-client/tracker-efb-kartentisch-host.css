@@ -1896,10 +1896,13 @@ body.ga-efb-tracker-host .ga-map-context-sheet .ga-map-context-panel { display: 
 /* Map search (map-search.js): no grid, min(), inset or vw in Coherent. */
 body.ga-efb-tracker-host .map-search-panel {
   max-width: 340px;
+  z-index: 140010; /* above the header (140000): the panel lies on the map table */
   -webkit-transform: translateZ(0);
   transform: translateZ(0);
   box-shadow: none;
 }
+/* The collapse tab hangs below the header, across the open panel. */
+body.ga-efb-tracker-host .pinboard-header.map-search-open #mapToolbarToggleRow { visibility: hidden; }
 body.ga-efb-tracker-host .map-search-results { max-height: 300px; }
 body.ga-efb-tracker-host .map-search-option {
   display: block;

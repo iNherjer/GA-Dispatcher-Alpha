@@ -216,3 +216,56 @@ test('discarding keeps the route; errors and an active mission never touch the n
   assert.match(h.nodes.gaFlightPlanStatus.textContent,/Während einer Mission/);
   assert.equal(h.exports.length,0);
 });
+
+// Real chain of the 26.12.2026 report: avionics reply -> bridge without facility database -> host.
+const bridgeCore=require('./efb-app/flightplan-bridge-core');
+const icaoOf=(ident,type='A')=>({__Type:'JS_ICAO',type:ident?type:'',region:'',airport:'',ident});
+const latLonLeg=(lat,lon,name='')=>({fixIcao:icaoOf(''),hasLatLon:true,lat,lon,name});
+const fixLeg=(ident,type='A')=>({fixIcao:icaoOf(ident,type),hasLatLon:false,lat:0,lon:0,name:''});
+const avionicsRoute=(dep,dest,enroute)=>({__Type:'JS_FlightPlanRoute',departureAirport:icaoOf(dep),destinationAirport:icaoOf(dest),enroute,isVfr:true,cruiseAltitude:null});
+const AIRPORTS={EDTL:{lat:48.3693,lon:7.8277},EDTO:{lat:48.4495,lon:7.924},EDTF:{lat:48.0226,lon:7.8336}};
+async function fetchAvionics(route,{resolveFacility,airports=AIRPORTS}={}) {
+  const bridge=bridgeCore.create({getManager:async()=>({readAvionicsRoute:async()=>({route,via:'sync'})}),resolveFacility});
+  const h=freeHarness();h.capability({fetch:true,avionicsFetch:true});
+  const asked=[];h.context.window.gaAirportsByIcao=async idents=>{asked.push(...idents);return Object.fromEntries(idents.filter(id=>airports[id]).map(id=>[id,airports[id]]));};
+  await h.context.fetchSimulatorFlightPlan('avionics');
+  const native=await bridge.fetchRoute({jobId:h.posted.at(-1).job.jobId,source:'avionics'});
+  h.fetched(native);await new Promise(resolve=>setImmediate(resolve));
+  return {h,native,asked,plan:h.context.flightPlanImport&&JSON.parse(JSON.stringify(h.context.flightPlanImport)),markup:h.context.flightPlanTransferMarkup()};
+}
+const names=plan=>plan.plan.points.map(point=>point.name);
+
+test('an avionics plan keeps start, airports on the way and destination without a facility database',async()=>{
+  const route=avionicsRoute('EDTL','EDTF',[fixLeg('EDTO'),latLonLeg(48.3,7.9),latLonLeg(48.2,7.95)]);
+  const r=await fetchAvionics(route);
+  assert.deepEqual(r.native.plan.points.map(p=>p.name),['WP2','WP3'],'the bridge alone loses every airport');
+  assert.deepEqual(names(r.plan),['EDTL','EDTO','WP2','WP3','EDTF']);
+  assert.equal(r.plan.plan.departureIcao,'EDTL');assert.equal(r.plan.plan.points[0].icao,'EDTL');assert.deepEqual(r.plan.warnings,[]);
+  assert.match(r.markup,/EDTL → EDTF, 5 Punkte/);assert.doesNotMatch(r.markup,/nicht gefunden|nicht verfügbar/);
+});
+test('a training circuit starts and ends at the same airfield',async()=>{
+  const r=await fetchAvionics(avionicsRoute('EDTL','EDTL',[latLonLeg(48.3,7.9),latLonLeg(48.2,7.95)]));
+  assert.deepEqual(names(r.plan),['EDTL','WP1','WP2','EDTL']);
+});
+test('a plan of airports only is no longer rejected as unresolvable',async()=>{
+  const r=await fetchAvionics(avionicsRoute('EDTL','EDTF',[]));
+  assert.equal(r.native.ok,false);assert.deepEqual(names(r.plan),['EDTL','EDTF']);
+});
+test('unknown fixes and own user waypoints stay a warning and are never placed by guess',async()=>{
+  const r=await fetchAvionics(avionicsRoute('EDTL','EDXX',[fixLeg('KRH','V'),fixLeg('WP01','U'),latLonLeg(48.2,7.95)]),{airports:{...AIRPORTS,WP01:{lat:1,lon:1}}});
+  assert.deepEqual(names(r.plan),['EDTL','WP3']);assert.ok(!r.asked.includes('WP01'));
+  assert.match(r.markup,/Punkt nicht gefunden: KRH/);assert.match(r.markup,/Flugplatz nicht gefunden: EDXX/);
+});
+test('a plan without a start says so; a resolved plan and a failed lookup stay as read',async()=>{
+  const missing=await fetchAvionics(avionicsRoute('','EDTF',[latLonLeg(48.3,7.9),latLonLeg(48.2,7.95)]));
+  assert.deepEqual(names(missing.plan),['WP1','WP2','EDTF']);assert.match(missing.markup,/Kein Startplatz im geholten Flugplan/);
+  const known=await fetchAvionics(avionicsRoute('EDTL','EDTF',[latLonLeg(48.3,7.9)]),{resolveFacility:async icao=>AIRPORTS[icao.ident]});
+  assert.deepEqual(names(known.plan),['EDTL','WP1','EDTF']);assert.deepEqual(known.asked,[]);
+  const none=await fetchAvionics(avionicsRoute('EDTL','EDTF',[latLonLeg(48.3,7.9),latLonLeg(48.2,7.95)]),{airports:{}});
+  assert.deepEqual(names(none.plan),['WP1','WP2']);assert.match(none.markup,/Flugplatz nicht gefunden: EDTL/);
+});
+test('routes with more than 16 legs still get start and destination back',async()=>{
+  const legs=Array.from({length:20},(_,i)=>latLonLeg(48+i/100,8));
+  const r=await fetchAvionics(avionicsRoute('EDTL','EDTF',legs));
+  assert.equal(r.plan.plan.points.length,22);assert.equal(names(r.plan)[0],'EDTL');assert.equal(names(r.plan).at(-1),'EDTF');
+});

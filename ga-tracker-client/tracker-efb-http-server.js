@@ -455,7 +455,12 @@ function createTrackerEfbHttpServer(options = {}) {
       try {
         if (request.method === 'GET') jsonResponse(response, 200, { display: displayControl.snapshot() });
         else if (request.method === 'POST') {
-          const result = displayControl.update(await readJsonBody(request, 4096));
+          const command = await readJsonBody(request, 4096);
+          const result = displayControl.update(command);
+          const saved = command?.ui?.storage;
+          if (saved && (saved.ga_weather_source || saved.ga_weather_render_mode) || !result.ok) {
+            log(`EFB_DISPLAY_SAVE ok=${result.ok} error=${result.error || '-'} keys=${sanitizeLogField(Object.keys(command?.ui || command?.initializeUi || command || {}).join(','), 200)} weatherSource=${sanitizeLogField(saved?.ga_weather_source || '-', 32)} weatherStyle=${sanitizeLogField(saved?.ga_weather_render_mode || '-', 32)}`);
+          }
           jsonResponse(response, result.ok ? 200 : result.error === 'display_settings_write_failed' ? 500 : 400, result);
         } else { request.resume(); jsonResponse(response, 405, { error: 'method_not_allowed' }); }
       } catch (_) { jsonResponse(response, 400, { error: 'invalid_display_settings' }); }
@@ -1014,9 +1019,10 @@ function createTrackerEfbHttpServer(options = {}) {
       return;
     }
     if (pathname === EFB_WEB_CLIENT_PATH) {
-      log(`EFB_HTTP_PAGE path=${pathname} channel=${sanitizeLogField(requestUrl?.searchParams?.get('channel'), 120)}`);
       let storage = null;
       try { storage = displayControl ? displayControl.snapshot().ui?.storage || null : null; } catch (_) {}
+      // The stored weather choice handed to the view: shows whether a reset was a lost save or a lost load.
+      log(`EFB_HTTP_PAGE path=${pathname} channel=${sanitizeLogField(requestUrl?.searchParams?.get('channel'), 120)} weatherSource=${storage?.ga_weather_source || '-'} weatherStyle=${storage?.ga_weather_render_mode || '-'}`);
       htmlResponse(response, 200, createTrackerEfbWebClientPage({ storage }));
       return;
     }

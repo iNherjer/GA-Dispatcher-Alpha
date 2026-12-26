@@ -288,6 +288,7 @@
     if (text.indexOf('fix_unresolved:') === 0) return 'Punkt nicht gefunden: ' + text.slice(15);
     if (text.indexOf('airport_unresolved:') === 0) return 'Flugplatz nicht gefunden: ' + text.slice(19);
     if (text === 'facility_lookup_unavailable') return 'Navigationsdatenbank nicht verfügbar, nur Koordinatenpunkte übernommen';
+    if (text === 'departure_missing') return 'Kein Startplatz im geholten Flugplan. Er muss auf der Karte ergänzt werden.';
     if (text === 'ppos_skipped') return 'Punkt „aktuelle Position“ ausgelassen';
     return text;
   }
@@ -383,19 +384,97 @@
     if (error === 'flightplan_avionics_no_reply' || error === 'flightplan_avionics_unavailable') return 'Die Avionik dieses Flugzeugs gibt ihren Flugplan nicht heraus.';
     return 'Flugplan aus der ' + label + ' konnte nicht gelesen werden.';
   }
+  function unresolvedFlightPlanIdents(warnings) {
+    return (Array.isArray(warnings) ? warnings : []).map(function (warning) {
+      var match = /^(?:airport|fix)_unresolved:([A-Z]{2}[A-Z0-9]{2})$/.exec(String(warning));
+      // WP01, WP02 ... are our own user waypoints, never airports.
+      return match && !/^WP\d\d$/.test(match[1]) ? match[1] : '';
+    }).filter(Boolean);
+  }
+  // Avionics and planner return airports as idents without coordinates. Without the simulator's
+  // facility database (always in the toolbar panel) the bridge drops them, so start, destination
+  // and airports on the way were missing (field test 26.12.2026). Known ICAO idents are put back
+  // at their place from our airport list; other fixes stay a warning, nothing is guessed.
+  function completeFetchedFlightPlan(result, airports) {
+    var received = result.received || {}, warnings = result.warnings || [];
+    var missing = unresolvedFlightPlanIdents(warnings), found = {};
+    var plan = result.plan || { schema: 'ga.flightplan-import.v1', source: result.source, cruiseAltitudeFt: null, points: [] };
+    var departure = String(plan.departureIcao || received.dep || ''), destination = String(plan.destinationIcao || received.dest || '');
+    var queue = plan.points.slice(), points = [];
+    function add(point) {
+      var last = points[points.length - 1];
+      if (last && Math.abs(last.lat - point.lat) < 1e-6 && Math.abs(last.lon - point.lon) < 1e-6) return;
+      points.push(point);
+    }
+    function addAirport(ident) {
+      var airport = missing.indexOf(ident) >= 0 && airports[ident];
+      if (!airport) return false;
+      found[ident] = true;
+      add({ lat: Number(airport.lat), lon: Number(airport.lon), name: ident, icao: ident });
+      return true;
+    }
+    function takeNamed(name) { if (queue.length && name && queue[0].name === name) add(queue.shift()); }
+    if (!addAirport(departure)) takeNamed(departure);
+    var legs = Array.isArray(received.legs) ? received.legs : [];
+    // The bridge describes at most 16 legs; longer routes only get start and destination back.
+    if (legs.length && legs.length === received.count) {
+      legs.forEach(function (leg, index) {
+        var name = leg[0] || leg[3] || 'WP' + (index + 1);
+        if (typeof leg[1] === 'number' && typeof leg[2] === 'number') {
+          if (queue.length && Math.abs(queue[0].lat - leg[1]) < 0.0002 && Math.abs(queue[0].lon - leg[2]) < 0.0002) add(queue.shift());
+          else if (!result.plan) add({ lat: leg[1], lon: leg[2], name: name, icao: '' });
+        } else if (!addAirport(leg[3])) takeNamed(leg[3] || name);
+      });
+    }
+    queue.forEach(add);
+    addAirport(destination);
+    var open = warnings.filter(function (warning) {
+      var match = /^(?:airport|fix)_unresolved:(.+)$/.exec(String(warning));
+      return !(match && found[match[1]]);
+    });
+    if (!open.some(function (warning) { return /_unresolved:/.test(warning); })) {
+      open = open.filter(function (warning) { return warning !== 'facility_lookup_unavailable'; });
+    }
+    if (!Object.keys(found).length || points.length < 2 || points.length > 128) return result;
+    return Object.assign({}, result, { ok: true, error: undefined, warnings: open, completed: Object.keys(found),
+      plan: Object.assign({}, plan, { departureIcao: departure, destinationIcao: destination, points: points }) });
+  }
   function handleFetchedFlightPlan(job, result) {
+    if (job.received) return;
+    job.received = true;
     clearTimeout(job.timer);
+    var idents = unresolvedFlightPlanIdents(result.warnings);
+    // A failed read carries no warnings, only the idents the simulator returned.
+    if (!result.ok && result.error === 'flightplan_import_unresolved' && result.received) {
+      var unresolved = (result.received.legs || []).filter(function (leg) { return typeof leg[1] !== 'number' && (leg[3] || leg[0]); })
+        .map(function (leg) { return 'fix_unresolved:' + (leg[3] || leg[0]); });
+      if (result.received.dep) unresolved.unshift('airport_unresolved:' + result.received.dep);
+      if (result.received.dest) unresolved.push('airport_unresolved:' + result.received.dest);
+      result = Object.assign({}, result, { warnings: unresolved });
+      idents = unresolvedFlightPlanIdents(result.warnings);
+    }
+    if (!idents.length || typeof window.gaAirportsByIcao !== 'function') { finishFetchedFlightPlan(job, result); return; }
+    var done = false;
+    function finish(value) { if (done) return; done = true; clearTimeout(job.timer); finishFetchedFlightPlan(job, value); }
+    job.timer = setTimeout(function () { finish(result); }, 8000);
+    window.gaAirportsByIcao(idents).then(function (airports) { finish(completeFetchedFlightPlan(result, airports || {})); })
+      .catch(function () { finish(result); });
+  }
+  function finishFetchedFlightPlan(job, result) {
     flightPlanFetchJob = null;
     report(result.ok ? 'info' : 'warn', 'flightplan-import', 'result', result.ok ? 'Flugplan gelesen' : 'Flugplan nicht gelesen',
-      JSON.stringify({ jobId: result.jobId, source: job.source, ok: result.ok, error: result.error, via: result.via,
-        points: result.plan && result.plan.points ? result.plan.points.length : 0, warnings: result.warnings, received: result.received }).slice(0, 790));
+      JSON.stringify({ jobId: result.jobId, source: job.source, host: flightPlanBridgeHost, ok: result.ok, error: result.error, via: result.via,
+        points: result.plan && result.plan.points ? result.plan.points.length : 0, completed: result.completed, warnings: result.warnings, received: result.received }).slice(0, 790));
     if (!result.ok || !result.plan || !Array.isArray(result.plan.points) || result.plan.points.length < 2) {
       requestSideDrawerRefresh();
       flightPlanStatus(fetchedFlightPlanErrorText(Object.assign({ source: job.source }, result)), result);
       return;
     }
     if (missionRunActive()) { requestSideDrawerRefresh(); flightPlanStatus('Während einer Mission kann kein Flugplan übernommen werden.', { ok: false, error: 'mission_authority_conflict' }); return; }
-    flightPlanImport = { source: job.source, plan: result.plan, warnings: Array.isArray(result.warnings) ? result.warnings : [], via: result.via || '' };
+    var warnings = Array.isArray(result.warnings) ? result.warnings.slice() : [];
+    // Say it first when the simulator itself names no start: the preview would look complete.
+    if (!result.plan.departureIcao) warnings.unshift('departure_missing');
+    flightPlanImport = { source: job.source, plan: result.plan, warnings: warnings, via: result.via || '' };
     requestSideDrawerRefresh();
   }
   function refreshMapAfterImport() {
@@ -844,6 +923,8 @@
         uiStorageSeen = (display && display.ui && display.ui.storage) || {};
         watchUiStorage();
         uiStorageTimer = window.setInterval(watchUiStorage, 2000);
+        // Save a switched button at once: the simulator may end the view before the next check.
+        document.addEventListener('click', function() { if (!pollingClosed) window.setTimeout(watchUiStorage, 0); });
       }
     }).catch(function() {
       uiLoading = false;

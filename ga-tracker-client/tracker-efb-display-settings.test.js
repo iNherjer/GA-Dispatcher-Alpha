@@ -224,3 +224,26 @@ test('a stored DWD choice is checked again until DWD answers or another source i
   assert.equal((await run([], { stored: 'metar' })).checks, 0);
   assert.equal((await run([], { onCheck: (n, store) => { if (n === 2) store.ga_weather_source = 'openmeteo'; } })).checks, 2);
 });
+
+test('a switched weather button is saved at once and survives the view being killed right after', async () => {
+  const host = require('node:fs').readFileSync(require.resolve('./tracker-efb-kartentisch-host.js'), 'utf8');
+  const code = host.slice(host.indexOf('  function queueUiPreference('), host.indexOf('  function retryDisplaySettings()'));
+  const flush = host.slice(host.indexOf('  function flushUiPreferences()'), host.indexOf('  function queueUiPreference('));
+  let config = {};
+  const control = createDisplaySettingsControl({ readConfig: () => structuredClone(config), writeConfig: next => { config = next; return true; } });
+  const store = {}, clicks = [];
+  const window = { GADisplayClock: { settings: () => ({ source: 'device', zone: 'utc' }) }, isMapHintEnabled: () => true,
+    setInterval: () => 1, setTimeout: fn => { fn(); return 1; } };
+  const request = async command => { const result = control.update(command); if (!result.ok) throw Error(result.error); return result.display; };
+  new Function('window', 'localStorage', 'document', 'displaySettingsRequest', `
+    var pollingClosed=false,uiPending={},uiSaving=false,uiLoading=false,uiPreferenceKeys=['telemetry'],hostSurface='toolbar',displayMode='2d';
+    var preferences={profileVisible:true,toolbarCollapsed:false};
+    function applyUiPreferences(){} function retryUiPreferences(){}
+    ${flush}${code} loadUiPreferences();`)(window, { getItem: key => store[key] ?? null },
+    { addEventListener: (name, fn) => { if (name === 'click') clicks.push(fn); } }, request);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  store.ga_weather_source = 'dwd'; store.ga_weather_render_mode = 'kontur';
+  clicks.forEach(fn => fn()); await settle(); // the 2 s check never runs
+  assert.deepEqual(control.snapshot().ui.storage, { ga_weather_source: 'dwd', ga_weather_render_mode: 'kontur' });
+});

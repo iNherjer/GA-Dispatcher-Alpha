@@ -200,6 +200,17 @@ function formatAsLimit(lim) {
             .catch(function(error){airportPromise=null;throw error;});
         return airportPromise;
     };
+    // Exact ICAO lookup for airports a fetched simulator flight plan names without coordinates.
+    window.gaAirportsByIcao = function(idents) {
+        return window.loadGlobalAirports().then(function() {
+            var result = {};
+            idents.forEach(function(ident) {
+                var airport = Object.prototype.hasOwnProperty.call(globalAirports || {}, ident) && globalAirports[ident];
+                if (airport && Number.isFinite(airport.lat) && Number.isFinite(airport.lon)) result[ident] = {lat:airport.lat, lon:airport.lon};
+            });
+            return result;
+        });
+    };
     // Map search (map-search.js): the EFB has no app.js airport catalog and no map.js navaid
     // loader. Airfields come from the same airports.json (ICAO list), navaids from the
     // bundled OpenAIP file, reporting points from the bundled open flightmaps file.

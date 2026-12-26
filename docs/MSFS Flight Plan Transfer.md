@@ -184,6 +184,8 @@ Umrechnung (`flightplan-bridge-core.js` `parseRoute`, rein lesend):
   der Navigationsroute).
 - Toolbar ohne SDK-FacilityLoader: nur Koordinatenpunkte, Hinweis „Navigationsdatenbank nicht
   verfügbar“.
+  Seit 26.12.2026 setzt der Tracker-Host danach Start, Ziel und Flugplätze unterwegs per ICAO-Kennung
+  aus `airports.json` wieder ein (`completeFetchedFlightPlan`). Andere Fixe bleiben ein Hinweis.
 
 Fähigkeiten: Das Paket meldet in `ga-flightplan-capabilities` zusätzlich `fetch: true`,
 `avionicsFetch` (Listener mit `on`) und `facilities`. Ältere Pakete melden das nicht; der Host

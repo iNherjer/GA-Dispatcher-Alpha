@@ -265,6 +265,8 @@
 
         document.addEventListener('mousedown', onOutsidePointer, true);
         document.addEventListener('touchstart', onOutsidePointer, true);
+        window.addEventListener('resize', placePanel);
+        window.addEventListener('ga-efb-layout-change', placePanel);
 
         state.wrap = wrap;
         state.panel = panel;
@@ -276,7 +278,32 @@
     function onOutsidePointer(event) {
         if (!state.panel || state.panel.hidden) return;
         if (state.wrap && state.wrap.contains(event.target)) return;
+        if (state.panel.contains(event.target)) return;
         closePanel();
+    }
+
+    // The EFB header scrolls its own content (toolbar, popout, scaled tablet) and would cut the
+    // panel off at its lower edge. There the panel lies on the map table itself, below the button,
+    // in the logical pixels of the scaled page. The web app keeps it inside the header.
+    function placePanel() {
+        if (!state.panel || state.panel.hidden || !document.body.classList.contains('ga-efb-tracker-host')) return;
+        var overlay = document.getElementById('mapTableOverlay');
+        var btn = document.getElementById('mapSearchBtn');
+        if (!overlay || !btn) return;
+        if (state.panel.parentNode !== overlay) overlay.appendChild(state.panel);
+        var frame = overlay.getBoundingClientRect();
+        var scale = overlay.offsetWidth ? frame.width / overlay.offsetWidth : 1;
+        var button = btn.getBoundingClientRect();
+        var header = btn.closest('.pinboard-header');
+        var bottom = header ? Math.min(button.bottom, header.getBoundingClientRect().bottom) : button.bottom;
+        var width = Math.min(340, overlay.offsetWidth - 16);
+        var left = Math.max(8, Math.min((button.left - frame.left) / scale, overlay.offsetWidth - width - 8));
+        var top = (bottom - frame.top) / scale + 6;
+        state.panel.style.width = width + 'px';
+        state.panel.style.left = left + 'px';
+        state.panel.style.top = top + 'px';
+        // Input field and padding take about 65 px; the list scrolls in the rest.
+        state.list.style.maxHeight = Math.max(80, Math.min(300, overlay.offsetHeight - top - 73)) + 'px';
     }
 
     function setButtonOpen(open) {
@@ -296,6 +323,7 @@
         state.input.setAttribute('aria-label', t('map.search.aria', 'Auf der Karte suchen'));
         panel.hidden = false;
         setButtonOpen(true);
+        placePanel();
         try { state.input.focus(); state.input.select(); } catch (_) {}
         if (String(state.input.value || '').trim()) queueSearch();
         // Warm up the navaid and reporting point files while the user types.

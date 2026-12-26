@@ -27,6 +27,15 @@ liefert alles Offene mit aus.
 
 ## Offen
 
+### 2026-12-26 · EFB-Feldtest: Suchfeld, Avionik-Flugplan, Wetterwahl
+- **Artefakt:** Tracker-EXE (kein neues EFB-Paket)
+- **Dateien:** `map-search.js`, `ga-tracker-client/efb-web-assets/map-search.js`, `tracker-efb-kartentisch-host.js/.css`, `tracker-efb-profile-bridge.js`, `tracker-efb-http-server.js`
+- **Was:** Suchfeld liegt im EFB frei über der Karte. Geholte Flugpläne behalten Start, Ziel und Flugplätze unterwegs auch ohne Navigationsdatenbank des Simulators. Wetterwahl wird sofort gespeichert und steht im Log.
+- **Warum:** Drei Meldungen aus dem Feldtest vom 24. und 26.12. Der Rückfall auf Classic ist nicht nachgestellt, siehe `Technische Befunde.md`.
+- **Tests:** `tracker-efb-map-search-panel.test.js`, `tracker-flightplan-host.test.js`, `tracker-efb-display-settings.test.js`, `tools/efb-map-search-ui-selftest.cjs` (Electron)
+- **Doku beim Release:** `EFB_WEB_ASSET_REVISION` erhöhen, sonst zeigt das EFB die alte Suche. `sw.js` wie üblich, `map-search.js` liegt auch im Web.
+- **Pruefen im Feld:** Suche in Toolbar, Popout und VR. Trainingsflugplan aus der Avionik holen, im EFB und in der Toolbar. DWD und Kontur wählen, Sim neu starten.
+
 ## Ausgeliefert
 
 - **26.12.2026 · Tracker v753 Alpha, Web v2753/v2754:** Fluglehrer steuert Übungen per Sprache und kennt den Übungsstand, Training jederzeit im Flug beenden. Szene neu setzen, automatischer Start, Verladung beim Abheben und Lagebild des Passagiers vor dem Start korrigiert. [Release-Doku](Tracker-v753-Release.md)
