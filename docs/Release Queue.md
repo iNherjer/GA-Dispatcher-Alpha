@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **27.12.2026 · Tracker v761 Alpha, Web v2770/v2771:** Fluglehrer schlägt Übungen nach den Noten vor, schlägt Fachfragen in FAA-Handbüchern nach und meldet sich zwischen den Übungen, etwa zu Klappen, Fahrwerk, Wind und Vereisungsgefahr. [Release-Doku](Tracker-v761-Release.md)
 - **27.12.2026 · Tracker v760 Alpha, Web v2768/v2769:** Trainingsbanner zeigt einen großen aktiven Schritt, Knöpfe verlieren keine Klicks, Rückfragen stehen im Banner. Nach überhörter Warnung korrigiert der Fluglehrer früher. [Release-Doku](Tracker-v760-Release.md)
 - **27.12.2026 · Tracker v759 Alpha, Web v2766/v2767:** Fluglehrer warnt vor der Grenze, vergleicht mit dem vorigen Versuch und spricht eilige Ansagen sofort aus einem gespeicherten Vorrat je Stimme. [Release-Doku](Tracker-v759-Release.md)
 - **27.12.2026 · Tracker v758 Alpha, Desktop 1.7.28 für alle, Web v2763/v2764:** OpenAI ist aus Tracker, Desktop und Web entfernt, alles läuft über Gemini. Alte OpenAI-Schlüssel werden nicht mehr benutzt und lassen sich im Web löschen. [Release-Doku](Tracker-v758-Release.md)
