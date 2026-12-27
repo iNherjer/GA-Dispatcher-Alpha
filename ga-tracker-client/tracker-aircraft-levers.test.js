@@ -24,6 +24,10 @@ test('flaps: proven by movement, unknown without a plausible value, forgotten wi
   assert.equal(f.see({gearRetractable: 0}).flapsProven, false);
   assert.equal(f.see({flapsAvailable: 0}).flaps, null); assert.equal(f.see({flapsHandle: 40}).flaps, null); assert.equal(f.see({autopilot: null}).autopilot, null);
 });
+test('the parking brake is proven only after it changed', () => {
+  const f = rig(), see = parkingBrake => f.see({}, {parkingBrake}).brakeProven;
+  assert.deepEqual([see(true), see(null), see(true), see(false), see(true)], [false, false, false, true, true]);
+});
 test('one log line at the start and at every change', () => {
   const f = rig(); f.see(); f.see(); f.see({gearHandle: 0}); f.see({gearHandle: 0});
   assert.equal(f.logs.length, 2); assert.match(f.logs[0], /^AIRCRAFT_LEVERS flapsAvailable=1 flaps=0 retractable=1 floats=0 gear=1 autopilot=0 surface=4$/);

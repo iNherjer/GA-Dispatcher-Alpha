@@ -32,7 +32,8 @@ const CORRECTIONS = {
     'Sinken abfangen.': 'Stop the descent.',
     'Du bist unter der Mindesthöhe. Bitte gleich wieder steigen.': 'You are below the minimum altitude. Please climb again right away.',
     'Das Fahrwerk ist noch eingefahren.': 'The landing gear is still up.',
-    'Die Parkbremse ist noch gesetzt.': 'The parking brake is still set.'
+    'Die Parkbremse ist noch gesetzt.': 'The parking brake is still set.',
+    'Ist die Parkbremse gelöst?': 'Is the parking brake released?'
 };
 const TENDENCIES = {
     'Du beginnst zu steigen.': 'You are starting to climb.', 'Deine Höhe nimmt zu.': 'Your altitude is increasing.',
@@ -57,7 +58,7 @@ const english = line => (Object.hasOwn(PHRASES, line) ? PHRASES[line] : '');
 /** Ist das genau einer der festen Sätze in dieser Sprache? */
 const known = (line, language) => KNOWN[language === 'en' ? 'en' : 'de'].has(line);
 
-const REMARKS = ['Die Parkbremse ist noch gesetzt.', 'Anstellwinkel reduzieren.', 'Das Fahrwerk ist noch eingefahren.', 'Sinkrate etwas reduzieren.', 'Etwas weniger Querneigung.'];
+const REMARKS = ['Die Parkbremse ist noch gesetzt.', 'Ist die Parkbremse gelöst?', 'Anstellwinkel reduzieren.', 'Das Fahrwerk ist noch eingefahren.', 'Sinkrate etwas reduzieren.', 'Etwas weniger Querneigung.'];
 const BASE = ['Du verlierst Höhe. Korrigiere sanft.', 'Du steigst aus der Höhe. Korrigiere sanft.', 'Flügel waagerecht.',
     'Du bist unter der Mindesthöhe. Bitte gleich wieder steigen.', 'Du beginnst zu sinken.', 'Du beginnst zu steigen.', 'Deine Höhe nimmt ab.', 'Deine Höhe nimmt zu.'];
 const HEADING = ['Kurs halten.', 'Du driftest nach rechts.', 'Du driftest nach links.', 'Dein Kurs wandert nach rechts.', 'Dein Kurs wandert nach links.'];

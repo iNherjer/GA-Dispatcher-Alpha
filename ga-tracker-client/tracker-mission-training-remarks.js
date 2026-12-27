@@ -5,13 +5,14 @@
 // MAX zusammen. safety: zählt nicht zu MAX und wartet nicht auf den Abstand zu anderen Bemerkungen, nur auf den eigenen (againMs).
 // ground: nur am Boden vor dem ersten Abheben, alle anderen nur in der Luft. still: der Satz liegt fertig auf dem PC und
 // verfällt, wenn der Grund beim Sprechen nicht mehr besteht.
+// Behauptet wird nur, was belegt ist. Ist ein Wert zweifelhaft, fragt der Lehrer; ist nur die Gefahr belegt, warnt er vor ihr.
 // Fehlt ein Messwert, schweigt der Lehrer dazu. Die Grenzen sind Startwerte und bewusst vorsichtig.
 const { distanceNm } = require('../mission-poi-task-core.js');
 const approach = require('./tracker-mission-training-approach.js');
 const { POOR_VISIBILITY_KM } = require('./tracker-weather-states.js');
 
 const MAX = 5, GAP_MS = 60000, DATA_GAP_MS = 5000;
-const ICE = { pct: 0.05, maxTempC: 2 };
+const ICE = { pct: 0.05, cleanPct: 0.01, maxTempC: 2 }, ICING = { tempC: [-20, 0] };
 const CLEAR_MS = 60000, GOOD_VISIBILITY_KM = 10;
 const LOW = { aglFt: 500, seenAglFt: 1000, levelFt: 150, fieldNm: 3, askedMs: 300000 };
 const GUST = { kts: 20, briefSpreadKts: 4, aglFt: [500, 2500] };
@@ -34,6 +35,7 @@ function toPlace(sample, place) {
     const lon = place?.lon ?? place?.lng;
     return [sample.lat, sample.lon, place?.lat, lon].every(finite) ? distanceNm(sample.lat, sample.lon, place.lat, lon) : null;
 }
+const iced = x => !!x.m.iceFree && finite(x.s.icePct) && x.s.icePct >= ICE.pct && finite(x.s.tempC) && x.s.tempC <= ICE.maxTempC;
 const near = (x, nm) => x.homeward && x.toLanding !== null && x.toLanding <= nm;
 const steep = s => finite(s?.bankDeg) && Math.abs(s.bankDeg) > STEEP.bankDeg;
 const sinking = s => finite(s?.vsFpm) && s.vsFpm < -approach.SINK_FPM;
@@ -64,27 +66,35 @@ const REMARKS = [
         still: s => sinking(s) && finite(s.aglFt) && s.aglFt >= FINAL.dueAglFt,
         text: () => 'Sinkrate etwas reduzieren.',
         fact: () => `Sinkrate: Im Endteil hast du ihn darauf hingewiesen, weil ihr mit mehr als ${approach.SINK_FPM} Fuß pro Minute gesunken seid.` },
+    // Eis am Flugzeug gilt erst als belegt, wenn der Wert in diesem Flug vorher eisfrei war; sonst bleibt es bei der Gefahr (icing).
     { id: 'ice', times: 1, safety: true, holdMs: 20000,
-        when: x => (finite(x.s.icePct) && x.s.icePct >= ICE.pct && finite(x.s.tempC) && x.s.tempC <= ICE.maxTempC ? 'ice' : ''),
+        when: x => (iced(x) ? 'ice' : ''),
         text: () => 'Am Flugzeug setzt sich Eis an. Lass uns hier raus, am besten dorthin zurück, wo es frei war.',
         fact: () => 'Eisansatz: Du hast ihn gewarnt, weil der Simulator Eis am Flugzeug meldet. Ob und wie das Flugzeug enteist werden kann, steht im Flughandbuch.' },
-    // Die Sichtangabe des Simulators kann im Nebel viel zu gut sein; dann bleibt es bei der Wolkenmeldung. 0 heißt: kein Wert (Menü).
+    // Nur die Bedingungen: Frost und Wolke oder Niederschlag. Der Satz sagt, was passieren kann, nicht, dass Eis da ist.
+    { id: 'icing', times: 1, safety: true, holdMs: 10000,
+        when: x => (x.m.said.ice || iced(x) || !between(x.s.tempC, ICING.tempC) ? '' : x.s.precipActive === true ? 'precipitation' : x.s.inCloud === true ? 'cloud' : ''),
+        text: cause => `Bei diesen Temperaturen kann sich ${cause === 'cloud' ? 'in Wolken' : 'im Niederschlag'} Eis am Flugzeug ansetzen. Schau auf die Tragflächen und halte uns einen Weg hinaus offen. Falls du eine Pitotheizung hast, schalte sie ein.`,
+        fact: entry => `Vereisungsgefahr: Du hast ihn gewarnt, weil es null Grad oder kälter war und ihr ${entry.cause === 'cloud' ? 'in Wolken' : 'im Niederschlag'} wart. Das ist eine Gefahr aus den Bedingungen; ob dabei wirklich Eis entstanden ist, weißt du daraus nicht. Was das Flugzeug darf und welche Enteisung es hat, steht im Flughandbuch.` },
+    // Meldet der Simulator Wolke und zugleich gute Sicht, ist eins davon falsch; dann fragt der Lehrer. 0 heißt: kein Wert (Menü).
     { id: 'weather', times: 1, holdMs: 15000,
         when: x => {
             const { s, m } = x;
             if (x.held('clear', s.inCloud === false, CLEAR_MS)) m.clear = true;
             if (s.inCloud === false && finite(s.visKm) && s.visKm >= GOOD_VISIBILITY_KM) m.goodVisibility = true;
-            if (s.inCloud === true) return m.clear ? 'cloud' : '';
+            if (s.inCloud === true) return !m.clear || m.said.icing?.cause === 'cloud' ? '' : finite(s.visKm) && s.visKm >= GOOD_VISIBILITY_KM ? 'maybe' : 'cloud';
             return m.goodVisibility && finite(s.visKm) && s.visKm > 0 && s.visKm < POOR_VISIBILITY_KM ? 'visibility' : '';
         },
         text: cause => (cause === 'cloud' ? 'Wir sind in den Wolken. Achte auf deine Instrumente und such uns einen sicheren Weg hinaus.'
+            : cause === 'maybe' ? 'Ich glaube, wir kommen in die Wolken. Siehst du noch genug nach draußen? Wenn nicht, such uns einen sicheren Weg hinaus.'
             : 'Die Sicht ist deutlich schlechter geworden. Überleg rechtzeitig, ob wir umkehren oder ausweichen.'),
-        fact: entry => `Wetter: Du hast ihn darauf hingewiesen, weil ${entry.cause === 'cloud' ? 'ihr in Wolken geflogen seid' : `die gemeldete Sicht unter ${POOR_VISIBILITY_KM} km gefallen ist`}. Die Entscheidung trifft er.` },
+        fact: entry => `Wetter: Du hast ihn darauf hingewiesen, weil ${entry.cause === 'cloud' ? 'ihr in Wolken geflogen seid' : entry.cause === 'maybe' ? 'es nach Wolken aussah; sicher bist du dir nicht' : `die gemeldete Sicht unter ${POOR_VISIBILITY_KM} km gefallen ist`}. Die Entscheidung trifft er.` },
+    // Hat die Anzeige noch nie gewechselt, kann sie festhängen; dann fragt er nur.
     { id: 'brake', times: 1, ground: true, holdMs: 3000,
-        when: x => (x.s.parkingBrake === true && between(x.s.gsKts, BRAKE.gsKts) ? 'brake' : ''),
+        when: x => (x.s.parkingBrake === true && between(x.s.gsKts, BRAKE.gsKts) ? x.s.levers?.brakeProven ? 'set' : 'ask' : ''),
         still: s => s.parkingBrake === true,
-        text: () => 'Die Parkbremse ist noch gesetzt.',
-        fact: () => 'Parkbremse: Du hast ihn beim Rollen darauf hingewiesen, weil sie noch gesetzt gemeldet wurde.' },
+        text: cause => (cause === 'set' ? 'Die Parkbremse ist noch gesetzt.' : 'Ist die Parkbremse gelöst?'),
+        fact: entry => `Parkbremse: Du hast ${entry.cause === 'set' ? 'ihn beim Rollen darauf hingewiesen, weil sie noch gesetzt gemeldet wurde' : 'beim Rollen nachgefragt; ob sie gesetzt war, weißt du nicht sicher'}.` },
     // Die 10 s trennen schnelles Rollen vom Startlauf: Der ist nach wenigen Sekunden aus diesem Bereich heraus.
     { id: 'taxi', times: 1, ground: true, holdMs: 10000,
         when: x => (x.s.onRunway === false && between(x.s.gsKts, TAXI.gsKts) ? 'taxi' : ''),
@@ -174,6 +184,7 @@ function next(recipe, state, sample, now, resting) {
     // In einer Übung gelten nur deren Ansagen; danach und nach einer Datenlücke beginnt jede Dauer neu.
     if (raw.active || (m.sampleAt !== null && now - m.sampleAt > DATA_GAP_MS)) { m.since = {}; m.lowAltFt = null; m.straight = null; }
     m.sampleAt = now;
+    if (finite(sample.icePct) && sample.icePct >= 0 && sample.icePct < ICE.cleanPct) m.iceFree = true;
     if (raw.active) return '';
     const ground = sample.onGround === true;
     if (ground) m.wasOnGround = true;

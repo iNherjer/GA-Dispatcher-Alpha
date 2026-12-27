@@ -18,17 +18,18 @@ const bool = value => (finite(value) ? value > 0.5 : null);
 const lever = value => (finite(value) && value >= 0 && value <= 1 ? value : null);
 
 function createAircraftLevers({ log = () => {}, minLogMs = 2000 } = {}) {
-  let kind = '', flapsFirst = null, flapsMoved = false, gearWasDown = false, water = false, lastKey = '', lastAt = -Infinity;
-  return { observe({ extra = {}, onGround, surfaceType, now }) {
+  let kind = '', flapsFirst = null, flapsMoved = false, brakeFirst = null, brakeMoved = false, gearWasDown = false, water = false, lastKey = '', lastAt = -Infinity;
+  return { observe({ extra = {}, onGround, surfaceType, parkingBrake = null, now }) {
     const flapsAvailable = bool(extra.flapsAvailable), retractable = bool(extra.gearRetractable), floats = bool(extra.gearFloats);
     const flaps = lever(extra.flapsHandle), gear = lever(extra.gearHandle);
     // Anderes Flugzeug: alles neu belegen. Ein kurz fehlender Wert ist kein Wechsel.
     if ([flapsAvailable, retractable, floats].every(value => value !== null)) {
       const next = `${flapsAvailable}:${retractable}:${floats}`;
-      if (kind && kind !== next) { flapsFirst = null; flapsMoved = false; gearWasDown = false; }
+      if (kind && kind !== next) { flapsFirst = null; flapsMoved = false; brakeFirst = null; brakeMoved = false; gearWasDown = false; }
       kind = next;
     }
     if (flaps !== null) { flapsFirst ??= flaps; if (Math.abs(flaps - flapsFirst) > UP) flapsMoved = true; }
+    if (typeof parkingBrake === 'boolean') { brakeFirst ??= parkingBrake; if (parkingBrake !== brakeFirst) brakeMoved = true; }
     if (gear !== null && gear >= DOWN) gearWasDown = true;
     if (onGround === true && finite(surfaceType)) water = Math.round(surfaceType) === WATER;
     // Auf Wasser wäre „Fahrwerk raus“ falsch: Schwimmer, Start vom Wasser oder gerade Wasser unter dem Flugzeug schweigen.
@@ -41,7 +42,7 @@ function createAircraftLevers({ log = () => {}, minLogMs = 2000 } = {}) {
       try { log(`AIRCRAFT_LEVERS ${key} surface=${show(surfaceType)}`); } catch (_) {}
     }
     return {
-      flaps: flapsAvailable === true && flaps !== null ? flaps <= UP ? 'up' : 'set' : null, flapsProven: flapsMoved,
+      flaps: flapsAvailable === true && flaps !== null ? flaps <= UP ? 'up' : 'set' : null, flapsProven: flapsMoved, brakeProven: brakeMoved,
       gearUp: gearKnown ? gear <= UP : null, autopilot: bool(extra.autopilot)
     };
   } };

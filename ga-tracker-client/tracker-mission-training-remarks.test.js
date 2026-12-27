@@ -42,12 +42,25 @@ test('ice on the aircraft is mentioned once after a while, traces and thawing ic
   f.run(400, {icePct: 0.1, tempC: -4}); f.run(60); f.run(100, {icePct: 0.1, tempC: -4});
   assert.equal(f.said.length, 1); assert.match(f.said[0], /Eis/); assert.match(f.facts(), /Flughandbuch/);
 });
+test('icing conditions: a warning about the danger, never a claim that ice is there', () => {
+  for (const [patch, place] of [[{inCloud: true}, /in Wolken/], [{precipActive: true}, /im Niederschlag/]]) for (const icePct of [0, null, 0.3]) {
+    const f = lesson(); f.run(120, {tempC: -5, icePct}); assert.equal(f.said.length, 0, 'cold and dry');
+    // 0.3 von Anfang an: nie eisfrei gesehen, also kein Beleg
+    f.run(400, {tempC: -5, icePct, ...patch}); assert.equal(f.said.length, 1); assert.match(f.said[0], /kann sich/); assert.match(f.said[0], place);
+    assert.doesNotMatch(f.said[0], /setzt sich Eis an/); assert.match(f.facts(), /weißt du daraus nicht/);
+  }
+  for (const tempC of [5, -30, null]) { const f = lesson(); f.run(300, {tempC, precipActive: true}); assert.equal(f.said.length, 0, String(tempC)); }
+  const unknown = lesson(); unknown.run(300, {tempC: -5, inCloud: null, precipActive: null, icePct: null}); assert.equal(unknown.said.length, 0);
+  const real = lesson(); real.run(60, {tempC: -5}); real.run(60, {tempC: -5, inCloud: true, visKm: 3}); real.run(60, {tempC: -5, inCloud: true, visKm: 3, icePct: 0.1});
+  assert.equal(real.said.length, 2); assert.match(real.said[1], /setzt sich Eis an/);
+});
 test('flying into cloud is mentioned once, also when the simulator reports excellent visibility', () => {
   const f = lesson();
   f.run(90); f.run(10, {inCloud: true, visKm: 138}); f.run(30);
   assert.equal(f.said.length, 0, 'a short cloud');
   f.run(100, {inCloud: true, visKm: 138}); f.run(120); f.run(100, {inCloud: true});
-  assert.equal(f.said.length, 1); assert.match(f.said[0], /Wolken/); assert.match(f.facts(), /in Wolken geflogen/);
+  assert.equal(f.said.length, 1); assert.match(f.said[0], /Ich glaube.*Wolken/, 'cloud and good visibility contradict each other'); assert.match(f.facts(), /sicher bist du dir nicht/);
+  const clear = lesson(); clear.run(90); clear.run(100, {inCloud: true, visKm: 1}); assert.match(clear.said.join(), /^Wir sind in den Wolken/); assert.match(clear.facts(), /in Wolken geflogen/);
   const start = lesson(); start.run(300, {inCloud: true});
   assert.equal(start.said.length, 0, 'in cloud from the start: nothing got worse');
 });
@@ -98,7 +111,7 @@ test('a high sink rate is mentioned in time on final or not at all', () => {
   const late = lesson({homeward: true}); late.run(2, {...NEAR, aglFt: 600}); late.run(12, i => steep(260 - i * 20)); assert.equal(late.said.length, 0, 'too late');
   const away = lesson({homeward: true}); away.run(20, {...steep(400), ...FAR}); assert.equal(away.said.length, 0, 'not at the field');
 });
-const LEVERS = {flaps: 'up', flapsProven: true, gearUp: false, autopilot: null}, GROUND = {...HOME, onGround: true, onRunway: false, aglFt: 0, gsKts: 0, hdg: 0, windDeg: 0, parkingBrake: false};
+const LEVERS = {flaps: 'up', flapsProven: true, brakeProven: true, gearUp: false, autopilot: null}, GROUND = {...HOME, onGround: true, onRunway: false, aglFt: 0, gsKts: 0, hdg: 0, windDeg: 0, parkingBrake: false};
 const FINAL = {...NEAR, aglFt: 500, altFt: 500, vsFpm: -500}, lev = patch => ({levers: {...LEVERS, ...patch}});
 const flying = options => { const f = lesson(options); f.run(3, GROUND); return f; };
 test('flaps still set on the way out are mentioned once, not close to the field, unproven or on the way back', () => {
@@ -139,7 +152,8 @@ test('a steep turn low on the approach is called, elsewhere not', () => {
 test('on the ground before takeoff: parking brake, taxi speed and wind; a normal departure stays silent', () => {
   const calm = lesson(); calm.run(30, {...GROUND, parkingBrake: true}); calm.run(200, {...GROUND, gsKts: 15}); calm.run(20, {...GROUND, onRunway: true, windKts: 10});
   calm.run(30, i => ({...GROUND, gsKts: i * 3})); assert.equal(calm.said.length, 0, 'even when the runway is not recognised');
-  const brake = lesson(); brake.run(60, {...GROUND, gsKts: 8, parkingBrake: true}); assert.deepEqual(brake.said, ['Die Parkbremse ist noch gesetzt.']);
+  const stuck = lesson(); stuck.run(60, {...GROUND, gsKts: 8, parkingBrake: true}); assert.deepEqual(stuck.said, ['Ist die Parkbremse gelöst?']); assert.match(stuck.facts(), /nicht sicher/);
+  const brake = lesson(); brake.run(60, {...GROUND, gsKts: 8, parkingBrake: true, ...lev()}); assert.deepEqual(brake.said, ['Die Parkbremse ist noch gesetzt.']);
   const fast = lesson(); fast.run(100, {...GROUND, gsKts: 30}); assert.equal(fast.said.length, 1); assert.match(fast.said[0], /schnell/);
   const wind = (windDeg, windKts) => { const f = lesson(); f.run(60, {...GROUND, onRunway: true, windDeg, windKts}); return f.said.join(); };
   assert.match(wind(180, 9), /Rückenwind/); assert.match(wind(90, 15), /Seite/); assert.equal(wind(0, 25) + wind(180, 5) + wind(90, 8), '');
@@ -201,6 +215,6 @@ test('gear and taxi remarks reach the instructor through the mission runtime', a
 });
 test('the ice reading reaches the instructor through the mission runtime', async t => {
   const f = await fly(t, {required: 1});
-  await f.leg(0, 0.4); await f.h.run(40, {...LEVEL, ...at(0.4), icePct: 0.1, tempC: -4});
+  await f.leg(0, 0.4); await f.h.run(3, {...LEVEL, ...at(0.4), icePct: 0, tempC: -4}); await f.h.run(40, {...LEVEL, ...at(0.4), icePct: 0.1, tempC: -4});
   assert.equal(f.said().filter(text => /setzt sich Eis an/.test(text)).length, 1);
 });

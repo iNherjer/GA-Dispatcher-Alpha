@@ -115,7 +115,7 @@ test('all new sentences are translated', () => {
       lines.push(speech.suggestion({trainingRecipe: {exercises: list}}, state));
     }
   for (const result of [{ok: true}, {ok: false, reason: 'flown'}, {ok: false, reason: 'unknown'}, {ok: false, reason: 'active'}, {ok: false, reason: 'lined'}]) lines.push(speech.chosen(result));
-  for (const remark of remarks.REMARKS.filter(item => item.id !== 'carb')) for (const cause of ['cloud', 'visibility', 'tail', 'cross', 'up', 'ask']) lines.push(remark.text(cause, {}));
+  for (const remark of remarks.REMARKS.filter(item => item.id !== 'carb')) for (const cause of ['cloud', 'visibility', 'maybe', 'precipitation', 'tail', 'cross', 'up', 'set', 'ask']) lines.push(remark.text(cause, {}));
   for (const heat of ['heat', 'ask']) for (const cause of ['low_power', 'descent', 'landing']) lines.push(remarks.REMARKS.find(item => item.id === 'carb').text(cause, {carbIcing: {heat}}));
   assert.ok(lines.every(Boolean));
   for (const line of new Set(lines)) {

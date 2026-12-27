@@ -8074,7 +8074,8 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
               let levers = null;
               try {
                 levers = aircraftLevers.observe({ extra: leverTelemetry.snapshot(now), onGround: Boolean(onGround),
-                  surfaceType: weatherExtraTelemetry.snapshot(now).surfaceType, now });
+                  surfaceType: weatherExtraTelemetry.snapshot(now).surfaceType,
+                  parkingBrake: Number.isFinite(parkingBrake) ? parkingBrake > 0.5 : null, now });
               } catch (_) {}
               // Belegte Zusatzfakten fuer die Pax-Wetterzeile: Schnee/Eis/nass unter dem Flugzeug, nur aus
               // Sim-Werten (User 09./10.12.2026). Leer, wenn nichts belegt ist.
