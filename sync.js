@@ -10869,6 +10869,7 @@ const BOARDING_LAYOUT_MESSAGES = {
     respawned: ['Boarding-Punkte an den Tracker übergeben, die Szene wird neu gesetzt.', '#4caf50'],
     saved: ['Boarding-Punkte an den Tracker übergeben.', '#4caf50'],
     markers: ['Marker an den Tracker übergeben.', '#4caf50'],
+    aircraft: ['Die Mission nutzt jetzt das gewählte Flugzeug.', '#4caf50'],
     boarding_layout_locked: ['Das Boarding läuft schon, die Änderung gilt ab der nächsten Mission.', '#ff9800'],
     boarding_layout_cargo_moved: ['Es ist schon Ladung verladen, die Szene wird nicht mehr neu gesetzt.', '#ff9800'],
     boarding_layout_aircraft_mismatch: ['Dieses Preset gehört nicht zum Flugzeug der laufenden Mission.', '#ff9800'],
@@ -10878,9 +10879,9 @@ const BOARDING_LAYOUT_MESSAGES = {
     failed: ['Der Tracker hat die Boarding-Punkte nicht übernommen.', '#f44336']
 };
 
-function _trackerBoardingLayoutReport(key) {
+function _trackerBoardingLayoutReport(key, detail = '') {
     const [text, color] = BOARDING_LAYOUT_MESSAGES[key] || BOARDING_LAYOUT_MESSAGES.failed;
-    if (typeof setAircraftPresetStatus === 'function') setAircraftPresetStatus(_syncUiPhrase(text), color);
+    if (typeof setAircraftPresetStatus === 'function') setAircraftPresetStatus(_syncUiPhrase(text) + (detail ? ` (${detail})` : ''), color);
 }
 
 function _trackerBoardingLayoutPayload(options = {}) {
@@ -10891,6 +10892,9 @@ function _trackerBoardingLayoutPayload(options = {}) {
     return {
         layout: {
             aircraftSlot: String(cfg.aircraftSlot || slot || ''),
+            aircraftName: String(cfg.aircraftName || ''), doorProfile: String(cfg.doorProfile || ''),
+            // Gewaehltes Flugzeug: die Mission uebernimmt es. Ein nur angesehenes Preset aendert nichts.
+            adoptAircraft: String(cfg.aircraftSlot || slot || '') === String(window.selectedAC || ''),
             spawn: point(cfg.spawn), cargo: point(cfg.cargo), target: point(cfg.target),
             path: (cfg.path || []).map(point), cargoIndex: Number(cfg.cargoIndex),
             pathLabels: Array.isArray(cfg.pathLabels) ? cfg.pathLabels.slice(0, 12) : null,
@@ -10910,7 +10914,7 @@ async function _trackerBoardingLayoutFlush() {
     if (!options) return;
     const mode = window.trackerBoardingLayoutMode();
     if (mode !== 'tracker') {
-        if (mode !== 'local') _trackerBoardingLayoutReport(mode);
+        if (mode !== 'local' && options.aircraftChange !== true) _trackerBoardingLayoutReport(mode);
         return;
     }
     const payload = _trackerBoardingLayoutPayload(options);
@@ -10924,11 +10928,17 @@ async function _trackerBoardingLayoutFlush() {
             status: result?.status || '', error: result?.error || '', changed: info.changed === true,
             scene: info.scene || '', markers: info.markers || '', respawn: payload.respawn
         });
-        if (result?.ok === true) {
+        // Ein Flugzeugwechsel waehrend des Flugs ist normal; dazu keine Fehlermeldung.
+        const quiet = options.aircraftChange === true
+            && ['boarding_layout_locked', 'boarding_layout_not_supported'].includes(result?.error);
+        if (info.aircraftChanged === true) {
+            _trackerBoardingLayoutReport('aircraft', payload.layout.aircraftName);
+        } else if (result?.ok === true) {
             _trackerBoardingLayoutReport(info.scene === 'respawned' ? 'respawned'
                 : (info.changed ? 'saved' : (['spawned', 'cleared'].includes(info.markers) ? 'markers' : 'saved')));
-        } else {
-            _trackerBoardingLayoutReport(BOARDING_LAYOUT_MESSAGES[result?.error] ? result.error : 'failed');
+        } else if (!quiet) {
+            _trackerBoardingLayoutReport(BOARDING_LAYOUT_MESSAGES[result?.error] ? result.error : 'failed',
+                result?.error === 'boarding_layout_aircraft_mismatch' ? String(info.aircraft?.missionName || info.aircraft?.missionSlot || '') : '');
         }
         return result;
     })();
@@ -10942,6 +10952,8 @@ window.trackerBoardingLayoutSchedule = function(options = {}) {
     boardingLayoutPending = {
         ...(boardingLayoutPending || {}),
         ...options,
+        slot: options.slot,
+        aircraftChange: options.aircraftChange === true,
         respawn: options.respawn === true || boardingLayoutPending?.respawn === true
     };
     clearTimeout(boardingLayoutTimer);
@@ -17263,8 +17275,10 @@ function _syncTrackerMissionSeedPayload(activeMission = null) {
     const contract = state.activeMissionContract && typeof state.activeMissionContract === 'object'
         ? state.activeMissionContract
         : (md.missionContract && typeof md.missionContract === 'object' ? md.missionContract : null);
+    // Fehlt die Ladeliste im gespeicherten Stand noch, gilt die der geladenen Mission.
     const initialCargoManifest = _safeCloneJson(
-        state.cargoManifest || md.cargoManifest || contract?.cargoManifest || null,
+        state.cargoManifest || md.cargoManifest || contract?.cargoManifest
+            || (typeof _missionCargoGetManifest === 'function' ? _missionCargoGetManifest() : null) || null,
         null
     );
     const updatedAt = Math.max(
@@ -17932,7 +17946,12 @@ window.gaPublishAcceptedDraft = async function() {
             if (restored === false) throw new Error('Der vorbereitete Entwurf konnte nicht wiederhergestellt werden.');
             return _publishSharedMissionReplacement(state, basis);
         },
-        install: state => window.storeActiveMissionStateSafely(state, { acceptedDraftCommit: true })
+        // Der Entwurf selbst hat noch keine Ladeliste. Ohne sie ueberschrieb die naechste Sicherung den eben
+        // angenommenen Cloud-Stand, und der Tracker lud die Mission ohne Ladung (Feldtest 27.12.2026).
+        install: state => {
+            if (typeof _missionAttachManifestForPublish === 'function') _missionAttachManifestForPublish(state);
+            return window.storeActiveMissionStateSafely(state, { acceptedDraftCommit: true });
+        }
     });
     if (result.ok) {
         window.storeActiveMissionContractSafely?.(window.activeMissionContract);

@@ -746,6 +746,9 @@
     if (error === 'manifest_ground_handling_required') {
       return { tone: 'warn', text: 'Verladen ist nur am Boden und im Stillstand möglich.' };
     }
+    if (error === 'mission_manifest_item_not_found') {
+      return { tone: 'warn', text: 'Der Tracker hat diese Mission ohne passende Ladeliste geladen. Bitte die Mission zurücksetzen, dann lädt er sie neu.' };
+    }
     if (error === 'pax_silent') {
       return { tone: 'warn', text: 'Der Passagier schweigt gerade und will eine Weile nicht reden.' };
     }

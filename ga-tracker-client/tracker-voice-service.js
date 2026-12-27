@@ -141,6 +141,8 @@ function normalizeVoiceRequest(value = {}) {
     // Fester gespeicherter Satz statt KI-Text (paxIntentCore.PAX_FIXED_PHRASES), z. B. „nicht verstanden“.
     storedPhrase: typeof value.storedPhrase === 'string' && Object.hasOwn(paxIntentCore.PAX_FIXED_PHRASES, value.storedPhrase) ? value.storedPhrase : '',
     deferPlayback: value.deferPlayback === true,
+    // Antwort auf den Piloten: darf am PC auch in der Wartezeit nach dem Funken spielen.
+    reply: value.reply === true,
     synthesizeAudio: kind !== 'cargo' && value.synthesizeAudio !== false,
     taskDomain,
     staticClipKey,
@@ -1095,7 +1097,7 @@ function createTrackerVoiceService(options = {}) {
     const { main } = stream, timestamp = now();
     const waiting = stream.played === stream.parts.length + 1;
     // createdAt des Auftrags: Die Teile bleiben in der Reihenfolge zusammen vor später bestellten Ansagen.
-    const part = { effectId: `${stream.id}:${stream.parts.length + 2}`, kind: main.kind, transient: true, stream, status: 'ready',
+    const part = { effectId: `${stream.id}:${stream.parts.length + 2}`, kind: main.kind, transient: true, stream, status: 'ready', ...(main.reply === true ? { reply: true } : {}),
       provider: main.provider, model: main.model, voiceName: main.voiceName, speaker: main.speaker, text: '',
       audio: body, contentType: body ? 'audio/wav' : '', ...(body ? {} : { cueSequence: { before: [], after: stream.after } }), missionScope: main.missionScope, createdAt: main.createdAt, updatedAt: timestamp,
       playback: { status: 'deferred', ownerClientId: '', leaseUntil: 0, completedAt: 0 } };
@@ -1800,6 +1802,7 @@ function createTrackerVoiceService(options = {}) {
       text: request.resolvedText || request.text,
       textReady: Boolean(request.resolvedText),
       ...(rawRequest.prewarm === true ? { prewarm: true } : {}),
+      ...(request.reply ? { reply: true } : {}),
       textModel: '',
       audio: null,
       contentType: '',
@@ -2047,7 +2050,7 @@ function createTrackerVoiceService(options = {}) {
     if (record.playback?.status === 'claimed' && Number(record.playback?.leaseUntil || 0) > now()) {
       return Promise.resolve({ status: 'claimed', claimed: true, job: publicRecord(record) });
     }
-    const timeoutMs = Math.max(250, Math.min(30000, Number(options.timeoutMs) || 5000));
+    const timeoutMs = Math.max(250, Math.min(60000, Number(options.timeoutMs) || 5000));
     const startedWaitingAt = now();
     return new Promise((resolve) => {
       const waiter = {

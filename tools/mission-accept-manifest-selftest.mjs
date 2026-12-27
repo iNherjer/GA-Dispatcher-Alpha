@@ -12,4 +12,9 @@ assert.ok(attachAt > 0 && seedAt > 0 && attachAt < seedAt, 'Ladeliste wird vor d
 const helper = sync.slice(sync.indexOf('function _missionAttachManifestForPublish(state) {'), start);
 assert.match(helper, /existing\.items\.length\) return false/, 'vorhandene Ladeliste bleibt unberührt');
 assert.match(helper, /missionCargoGetManifestSnapshot/, 'gleiche Quelle wie die Verladung');
+// Auch der lokal abgelegte Stand braucht die Liste, sonst ueberschreibt die naechste Sicherung die Cloud ohne Ladung (27.12.2026).
+const accept = sync.slice(sync.indexOf('window.gaPublishAcceptedDraft = async function'), sync.indexOf('window.gaClearSharedMission'));
+const installBody = accept.slice(accept.indexOf('install: state'));
+assert.ok(installBody.indexOf('_missionAttachManifestForPublish(state)') > 0
+    && installBody.indexOf('_missionAttachManifestForPublish(state)') < installBody.indexOf('storeActiveMissionStateSafely'), 'Ladeliste auch im lokalen Stand');
 console.log('[ok] accept manifest selftest');

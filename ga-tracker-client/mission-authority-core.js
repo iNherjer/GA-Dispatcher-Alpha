@@ -1031,7 +1031,8 @@ function createMissionAuthorityManager(options = {}) {
     }
     const bundle = safeObject(active.resumeBundle);
     const applied = boardingLayoutCore.applyLayout(bundle.executionEffectPlan, request.layout);
-    if (!applied.ok) return { ok: false, status: 'blocked', error: applied.error, sideEffect: false };
+    if (!applied.ok) return { ok: false, status: 'blocked', error: applied.error, sideEffect: false,
+      ...(applied.aircraft ? { aircraft: applied.aircraft } : {}) };
     if (!applied.changed) return { ok: true, status: 'noop', changed: false, sideEffect: false, activeRun: publicRun(active) };
     let nextBundle;
     try { nextBundle = checkedInternalResumeBundle({ ...bundle, executionEffectPlan: applied.plan }); }
@@ -1050,6 +1051,7 @@ function createMissionAuthorityManager(options = {}) {
     addEvent('boarding_layout', { missionId: active.missionId, runId: active.runId, commandId: request.commandId,
       reason: `layout-revision:${applied.plan.boardingLayoutRevision}` });
     return { ok: true, status: 'ok', changed: true, sideEffect: false,
+      ...(applied.aircraftChanged ? { aircraftChanged: true, aircraft: applied.aircraft } : {}),
       layoutRevision: applied.plan.boardingLayoutRevision, activeRun: publicRun(active) };
   };
 

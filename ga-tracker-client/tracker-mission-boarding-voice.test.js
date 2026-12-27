@@ -139,6 +139,34 @@ test('tracker boarding handler releases the mission gate when no cockpit claims 
   assert.deepEqual(cancelled, { effectId: 'mfx-boarding', reason: 'boarding_voice_unclaimed' });
 });
 
+test('an answer to the pilot is marked as reply and outlives the radio pause, a due reminder is not (27.12.2026)', async () => {
+  const seen = [];
+  const active = run();
+  active.resumeBundle.executionEffectPlan.effects['voice.farewell'] = { context: { supported: true, mode: 'cargo', taskDomain: 'cargo_fragile',
+    speaker: { name: 'Lademeister', taskDomain: 'cargo_fragile' }, audioEnabled: true } };
+  const handler = createTrackerMissionBoardingVoice({
+    authorityManager: { getActiveRun: () => active, getExecutionSnapshot: () => ({ missionId: 'mission-a', runId: 'run-a',
+      state: { phase: 'active', flags: { active: true, started: true }, effects: [] } }) },
+    voiceService: {
+      publicState: () => ({ configured: true }),
+      request: value => { seen.push({ reply: value.reply === true }); return {}; },
+      wait: async () => ({ effectId: 'mfx-boarding', status: 'ready', audioAvailable: true, text: 'Klar.', speaker: {} }),
+      waitForPlaybackClaim: async (_id, options) => { seen.at(-1).timeoutMs = options.timeoutMs; return { status: 'claimed', claimed: true }; },
+      waitForPlayback: async () => ({ status: 'completed', completed: true }),
+      cancel: () => {}
+    },
+    getAudioPlaybackCandidates: () => 1
+  });
+  for (const action of ['smalltalk', 'pax_task_due']) {
+    await handler.dispatch({ ...request(), effect: { effectId: `query-${action}`, type: 'voice.flight', payload: { kind: 'pax_query', action, prompt: 'x', fallbackText: 'Klar.' } } });
+  }
+  assert.equal(seen.length, 2, JSON.stringify(seen));
+  assert.equal(seen[0].reply, true);
+  assert.ok(seen[0].timeoutMs >= 45000);
+  assert.equal(seen[1].reply, false);
+  assert.ok(seen[1].timeoutMs <= 30000);
+});
+
 test('a stalled boarding voice request times out, is cancelled and still releases the boarding gate', async () => {
   let cancelled = null;
   const handler = createTrackerMissionBoardingVoice({

@@ -97,6 +97,17 @@ test('a per-request delivery style (sick passenger) reaches Gemini and OpenAI TT
   assert.equal(openAi[0].instructions, style);
 });
 
+test('a mission answer may play during the radio pause, other announcements wait (27.12.2026)', async () => {
+  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'secret',
+    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') }) });
+  service.request({ effectId: 'run-9:story', text: 'Schau mal.' });
+  await service.wait('run-9:story');
+  assert.equal(service.getNextPlayback('pc', 'pc', true), null);
+  service.request({ effectId: 'run-9:answer', text: 'Ja, gern.', reply: true });
+  await service.wait('run-9:answer');
+  assert.equal(service.getNextPlayback('pc', 'pc', true).effectId, 'run-9:answer');
+});
+
 test('only one cockpit client owns playback until release or lease expiry', async () => {
   let clock = 1000;
   const service = createTrackerVoiceService({

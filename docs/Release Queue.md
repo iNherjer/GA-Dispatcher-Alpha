@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **27.12.2026 · Tracker v756 Alpha, Web v2759/v2760:** Flugzeugwechsel vor dem Einsteigen gilt für die laufende Mission, Pylonen erscheinen auch bei abgelehnter Änderung, Antworten kommen direkt nach dem Funken, Mission wird nicht mehr ohne Ladeliste geladen. [Release-Doku](Tracker-v756-Release.md)
 - **26.12.2026 · Tracker v755 Alpha, Web v2757/v2758:** Beim Aussteigen beginnen Verabschiedung und Türöffnen sofort, während das Fahrzeug noch vorfährt. [Release-Doku](Tracker-v755-Release.md)
 - **26.12.2026 · Tracker v754 Alpha, Web v2755/v2756:** Kartensuche im EFB frei über der Karte, Rundflüge mit echtem Zielflugplatz an MSFS, Flugsicherung und Avionik, geholte Flugpläne mit Start und Ziel, Wetterwahl sofort gespeichert. [Release-Doku](Tracker-v754-Release.md)
 - **26.12.2026 · Tracker v753 Alpha, Web v2753/v2754:** Fluglehrer steuert Übungen per Sprache und kennt den Übungsstand, Training jederzeit im Flug beenden. Szene neu setzen, automatischer Start, Verladung beim Abheben und Lagebild des Passagiers vor dem Start korrigiert. [Release-Doku](Tracker-v753-Release.md)

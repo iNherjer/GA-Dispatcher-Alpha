@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v755';
-const TRACKER_VERSION_CODE = 755;
+const TRACKER_VERSION = 'v756';
+const TRACKER_VERSION_CODE = 756;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -5777,7 +5777,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     // require the separate user-authored prepare_mission intent.
     _cloudMissionCandidate = null;
     debugLog(`MISSION_CLOUD_ACTIVATE mission=${candidate.missionId} run=${active.runId} status=loaded phase=planned`);
-    try { groundComposerLog.summarize(active.resumeBundle?.missionState, active.resumeBundle?.runtime?.cargoManifest).forEach(line => debugLog(`${line} mission=${candidate.missionId}`)); }
+    try { groundComposerLog.summarize(active.resumeBundle?.missionState, active.resumeBundle?.runtime?.cargoManifest).forEach(line => debugLog(`${line} mission=${candidate.missionId}`));
+      if (!active.resumeBundle?.runtime?.cargoManifest?.items?.length) debugLog(`MISSION_CLOUD_MANIFEST_MISSING mission=${candidate.missionId} run=${active.runId}`); }
     catch (error) { debugLog(`GROUND_COMPOSER status=log-error error=${error?.message || error}`); }
     return { ok: true, status: 'ok', cloudActivated: true, sideEffect: false };
   };

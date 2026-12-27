@@ -1027,8 +1027,14 @@ der Marker-Schalter liefen deshalb ins Leere (Feldbefund 15.11.2026).
 
 - Tracker meldet `mission.boarding-layout.v1`. Die App schickt dann jede
   Aenderung im Boarding-Editor als Intent `update_boarding_layout`
-  (`payload.layout`, `markers`, `respawn`), entprellt, nur das Layout des
-  Missionsflugzeugs (`aircraftSlot`).
+  (`payload.layout`, `markers`, `respawn`), entprellt.
+- Flugzeugwechsel (seit Tracker v756): Gehoert das Layout zum in der App
+  gewaehlten Flugzeug, traegt es `adoptAircraft: true`. Der Tracker uebernimmt
+  dann `aircraftSlot`, `aircraftName` und `doorProfile` samt Punkten in die
+  laufende Mission; die App schickt das auch direkt beim Presetwechsel. Ein
+  fremdes, nur angesehenes Preset bleibt `boarding_layout_aircraft_mismatch`;
+  die Antwort nennt das Missionsflugzeug, und eingeschaltete Marker stehen
+  trotzdem an dessen Punkten. Bordausruestung im Manifest bleibt unberuehrt.
 - Erlaubt nur in `planned`/`prepare`, solange kein `scene.boarding`-Effekt
   existiert, Boarding nicht bestaetigt und keine Ladung bewegt ist (sonst
   `boarding_layout_locked` / `boarding_layout_cargo_moved`). Bush-Pickup ohne

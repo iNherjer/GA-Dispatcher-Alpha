@@ -71,6 +71,10 @@ function normalizeLayout(raw) {
     layout: {
       schema: SCHEMA,
       aircraftSlot: String(source.aircraftSlot || '').trim().slice(0, 80),
+      aircraftName: String(source.aircraftName || '').trim().slice(0, 120),
+      doorProfile: String(source.doorProfile || '').trim().slice(0, 40),
+      // The app sets this only for the aircraft the pilot has selected, not for a preset merely open in the editor.
+      adoptAircraft: source.adoptAircraft === true,
       spawn,
       cargo,
       target,
@@ -94,6 +98,7 @@ function planLayout(plan) {
   const index = cargoIndex !== null && cargoIndex >= 0 && cargoIndex < path.length ? cargoIndex : 1;
   return {
     aircraftSlot: String(boarding.aircraftSlot || '').trim(),
+    aircraftName: String(boarding.aircraftName || '').trim(),
     spawn: normalizePoint(boarding.spawnPoint) || path[0],
     cargo: normalizePoint(safeObject(plan).cargoPlacement) || path[Math.min(index, path.length - 1)],
     target: normalizePoint(boarding.targetPoint) || path[path.length - 1],
@@ -151,11 +156,16 @@ function pointDelta(from, to) {
   };
 }
 
-function applyWalkFields(command, layout) {
+function applyWalkFields(command, layout, aircraftChanged) {
   const next = { ...command, path: clone(layout.path), cargoPathIndex: layout.cargoIndex,
     spawnPoint: clone(layout.spawn), targetPoint: clone(layout.target) };
   if (layout.walkSpeedKts !== null && Object.hasOwn(command, 'walkSpeedKts')) next.walkSpeedKts = layout.walkSpeedKts;
   if (layout.openDoor !== null && Object.hasOwn(command, 'openDoor')) next.openDoor = layout.openDoor;
+  if (aircraftChanged) {
+    next.aircraftSlot = layout.aircraftSlot;
+    next.aircraftName = layout.aircraftName || layout.aircraftSlot;
+    next.doorProfile = layout.doorProfile || 'default';
+  }
   return next;
 }
 
@@ -171,10 +181,10 @@ function applyLayout(plan, rawLayout) {
   if (!boardingEntry.command || !prepareEntry.command) return { ok: false, error: 'boarding_layout_not_supported' };
   const current = planLayout(source);
   if (!current) return { ok: false, error: 'boarding_layout_not_supported' };
-  if (current.aircraftSlot && layout.aircraftSlot && current.aircraftSlot !== layout.aircraftSlot) {
-    return { ok: false, error: 'boarding_layout_aircraft_mismatch' };
-  }
-  if (!layoutDiffers(current, layout)) return { ok: true, changed: false, plan: clone(source), layout };
+  const aircraft = { missionSlot: current.aircraftSlot, missionName: current.aircraftName, requestedSlot: layout.aircraftSlot };
+  const aircraftChanged = Boolean(current.aircraftSlot && layout.aircraftSlot && current.aircraftSlot !== layout.aircraftSlot);
+  if (aircraftChanged && !layout.adoptAircraft) return { ok: false, error: 'boarding_layout_aircraft_mismatch', aircraft };
+  if (!aircraftChanged && !layoutDiffers(current, layout)) return { ok: true, changed: false, plan: clone(source), layout };
 
   const next = clone(source);
   const nextEffects = next.effects;
@@ -188,16 +198,16 @@ function applyLayout(plan, rawLayout) {
       return item;
     });
   }
-  const boarding = applyWalkFields(nextEffects['scene.boarding'].command, layout);
+  const boarding = applyWalkFields(nextEffects['scene.boarding'].command, layout, aircraftChanged);
   if (layout.durationMs !== null && Object.hasOwn(boarding, 'durationMs')) boarding.durationMs = layout.durationMs;
   nextEffects['scene.boarding'].command = boarding;
   const deboarding = safeObject(safeObject(nextEffects['scene.deboarding']).command);
-  if (Array.isArray(deboarding.path)) nextEffects['scene.deboarding'].command = applyWalkFields(deboarding, layout);
+  if (Array.isArray(deboarding.path)) nextEffects['scene.deboarding'].command = applyWalkFields(deboarding, layout, aircraftChanged);
   if (Array.isArray(next.manualPassengerCommands)) {
     next.manualPassengerCommands = next.manualPassengerCommands.map(entry => {
       const command = safeObject(entry?.command);
       if (!Array.isArray(command.path)) return entry;
-      const moved = applyWalkFields(command, layout);
+      const moved = applyWalkFields(command, layout, aircraftChanged);
       if (samePoint(normalizePoint(command.boardingPoint), current.target)) moved.boardingPoint = clone(layout.target);
       if (samePoint(normalizePoint(command.targetPoint), current.target)) moved.targetPoint = clone(layout.target);
       return { ...entry, command: moved };
@@ -205,7 +215,7 @@ function applyLayout(plan, rawLayout) {
   }
   next.cargoPlacement = clone(layout.cargo);
   next.boardingLayoutRevision = Math.max(0, Math.round(Number(source.boardingLayoutRevision) || 0)) + 1;
-  return { ok: true, changed: true, plan: next, layout };
+  return { ok: true, changed: true, plan: next, layout, ...(aircraftChanged ? { aircraftChanged: true, aircraft } : {}) };
 }
 
 function markerSceneId(plan) {

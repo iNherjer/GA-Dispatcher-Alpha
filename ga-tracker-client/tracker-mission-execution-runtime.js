@@ -820,8 +820,12 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       missionId: run.missionId, runId: run.runId, commandId: request.commandId, layout: payload.layout
     });
     if (!updated?.ok) {
-      log(`MISSION_BOARDING_LAYOUT_REJECTED run=${run.runId} error=${updated?.error || 'unknown'}`);
-      return { ...updated, boardingLayout: { markers: markersOff || 'unchanged' }, activeRun: authorityManager.getActiveRun() };
+      const slots = updated?.aircraft ? ` mission=${updated.aircraft.missionSlot || '-'} requested=${updated.aircraft.requestedSlot || '-'}` : '';
+      // Refused edit before boarding: the cones still show the points the mission really uses.
+      const markers = markersOff || (payload.markers === true && ['boarding_layout_aircraft_mismatch', 'boarding_layout_cargo_moved'].includes(updated?.error)
+        ? await dispatchBoardingMarkers(run, true) : 'unchanged');
+      log(`MISSION_BOARDING_LAYOUT_REJECTED run=${run.runId} error=${updated?.error || 'unknown'}${slots} markers=${markers}`);
+      return { ...updated, boardingLayout: { markers, ...(updated?.aircraft ? { aircraft: updated.aircraft } : {}) }, activeRun: authorityManager.getActiveRun() };
     }
     const scene = updated.changed === true || payload.respawn === true
       ? respawnPrepareScene(updated.changed ? 'layout-changed' : 'respawn-requested') : 'unchanged';
@@ -829,10 +833,10 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       || (payload.markers === true || (boardingMarkersRunId === run.runId && updated.changed === true)
         ? await dispatchBoardingMarkers(run, true, Array.isArray(payload.markerLabels) ? payload.markerLabels : null)
         : 'unchanged');
-    log(`MISSION_BOARDING_LAYOUT run=${run.runId} changed=${updated.changed ? 1 : 0} revision=${updated.layoutRevision || 0} scene=${scene} markers=${markers}`);
+    log(`MISSION_BOARDING_LAYOUT run=${run.runId} changed=${updated.changed ? 1 : 0} revision=${updated.layoutRevision || 0} scene=${scene} markers=${markers}${updated.aircraftChanged ? ` aircraft=${updated.aircraft.missionSlot}->${updated.aircraft.requestedSlot}` : ''}`);
     const acted = updated.changed === true || scene === 'respawned' || ['spawned', 'cleared'].includes(markers);
     return { ok: true, status: acted ? 'ok' : 'noop', sideEffect: scene === 'respawned' || ['spawned', 'cleared'].includes(markers),
-      boardingLayout: { changed: updated.changed === true, layoutRevision: updated.layoutRevision || null, scene, markers },
+      boardingLayout: { changed: updated.changed === true, aircraftChanged: updated.aircraftChanged === true, layoutRevision: updated.layoutRevision || null, scene, markers },
       activeRun: authorityManager.getActiveRun() };
   };
 

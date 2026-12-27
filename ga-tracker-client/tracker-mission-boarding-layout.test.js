@@ -79,6 +79,22 @@ test('unchanged layout is a noop, invalid or foreign layouts are refused', () =>
   assert.equal(core.applyLayout(bush, layout()).error, 'boarding_layout_not_supported');
 });
 
+test('the selected aircraft is adopted with its points and door, a preset only looked at is refused', () => {
+  const refused = core.applyLayout(plan(), layout({ aircraftSlot: 'C172' }));
+  assert.equal(refused.error, 'boarding_layout_aircraft_mismatch');
+  assert.equal(refused.aircraft.requestedSlot, 'C172');
+  assert.ok(refused.aircraft.missionSlot);
+  const adopted = core.applyLayout(plan(), layout({ aircraftSlot: 'C172', aircraftName: 'Cessna', doorProfile: 'a2a_generic', adoptAircraft: true,
+    spawn: oldSpawn, cargo: oldCargo, target: oldTarget, path: [oldSpawn, oldCargo, oldTarget] }));
+  assert.equal(adopted.changed, true);
+  assert.equal(adopted.aircraftChanged, true);
+  const commands = [adopted.plan.effects['scene.boarding'].command, adopted.plan.manualPassengerCommands[0].command];
+  const deboarding = adopted.plan.effects['scene.deboarding']?.command;
+  if (Array.isArray(deboarding?.path)) commands.push(deboarding);
+  for (const command of commands) assert.deepEqual([command.aircraftSlot, command.aircraftName, command.doorProfile], ['C172', 'Cessna', 'a2a_generic']);
+  assert.equal(core.applyLayout(adopted.plan, layout({ aircraftSlot: 'C172' })).ok, true, 'later edits belong to the new aircraft');
+});
+
 test('marker scene uses the plan scene and every boarding point', () => {
   const items = core.buildMarkerItems(core.applyLayout(plan(), layout()).plan);
   assert.equal(core.markerSceneId(plan()), 'scene-m-boarding-markers');
@@ -186,7 +202,7 @@ test('runtime rebuilds the start scene with the new layout, places markers and c
 
   const updated = await intent('update_boarding_layout', { layout: layout(), markers: true });
   assert.equal(updated.ok, true, JSON.stringify(updated));
-  assert.deepEqual(updated.boardingLayout, { changed: true, layoutRevision: 1, scene: 'respawned', markers: 'spawned' });
+  assert.deepEqual(updated.boardingLayout, { changed: true, aircraftChanged: false, layoutRevision: 1, scene: 'respawned', markers: 'spawned' });
   assert.equal(await waitUntil(() => commands.length === 3), true, JSON.stringify(commands.map(c => c.type)));
   const respawn = commands.find(command => command.sceneId === 'scene-m' && command !== commands[0]);
   assert.deepEqual(respawn.items.find(item => item.kind === 'cargo').forwardM, 2);
@@ -196,6 +212,11 @@ test('runtime rebuilds the start scene with the new layout, places markers and c
   assert.equal(markers.items.length, 3);
   assert.equal(manager.getExecutionSnapshot().state.effects.filter(effect => effect.type === 'scene.prepare').length, 1,
     'the rebuild must not add an effect to the execution state');
+
+  const foreign = await intent('update_boarding_layout', { layout: layout({ aircraftSlot: 'C172' }), markers: true });
+  assert.equal(foreign.error, 'boarding_layout_aircraft_mismatch');
+  assert.equal(foreign.boardingLayout.markers, 'spawned', 'the cones show the mission aircraft');
+  assert.ok(foreign.boardingLayout.aircraft.missionSlot);
 
   assert.equal((await intent('start_boarding')).ok, true);
   assert.equal(await waitUntil(() => commands.some(command => command.type === 'mission_scene_clear')), true);

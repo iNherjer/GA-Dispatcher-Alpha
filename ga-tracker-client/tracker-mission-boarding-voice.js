@@ -69,6 +69,9 @@ function createTrackerMissionBoardingVoice(options = {}) {
   const paxAnswerTable = options.paxAnswerTable !== undefined ? options.paxAnswerTable
     : (typeof voiceService?.generateText === 'function' ? createPaxAnswerTable({ voiceService, log }) : null);
   const playbackClaimTimeoutMs = Math.max(250, Math.min(30000, Number(options.playbackClaimTimeoutMs) || 15000));
+  // Die Funkpause am PC dauert nach dem Loslassen 30 s und beginnt mit jedem Funken neu; so lange darf eine
+  // Antwort warten, statt zu verfallen (Feldtest 27.12.2026).
+  const replyClaimTimeoutMs = Math.max(playbackClaimTimeoutMs, Number(options.replyClaimTimeoutMs) || 45000);
   const playbackTimeoutMs = Math.max(1000, Math.min(180000, Number(options.playbackTimeoutMs) || 90000));
   const generationTimeoutMs = Math.max(1000, Math.min(180000, Number(options.generationTimeoutMs) || 75000));
   if (!authorityManager || typeof authorityManager.getActiveRun !== 'function') {
@@ -278,6 +281,9 @@ function createTrackerMissionBoardingVoice(options = {}) {
       });
     }
     let job;
+    // Antwort auf eine Frage des Piloten; eine faellige Erinnerung kommt vom Passagier selbst.
+    const pilotReply = request.prepareOnly !== true && request.effect?.type === 'voice.flight'
+      && request.effect.payload?.kind === 'pax_query' && request.effect.payload.action !== 'pax_task_due';
     const cancelAtMissionEnd = !(request.prepareOnly && request.effect?.payload?.sarSearchHint)
       && (request.effect?.type === 'voice.poi' || request.effect?.type === 'voice.bush' || request.effect?.type === 'voice.approach'
       || (request.effect?.type === 'voice.flight' && ['landing_roll', 'route_story', 'private_return_departure', 'pax_query', 'bush_story', 'weather_preset', 'time_shift', 'pax_distress', 'cargo_distress'].includes(request.effect?.payload?.kind)));
@@ -339,6 +345,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
         ...(turnMark ? { paxTurn: turn => paxTurn.run({ ...turn, missionId: run.missionId, runId: run.runId, effectId: request.effect.effectId,
           prompt: recipe.prompt, question: cleanString(request.effect.payload.question, 600), at: turnMark.at, capturedAt: turnMark.capturedAt, watch: turnMark.watch === true, watching: turnMark.watching === true,
           taskIds: Array.isArray(turnMark.tasks) ? turnMark.tasks : [], isAllowed: isPlaybackAllowed }) } : {}),
+        ...(pilotReply ? { reply: true } : {}),
         prompt: recipe.prompt,
         fallbackText: recipe.fallbackText,
         taskDomain: recipe.taskDomain,
@@ -479,7 +486,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
       : Math.min(300000, Math.max(playbackTimeoutMs, spokenChars * 90 + 20000));
     if (playbackEnabled && candidates > 0 && typeof voiceService.waitForPlayback === 'function') {
       if (typeof voiceService.waitForPlaybackClaim === 'function') {
-        const claim = await voiceService.waitForPlaybackClaim(effectId, { timeoutMs: playbackClaimTimeoutMs });
+        const claim = await voiceService.waitForPlaybackClaim(effectId, { timeoutMs: pilotReply ? replyClaimTimeoutMs : playbackClaimTimeoutMs });
         if (claim?.claimed === true) {
           // Abholen durch das Abspielgeraet plus Anlauf: spaetester Hoerbeginn.
           if (claim.status === 'claimed') spoken.heardFrom = Date.now() + 500;

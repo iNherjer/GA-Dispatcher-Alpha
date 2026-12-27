@@ -1609,7 +1609,12 @@ window.initAircraftPresetInteractions = initAircraftPresetInteractions;
 function applyAircraftPresetSlot(slotId) {
     const presetId = resolveAircraftPresetId(slotId);
     const preset = getAircraftPreset(presetId);
+    const previousId = selectedAC;
     applyPreset(preset.tas, preset.gph, preset.pax, presetId);
+    // Laufende Mission vor dem Einsteigen: der Tracker uebernimmt Punkte und Tuer des neuen Flugzeugs.
+    if (previousId !== selectedAC) {
+        window.trackerBoardingLayoutSchedule?.({ slot: presetId, aircraftChange: true, immediate: true, reason: 'aircraft-changed' });
+    }
 }
 window.applyAircraftPresetSlot = applyAircraftPresetSlot;
 
