@@ -22,3 +22,5 @@
 - Probeflug mit `--lang`: 47 von 47.
 - Gegenprobe mit elf echten Aufzeichnungen, Einzelheiten im Trainingsplan. Klappen und Fahrwerk kommen darin nicht vor.
 - Handbuchdatei aus einer mit demselben Werkzeug gepackten Mac-Datei geladen; unter Windows noch offen.
+- Release-Commit `6e12e24a7`. Öffentlicher Download bytegenau geprüft. Web v2771 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 202457944 Bytes · SHA-256 `faf30f7d2acd9dff5cb3b48fcf2ab00b7fc854857a4bbd1e3ca41b7f3128cbdc`
