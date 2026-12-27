@@ -1066,3 +1066,9 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **`GROUND_SPOT` fehlt mit Gemini (Beleg im Code):** Die Beobachtung läuft nur ohne v2. Im Log eines Gemini-Flugs taucht die Zeile deshalb nie auf. Offen, ob sie noch gebraucht wird.
 - **Veranstaltungssuche ohne Schlüssel (Beleg im nachgestellten Lauf):** Auch ohne Gemini-Schlüssel gehen zwei Anfragen mit leerem Schlüssel an Google und scheitern. War schon vorher so, unverändert.
 - **Wackeltest `tracker-voice-stream`:** Unter Last scheitert selten das Löschen des Testordners (`ENOTEMPTY`), je einmal auf altem und neuem Stand. Die geprüfte Wiedergabe ist nicht betroffen.
+
+## 27.12.2026 – Schatten an Werkzeugrolle und Einstellungsmenü flackert (Web)
+- **Beobachtung (User, NavCom-Ansicht):** Der Schatten um Rolle und Menü flackert unregelmäßig und wirkt manchmal doppelt.
+- **Beleg (Code):** Beide nutzten `filter: drop-shadow`, dieselbe Technik, die Safari am Glareshield fallen ließ (Web v2721). Die Regeln gelten für alle Ansichten außer Windows 95.
+- **Konsequenz:** Rolle mit vorgezeichnetem Schattenbild (`assets/ui/settings/roll-head-shadow.webp`), Menü mit `box-shadow`. Bildvergleich in Chrome: optisch gleich.
+- **Offene Gegenprobe:** Flackern ließ sich hier nicht nachstellen; Bestätigung auf dem Gerät des Users. Gleiche Technik mit großen Schatten noch an Flugbuch, Homebase-Blaupause und Briefing-Umschlag.

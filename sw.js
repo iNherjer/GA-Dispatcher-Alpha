@@ -1,5 +1,5 @@
 // VFR Multitool – Service Worker
-const CACHE = 'ga-dispatcher-v2764';
+const CACHE = 'ga-dispatcher-v2765';
 
 const STATIC = [
     './',
@@ -70,6 +70,7 @@ const STATIC = [
     './assets/ui/settings/roll-head-suede-v2.webp',
     './assets/ui/settings/roll-head-suede-v2-en.webp',
     './assets/ui/settings/roll-body-suede-v2.webp',
+    './assets/ui/settings/roll-head-shadow.webp',
     './assets/ui/logbook/closed-tall-v2.webp',
     './assets/ui/logbook/closed-tall-v2-en.webp',
     './assets/ui/logbook/open.webp',
