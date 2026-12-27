@@ -16,6 +16,13 @@ const mission = (unruhe, p, extra = {}, unterwegs = []) => ({mission: {start: ED
     ['rollen'], ['start', {unruhe}], ['steigen', {hoehe: 2500, ziel: EDTL}], ...unterwegs, ['reise', {ziel: EDTL, bisM: 14000, hoehe: 2500}], ['anflug', {ziel: EDTL}],
     ['landung', p], ['ausrollen'], ['rollen', {ziel: EDTL}], ['stand', {s: 15}], ['stand', {s: 3, motor: false}],
     ['melden', {typ: 'befehl', schritt: 'aussteigen'}], ['warte', {auf: 'aussteigen'}]]}, erwartet: {verabschiedung: 1}, ...extra});
+// Übungsflug mit einer Kursumkehr.
+const uebung = (kurve, extra = {}) => ({mission: {training: true, start: EDTF, uebungen: [{id: 'turn1', type: 'turn_180', targetBankDeg: 30, stableSec: 1}]}, flug: {ort: EDTF, kurs: 0, abschnitte: [
+    ['stand', {s: 20, motor: false}], ['melden', {typ: 'befehl', schritt: 'einsteigenTraining'}], ['warte', {auf: 'einsteigenTraining'}], ['stand', {s: 5, motor: true}],
+    ['rollen'], ['start', {unruhe: 'ruhig'}], ['steigen', {hoehe: 2000, fpm: 1300}], ['reise', {s: 40, hoehe: 2000}], ['melden', {typ: 'befehl', schritt: 'uebung'}], ['reise', {s: 6, hoehe: 2000}],
+    ...kurve, ['reise', {s: 40, hoehe: 2000}], ['anflug', {ziel: EDTF}],
+    ['landung', {fpm: 160}], ['ausrollen'], ['rollen', {ziel: EDTF}], ['stand', {s: 15}], ['stand', {s: 3, motor: false}],
+    ['melden', {typ: 'befehl', schritt: 'aussteigenTraining'}], ['warte', {auf: 'aussteigenTraining'}]]}, erwartet: {verabschiedung: 1}, ...extra});
 const EMPFINDLICH = {traits: {anxiety: 8}, stomach: 9};
 
 const FLUEGE = {
@@ -38,6 +45,8 @@ const FLUEGE = {
     'mission-ruhig': {text: 'Passagier A nach B, ruhig', ...mission('normal', {fpm: 160, ablage: 3.8})},
     'mission-boeig': {text: 'Passagier A nach B, böig, harte Landung mit Hüpfer', ...mission('boeig', {fpm: 520, huepfer: {s: 1.5, fpm: 200}})},
     'mission-manoever': {text: 'Passagier A nach B, 90 s harte Manöver, danach ein steiler Sinkflug', ...mission('normal', {fpm: 160}, {}, [['toben', {s: 90}], ['sturz', {s: 20}]])},
+    'training-frage': {text: 'Frage kurz vor dem Ausleiten, die Antwort läuft noch', langeAntwort: true, ...uebung([['kurve', {grad: 180, bank: 30, dabei: [[18, {typ: 'sprich'}]]}]], {ausleiten: 2})},
+    'training-funk': {text: 'Pilot funkt, während „Gleich ausleiten“ fällig wird', ...uebung([['kurve', {grad: 180, bank: 30, dabei: [[23, {typ: 'funk', s: 4}]]}]], {ausleiten: 2})},
     'luecke-lang': {text: '8 s ohne Pakete kurz vor dem Aufsetzen', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug', {luecke: 8}], ['landung', {fpm: 160, still: 'Datenlücke im Endanflug'}], ...SCHLUSS])},
     'luecke-kurz': {text: '3 s ohne Pakete kurz vor dem Aufsetzen', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug', {luecke: 3}], ['landung', {fpm: 160}], ...SCHLUSS])},
     'neustart-reiseflug': {text: 'Tracker stürzt im Reiseflug ab, 20 s später wieder da', neustart: {bei: 500, pause: 20}, ...frei([...reise(900), ['anflug'], ['landung', {fpm: 160}], ...SCHLUSS])},

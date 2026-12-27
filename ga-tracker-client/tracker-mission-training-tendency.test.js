@@ -136,7 +136,7 @@ test('calm flight, normal wobble and turbulence stay silent', () => {
   }
 });
 test('slowly swinging around the target without reaching the limit does not become chatter', () => {
-  for (const [amplitude, period, most] of [[50, 15, 0], [50, 25, 0], [50, 40, 0], [70, 25, 3], [70, 40, 3], [90, 15, 3], [90, 40, 3]]) {
+  for (const [amplitude, period, most] of [[50, 15, 0], [50, 25, 0], [50, 40, 0], [70, 25, 2], [70, 40, 2], [90, 15, 2], [90, 40, 2]]) {
     const h = harness({ type: 'altitude_step_hold', holdSec: 180 });
     h.start(); h.said.length = 0;
     hold(h, 170, sec => ({ altFt: 3000 + amplitude * Math.sin(sec / period * 2 * Math.PI) }));
@@ -222,6 +222,17 @@ test('no warning gets in the way of rolling out', () => {
   assert.ok(cue);
   assert.ok(h.warnings.every(item => cue.at - item.at >= 7500 || item.at > cue.at), JSON.stringify(h.said));
   assert.ok(h.warnings.every(item => item.at < cue.at));
+});
+test('no correction right before the roll-out cue, whenever the height goes off', () => {
+  let corrected = 0;
+  for (let from = 6; from <= 34; from += 2) {
+    const h = harness({ type: 'turn_180' });
+    flyTurn(h, { target: 180, error: sec => ({ height: sec > from ? -Math.min(160, (sec - from) * 20) : 0 }) });
+    const cues = h.find(/ausleiten\.$/), corrections = h.find(CORRECTION);
+    assert.equal(cues.length, 2, `from ${from}`); corrected += corrections.length;
+    for (const item of corrections) for (const cue of cues) assert.ok(item.at > cue.at || cue.at - item.at >= 5000, `from ${from}: ${cue.at - item.at} ms`);
+  }
+  assert.ok(corrected >= 5);
 });
 
 // ---- Messung und Note bleiben unberuehrt ----

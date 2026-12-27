@@ -7,6 +7,7 @@ const flight = require('../mission-training-flight-core.js');
 const coaching = require('./tracker-mission-training-coaching.js');
 const speech = require('./tracker-mission-training-speech.js');
 const recorder = require('./tracker-mission-training-recorder.js');
+const phrases = require('./tracker-mission-training-phrases.js');
 const geo = require('../mission-poi-task-core.js');
 const GRADING = original.create({}, { now: () => 0 }).grading;
 const DOMAINS = ['training', 'club_training_basic', 'club_training_advanced'];
@@ -209,12 +210,17 @@ function scope(state) {
     const s=state.checkpoint.procedureState.activeState;
     return `${s.activeIndex}:${s.exercises[s.activeIndex]?.attempts||0}:${s.active?.phase||'preparation'}`;
 }
-function announce(recipe,state,text,now,action) {
+// Vorrang einer Ansage: 'urgent' geht an allem vorbei, 'result' vor wartende Antworten, 'hint' dahinter.
+function priority(text,now,{result=false,watch=null}={}) {
+    if(!phrases.known(text,'de'))return {priority:result?'result':'hint'};
+    return {priority:'urgent',expiresAt:now+phrases.windowMs(text),...(watch?{watch}:{})};
+}
+function announce(recipe,state,text,now,action,options) {
     if(!text)return [];
     speech.mark(state,now);
     coaching.record(state,text,now);
     state.guidance=coaching.project(recipe,state);
-    return [{label:'Training',notBefore:now,...(action?{action}:{}),trainingScope:scope(state),resolvedRecipe:{
+    return [{label:'Training',notBefore:now,...(action?{action}:{}),trainingScope:scope(state),...priority(text,now,options),resolvedRecipe:{
         schema:'ga.mission-poi-voice-recipe.v1',missionId:recipe.missionId,kind:'poi',enabled:true,audioEnabled:recipe.voiceContext.audioEnabled,
         taskDomain:recipe.taskDomain,prompt:'',fallbackText:text,playCue:false,speaker:recipe.voiceContext.trainingSpeaker||recipe.voiceContext.speaker,
         textModels:recipe.voiceContext.textModels,ttsModels:recipe.voiceContext.ttsModels}}];
@@ -269,7 +275,7 @@ function trainingMessages(recipe,state,events,now,turbulencePct=null) {
     // Empfehlung vor Warnung vor Korrektur; jede hält ihre Sprechpausen ein.
     if(!text){text=speech.recommend(recipe,state,now);if(text)c.notice=text;}
     if(!text)text=speech.warning(recipe,state,now)||speech.feedback(recipe,state,now);
-    return announce(recipe,state,text,now);
+    return announce(recipe,state,text,now,undefined,{result:!!flown,watch:speech.takeWatch(state)});
 }
 
 module.exports = { scope, DOMAINS, validate, createState, observe, action, pause, summary:flight.summary, debrief:flight.debrief };

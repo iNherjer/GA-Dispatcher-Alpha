@@ -397,7 +397,11 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const backgroundVoice = handler => request => {
     const id = request.effect.effectId;
     if (!voiceOperations.has(id)) {
-      const operation = voiceLane.then(() => {
+      // Training: Eine Sofortansage wartet auf keine andere, ein Ergebnis nicht auf eine Antwort davor. Wer zuerst zu
+      // hören ist, entscheidet dann der Sprachdienst.
+      const priority = request.effect.payload?.trainingScope ? request.effect.payload.priority : '';
+      const ahead = priority === 'urgent' || priority === 'result';
+      const operation = (ahead ? Promise.resolve() : voiceLane).then(() => {
         const run=authorityManager.getActiveRun();
         if(run?.runId!==request.runId||run?.missionId!==request.missionId)return {ok:true,status:'completed'};
         return handler(request);
@@ -405,7 +409,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
         ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', status: 'warning',
           kind: request.effect.type.replace('voice.', ''), playback: 'failed', error: error?.message || 'voice_effect_failed' }
       }));
-      voiceLane = operation.then(() => undefined, () => undefined);
+      if (priority !== 'urgent') voiceLane = Promise.all([voiceLane, operation]).then(() => undefined, () => undefined);
       voiceOperations.set(id, operation);
       operation.then(async result => {
         const current = authorityManager.getExecutionSnapshot?.();

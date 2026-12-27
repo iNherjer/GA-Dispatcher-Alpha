@@ -126,9 +126,10 @@ const ABSCHNITTE = {
             if (strecke && w.meter < 800) i++;
         });
     },
-    *kurve(f, {grad = 360, bank = 45, g = 0}) {
-        const hoehe = f.agl; let rest = Math.abs(grad), alt = f.kurs;
-        yield* bis(f, () => rest <= 0, 300, () => { rest -= Math.abs(kursdiff(f.kurs, alt)); alt = f.kurs; f.befehl = {gs: f.befehl.gs, hoehe, bank: bank * Math.sign(grad), g}; });
+    // dabei: [Sekunde in der Kurve, Meldung], z. B. eine Frage des Piloten.
+    *kurve(f, {grad = 360, bank = 45, g = 0, dabei = []}) {
+        const hoehe = f.agl, ab = f.t, offen = [...dabei]; let rest = Math.abs(grad), alt = f.kurs;
+        yield* bis(f, () => rest <= 0, 300, () => { if (offen.length && f.t - ab >= offen[0][0]) { const {typ, ...daten} = offen.shift()[1]; f.melde(typ, daten); } rest -= Math.abs(kursdiff(f.kurs, alt)); alt = f.kurs; f.befehl = {gs: f.befehl.gs, hoehe, bank: bank * Math.sign(grad), g}; });
         f.befehl = {gs: f.befehl.gs, hoehe, kurs: f.kurs}; yield* fuer(f, 6);
     },
     // Steil hoch, steil runter, enge Kurven: das, was Übelkeit und Angst auslösen soll.

@@ -18,6 +18,7 @@ const LIMITS = {
     turbulentFrom: 0.6, turbulentHoldMs: 5000,
     rearm: 0.25,                    // nächste Warnung zum selben Wert erst nach Rückkehr bis hier
     againMs: 60000,                 // und frühestens nach dieser Zeit
+    againMaxMs: 480000,             // jede weitere Meldung zum selben Wert verdoppelt die Pause bis hier (langsames Pendeln)
     keepsPace: 0.6,                 // flacht die Bewegung schon ab, fängt der Pilot sie gerade ab
     beforeCueSec: 8                 // kurz vor „Gleich ausleiten“ und vor dem nächsten Abschnitt schweigen
 };
@@ -79,8 +80,8 @@ function update(m, ex, a, sample, now, turbulencePct = null) {
     if (!t || t.scope !== scope || now < t.at || now - t.at > LIMITS.gapMs) {
         const warned = t && t.attempt === a.startedAt ? t.warned : {};
         delete warned.bank;                                 // andere Aufgabe im nächsten Abschnitt
-        const last = t && t.attempt === a.startedAt ? t.last : {};
-        t = m.trend = {scope, attempt: a.startedAt, at: now, from: now, warned, last, values: {}};
+        const last = t && t.attempt === a.startedAt ? t.last : {}, count = t && t.attempt === a.startedAt && t.count || {};
+        t = m.trend = {scope, attempt: a.startedAt, at: now, from: now, warned, last, count, values: {}};
     }
     const dt = (now - t.at) / 1000;
     t.at = now;
@@ -109,12 +110,14 @@ function update(m, ex, a, sample, now, turbulencePct = null) {
     }
 }
 
-/** Fällige Warnung {key, text} oder null. Der Aufrufer entscheidet über Sprechpausen und meldet mit warned() zurück. */
+const againMs = (t, key) => Math.min(LIMITS.againMaxMs, LIMITS.againMs * 2 ** Math.max(0, (t.count?.[key] || 1) - 1));
+
+/** Fällige Warnung {key, side, text} oder null. Der Aufrufer entscheidet über Sprechpausen und meldet mit warned() zurück. */
 function due(m, ex, a, now) {
     const t = m.trend;
     if (!t || !a || now - t.from < LIMITS.settleSec * 1000 || cueSoon(ex, a, now)) return null;
     // Was am schnellsten an seiner Grenze ist, kommt zuerst.
-    const open = Object.entries(t.values).filter(([key, v]) => v.ready && !t.warned[key] && !(now - t.last[key] < LIMITS.againMs))
+    const open = Object.entries(t.values).filter(([key, v]) => v.ready && !t.warned[key] && !(now - t.last[key] < againMs(t, key)))
         .sort(([, x], [, y]) => (1 - Math.abs(x.now)) / Math.abs(x.rate) - (1 - Math.abs(y.now)) / Math.abs(y.rate));
     if (!open.length) return null;
     const [key, v] = open[0], texts = TEXTS[key === 'bank' && !TURNS[ex.type] ? 'wing' : key][v.side];
@@ -126,6 +129,8 @@ function remember(m, key, now) {
     if (!v) return;
     m.trend.warned[key] = {side: v.side, at: now};
     m.trend.last[key] = now;
+    m.trend.count ||= {};
+    m.trend.count[key] = (m.trend.count[key] || 0) + 1;
 }
 const warnedAt = (m, key) => m.trend?.warned[key]?.at ?? null;
 /** Entfernt sich der Wert weiter vom Soll? */
@@ -133,5 +138,10 @@ function worsening(m, key) {
     const v = m.trend?.values[key];
     return !!v && v.rate * Math.sign(v.now) >= LIMITS.minRate && Math.abs(v.now) >= Math.abs(v.fast);
 }
+/** Stimmt eine eben beschlossene Warnung noch? Nein, sobald der Wert umkehrt; ein einzelner Wackler zählt nicht. */
+function holds(m, key, side) {
+    const v = m.trend?.values[key];
+    return !!v && v.side === side && !(v.rate * Math.sign(v.now) < LIMITS.minRate && Math.abs(v.now) < Math.abs(v.fast));
+}
 
-module.exports = {LIMITS, TEXTS, update, due, remember, warnedAt, worsening, remainingSec};
+module.exports = {LIMITS, TEXTS, cueSoon, holds, update, due, remember, warnedAt, worsening, remainingSec};

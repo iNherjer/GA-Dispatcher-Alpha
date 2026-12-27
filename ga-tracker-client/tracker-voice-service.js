@@ -555,9 +555,11 @@ function waitMs(ms, signal) {
 // Standardstimme. Lehnt 3.8 die Stimme selbst ab (4xx ausser 429), gelten wie bisher die Standardstimmen.
 async function synthesizeGeminiModel({ apiKey, request, fetchRemote, model, signal = null }) {
   let lastStatus = 0;
-  const candidates = boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName, { model, language: request.language });
+  const wanted = boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName, { model, language: request.language });
+  // Vorrat: ein einziger Abruf in genau dieser Stimme; bei einem Abruflimit wartet er, statt andere Stimmen zu probieren.
+  const candidates = request.singleAttempt === true ? wanted.slice(0, 1) : wanted;
   const holdLibrary = boardingVoiceCore.isLibraryVoice(candidates[0]);
-  let retried = false;
+  let retried = request.singleAttempt === true;
   for (let index = 0; index < candidates.length; index += 1) {
     const voiceName = candidates[index];
     try {
@@ -726,6 +728,39 @@ function createTrackerVoiceService(options = {}) {
   const staticSurveyCatalogPath = path.resolve(String(options.staticSurveyCatalogPath || path.join(__dirname, '..', 'audio-pax', 'gemini-survey-v1', 'catalog.json')));
   const staticTrainingCatalogPath = path.resolve(String(options.staticTrainingCatalogPath || path.join(__dirname, '..', 'audio-pax', 'gemini-training-v1', 'catalog.json')));
   const records = new Map();
+  // Rangfolge im Training (T5): Nur Ansagen mit priority nehmen daran teil, ohne sie gilt überall die alte Reihenfolge.
+  const PRIORITIES = ['urgent', 'result', 'reply', 'reminder', 'hint'];
+  const mainOf = record => record.stream?.main || record;
+  const priorityOf = record => mainOf(record).priority || '';
+  // Funkt der Pilot oder spricht er gerade ins Intercom?
+  const pilotTalking = () => { try { return options.pilotTalking?.() === true; } catch (_) { return false; } };
+  // Sofortansage, die noch niemand hört: abgelaufen oder von der Lage überholt? Dann weg damit statt zu spät.
+  function urgentDue(record) {
+    if (record.priority !== 'urgent' || record.startedAt) return true;
+    let due = !(now() > record.validUntil);
+    if (due && record.stillDue) { try { due = record.stillDue() !== false; } catch (_) {} }
+    if (due) return true;
+    log(`VOICE_URGENT_DROPPED effectId=${record.effectId} reason=${now() > record.validUntil ? 'late' : 'corrected'} status=${record.status}`);
+    cancel(record.effectId, 'voice_outdated');
+    return false;
+  }
+  function urgentWaiting() {
+    const waiting = [...records.values()].filter(record => record.priority === 'urgent' && record.status === 'ready' && record.playback?.status === 'available');
+    return waiting.length > 0 && !pilotTalking() && waiting.some(record => urgentDue(record) && checkPlaybackGuard(record.effectId));
+  }
+  // Einer Sofortansage weichen Antwort, Bemerkung und Erinnerung; die Erinnerung spricht danach weiter. Missionsansagen nie.
+  const yieldsToUrgent = record => ['reply', 'reminder', 'hint'].includes(priorityOf(record));
+  function finishInterrupted(record) {
+    const main = mainOf(record);
+    main.preempted = false;
+    main.interrupted = true;
+    if (streamOpen(main)) { closeStream(main.stream, 'released', 'urgent'); return; }
+    main.playback = { status: 'released', ownerClientId: '', leaseUntil: 0, completedAt: 0 };
+    main.updatedAt = now();
+    playbackGuards.delete(main.effectId);
+    persist();
+    settlePlaybackWaiters(main.effectId, { status: 'released', completed: false, job: publicRecord(main) });
+  }
   // Read-only occupancy for voluntary speech. Never claim jobs or mutate
   // playback order while checking. Only the exact clip being played is exempt.
   const companionListeners=new Set();
@@ -858,6 +893,7 @@ function createTrackerVoiceService(options = {}) {
       ...(Array.isArray(record.paxActions) && record.paxActions.length ? { paxActions: [...record.paxActions] } : {}),
       ...(record.reply === true ? { reply: true } : {}),
       ...(record.streamed === true ? { streamed: true } : {}),
+      ...(record.interrupted === true ? { interrupted: true } : {}),
       speaker: { ...record.speaker },
       cue: {
         id: record.cue?.id || 'none',
@@ -1010,6 +1046,8 @@ function createTrackerVoiceService(options = {}) {
       if (stream.result) return;
       if (ended.ok && stream.after.some(cue => cue.filePath)) addStreamPart(stream, null);
       stream.ended = ended;
+      if (ended.ok && request.fixedLine) storeLine(request, { audio: pcmToWav(Buffer.concat(stream.bodies.map(body => body.subarray(44))), 24000),
+        contentType: 'audio/wav', model: record.model, voiceName: record.voiceName });
       if (ended.ok) persist();
       if (stream.played > stream.parts.length) advanceStream(stream);
     })();
@@ -1049,7 +1087,7 @@ function createTrackerVoiceService(options = {}) {
     let file;
     try {
       const rows = [...records.values()]
-        .filter(record => !record.transient && !record.clips && record.status === 'ready' && (Buffer.isBuffer(record.audio) || record.synthesizeAudio === false || record.streamed))
+        .filter(record => !record.transient && !record.clips && record.priority !== 'urgent' && record.status === 'ready' && (Buffer.isBuffer(record.audio) || record.synthesizeAudio === false || record.streamed))
         .map(record => ({ record, saved: record.streamed ? streamSnapshot(record) : { audio: record.audio, playback: record.playback } }))
         .filter(({ saved }) => saved)
         .map(({ record, saved }) => {
@@ -1249,15 +1287,19 @@ function createTrackerVoiceService(options = {}) {
   // Stimme sofort wieder abgespielt. Eigener Ordner, damit die Bereinigung des Sprachspeichers sie nicht loescht.
   const fillerDirectory = options.fillerDirectory || (storageFile ? storageFile + '.fillers' : '');
   const FILLER_MAX_FILES = 300;
+  // Sofortansagen des Fluglehrers liegen im selben Ordner mit eigener Vorsilbe und eigener Grenze: Rund 20 Sätze je
+  // Übung verdrängen so nie die Sätze der Passagiere. Weichen muss, was am längsten nicht gebraucht wurde.
+  const LINE_PREFIX = 'line-', LINE_MAX_FILES = Number(options.lineMaxFiles) || 600;
   // Laenger wartet niemand auf einen neuen Fuellsatz; er wird dann fuers naechste Mal fertig erzeugt.
   const fillerRandom = typeof options.random === 'function' ? options.random : Math.random;
-  function fillerTools(request, set) {
+  // line: genau dieser Satz statt einer Auswahl aus PAX_FIXED_PHRASES.
+  function fillerTools(request, set, line = '') {
     const language = request.language === 'en' ? 'en' : 'de';
-    const phrases = paxIntentCore.PAX_FIXED_PHRASES[set][language];
+    const phrases = line ? [line] : paxIntentCore.PAX_FIXED_PHRASES[set][language];
     const text = phrases[Math.min(phrases.length - 1, Math.floor(Math.max(0, Number(fillerRandom()) || 0) * phrases.length))];
     const firstModel = request.ttsModels.length ? request.ttsModels[0] : boardingVoiceCore.GEMINI_TTS_MODELS[0];
     const voice = String(boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName, { model: firstModel, language })[0] || '');
-    const keyOf = phrase => crypto.createHash('sha256').update(JSON.stringify([provider, voice, language, phrase, firstModel])).digest('hex');
+    const keyOf = phrase => (line ? LINE_PREFIX : '') + crypto.createHash('sha256').update(JSON.stringify([provider, voice, language, phrase, firstModel])).digest('hex');
     const startedAt = now();
     const readStored = phrase => {
       if (!fillerDirectory) return null;
@@ -1265,12 +1307,12 @@ function createTrackerVoiceService(options = {}) {
         const key = keyOf(phrase);
         const meta = JSON.parse(io.readFileSync(path.join(fillerDirectory, key + '.json'), 'utf8'));
         const audio = io.readFileSync(path.join(fillerDirectory, key + '.audio'));
+        // Letzte Nutzung merken: Danach richtet sich, was an der Grenze weicht.
+        try { io.utimesSync(path.join(fillerDirectory, key + '.json'), new Date(), new Date()); } catch (_) {}
         return audio.length ? { text: phrase, audio, contentType: meta.contentType || 'audio/wav', model: meta.model || '', voiceName: meta.voiceName || voice } : null;
       } catch (_) { return null; }
     };
-    const synthesize = async phrase => {
-      const fillerRequest = { ...request, text: phrase, ttsHedgeEnabled: false };
-      const result = await synthesizeGemini({ apiKey, request: fillerRequest, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs });
+    const store = (phrase, result) => {
       // Nur in der gewuenschten Stimme speichern: eine Ersatzstimme (Ausfall) klaenge sonst bei jedem Blick fremd.
       const sameVoice = !voice || String(result.voiceName || '') === voice;
       if (fillerDirectory && result.audio.length && sameVoice) {
@@ -1280,19 +1322,87 @@ function createTrackerVoiceService(options = {}) {
           io.writeFileSync(path.join(fillerDirectory, key + '.audio'), result.audio);
           io.writeFileSync(path.join(fillerDirectory, key + '.json'), JSON.stringify({ contentType: result.contentType, model: result.model,
             voiceName: result.voiceName, language, createdAt: now() }));
-          const files = io.readdirSync(fillerDirectory).filter(name => name.endsWith('.json'));
-          if (files.length > FILLER_MAX_FILES) {
+          const limit = line ? LINE_MAX_FILES : FILLER_MAX_FILES;
+          const files = io.readdirSync(fillerDirectory).filter(name => name.endsWith('.json') && name.startsWith(LINE_PREFIX) === !!line);
+          if (files.length > limit) {
             files.map(name => ({ name, at: io.statSync(path.join(fillerDirectory, name)).mtimeMs })).sort((a, b) => a.at - b.at)
-              .slice(0, files.length - FILLER_MAX_FILES).forEach(({ name }) => {
+              .slice(0, files.length - limit).forEach(({ name }) => {
                 const base = name.slice(0, -5);
                 try { io.unlinkSync(path.join(fillerDirectory, base + '.json')); io.unlinkSync(path.join(fillerDirectory, base + '.audio')); } catch (_) {}
               });
           }
         } catch (error) { log(`VOICE_FILLER_WRITE_ERROR code=${error?.code || error?.message || error}`); }
       }
+    };
+    const synthesize = async phrase => {
+      const fillerRequest = { ...request, text: phrase, ttsHedgeEnabled: false, ...(line ? { ttsModels: [firstModel], singleAttempt: true } : {}) };
+      const result = await synthesizeGemini({ apiKey, request: fillerRequest, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs });
+      store(phrase, result);
       return { text: phrase, audio: result.audio, contentType: result.contentType, model: result.model, voiceName: result.voiceName };
     };
-    return { language, phrases, text, voice, startedAt, readStored, synthesize };
+    return { language, phrases, text, voice, startedAt, keyOf, readStored, store, synthesize };
+  }
+  // Fester Satz in der Sprache der Mission; ohne englische Fassung bleibt es beim bisherigen Weg.
+  const lineFor = (request, line) => String((request.language === 'en' ? line?.en : line?.de) || '').trim().slice(0, 300);
+  function storeLine(request, result) {
+    // Mit eigener Regie im Ton (z. B. Übelkeit) taugt der Ton nicht für später.
+    if (request.ttsStyle || !Buffer.isBuffer(result.audio)) return;
+    try { fillerTools(request, '', request.fixedLine).store(request.fixedLine, result); } catch (_) {}
+  }
+  // Vorrat an Sofortansagen: einer nach dem anderen und nur, solange keine echte Ansage auf Ton wartet. Fehler (auch
+  // Abruflimits) verlängern die Pause; nach mehreren in Folge ruht der Vorrat bis zur nächsten Anforderung.
+  const LINE_GAP_MS = Number.isFinite(options.lineGapMs) ? options.lineGapMs : 8000;
+  const LINE_RETRY_MS = Number.isFinite(options.lineRetryMs) ? options.lineRetryMs : 60000;
+  const LINE_MAX_ERRORS = 4;
+  const lineQueue = new Map(), linePreparing = new Map();
+  let lineTimer = null, lineErrors = 0, lineReadyAt = 0;
+  function scheduleLines(delayMs) {
+    if (lineTimer || linePreparing.size || !lineQueue.size) return;
+    lineTimer = setTimeout(() => { lineTimer = null; prepareNextLine(); }, delayMs);
+    lineTimer.unref?.();
+  }
+  function prepareNextLine() {
+    if (!canGenerateVoice()) { lineQueue.clear(); return; }
+    if (activeProviderJobs > 0 || providerQueue.length || now() < lineReadyAt) { scheduleLines(Math.max(Math.min(1000, LINE_GAP_MS), lineReadyAt - now())); return; }
+    const [key, item] = lineQueue.entries().next().value || [];
+    if (!item) return;
+    lineQueue.delete(key);
+    if (item.isActive() === false || item.tools.readStored(item.text)) { scheduleLines(0); return; }
+    const startedAt = now();
+    const job = item.tools.synthesize(item.text).then(result => {
+      lineErrors = 0;
+      log(`VOICE_LINE_PREPARED voice=${item.tools.voice.slice(0, 40) || '-'} lang=${item.tools.language} ms=${now() - startedAt} bytes=${result.audio.length} open=${lineQueue.size}`);
+    }).catch(error => {
+      lineErrors += 1;
+      log(`VOICE_LINE_ERROR code=${error?.code || error?.message || error} errors=${lineErrors}`);
+      if (lineErrors >= LINE_MAX_ERRORS) lineQueue.clear();
+      else lineQueue.set(key, item);
+      lineReadyAt = now() + LINE_RETRY_MS * 2 ** (lineErrors - 1);
+    }).then(() => { linePreparing.delete(key); lineReadyAt = Math.max(lineReadyAt, now() + LINE_GAP_MS); scheduleLines(LINE_GAP_MS); });
+    linePreparing.set(key, job);
+  }
+  /** Fehlende feste Sätze dieser Stimme im Hintergrund erzeugen. lines: [{de,en}]; Rückgabe: Zahl der neu angeforderten. */
+  function prepareLines({ lines = [], speaker, voiceName, ttsModels, taskDomain, missionScope, isActive } = {}) {
+    if (!configured || !fillerDirectory || !lines.length || !canGenerateVoice()) return 0;
+    let request;
+    try {
+      const scope = normalizeMissionVoiceScope(missionScope);
+      request = normalizeVoiceRequest({ effectId: 'voice-lines', text: '-', kind: 'poi', speaker, voiceName, ttsModels, taskDomain,
+        language: missionLanguage && missionLanguage(scope) === 'en' ? 'en' : 'de' });
+    } catch (_) { return 0; }
+    if (lineErrors >= LINE_MAX_ERRORS) lineErrors = 0;
+    let added = 0;
+    for (const line of lines) {
+      const text = lineFor(request, line);
+      if (!text) continue;
+      const tools = fillerTools(request, '', text), key = tools.keyOf(text);
+      if (lineQueue.has(key) || linePreparing.has(key) || tools.readStored(text)) continue;
+      lineQueue.set(key, { text, tools, isActive: typeof isActive === 'function' ? isActive : () => true });
+      added += 1;
+    }
+    if (added) log(`VOICE_LINES_PLANNED lines=${lines.length} missing=${added}`);
+    scheduleLines(LINE_GAP_MS);
+    return added;
   }
   // Beim Einsteigen (User 10.12.2026): Hat die Stimme noch keinen gespeicherten „nicht verstanden“-Satz, entsteht einer
   // im Hintergrund, damit er spaeter sofort kommt.
@@ -1339,7 +1449,8 @@ function createTrackerVoiceService(options = {}) {
         persist();
         return publicRecord(record);
       }
-      let resolvedText = request.kind === 'poi' && record.textReady
+      let resolvedText = request.fixedLine ? { text: request.fixedLine, textModel: '' }
+        : request.kind === 'poi' && record.textReady
         ? { text: record.text, textModel: record.textModel }
         : request.kind === 'cargo' ? { text: '', textModel: '' }
         : await resolveRequestText({ apiKey, request, fetchRemote, router: modelRouter });
@@ -1388,6 +1499,20 @@ function createTrackerVoiceService(options = {}) {
         persist();
         return publicRecord(record);
       }
+      if (request.fixedLine && !request.storedAudio) {
+        // Entsteht genau dieser Satz gerade für den Vorrat, wird er abgewartet statt doppelt bestellt.
+        const tools = fillerTools(request, '', request.fixedLine), preparing = linePreparing.get(tools.keyOf(request.fixedLine));
+        if (preparing) { await preparing; request.storedAudio = tools.readStored(request.fixedLine); }
+        if (record.cancelled === true) return publicRecord(record);
+      }
+      if (request.storedAudio) {
+        record.audio = request.storedAudio.audio; record.contentType = request.storedAudio.contentType;
+        record.model = request.storedAudio.model; record.voiceName = request.storedAudio.voiceName;
+        record.status = 'ready'; record.updatedAt = now(); totalAudioBytes += record.audio.length;
+        log(`VOICE_LINE_STORED effectId=${record.effectId} voice=${String(record.voiceName).slice(0, 40)} ms=${now() - record.createdAt}`);
+        evict(); persist();
+        return publicRecord(record);
+      }
       const staticAudio = await resolveStaticSurveyAudio(request) || await resolveStaticTrainingAudio(request);
       if (staticAudio) {
         record.audio = staticAudio.audio; record.contentType = staticAudio.contentType;
@@ -1418,6 +1543,7 @@ function createTrackerVoiceService(options = {}) {
       record.status = 'ready';
       record.updatedAt = now();
       totalAudioBytes += result.audio.length;
+      if (request.fixedLine) storeLine(request, result);
       log(`VOICE_TTS_READY effectId=${record.effectId} provider=${provider} model=${result.model} voice=${String(result.voiceName || '?').slice(0, 40)} age=${record.speaker?.age || '-'} kind=${record.kind || '?'} bytes=${result.audio.length}${result.audioParts ? ` parts=${result.audioParts}` : ''}${result.finishReason ? ` finish=${result.finishReason}` : ''}`);
       if (record.kind === 'boarding') prepareFiller(request);
       evict();
@@ -1510,6 +1636,7 @@ function createTrackerVoiceService(options = {}) {
         throw voiceError('effect_id_conflict', 409, 'Voice-Effekt gehoert zu einem anderen Missionslauf.');
       record.missionScope = missionScope;
       record.requiresScopeBinding = false;
+      if (PRIORITIES.includes(rawRequest.priority)) record.priority = rawRequest.priority;
       if (typeof rawRequest.isPlaybackAllowed === 'function') playbackGuards.set(request.effectId, rawRequest.isPlaybackAllowed);
       if (missionScope) persist();
     };
@@ -1551,6 +1678,12 @@ function createTrackerVoiceService(options = {}) {
       }))
       .digest('hex');
     if (nauseaTtsStyle) request.ttsStyle = nauseaTtsStyle;
+    // Sofortansage: fester Satz, möglichst fertig vom PC. Erst nach dem Fingerabdruck, der Inhalt bleibt derselbe.
+    if (rawRequest.priority === 'urgent') {
+      request.fixedLine = lineFor(request, rawRequest.fixedLine);
+      if (request.fixedLine && configured && request.synthesizeAudio && canGenerateVoice())
+        request.storedAudio = fillerTools(request, '', request.fixedLine).readStored(request.fixedLine);
+    }
     const existing = records.get(request.effectId);
     if (existing) {
       if (existing.fingerprint !== fingerprint) {
@@ -1568,12 +1701,12 @@ function createTrackerVoiceService(options = {}) {
     if (!configured && request.kind !== 'cargo' && !supportsStaticSurvey(request) && !supportsStaticTraining(request)) throw voiceError('voice_not_configured', 503, 'Zentrale Voice-Ausgabe ist im Tracker nicht konfiguriert.');
     const timestamp = now();
     while (newJobTimestamps.length && timestamp - newJobTimestamps[0] >= 60000) newJobTimestamps.shift();
-    if (newJobTimestamps.length >= DEFAULT_MAX_NEW_JOBS_PER_MINUTE) {
+    if (!request.storedAudio && newJobTimestamps.length >= DEFAULT_MAX_NEW_JOBS_PER_MINUTE) {
       throw voiceError('voice_rate_limited', 429, 'Zu viele neue Voice-Auftraege in kurzer Zeit.');
     }
     const pendingJobs = [...records.values()].filter((record) => ['pending', 'text_blocked'].includes(record.status)).length;
-    if (pendingJobs >= maxPendingJobs) throw voiceError('voice_queue_full', 429, 'Die Voice-Warteschlange ist voll.');
-    newJobTimestamps.push(timestamp);
+    if (!request.storedAudio && pendingJobs >= maxPendingJobs) throw voiceError('voice_queue_full', 429, 'Die Voice-Warteschlange ist voll.');
+    if (!request.storedAudio) newJobTimestamps.push(timestamp);
     const record = {
       effectId: request.effectId,
       fingerprint,
@@ -1607,7 +1740,16 @@ function createTrackerVoiceService(options = {}) {
     bindScope(record);
     records.set(record.effectId, record);
     notifyCompetingAudio(record);
-    schedule(record, request);
+    if (record.priority === 'urgent') {
+      record.validUntil = Number(rawRequest.expiresAt) > 0 ? Number(rawRequest.expiresAt) : timestamp + 15000;
+      if (typeof rawRequest.stillDue === 'function') record.stillDue = rawRequest.stillDue;
+      const timer = setTimeout(() => { if (records.get(record.effectId) === record && record.playback.status !== 'completed') urgentDue(record); },
+        Math.max(0, Math.min(60000, record.validUntil - timestamp)) + 50);
+      timer.unref?.();
+    }
+    // Fertiger Ton braucht keinen Platz in der Warteschlange der Abrufe.
+    if (request.storedAudio) record.promise = Promise.resolve().then(() => produce(record, request));
+    else schedule(record, request);
     // Erste Intercom-Frage ohne vorbereiteten Fuellsatz (z. B. Begruessung vor einem Tracker-Neustart): jetzt im
     // Hintergrund nachholen, damit spaetestens der naechste Blick ihn hat.
     if (request.kind === 'direct' && request.paxMenuRequest === true) prepareFiller(request);
@@ -1740,6 +1882,9 @@ function createTrackerVoiceService(options = {}) {
     if (playbackClients.size > 32) playbackClients.delete(playbackClients.keys().next().value);
     reconcileMissionScopes();
     if ([...records.values()].some(record => record.playback?.status === 'claimed' && record.playback.leaseUntil > timestamp)) return null;
+    // Unterbrochen, aber das Abspielgerät hat sich nicht mehr gemeldet: trotzdem beenden, nicht noch einmal sprechen.
+    for (const record of [...records.values()]) if (record.playback?.status === 'claimed' && mainOf(record).preempted) finishInterrupted(record);
+    const urgentAllowed = urgentWaiting();
     let pruned = false;
     for (const candidate of records.values()) {
       const playbackStatus = String(candidate.playback?.status || 'available');
@@ -1756,16 +1901,21 @@ function createTrackerVoiceService(options = {}) {
       if (!candidate.clips) pruned = true;
     }
     if (pruned) persist();
-    const record = [...records.values()]
+    // Im Training: Warnungen des Trackers, Sofortansage, begonnene Ansage zu Ende, Ergebnis und Missionsansagen, Antwort, Erinnerung, Hinweis.
+    const rank = candidate => candidate.clips ? 0 : candidate.priority === 'urgent' ? 1 : candidate.stream && candidate !== mainOf(candidate) ? 2
+      : { reply: 4, reminder: 5, hint: 6 }[priorityOf(candidate)] || 3;
+    const candidates = [...records.values()]
       .filter((candidate) => candidate.status === 'ready' && (candidate.clips || Buffer.isBuffer(candidate.audio) || ((audioControl || candidate.kind === 'cargo') && (candidate.cue?.filePath || candidate.cueSequence?.before?.some(cue => cue.filePath) || candidate.cueSequence?.after?.some(cue => cue.filePath)))))
       .filter((candidate) => !clientId || !(candidate.failedPlaybackClients || []).includes(clientId))
       .filter((candidate) => !candidate.requiresScopeBinding && (!candidate.missionScope || isMissionPlaybackAllowed || playbackGuards.has(candidate.effectId)))
       .filter((candidate) => !repliesOnly || candidate.reply === true)
+      .filter((candidate) => candidate.priority !== 'urgent' || urgentAllowed || !!candidate.startedAt)
       .filter((candidate) => candidate.playback?.status !== 'deferred')
       .filter((candidate) => candidate.playback?.status !== 'completed' && candidate.playback?.status !== 'released')
       .filter((candidate) => candidate.playback?.status !== 'claimed' || Number(candidate.playback?.leaseUntil || 0) <= timestamp)
-      .sort((left, right) => Number(!!left.clips) - Number(!!right.clips) || left.createdAt - right.createdAt)[0];
-    return publicRecord(record);
+      .filter((candidate) => candidate.priority !== 'urgent' || records.get(candidate.effectId) === candidate);
+    const ranked = candidates.some(priorityOf);
+    return publicRecord(candidates.sort((left, right) => (ranked ? rank(left) - rank(right) : Number(!!left.clips) - Number(!!right.clips)) || left.createdAt - right.createdAt)[0]);
   }
 
   function activatePlayback(effectId) {
@@ -1882,6 +2032,15 @@ function createTrackerVoiceService(options = {}) {
     if (record.playback.status === 'claimed' && record.playback.leaseUntil > timestamp && record.playback.ownerClientId !== clientId) {
       return { claimed: false, reason: 'owned', job: publicRecord(record) };
     }
+    if (record.priority === 'urgent' && !record.startedAt) {
+      if (!urgentDue(record)) return { claimed: false, reason: 'expired', job: null };
+      if (pilotTalking()) return { claimed: false, reason: 'pilot_talking', job: publicRecord(record) };
+      record.startedAt = timestamp;
+      log(`VOICE_URGENT_START effectId=${effectId} waitedMs=${timestamp - record.createdAt}`);
+      // Eine schon begonnene Antwort in Teilen wird nach der Sofortansage nicht fortgesetzt.
+      for (const other of [...records.values()]) if (streamOpen(other) && other.stream.main === other && other.stream.heardAt
+        && yieldsToUrgent(other) && priorityOf(other) !== 'reminder') finishInterrupted(other);
+    }
     const requestedLease = Number(value.leaseMs) || DEFAULT_PLAYBACK_LEASE_MS;
     const leaseMs = Math.max(5000, Math.min(120000, requestedLease));
     record.playback = { status: 'claimed', ownerClientId: clientId, deviceId: String(value.deviceId || ''),
@@ -1909,7 +2068,20 @@ function createTrackerVoiceService(options = {}) {
     }
     const timestamp = now();
     const completed = value.completed === true;
-    const retryable = !completed && value.retryable === true;
+    const preempted = mainOf(record).preempted === true;
+    if (preempted) {
+      mainOf(record).preempted = false;
+      if (priorityOf(record) !== 'reminder' && !completed) mainOf(record).interrupted = true;
+      if (completed && streamOpen(record) && priorityOf(record) !== 'reminder') {
+        record.playback = { status: 'completed', ownerClientId: clientId, leaseUntil: 0, completedAt: timestamp };
+        record.stream.played += 1;
+        // War das der letzte Teil, ist sie ganz zu hören gewesen; sonst endet sie hier.
+        if (record.stream.ended && record.stream.played > record.stream.parts.length) advanceStream(record.stream);
+        else finishInterrupted(record);
+        return { released: true, completed, job: publicRecord(record) };
+      }
+    }
+    const retryable = !completed && value.retryable === true && !(preempted && priorityOf(record) !== 'reminder');
     if (!completed && value.error) log(`VOICE_PLAYBACK_FAILED effectId=${effectId} reason=${String(value.error).replace(/[\r\n]/g, ' ').slice(0, 160)}`);
     if (retryable && value.deviceSwitch !== true) record.failedPlaybackClients = [...new Set([...(record.failedPlaybackClients || []), clientId])].slice(-32);
     if (!retryable) playbackGuards.delete(effectId);
@@ -1947,6 +2119,12 @@ function createTrackerVoiceService(options = {}) {
         || record.playback.ownerClientId !== value.clientId || record.playback.leaseUntil <= now()) return { continued: false, reason: 'lease_lost' };
     if (audioControl && !audioControl.canPlay(String(value.deviceId || ''), record)) return { continued: false, reason: 'device_changed' };
     record.playback.position = normalizePlaybackPosition(value.position);
+    // Eine Sofortansage wartet: Der Player hält an und meldet sich mit release.
+    if (yieldsToUrgent(record) && urgentWaiting()) {
+      mainOf(record).preempted = true;
+      log(`VOICE_INTERRUPTED effectId=${mainOf(record).effectId} by=urgent`);
+      return { continued: false, reason: 'preempted' };
+    }
     record.playback.leaseUntil = now() + 5000;
     return { continued: true, leaseUntil: record.playback.leaseUntil };
   }
@@ -1969,14 +2147,17 @@ function createTrackerVoiceService(options = {}) {
     reconcileAudioSettings();
     const jobs = [...records.values()].filter(record => !record.requiresScopeBinding && (!record.missionScope || isMissionPlaybackAllowed || playbackGuards.has(record.effectId)));
     const playing = jobs.find(record => record.playback?.status === 'claimed' && record.playback.leaseUntil > now());
+    const open = record => record.status === 'ready' && ['available', 'claimed'].includes(record.playback?.status);
+    // Der Player fragt nur bei Änderungen nach. Solange eine Sofortansage wartet und nichts läuft, ändert sich die Meldung laufend.
+    const nudge = !playing && jobs.some(record => record.priority === 'urgent' && open(record)) ? `|urgent:${Math.floor(now() / 250)}` : '';
     return {
       nowPlaying: playing ? { effectId: playing.effectId, kind: playing.kind, text: playing.text, speaker: { ...playing.speaker }, provider: playing.provider, model: playing.model, voiceName: playing.voiceName } : null,
       configured,
-      priorityAvailable: jobs.some(record => !record.clips && record.status === 'ready'
+      priorityAvailable: !jobs.some(record => priorityOf(record) && open(record)) && jobs.some(record => !record.clips && record.status === 'ready'
         && (Buffer.isBuffer(record.audio) || record.cue?.filePath || record.cueSequence?.before?.some(cue => cue.filePath) || record.cueSequence?.after?.some(cue => cue.filePath))
         && ['available', 'claimed'].includes(record.playback?.status)),
       playbackAvailable: jobs.some(record => record.status === 'ready' && ['available', 'claimed'].includes(record.playback?.status)),
-      notification: crypto.createHash('sha256').update(jobs.map(record => record.effectId + ':' + record.status + ':' + (record.playback?.status === 'claimed' && record.playback.leaseUntil <= now() ? 'expired' : record.playback?.status)).join('|')).digest('hex').slice(0, 20),
+      notification: crypto.createHash('sha256').update(jobs.map(record => record.effectId + ':' + record.status + ':' + (record.playback?.status === 'claimed' && record.playback.leaseUntil <= now() ? 'expired' : record.playback?.status)).join('|') + nudge).digest('hex').slice(0, 20),
       provider,
       pending: jobs.filter((record) => record.status === 'pending').length,
       activeProviderJobs,
@@ -2096,6 +2277,7 @@ function createTrackerVoiceService(options = {}) {
     getCueAudio,
     getNextPlayback,
     flushPersistence,
+    prepareLines,
     publicState,
     releasePlayback,
     renewPlayback,

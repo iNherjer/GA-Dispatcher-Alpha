@@ -15,6 +15,8 @@ const { recordGeneratedText } = require('./tracker-mission-poi-voice.js');
 const paxIntentCore = require('../mission-pax-intent-core.js');
 const { trainingContext } = require('./tracker-mission-landing-voice-core.js');
 const nauseaCore = require('./tracker-pax-nausea-core.js');
+const trainingPhrases = require('./tracker-mission-training-phrases.js');
+const trainingSpeech = require('./tracker-mission-training-speech.js');
 const COMFORT_SKIP_PROFILES = new Set(['instructor_calm_precise_v1']);
 
 function cleanString(value, maxLength = 180) {
@@ -88,6 +90,22 @@ function createTrackerMissionBoardingVoice(options = {}) {
     try { return await dispatchOnce(request, spoken); }
     finally { if (spoken.report) { try { paxTurn.played({ ...spoken.report, heard: spoken.heard, heardFrom: spoken.heardFrom }); } catch (_) {} } }
   };
+  // Sofortansagen des Fluglehrers (T5): beim Einsteigen und beim Ansetzen einer Übung die Sätze nachholen, die in seiner Stimme fehlen.
+  const trainingOf = state => state?.trainingTask?.state || state?.poiTask?.trainingState || null;
+  const prepareTrainingLines = run => {
+    const recipe = [run?.resumeBundle?.executionPoiRecipe, run?.resumeBundle?.executionTrainingRecipe].find(entry => entry?.trainingRecipe?.exercises?.length);
+    const voice = recipe?.voiceContext, settings = getAudioSettings();
+    if (!voice || typeof voiceService?.prepareLines !== 'function' || run.executionAuthority !== 'tracker'
+        || (settings ? !(settings.enabled && settings.paxEnabled) : voice.audioEnabled !== true)) return;
+    const snapshot = authorityManager.getExecutionSnapshot?.();
+    const active = snapshot?.runId === run.runId ? trainingOf(snapshot.state)?.checkpoint?.procedureState?.activeState : null;
+    try {
+      voiceService.prepareLines({ lines: trainingPhrases.forLesson(recipe.trainingRecipe, active?.activeIndex ?? -1).map(de => ({ de, en: trainingPhrases.english(de) })),
+        speaker: voice.trainingSpeaker || voice.speaker, ttsModels: voice.ttsModels, taskDomain: recipe.taskDomain,
+        missionScope: { missionId: run.missionId, runId: run.runId, policy: 'run' },
+        isActive: () => authorityManager.getActiveRun()?.runId === run.runId });
+    } catch (error) { log(`MISSION_TRAINING_LINES_ERROR reason=${error?.code || error?.message || error}`); }
+  };
   const dispatchOnce = async (request, spoken) => {
     let effectId = cleanString(request?.effect?.effectId || request.commandId, 220);
     const run = authorityManager.getActiveRun({ includeBundle: true });
@@ -104,6 +122,11 @@ function createTrackerMissionBoardingVoice(options = {}) {
       return !!state && `${state.activeIndex}:${state.exercises[state.activeIndex]?.attempts||0}:${state.active?.phase||'preparation'}`===expected;
     };
     if (request.effect?.type === 'voice.cargo') return cargoAudio(request);
+    // Rang im Training: Die Ansagen des Lehrers bringen ihren mit, Antworten und Erinnerungen bekommen ihn hier.
+    const cue = request.effect?.type === 'voice.poi' && request.effect.payload?.trainingScope ? request.effect.payload : null;
+    const urgent = cue?.priority === 'urgent' && request.prepareOnly !== true;
+    const outdated = () => urgent && Number(cue.expiresAt) > 0 && Date.now() > Number(cue.expiresAt);
+    if (outdated()) return completed(request, { voiceStatus: 'training_outdated' });
     const plan = object(run.resumeBundle?.executionEffectPlan);
     // E2: Antworttabelle fuer Pax-Gespraechsfragen einmal pro Lauf vorbereiten.
     if (paxAnswerTable && ['voice.boarding', 'voice.poi', 'voice.flight'].includes(request.effect?.type)) {
@@ -302,6 +325,16 @@ function createTrackerMissionBoardingVoice(options = {}) {
         && live.inMenuOrMap !== true && live.simRunning !== 0 && live.slewActive !== true && live.isSlewActive !== true && (!geo || (Number.isFinite(live.lat) && Number.isFinite(live.lon)
         && locationCore.haversineNm(live.lat,live.lon,geo.lat,geo.lon) <= geo.radiusNm));
     };
+    // Sofortansage zu einem Messwert: Hat der Pilot ihn inzwischen im Griff, bleibt sie still.
+    const stillDue = () => {
+      if (!cue?.watch) return true;
+      const state = trainingOf(authorityManager.getExecutionSnapshot?.()?.state);
+      const plan = state?.checkpoint?.procedureState?.activeState?.recipe;
+      return !plan || trainingSpeech.due({ trainingRecipe: plan }, state, cue.watch, recipe.fallbackText);
+    };
+    const talk = request.prepareOnly !== true && request.effect?.type === 'voice.flight' && request.effect.payload?.kind === 'pax_query'
+      && trainingOf(authorityManager.getExecutionSnapshot?.()?.state);
+    const priority = cue ? cue.priority : talk ? pilotReply ? 'reply' : 'reminder' : '';
     try {
       const sarHint = request.effect?.payload?.sarSearchHint === true;
       const bushChapter = request.effect?.type === 'voice.flight' && request.effect.payload?.kind === 'bush_story';
@@ -339,6 +372,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
           prompt: recipe.prompt, question: cleanString(request.effect.payload.question, 600), at: turnMark.at, capturedAt: turnMark.capturedAt, watch: turnMark.watch === true, watching: turnMark.watching === true,
           taskIds: Array.isArray(turnMark.tasks) ? turnMark.tasks : [], isAllowed: isPlaybackAllowed }) } : {}),
         ...(pilotReply ? { reply: true } : {}),
+        ...(priority ? { priority } : {}),
+        ...(urgent ? { expiresAt: cue.expiresAt, stillDue, fixedLine: { de: recipe.fallbackText, en: trainingPhrases.english(recipe.fallbackText) } } : {}),
         prompt: recipe.prompt,
         fallbackText: recipe.fallbackText,
         taskDomain: recipe.taskDomain,
@@ -365,6 +400,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
         effectId = originalEffectId;
         voiceService.request({ ...voiceRequest, effectId, deferPlayback: false });
       }
+      if (cue && !urgent) prepareTrainingLines(run);
       if (request.prepareOnly) {
         log(`MISSION_BOARDING_VOICE_PREWARM effect=${effectId}`);
         return completed(request, { voiceStatus: 'preparing', sideEffect: true });
@@ -403,6 +439,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
         voiceOutcome: voiceOutcome(recipe, { status: 'warning', playback: 'not_played', error: error?.code || 'voice_request_failed' })
       });
     }
+    if (urgent && job?.error === 'voice_outdated') return completed(request, { voiceStatus: 'training_outdated' });
     if (cancelAtMissionEnd) {
       if (!isPlaybackAllowed()) {
         voiceService.cancel?.(effectId, 'mission_end');
@@ -471,6 +508,9 @@ function createTrackerMissionBoardingVoice(options = {}) {
         playback = await voiceService.waitForPlayback(effectId, { timeoutMs: effectivePlaybackTimeoutMs });
       }
     }
+    if (urgent && (playback.job?.error === 'voice_outdated' || playback.status === 'no_audio_claim' && outdated())) return completed(request, { voiceStatus: 'training_outdated' });
+    // Von einer Sofortansage beendet: kein Fehler, aber auch nicht ganz gehört.
+    if (playback.status === 'released' && playback.job?.interrupted === true) playback = { ...playback, status: 'interrupted' };
     if (environmentVoice) log(`SIM_ENV_VOICE_PLAYBACK data=${JSON.stringify({effectId,
       kind:recipe.kind,stage:'result',status:playback.status,candidates,
       clientId:playback.job?.playback?.ownerClientId || null})}`);
@@ -511,6 +551,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
   return Object.freeze({ dispatch, prepare: async request => {
     const result = await dispatch({ ...request, prepareOnly: true, effect: request.effect?.type === 'voice.flight' && request.effect.payload?.kind === 'bush_story' ? request.effect : { type: 'voice.boarding' } });
     const run = authorityManager.getActiveRun({ includeBundle: true });
+    prepareTrainingLines(run);
     const poi = run?.resumeBundle?.executionPoiRecipe;
     if (poi?.sarScenario?.schema === 'sar-search.v2' && poi.sarScenario.truth === 'incident') {
       const hint = require('../mission-sar-search-core.js').hint(poi.sarScenario);

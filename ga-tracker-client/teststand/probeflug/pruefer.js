@@ -66,11 +66,11 @@ function pruefe(flug, ordner) {
         const t = von('MISSION_EXECUTION_TELEMETRY');
         soll(t.filter(z => z.event === 'AIRBORNE').length === 1, 'AIRBORNE nicht genau einmal erkannt');
         soll(t.some(z => z.event === 'TOUCHDOWN'), 'TOUCHDOWN nicht erkannt');
-        for (const schritt of ['einsteigen', 'aussteigen']) soll(er('mission').some(e => e.fertig === schritt && (schritt === 'einsteigen' || e.geschlossen)), `Mission: ${schritt} nicht abgeschlossen`);
+        for (const schritt of ['einsteigen', 'aussteigen']) soll(er('mission').some(e => e.fertig?.startsWith(schritt) && (schritt === 'einsteigen' || e.geschlossen)), `Mission: ${schritt} nicht abgeschlossen`);
         // Mit dem Entladen ist die Bewertung abgeschlossen.
         const entladen = er('mission').find(e => e.befehl === 'confirm_unload' && !e.fehler)?.s ?? Infinity;
         let comfort = null; try { comfort = JSON.parse(lies('daten/mission-authority-v1.json')).lastRun.executionRuntimeContext.comfort.state; } catch { /* unten gemeldet */ }
-        const punkte = lies('daten/flightlogs/m6--probeflug-lauf.jsonl').split('\n').filter(z => z.startsWith('{"type":"telemetry"')).map(z => JSON.parse(z).sample)
+        const punkte = lies(`daten/flightlogs/${flug.mission.training ? 'training-integration' : 'm6'}--probeflug-lauf.jsonl`).split('\n').filter(z => z.startsWith('{"type":"telemetry"')).map(z => JSON.parse(z).sample)
             .filter(p => (p.observedAt - auftrag.start) / 1000 < entladen);
         if (soll(comfort && punkte.length, 'Flugbewertung oder Flugprotokoll fehlt')) {
             vorgaenge = zaehleVorgaenge(punkte);
@@ -129,6 +129,18 @@ function pruefe(flug, ordner) {
     soll(!doppelt(er('stimme').map(e => e.effekt)).length, `Auftrag doppelt gespielt: ${doppelt(er('stimme').map(e => e.effekt))[0]}`);
     // Nach einem Neustart zählen die Sätze von vorn.
     if (!flug.neustart) { const s = er('stimme').flatMap(e => e.saetze || []); soll(!doppelt(s).length, `Satz doppelt gespielt: ${doppelt(s)[0]}`); }
+    // Sofortansagen im Training: kommen aus dem Vorrat, rechtzeitig, und nie in die Funkpause des Piloten.
+    if (flug.ausleiten) {
+        const sofort = von('VOICE_URGENT_START'), kurve = er('abschnitt').find(e => e.art === 'kurve')?.s ?? Infinity, drin = sofort.filter(z => z.s > kurve);
+        soll(drin.length >= flug.ausleiten, `${drin.length} Sofortansagen in der Kurve statt ${flug.ausleiten}`);
+        soll(von('VOICE_LINE_STORED').length >= sofort.length, 'Sofortansage ohne gespeicherten Ton');
+        const funk = er('funk')[0];
+        for (const z of drin) {
+            soll(z.waitedMs <= (funk ? 6000 : 2100), `Sofortansage erst nach ${z.waitedMs} ms`);
+            if (funk) soll(z.s < funk.s || z.s >= funk.s + 4, 'Sofortansage in den Funk hinein');
+        }
+        if (flug.langeAntwort) soll(von('VOICE_INTERRUPTED').length === 1, 'Antwort nicht genau einmal unterbrochen');
+    }
     let offen = null;
     for (const e of toene) { if (e.an && offen && offen !== e.effekt) fehler.push(`zwei Stimmen zugleich bei ${e.s} s`); offen = e.an ? e.effekt : null; }
 

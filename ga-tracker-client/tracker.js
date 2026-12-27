@@ -5385,6 +5385,8 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     storageFile: TRACKER_VOICE_CACHE_FILE,
     // Missionsansagen sprechen gestreamt (Umbauplan §26.13).
     streamSpeech: require('./tracker-companion-speech-stream.js').streamSpeech,
+    // Sofortansagen des Fluglehrers warten, solange der Pilot funkt oder die Intercom-Taste hält.
+    pilotTalking: () => trackerCompanion?.activity?.pilotTalking?.() === true,
     log: debugLog
   });
   const trackerVoiceState = trackerVoiceService.publicState();

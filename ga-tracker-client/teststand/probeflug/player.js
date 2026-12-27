@@ -48,7 +48,7 @@ function createDesktop({port, token, melde}) {
             return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
         },
         onAudible: (an, job, stufe) => melde('wiedergabe', {an, effekt: job.effectId, art: job.kind, stufe}),
-        onPlayback: job => { if (job) melde('stimme', {effekt: job.effectId, art: job.kind, saetze: String(job.text || '').match(/Testsatz [HMP]\d+/g) || []}); },
+        onPlayback: job => { if (job) melde('stimme', {effekt: job.effectId, art: job.kind, text: String(job.text || '').slice(0, 80), saetze: String(job.text || '').match(/Testsatz [HMP]\d+/g) || []}); },
         onError: fehler => melde('player-fehler', {fehler})});
     (async () => { for (;;) { try { player.update((await audioRequest('settings')).audio); } catch { player.update(null); } await uhr.schlafe(1000); } })();
     const wav = s => { const b = Buffer.alloc(44 + s * 32000); b.write('RIFF', 0); b.writeUInt32LE(b.length - 8, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);

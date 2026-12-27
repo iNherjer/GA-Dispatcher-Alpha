@@ -127,11 +127,21 @@ function warning(recipe,state,now) {
   const next=tendency.due(m,ex,a,now);
   if(!next)return '';
   tendency.remember(m,next.key,now);
-  m.lastWarningAt=now;m.warnings=(m.warnings||0)+1;
+  m.lastWarningAt=now;m.warnings=(m.warnings||0)+1;m.watch={kind:'warning',key:next.key,side:next.side};
   return next.text;
 }
+// Diese Korrekturen dulden keinen Aufschub, auch nicht kurz vor dem nächsten Abschnitt.
+const URGENT_KEYS=new Set(['g','stall','vs','leveloff']);
+/** Gilt eine Warnung oder Korrektur noch, wenn sie gleich zu hören wäre? watch: {kind,key,side}, text: ihr Satz. */
+function due(recipe,state,watch,text) {
+  if(!watch)return true;
+  if(watch.kind==='warning')return tendency.holds(memory(state),watch.key,watch.side);
+  return deviation(recipe,state)?.text===text;
+}
+/** Merkmal der zuletzt gewählten Warnung oder Korrektur; nur einmal abholbar. */
+function takeWatch(state) { const m=memory(state),watch=m.watch||null;m.watch=null;return watch; }
 function feedback(recipe,state,now) {
-  const {raw,a}=context(recipe,state),m=memory(state);
+  const {raw,ex,a}=context(recipe,state),m=memory(state);
   if(!a)return '';
   const scope=`${raw.activeIndex}:${raw.exercises[raw.activeIndex]?.attempts}:${a.phase}`;
   if(m.scope!==scope){m.scope=scope;m.candidate='';m.since=now;m.corrected=false;}
@@ -140,13 +150,15 @@ function feedback(recipe,state,now) {
   // Short excursions stay silent; spoken corrections leave room to fly.
   if(now-m.since<3000 || (m.lastSpokenAt!=null&&now-m.lastSpokenAt<8000)
       || (m.lastFeedbackAt!=null&&now-m.lastFeedbackAt<30000))return '';
+  // Kurz vor „Gleich ausleiten“ und dem nächsten Abschnitt stiehlt eine Korrektur diesem Satz den Platz.
+  if(!URGENT_KEYS.has(key)&&tendency.cueSoon(ex,a,now))return '';
   if(bad) {
     if(m.lastKey===key&&m.lastCorrectionAt!=null&&now-m.lastCorrectionAt<60000)return '';
     // Vorgewarnt: Korrigiert der Pilot schon, bleibt es still, sonst folgt die Korrektur mit Abstand.
     const warned=tendency.warnedAt(m,key);
     if(warned!=null&&now-warned<(tendency.worsening(m,key)?PAUSE.sameWorse:PAUSE.same))return '';
     tendency.remember(m,key,now);
-    m.lastKey=key;m.lastCorrectionAt=now;m.lastFeedbackAt=now;m.corrected=true;
+    m.lastKey=key;m.lastCorrectionAt=now;m.lastFeedbackAt=now;m.corrected=true;m.watch={kind:'correction',key};
     return bad.text;
   }
   if(m.corrected){m.corrected=false;m.lastKey='';m.lastFeedbackAt=now;return 'Passt wieder, so halten.';}
@@ -255,4 +267,4 @@ function again(result) {
   return {active:'Du fliegst gerade noch eine Übung.',repeat_pending:'Eine Wiederholung ist schon angesetzt.',
     not_flown:'Diese Übung hast du heute noch nicht geflogen.'}[result.reason]||'Du hast heute noch keine Übung geflogen, die wir wiederholen können.';
 }
-module.exports={track,recommend,warning,comparison,compared,reply,again,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};
+module.exports={due,takeWatch,track,recommend,warning,comparison,compared,reply,again,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};

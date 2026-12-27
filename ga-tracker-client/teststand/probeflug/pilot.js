@@ -1,7 +1,10 @@
 'use strict';
 // Bedient die Mission wie die App: Befehle über das Relay, erst wenn der Tracker sie anbietet.
 const uhr = require('./uhr');
-const ABLAUF = {einsteigen: ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission'], aussteigen: ['sign_manifest', 'confirm_unload']};
+const ABLAUF = {einsteigen: ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission'], aussteigen: ['sign_manifest', 'confirm_unload'],
+    // Training: Die Kamera ist die einzige Ladung, die Übung beginnt mit dem Knopf „Bereit“.
+    einsteigenTraining: ['prepare_mission', 'start_boarding', ['set_manifest_item', {itemId: 'camera', action: 'load'}], 'sign_manifest', 'confirm_load', 'start_mission'], uebung: ['training_ready'],
+    aussteigenTraining: [['set_manifest_item', {itemId: 'camera', action: 'unload'}], 'sign_manifest', 'confirm_unload']};
 
 function createPilot({relay, flug, melde}) {
     let lauf = null, geschlossen = false, nummer = 0;
@@ -11,14 +14,14 @@ function createPilot({relay, flug, melde}) {
         const q = n.trackerAck;
         if (q?.type === 'mission_execution_intent_ack') { if (q.activeRun) lauf = q.activeRun; quittungen.get(q.commandId)?.(q); quittungen.delete(q.commandId); }
     });
-    async function befehl(intent) {
+    async function befehl(intent, payload = {}) {
         let fehler = '';
         for (let i = 0; i < 120; i++) {
             if (lauf) {
                 const commandId = `probeflug-${++nummer}`;
                 const q = await new Promise(resolve => {
                     quittungen.set(commandId, resolve); setTimeout(() => resolve({ok: false, error: 'keine_quittung'}), 10000);
-                    relay.sende({target: 'tracker', syncId: 'PROBEFLUG', pin: '1234', trackerCommand: {type: 'mission_execution_intent', missionId: lauf.missionId, runId: lauf.runId, expectedRevision: lauf.revision, commandId, clientId: 'web', intent, payload: {}, pin: '1234'}});
+                    relay.sende({target: 'tracker', syncId: 'PROBEFLUG', pin: '1234', trackerCommand: {type: 'mission_execution_intent', missionId: lauf.missionId, runId: lauf.runId, expectedRevision: lauf.revision, commandId, clientId: 'web', intent, payload, pin: '1234'}});
                 });
                 if (q.ok) { melde('mission', {befehl: intent, versuche: i + 1}); return true; }
                 fehler = q.error;
@@ -29,8 +32,8 @@ function createPilot({relay, flug, melde}) {
         return false;
     }
     return {async tu({schritt}) {
-        for (const intent of ABLAUF[schritt]) if (!await befehl(intent)) return;
-        for (let i = 0; schritt === 'aussteigen' && !geschlossen && i < 180; i++) await uhr.schlafe(1000);
+        for (const intent of ABLAUF[schritt]) if (!await befehl(...[intent].flat())) return;
+        for (let i = 0; schritt.startsWith('aussteigen') && !geschlossen && i < 180; i++) await uhr.schlafe(1000);
         flug.signale.add(schritt);
         melde('mission', {fertig: schritt, geschlossen});
     }};

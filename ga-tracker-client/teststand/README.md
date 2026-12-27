@@ -68,8 +68,8 @@ Das Simulatorprotokoll enthaelt keine Pilot-PIN oder Voice-Schluessel.
 ## Automatischer Probeflug
 
 ```sh
-node ga-tracker-client/teststand/probeflug.js                     # kurzer Satz, 20 Fluege, gut 1 bis 2 Minuten
-node ga-tracker-client/teststand/probeflug.js --lang              # 45 Fluege mit anderem Zufall und langen Fluegen, 4 bis 5 Minuten
+node ga-tracker-client/teststand/probeflug.js                     # kurzer Satz, 22 Fluege, gut 1 bis 2 Minuten
+node ga-tracker-client/teststand/probeflug.js --lang              # 47 Fluege mit anderem Zufall und langen Fluegen, 4 bis 5 Minuten
 node ga-tracker-client/teststand/probeflug.js --nur landung-hart,mission-boeig
 node ga-tracker-client/teststand/probeflug.js --liste
 ```
@@ -102,7 +102,7 @@ abgelehnten Ziele stehen unter der Tabelle. Es gibt keinen Schluessel und keine 
 | `flug.js` | Flugabschnitte, Unruhe, Boeen, Aufsetzen |
 | `pruefer.js` | Regeln nach dem Flug, nur Logkennungen und Zustaende, kein Wortlaut |
 | `vorlader.js`, `uhr.js`, `sim.js`, `netz.js`, `player.js` | Uhr und Nachbau der Umgebung |
-| `mission.js`, `pilot.js` | Passagiermission anlegen und bedienen |
+| `mission.js`, `pilot.js` | Passagiermission oder Uebungsflug mit Fluglehrer anlegen und bedienen |
 | `auswerten.js`, `kachel.js` | Sim-Logs lesen, Kartenkacheln |
 
 Die Pruefregeln wiederholen den Umbauplan (§23.13 bis 23.17, §26.12 bis 26.16) absichtlich, statt sie aus

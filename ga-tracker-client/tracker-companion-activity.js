@@ -33,6 +33,11 @@ function createCompanionActivity({now=Date.now,output}) {
       radioHold:fresh ? hold : undefined
     };
   }
+  // Taste gedrückt oder Funkpause, ohne den Nachlauf von inputState: ab jetzt würde eine Ansage dazwischenreden.
+  function pilotTalking() {
+    const t=now();
+    return t>=seen && t-seen<=5000 && (pressed || hold);
+  }
   function snapshot(ownId) {
     let audio;
     try { audio=output?.companionAudioState?.(ownId); } catch { /* Unknown blocks initiative. */ }
@@ -43,6 +48,6 @@ function createCompanionActivity({now=Date.now,output}) {
     const unsubscribe=output?.watchCompanionAudio?.(ownId,stop);
     return ()=>{listeners.delete(stop);unsubscribe?.();};
   }
-  return Object.freeze({accept,inputState,snapshot,watch});
+  return Object.freeze({accept,inputState,pilotTalking,snapshot,watch});
 }
 module.exports={createCompanionActivity};

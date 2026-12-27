@@ -59,7 +59,7 @@ async function gemini(url, body, signal) {
     }
     await uhr.schlafe(art === 'stt' ? 400 : 600, null, {signal});
     let text = '', antwort;
-    if (art === 'werkzeuge') { text = testsatz(); antwort = fertig([{functionCall: {name: werkzeuge.includes('sprechen') ? 'sprechen' : werkzeuge[0], args: {text}}}]); }
+    if (art === 'werkzeuge') { text = testsatz() + (plan.langeAntwort ? ' Das ist eine lange Antwort'.repeat(6) + '.' : ''); antwort = fertig([{functionCall: {name: werkzeuge.includes('sprechen') ? 'sprechen' : werkzeuge[0], args: {text}}}]); }
     else { text = art === 'stt' ? plan.pilotSatz || 'Wie geht es dir?' : art === 'json' ? JSON.stringify(nachSchema(schema)) : testsatz(); antwort = fertig([{text}]); }
     melde('ki', {auftrag: art, modell, werkzeuge: werkzeuge.length ? werkzeuge : undefined, satz: text.match(/Testsatz [HMP]\d+/)?.[0], fragen: teile.length});
     if (strom) return {status: 200, typ: 'text/event-stream', strom: (async function* () { yield Buffer.from(`data: ${JSON.stringify(antwort)}\r\n\r\n`); })()};
