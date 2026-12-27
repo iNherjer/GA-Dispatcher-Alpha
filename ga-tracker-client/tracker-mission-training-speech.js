@@ -3,6 +3,7 @@
 // Spoken coaching is deliberately shorter than the detailed visual checklist.
 // This module reads detector values; it never changes exercise criteria or phases.
 const core = require('../mission-training-core.js').create({}, { now: () => 0 });
+const tendency = require('./tracker-mission-training-tendency.js');
 const finite = Number.isFinite;
 const angle = (a,b) => Math.abs(((a-b+540)%360)-180);
 function context(recipe,state) {
@@ -92,6 +93,43 @@ function deviation(recipe,state) {
   }
   return null;
 }
+// Sprechpausen: Warnung und Korrektur zum selben Wert folgen nie direkt aufeinander.
+const PAUSE={any:8000,warning:20000,sameWorse:15000,same:30000,advice:15000};
+const ADVICE_REST_SEC=20;
+const since=(at,now)=>at==null?Infinity:now-at;
+/** Einmal je Messwert, bevor etwas gesagt wird: Verlauf fortschreiben und eine Empfehlung vormerken. */
+function track(recipe,state,events,now,turbulencePct=null) {
+  const {ex,a,sample}=context(recipe,state),m=memory(state);
+  tendency.update(m,ex,a,sample,now,turbulencePct);
+  if(!a){m.advice=null;return;}
+  if(m.advice?.attempt!==a.startedAt)m.advice={attempt:a.startedAt,given:false,open:[]};
+  for(const e of events)if(e.type==='training_abort_recommended')m.advice.open.push({criterion:e.criterion,direction:e.direction});
+}
+// Höchstens einmal je Versuch, nur solange der Wert noch deutlich daneben liegt, und nicht mehr kurz vor dem Ende.
+function recommend(recipe,state,now) {
+  const {ex,a}=context(recipe,state),m=memory(state);
+  if(!a||!m.advice||m.advice.given||!m.advice.open.length)return '';
+  const rest=tendency.remainingSec(ex,a,now);
+  if(rest!==null&&rest<ADVICE_REST_SEC)return '';
+  if(since(m.lastSpokenAt,now)<PAUSE.any||since(m.lastWarningAt,now)<PAUSE.advice||since(m.lastCorrectionAt,now)<PAUSE.advice)return '';
+  const item=m.advice.open.find(({criterion,direction})=>
+    a.evaluation?.criteria?.[criterion]?.[['high','right','steep'].includes(direction)?'plus':'minus']?.over?.[1]);
+  if(!item)return '';
+  m.advice.given=true;
+  // Danach nicht gleich noch die Korrektur zum selben Wert.
+  m.lastKey=item.criterion;m.lastCorrectionAt=now;m.lastFeedbackAt=now;
+  tendency.remember(m,item.criterion,now);
+  return advice(item);
+}
+function warning(recipe,state,now) {
+  const {ex,a}=context(recipe,state),m=memory(state);
+  if(!a||since(m.lastSpokenAt,now)<PAUSE.any||since(m.lastFeedbackAt,now)<PAUSE.warning||since(m.lastWarningAt,now)<PAUSE.warning)return '';
+  const next=tendency.due(m,ex,a,now);
+  if(!next)return '';
+  tendency.remember(m,next.key,now);
+  m.lastWarningAt=now;m.warnings=(m.warnings||0)+1;
+  return next.text;
+}
 function feedback(recipe,state,now) {
   const {raw,a}=context(recipe,state),m=memory(state);
   if(!a)return '';
@@ -104,6 +142,10 @@ function feedback(recipe,state,now) {
       || (m.lastFeedbackAt!=null&&now-m.lastFeedbackAt<30000))return '';
   if(bad) {
     if(m.lastKey===key&&m.lastCorrectionAt!=null&&now-m.lastCorrectionAt<60000)return '';
+    // Vorgewarnt: Korrigiert der Pilot schon, bleibt es still, sonst folgt die Korrektur mit Abstand.
+    const warned=tendency.warnedAt(m,key);
+    if(warned!=null&&now-warned<(tendency.worsening(m,key)?PAUSE.sameWorse:PAUSE.same))return '';
+    tendency.remember(m,key,now);
     m.lastKey=key;m.lastCorrectionAt=now;m.lastFeedbackAt=now;m.corrected=true;
     return bad.text;
   }
@@ -137,6 +179,49 @@ function reason(report) {
   const fault=FAULTS[item.id]?.[item.direction];
   return fault?`${PLACES[item.where]||'Unterwegs'} ${fault}.`:'';
 }
+// Vergleich mit dem vorigen Versuch, nur aus den gespeicherten Berichten und nur bei deutlichem Unterschied.
+const SUBJECTS={height:'die Höhe',target_altitude:'die Zielhöhe',heading:'der Kurs',bank:'die Querneigung',speed:'die Fahrt',
+  g_load:'die Belastung',rollout:'das Ausleiten',height_loss:'das Abfangen',recovery:'das Abfangen'};
+const levelOf=grade=>core.grading.grades.indexOf(grade);
+const LIMIT=200;
+/** 1 = deutlich besser als davor, -1 = deutlich schlechter, 0 = kein klarer Unterschied oder nicht vergleichbar. */
+function change(previous,report,id) {
+  const [before,after]=[previous,report].map(item=>Array.isArray(item.criteria)?item.criteria.find(entry=>entry?.id===id):null);
+  if(!before||!after)return 0;
+  const size=item=>id==='g_load'?(item.maxDeviation>0?1+item.maxDeviation/core.grading.gStep:0):item.maxDeviation/item.limit;
+  const steps=levelOf(before.grade)-levelOf(after.grade),gain=size(before)-size(after);
+  if(levelOf(before.grade)<0||levelOf(after.grade)<0||!finite(gain))return 0;
+  // Note und Messwert müssen in dieselbe Richtung zeigen; knapp über oder unter einer Notengrenze zählt nicht.
+  if(steps)return Math.sign(steps)===Math.sign(gain)&&Math.abs(gain)>=0.25?Math.sign(steps):0;
+  if(!levelOf(after.grade)||Math.abs(gain)<0.5)return 0;
+  const longer=(after.durationSec||0)-(before.durationSec||0);
+  return gain>0?(longer<=0?1:0):(longer>=0?-1:0);
+}
+/** Teilsätze ohne Punkt, der ausführlichere zuerst; [] ohne Vergleich. reports: gespeicherte Berichte derselben Übung. */
+function comparison(reports,report) {
+  if(!report||report.incomplete||!Array.isArray(reports))return [];
+  const previous=reports.find(item=>item?.attempt===report.attempt-1);
+  // Abgebrochen, unterbrochen oder nicht zu Ende geflogen: dazu gibt es keinen ehrlichen Vergleich.
+  if(!previous||previous.incomplete)return [];
+  const overall=Math.sign(levelOf(previous.grade)-levelOf(report.grade));
+  const ids=[...new Set([report.reason,previous.reason])].filter(id=>SUBJECTS[id]);
+  const better=ids.find(id=>change(previous,report,id)>0),worse=ids.find(id=>change(previous,report,id)<0);
+  if(better&&worse)return SUBJECTS[better]===SUBJECTS[worse]?[]
+    :[`${SUBJECTS[better]} war besser als im Versuch davor, ${SUBJECTS[worse]} schlechter`,
+      overall<0?`${SUBJECTS[worse]} war schlechter als im Versuch davor`:`${SUBJECTS[better]} war besser als im Versuch davor`];
+  if(better)return overall<0?[]:[`${SUBJECTS[better]} war besser als im Versuch davor`];
+  return worse&&overall<=0?[`${SUBJECTS[worse]} war schlechter als im Versuch davor`]:[];
+}
+/** Hängt den Vergleich an das fertige Ergebnis: an den Grund mit Strichpunkt, sonst als eigener Satz. */
+function compared(text,clauses,report) {
+  if(!clauses?.length)return text;
+  const join=clause=>{
+    if(reason(report))return text.replace(/\.$/,`; ${clause}.`);
+    const [first,...more]=text.split(/(?<=\.) /);
+    return more.length?[first.replace(/\.$/,`; ${clause}.`),...more].join(' '):`${text} ${clause[0].toUpperCase()}${clause.slice(1)}.`;
+  };
+  return join(clauses.find(clause=>join(clause).length<=LIMIT)||clauses.at(-1));
+}
 function result(report,passed,event=null) {
   const why=reason(report);
   // Wiederholt: Der beste Versuch zaehlt, eine schwaechere Wiederholung aendert die Note nicht.
@@ -153,7 +238,7 @@ function banner(report) {
   const why=reason(report);
   return report?`Letzter Versuch: ${GRADES[report.grade]?`Note ${GRADES[report.grade]}`:'zählt nicht'}.${why?` ${why}`:''}`:'';
 }
-function advice(event) { return `${ADVICE[event.criterion]?.[event.direction]||'Die Abweichung ist deutlich zu groß.'} Brich den Versuch besser ab.`; }
+function advice(event) { return `${ADVICE[event.criterion]?.[event.direction]||'Die Abweichung ist deutlich zu groß.'} Brich den Versuch besser ab und setz neu an, per Sprache oder Knopf.`; }
 // Absagen und Bestätigungen der Trainingsbefehle; '' heißt: der bisherige feste Satz bleibt.
 function reply(intent,result) {
   if(result.reason==='ended')return ENDED;
@@ -170,4 +255,4 @@ function again(result) {
   return {active:'Du fliegst gerade noch eine Übung.',repeat_pending:'Eine Wiederholung ist schon angesetzt.',
     not_flown:'Diese Übung hast du heute noch nicht geflogen.'}[result.reason]||'Du hast heute noch keine Übung geflogen, die wir wiederholen können.';
 }
-module.exports={reply,again,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};
+module.exports={track,recommend,warning,comparison,compared,reply,again,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};

@@ -153,7 +153,7 @@ test('§7 a deviation never cuts the attempt, the advice names its reason', () =
   const h = harness({ type: 'constant_bank_360' });
   const report = flyTurn(h, { error: share => share > 0.3 ? { height: -350 } : {} });
   const advice = h.said.filter(text => /Brich den Versuch besser ab/.test(text));
-  assert.deepEqual(advice, ['Du bist deutlich zu tief. Brich den Versuch besser ab.']);
+  assert.deepEqual(advice, ['Du bist deutlich zu tief. Brich den Versuch besser ab und setz neu an, per Sprache oder Knopf.']);
   assert.ok(report.durationSec > 110, 'flown to the end of the manoeuvre');
   assert.equal(report.grade, 'invalid'); assert.equal(report.incomplete, null); assert.equal(h.record.status, 'repeat');
 });

@@ -115,7 +115,7 @@ function observe(recipe, state, sample) {
     recorder.track(recipe, state, observedSample, sample);
     state.progress = progress(state.checkpoint); state.lastSampleAt = sample.observedAt;
     state.guidance = coaching.project(recipe,state);
-    const messages = trainingMessages(recipe,state,result.events,sample.observedAt);
+    const messages = trainingMessages(recipe,state,result.events,sample.observedAt,sample.turbulencePct);
     return { state, satisfied: result.satisfied, voices: [
         ...cues.cues.map(cue => ({ label: cue.label, notBefore: cue.notBefore, resolvedRecipe: {
             schema:'ga.mission-poi-voice-recipe.v1', missionId:recipe.missionId, kind:'poi', enabled:true,
@@ -229,13 +229,17 @@ function mayAskForHeight(state) {
     c.heightAsk.count++;
     return true;
 }
-function trainingMessages(recipe,state,events,now) {
+function trainingMessages(recipe,state,events,now,turbulencePct=null) {
     const c=coaching.init(state);
+    speech.track(recipe,state,events,now,turbulencePct);
     const has=type=>events.some(e=>e.type===type);
     let text='';
     const pending=c.pendingNotice;c.pendingNotice='';
     const find=type=>events.find(e=>e.type===type);
-    const passed=find('exercise_pass_clean'),repeat=find('exercise_repeat_required'),advised=find('training_abort_recommended');
+    const passed=find('exercise_pass_clean'),repeat=find('exercise_repeat_required');
+    const flown=(passed||repeat)?.report;
+    const clauses=flown?speech.comparison(state.checkpoint.procedureState.activeState.exercises.find(item=>item.id===flown.exerciseId)?.reports,flown):[];
+    const compared=sentence=>speech.compared(sentence,clauses,flown);
     // Die Note steht im Banner, bis der naechste Versuch beginnt.
     if(passed||repeat)c.result=speech.banner((passed||repeat).report);
     if(has('training_required_complete')||has('training_complete')) {
@@ -244,25 +248,27 @@ function trainingMessages(recipe,state,events,now) {
             ? apt ? 'Gut gemacht, die geplanten Übungen sind geflogen. Weiter zum Zielflugplatz und dort gemäß Flugplan landen.'
                 : 'Gut gemacht, die geplanten Übungen sind geflogen. Du kannst zurückfliegen oder eine Übung wiederholen.'
             : speech.completed(report,apt);
+        text=compared(text);
     }
     else if(repeat) {
         if(repeat.reason==='safety_altitude') {
             const s=state.checkpoint.procedureState.activeState,ex=recipe.trainingRecipe.exercises[s.activeIndex];
             c.notice=`Sicherheitshöhe unterschritten. Durchgang unterbrochen; mindestens ${coaching.minimum(recipe,ex)} ft AGL herstellen.`;
             text=speech.notice(c.notice);
-        } else {text=speech.result(repeat.report,false);c.notice=text;}
+        } else {text=compared(speech.result(repeat.report,false));c.notice=text;}
     }
-    else if(advised){text=speech.advice(advised);c.notice=text;}
     else if(has('training_low_altitude'))text='Du bist unter der Mindesthöhe. Bitte gleich wieder steigen.';
     else if(has('stall_break_detected'))text=speech.phase(recipe,state);
     else if(has('exercise_instruction'))text=speech.instruction(recipe,state);
     else if(has('phase_started'))text=speech.phase(recipe,state);
-    else if(has('exercise_pass_clean'))text=speech.result(passed.report,true,passed);
+    else if(has('exercise_pass_clean'))text=compared(speech.result(passed.report,true,passed));
     else if(has('training_wait_altitude')&&mayAskForHeight(state))text='Für die nächste Übung brauchst du noch mehr Höhe.';
     else if(events.some(e=>e.type==='training_caution'&&e.caution==='rollout_soon'))text='Gleich ausleiten.';
     // No automatic reading of checklist rows, readiness pings or routine praise.
     if(pending)text=speech.notice(pending);
-    if(!text)text=speech.feedback(recipe,state,now);
+    // Empfehlung vor Warnung vor Korrektur; jede hält ihre Sprechpausen ein.
+    if(!text){text=speech.recommend(recipe,state,now);if(text)c.notice=text;}
+    if(!text)text=speech.warning(recipe,state,now)||speech.feedback(recipe,state,now);
     return announce(recipe,state,text,now);
 }
 

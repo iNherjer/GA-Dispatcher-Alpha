@@ -90,6 +90,15 @@
     'war die Querneigung zu groß': 'the bank was too steep', 'war die Querneigung zu klein': 'the bank was too shallow',
     'hing die linke Fläche': 'the left wing was low', 'hing die rechte Fläche': 'the right wing was low',
     'warst du zu schnell': 'you were too fast', 'warst du zu langsam': 'you were too slow', 'war die Belastung zu hoch': 'the load factor was too high' };
+  // Comparison with the previous attempt (tracker-mission-training-speech.js comparison()).
+  var COMPARED_EN = { 'höhe': 'altitude', 'zielhöhe': 'target altitude', 'kurs': 'heading', 'querneigung': 'bank', 'fahrt': 'speed',
+    'belastung': 'load factor', 'ausleiten': 'rollout', 'abfangen': 'recovery' };
+  var COMPARED_DE = '(?:[Dd]ie|[Dd]er|[Dd]as) (Höhe|Zielhöhe|Kurs|Querneigung|Fahrt|Belastung|Ausleiten|Abfangen) war (besser|schlechter) als im Versuch davor'
+    + '(?:, (?:die|der|das) (Höhe|Zielhöhe|Kurs|Querneigung|Fahrt|Belastung|Ausleiten|Abfangen) schlechter)?\\.';
+  function comparedText(name, verdict, second) {
+    var word = function (german) { return COMPARED_EN[german.toLowerCase()]; };
+    return 'the ' + word(name) + ' was ' + (verdict === 'besser' ? 'better' : 'worse') + ' than in the attempt before' + (second ? ', the ' + word(second) + ' worse' : '');
+  }
   function gradeReason(german) {
     var text = String(german);
     for (var i = 0; i < GRADE_PLACES_EN.length; i++) {
@@ -111,6 +120,12 @@
   }
   // Sentences the interruption model and the tracker mission view build from numbers.
   var DISPLAY_PATTERNS = [
+    // Before the grade patterns: they translate the rest of the sentence without the comparison.
+    [new RegExp('^([^;]+(?:; (?:weiter|du kannst)[^;]+)?); ' + COMPARED_DE + '( [\\s\\S]+)?$'), function (m) {
+      var rest = displayText(m[1] + '.' + (m[5] || '')), clause = '; ' + comparedText(m[2], m[3], m[4]) + '.';
+      return m[5] ? rest.replace('. ', clause + ' ') : rest.replace(/\.$/, clause); }],
+    [new RegExp('^([\\s\\S]+\\.) ' + COMPARED_DE + '$'), function (m) {
+      var clause = comparedText(m[2], m[3], m[4]); return displayText(m[1]) + ' ' + clause.charAt(0).toUpperCase() + clause.slice(1) + '.'; }],
     [/^ Noch ([\d,.]+) NM, Kurs (\d{3})°\.$/, function (m) { return ' ' + dot(m[1]) + ' NM to go, course ' + m[2] + '°.'; }],
     [/^Zum Fortsetzen an den Speicherpunkt fliegen \(([\d,.]+) NM Zone\)\. Die Mission läuft weiter, sobald du dort 10 Sekunden normal fliegst\.([\s\S]*)$/,
       function (m) { return 'To continue, fly to the save point (' + dot(m[1]) + ' NM zone). The mission continues once you have flown normally there for 10 seconds.' + displayText(m[2]); }],
@@ -259,7 +274,8 @@
       var grade = { gut: 'good', durchschnittlich: 'average', schlecht: 'poor' };
       return 'This time grade ' + grade[m[1]] + ', your grade ' + grade[m[2]] + ' stays.' + (m[3] ? ' ' + gradeReason(m[3]) : ''); }],
     [/^Der Versuch zählt nicht\. ([\s\S]+)$/, function (m) { return 'The attempt does not count. ' + gradeReason(m[1]); }],
-    [/^([\s\S]+) Brich den Versuch besser ab\.$/, function (m) { return gradeReason(m[1]) + ' Better abort this attempt.'; }],
+    [/^([\s\S]+) Brich den Versuch besser ab( und setz neu an, per Sprache oder Knopf)?\.$/, function (m) {
+      return gradeReason(m[1]) + (m[2] ? ' Better abort this attempt and start again, by voice or button.' : ' Better abort this attempt.'); }],
     [/^(Kurvenauswertung|Stallauswertung|Höhenwechselauswertung|Trainingsauswertung) aktualisiert\. Aktuellen Durchgang neu stabilisieren und starten; abgeschlossene Übungen bleiben erhalten\.$/, function (m) {
       return ({ 'Kurvenauswertung': 'Turn evaluation', 'Stallauswertung': 'Stall evaluation', 'Höhenwechselauswertung': 'Altitude change evaluation', 'Trainingsauswertung': 'Training evaluation' })[m[1]]
         + ' updated. Stabilise and start the current run again; completed exercises are kept.'; }],
