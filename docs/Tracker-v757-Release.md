@@ -21,3 +21,5 @@
 - Unter Windows und im Simulator noch nicht geprüft.
 - Tracker-Tests: 3022 bestanden, 2 übersprungen, 0 rot. Übrige Tests: 17 rot, 15 davon auch auf v756, 2 wegen eines fehlenden Pakets im Testordner.
 - Probeflug mit `--lang`: 45 von 45.
+- Release-Commit `4846bba6d`. Öffentlicher Download bytegenau geprüft. Web v2762 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 201662087 Bytes · SHA-256 `de770b7d5f8163b4e9a5c4dda3fac68b52e40f2d40052f814352f42591885c5d`
