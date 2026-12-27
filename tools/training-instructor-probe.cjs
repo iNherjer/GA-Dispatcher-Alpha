@@ -35,10 +35,11 @@ async function lesson(t, options = {}) {
       await f.h.intent('pax_free_question', {text, spoken: true, capturedAt: clock()});
       for (let i = 0; i < 60 && v2.effects().some(effect => effect.status === 'requested'); i++) await v2.settled(20).then(() => new Promise(resolve => setTimeout(resolve, 300)));
       const answer = v2.answers().at(-1)?.answer || '', sent = intents.slice(count);
-      let ok = false; try { ok = !!check({answer, sent}); } catch {}
+      const sections = v2.logs.slice(logs).flatMap(line => /^INSTRUCTOR_HANDBOOK sections=(\S+)/.exec(line)?.[1].split(',') || []);
+      let ok = false; try { ok = !!check({answer, sent, sections}); } catch {}
       const tools = v2.logs.slice(logs).filter(line => /PAX_TOOL call/.test(line)).map(line => /name=(\S+)/.exec(line)?.[1]);
-      fs.appendFileSync(path.join(OUT, 'lauf.jsonl'), JSON.stringify({test: t.name, text, ok, answer, tools, sent, ms: Date.now() - t0, requests: used - before}) + '\n');
-      console.log(`${ok ? 'OK  ' : 'NEIN'} ${t.name} ${Date.now() - t0}ms abrufe=${used - before} [${tools}] befehle=${sent}\n     P: ${text}\n     A: ${answer}`);
+      fs.appendFileSync(path.join(OUT, 'lauf.jsonl'), JSON.stringify({test: t.name, text, ok, answer, tools, sections, sent, ms: Date.now() - t0, requests: used - before}) + '\n');
+      console.log(`${ok ? 'OK  ' : 'NEIN'} ${t.name} ${Date.now() - t0}ms abrufe=${used - before} [${tools}] ${sections} befehle=${sent}\n     P: ${text}\n     A: ${answer}`);
       t.diagnostic(`${ok} ${text}`);
       if (!ok) process.exitCode = 1;
       return ok;
@@ -75,5 +76,14 @@ const CASES = {
     await f.ask('Okay, wir können die Übung starten.', w => none(w) && !f.active() && /höhe|höher|fuß/i.test(w.answer));
     await f.ask('Stopp.', w => none(w)); }
 };
-for (const id of process.env.CASES ? process.env.CASES.split(',') : Object.keys(CASES)) test(id, CASES[id]);
+// T7/T8 (§7d), nur auf Wunsch: CASES=waehlen,fach oder einzelne Fachfragen CASES=fach:trudeln. Die Fundstelle steht mit in lauf.jsonl;
+// ob die Antwort zum Kern der Frage passt, wird danach gelesen, das Muster ist nur eine Vorsortierung.
+const QUESTIONS = require(path.join(T, 'instructor-handbook-questions.json'));
+const EXTRA = {waehlen: async t => { const f = await lesson(t); await f.leg(0, 0.4); await f.step(4);
+  await f.ask('Ich würde lieber eine andere Übung machen, die zweite.', w => w.sent.join() === 'training_choose_exercise');
+  await f.step(2); await f.ask('Welche Übungen haben wir noch?', w => none(w)); }};
+for (const q of QUESTIONS) EXTRA[`fach:${q.id}`] = async t => { const f = await lesson(t); await f.leg(0, 0.4); await f.step(4);
+  await f.ask(q.frage, w => none(w) && w.sections.some(id => q.fundstelle.includes(id)) && new RegExp(q.muster, 'i').test(w.answer) && !(q.ohne && new RegExp(q.ohne, 'i').test(w.answer))); };
+const chosen = process.env.CASES ? process.env.CASES.split(',').flatMap(id => id === 'fach' ? QUESTIONS.map(q => `fach:${q.id}`) : [id]) : Object.keys(CASES);
+for (const id of chosen) test(id, CASES[id] || EXTRA[id]);
 test.after(() => console.log(`Abrufe gesamt ${used}/${LIMIT}`));

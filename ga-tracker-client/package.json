@@ -26,6 +26,7 @@
     "assets": [
       "../airports.json",
       "../cities.json",
+      "instructor-handbook.json.gz",
       "efb-fonts/*",
       "tracker-efb-emoji-text.js",
       "tracker-efb-font-fallback.js",

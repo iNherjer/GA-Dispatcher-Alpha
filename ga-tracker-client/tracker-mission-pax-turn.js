@@ -27,6 +27,7 @@ const {createDialogState} = require('./tracker-companion-dialog');
 const {createProposals, newEffects} = require('./tracker-companion-proposals');
 const missionTasks = require('./tracker-mission-pax-tasks');
 const trainingDialog = require('./tracker-mission-training-dialog');
+const handbookModule = require('./tracker-instructor-handbook');
 const lookups = require('./tracker-pax-lookups');
 const missionViewCore = require('./tracker-efb-mission-view-core');
 const dataPools = require('../mission-pax-data-pools-core');
@@ -118,9 +119,10 @@ function spokenWeight(lbs) {
  * createSurroundings(options), placeKnowledge, fetchRemote: für rausschauen und nachschlagen.
  */
 function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = null, submitTraining = null, radioList = () => null, radioCatalog = () => [], createSurroundings = null,
-    placeKnowledge = null, fetchRemote = null, now = Date.now, trainingWait = undefined, log = () => {}, turn = runTurn} = {}) {
+    placeKnowledge = null, fetchRemote = null, handbook = null, now = Date.now, trainingWait = undefined, log = () => {}, turn = runTurn} = {}) {
     if (!authorityManager || typeof authorityManager.getActiveRun !== 'function') throw new TypeError('mission_pax_turn_authority_required');
     const startedAt = now();
+    const knowledge = handbook || handbookModule.createHandbook({log});
     const used = new Set();
     const closedRuns = new Set();
     let context = null, lastInput = null, lastInputAt = -Infinity, lastRunCheckAt = -Infinity;
@@ -244,6 +246,8 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         const list = [];
         for (const [name, {tool}] of ctx.owners) if (safe(checks[name])) list.push({name, description: DESCRIPTIONS[name] || tool.description, ...(tool.parameters ? {parameters: tool.parameters} : {})});
         for (const tool of OWN_TOOLS) if (safe(checks[tool.name])) list.push({...tool});
+        // Fachfragen beantwortet der Fluglehrer während des ganzen Fluges, auch vor der ersten und nach der letzten Übung.
+        if (training && safe(() => knowledge.available())) list.push({...handbookModule.TOOL});
         // Übungen steuert der Fluglehrer nur, solange das Training läuft.
         if (submitTraining && training?.live && !training.ended) list.push(...trainingDialog.TOOLS.map(tool => ({...tool})));
         return list;
@@ -297,6 +301,7 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
                 actions.add('watch_airspace');
                 return {response: {status: 'du achtest jetzt zehn Minuten besonders auf Verkehr'}, final: true, confirm: sentences.watch_airspace};
             }
+            if (name === handbookModule.NAME) return knowledge.run(args, {language});
             if (missionTasks.TASK_TOOLS.has(name)) return missionTasks.runTask(name, args, {ctx, applyTask, taskIds, language, isCurrent: valid, run: {missionId, runId, effectId}});
             if (name === 'standby_frequenz') {
                 const made = ctx.radio.standbyProposal(args.station, args.frequenz, {language, com: finite(args.com), said: question});
@@ -333,7 +338,7 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         try {
             result = await turn({fetchRemote: fetchModel, apiKey, input: question, tools, signal: stop.signal, now,
                 system: buildSystem({prompt, question, language, instructor: !!training, glance: !names.has('verkehr_ansehen'),
-                    extra: [...(training ? trainingLines(training) : []), ...ctx.places.promptLines(), ...(names.has('verkehr_beobachten') ? [watching ? WATCH_STATE.on : WATCH_STATE.off] : []),
+                    extra: [...(training ? trainingLines(training) : []), ...(names.has(handbookModule.NAME) ? [handbookModule.PROMPT] : []), ...ctx.places.promptLines(), ...(names.has('verkehr_beobachten') ? [watching ? WATCH_STATE.on : WATCH_STATE.off] : []),
                         ...(zug.open ? [`Offener Vorschlag ${zug.open.id}, du hast nachgefragt und wartest auf seine Antwort: ${zug.open.label}.`] : [])]}),
                 log: line => log(String(line).replace('COMPANION_API CORE_TURN', 'MISSION_PAX_TURN api'))});
         } catch { result = {ok: false, error: 'error'}; }
