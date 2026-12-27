@@ -30,7 +30,9 @@ const CORRECTIONS = {
     'Steigrate etwas reduzieren.': 'Reduce your climb rate a little.',
     'Anstellwinkel reduzieren.': 'Reduce the angle of attack.',
     'Sinken abfangen.': 'Stop the descent.',
-    'Du bist unter der Mindesthöhe. Bitte gleich wieder steigen.': 'You are below the minimum altitude. Please climb again right away.'
+    'Du bist unter der Mindesthöhe. Bitte gleich wieder steigen.': 'You are below the minimum altitude. Please climb again right away.',
+    'Das Fahrwerk ist noch eingefahren.': 'The landing gear is still up.',
+    'Die Parkbremse ist noch gesetzt.': 'The parking brake is still set.'
 };
 const TENDENCIES = {
     'Du beginnst zu steigen.': 'You are starting to climb.', 'Deine Höhe nimmt zu.': 'Your altitude is increasing.',
@@ -55,6 +57,7 @@ const english = line => (Object.hasOwn(PHRASES, line) ? PHRASES[line] : '');
 /** Ist das genau einer der festen Sätze in dieser Sprache? */
 const known = (line, language) => KNOWN[language === 'en' ? 'en' : 'de'].has(line);
 
+const REMARKS = ['Die Parkbremse ist noch gesetzt.', 'Anstellwinkel reduzieren.', 'Das Fahrwerk ist noch eingefahren.', 'Sinkrate etwas reduzieren.', 'Etwas weniger Querneigung.'];
 const BASE = ['Du verlierst Höhe. Korrigiere sanft.', 'Du steigst aus der Höhe. Korrigiere sanft.', 'Flügel waagerecht.',
     'Du bist unter der Mindesthöhe. Bitte gleich wieder steigen.', 'Du beginnst zu sinken.', 'Du beginnst zu steigen.', 'Deine Höhe nimmt ab.', 'Deine Höhe nimmt zu.'];
 const HEADING = ['Kurs halten.', 'Du driftest nach rechts.', 'Du driftest nach links.', 'Dein Kurs wandert nach rechts.', 'Dein Kurs wandert nach links.'];
@@ -84,8 +87,8 @@ function forLesson(recipe, activeIndex = -1, ids = []) {
     const order = exercises.map((ex, index) => ({ex, index})).sort((x, y) => rank(x.ex) - rank(y.ex) || x.index - y.index)
         .filter(({index}, place) => place < planned || index === activeIndex)
         .sort((x, y) => Number(y.index === activeIndex) - Number(x.index === activeIndex));
-    // Die Sinkrate kann in jedem Training im Endteil fällig werden (tracker-mission-training-remarks.js).
-    return order.length ? [...new Set([...order.flatMap(({ex}) => forExercise(ex)), 'Sinkrate etwas reduzieren.'])] : [];
+    // REMARKS kann in jedem Training fällig werden (tracker-mission-training-remarks.js).
+    return order.length ? [...new Set([...order.flatMap(({ex}) => forExercise(ex)), ...REMARKS])] : [];
 }
 
 // So lange nach der Entscheidung darf ein Satz noch beginnen: ein Stichwort nur kurz, der Auftrag für einen Abschnitt länger.

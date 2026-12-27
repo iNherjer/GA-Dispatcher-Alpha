@@ -240,9 +240,12 @@ function observe(recipe, previous, sample, facts = {}) {
     state.observedAt = sample.observedAt;
     state.sequence++;
     if (suspended) {
-        if (state.trainingState) trainingTask.pause(recipe, state.trainingState, sample.observedAt, undefined, sample);
+        let voices = [];
+        if (state.trainingState && sample.onGround === true && sample.simPaused !== true && sample.inMenuOrMap !== true && facts.suspended !== true)
+            voices = trainingTask.ground(recipe, state.trainingState, sample);
+        else if (state.trainingState) trainingTask.pause(recipe, state.trainingState, sample.observedAt, undefined, sample);
         if (state.suspendedAt === null) state.suspendedAt = sample.observedAt;
-        return { state, effects: [], changed: true, reason: 'poi_task_suspended' };
+        return { state, effects: voices.length ? [{type:'training', voices}] : [], changed: true, reason: 'poi_task_suspended' };
     }
     if (state.suspendedAt !== null) {
         // Pause detector clocks rather than accumulating offline work or

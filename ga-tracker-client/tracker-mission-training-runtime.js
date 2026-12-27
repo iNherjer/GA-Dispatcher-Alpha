@@ -108,6 +108,13 @@ function pause(recipe, state, now, reason, sample = null) {
     state.progress = progress(state.checkpoint); state.lastSampleAt = null; state.guidance = coaching.project(recipe,state);
     return state;
 }
+/** Am Boden vor dem Start: Das Training ruht, nur die Bemerkungen zum Rollen und Aufstellen laufen. */
+function ground(recipe, state, sample) {
+    pause(recipe, state, sample.observedAt, undefined, sample);
+    if (ended(state)) return [];
+    const text = remarks.next(recipe, state, sample, sample.observedAt, speech.resting(state, sample.observedAt));
+    return announce(recipe, state, text, sample.observedAt, undefined, {watch: speech.takeWatch(state)});
+}
 function observe(recipe, state, sample) {
     if (state.lastSampleAt !== null && sample.observedAt - state.lastSampleAt > 5000) pause(recipe, state, sample.observedAt);
     const c = coaching.init(state);
@@ -295,4 +302,4 @@ function trainingMessages(recipe,state,events,now,sample={}) {
     return announce(recipe,state,text,now,undefined,{result:!!flown,watch:speech.takeWatch(state)});
 }
 
-module.exports = { scope, DOMAINS, validate, createState, observe, action, pause, summary:flight.summary, debrief:flight.debrief };
+module.exports = { scope, DOMAINS, validate, createState, observe, ground, action, pause, summary:flight.summary, debrief:flight.debrief };

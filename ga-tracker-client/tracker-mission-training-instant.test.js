@@ -151,7 +151,7 @@ test('only planned and scheduled exercises are prepared; every line has an Engli
   const recipe = { requiredCount: 1, exercises: [{ type: 'turn_180' }, { type: 'altitude_step_hold', direction: 'descent' }, { type: 'stall_recovery' }].map(ex => trainingCore.normalizeExercise(ex)) };
   const planned = phrases.forLesson(recipe), later = phrases.forLesson(recipe, 1);
   assert.ok(planned.includes(NOW) && !planned.includes('Jetzt auf der Zielhöhe abfangen.'));
-  assert.ok(later.includes(NOW) && later.includes('Jetzt auf der Zielhöhe abfangen.') && !later.includes('Anstellwinkel reduzieren.'));
+  assert.ok(later.includes(NOW) && later.includes('Jetzt auf der Zielhöhe abfangen.') && !later.includes('Sinken abfangen.'));
   assert.equal(later[0], 'Gut, halte jetzt Kurs und Höhe.', 'die angesetzte Übung zuerst');
   assert.equal(new Set(later).size, later.length);
   for (const line of phrases.forLesson({ ...recipe, requiredCount: 3 })) assert.ok(phrases.english(line), line);

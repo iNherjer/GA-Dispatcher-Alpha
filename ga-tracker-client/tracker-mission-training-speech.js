@@ -156,7 +156,7 @@ const URGENT_KEYS=new Set(['g','stall','vs','leveloff']);
 /** Gilt eine Warnung oder Korrektur noch, wenn sie gleich zu hören wäre? watch: {kind,key,side}, text: ihr Satz. */
 function due(recipe,state,watch,text) {
   if(!watch)return true;
-  if(watch.kind==='remark')return remarks.holds(state);
+  if(watch.kind==='remark')return remarks.holds(state,watch.key);
   if(watch.kind==='warning')return tendency.holds(memory(state),watch.key,watch.side);
   return deviation(recipe,state)?.text===text;
 }

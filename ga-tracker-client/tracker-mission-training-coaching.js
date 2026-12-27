@@ -12,7 +12,7 @@ const finite = value => typeof value==='number' && Number.isFinite(value);
 const raw = state => state.checkpoint.procedureState.activeState;
 // Use the same effective limits as the detector, including persisted old recipes.
 const exercise = (recipe,state) => procedure.normalizeExercise(recipe.trainingRecipe.exercises[raw(state).activeIndex]);
-const SAMPLE_KEYS=['altFt','hdg','aglFt','bankDeg','vsFpm','iasKts','aoaDeg','stallState','pitchDeg','gForce','observedAt','departureDistanceNm','onGround'];
+const SAMPLE_KEYS=['altFt','hdg','aglFt','bankDeg','vsFpm','iasKts','aoaDeg','stallState','pitchDeg','gForce','observedAt','departureDistanceNm','onGround','levers','gsKts','parkingBrake'];
 function pickSample(sample) { return Object.fromEntries(SAMPLE_KEYS.map(k=>[k,sample[k]??null])); }
 // Pilot reads altimeter and compass: use the indicated values, falling back to the true ones.
 // The source stays fixed during an attempt so that a missing value never looks like a deviation.

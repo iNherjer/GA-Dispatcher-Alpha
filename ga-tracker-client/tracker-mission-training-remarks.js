@@ -1,18 +1,29 @@
 'use strict';
 // Bemerkungen des Fluglehrers zwischen den Übungen (docs/Training Fluglehrer Plan.md §7c, Pakete T7 und T9).
 // Eine Zeile je Situation, die wichtigste zuerst. Allein Messwerte lösen aus, die Sätze sind fest. Die gemeinsamen Regeln
-// stehen nur in next(): nie in einer Übung, Sprechpause, Abstand zwischen zwei Bemerkungen, höchstens times je Flug.
+// stehen nur in next(): nie in einer Übung, Sprechpause, Abstand zwischen zwei Bemerkungen, höchstens times je Flug und
+// MAX zusammen. safety: zählt nicht zu MAX und wartet nicht auf den Abstand zu anderen Bemerkungen, nur auf den eigenen (againMs).
+// ground: nur am Boden vor dem ersten Abheben, alle anderen nur in der Luft. still: der Satz liegt fertig auf dem PC und
+// verfällt, wenn der Grund beim Sprechen nicht mehr besteht.
 // Fehlt ein Messwert, schweigt der Lehrer dazu. Die Grenzen sind Startwerte und bewusst vorsichtig.
 const { distanceNm } = require('../mission-poi-task-core.js');
 const approach = require('./tracker-mission-training-approach.js');
 const { POOR_VISIBILITY_KM } = require('./tracker-weather-states.js');
 
-const GAP_MS = 60000, DATA_GAP_MS = 5000;
+const MAX = 5, GAP_MS = 60000, DATA_GAP_MS = 5000;
 const ICE = { pct: 0.05, maxTempC: 2 };
 const CLEAR_MS = 60000, GOOD_VISIBILITY_KM = 10;
 const LOW = { aglFt: 500, seenAglFt: 1000, levelFt: 150, fieldNm: 3, askedMs: 300000 };
 const GUST = { kts: 20, briefSpreadKts: 4, aglFt: [500, 2500] };
 const FINAL = { nm: 3, aglFt: [250, 500], dueAglFt: 150 };
+const TAKEOFF = { ms: 180000, aglFt: [50, 1000] };
+const GEAR = { nm: 3, aglFt: 1000, lowAglFt: 500 };
+const STEEP = { nm: 3, aglFt: [100, 800], bankDeg: 35, dueAglFt: 50 };
+const BRAKE = { gsKts: [3, 25] };
+const TAXI = { gsKts: [25, 40] };
+const LINEUP = { gsKts: 5, tailKts: 7, crossKts: 12 };
+const FLAPS_OUT = { nm: 2, backNm: 0.2 }, FLAPS_IN = { nm: 2, aglFt: [300, 600] };
+const STRAIGHT = { altFt: 80, hdgDeg: 6, aglFt: 1000 };
 const CARB = { sinkFpm: -300, sinkMs: 15000, minAglFt: 1000, landingMs: 20000 };
 const CARB_WHEN = { low_power: 'bevor du die Leistung zurücknimmst', descent: 'solange du mit wenig Leistung sinkst', landing: 'bevor du in den Sinkflug gehst' };
 const CARB_CAUSE = { precipitation: 'es regnet oder schneit', cloud: 'ihr in Wolken seid', humid: 'die Luft feucht ist' };
@@ -23,16 +34,37 @@ function toPlace(sample, place) {
     const lon = place?.lon ?? place?.lng;
     return [sample.lat, sample.lon, place?.lat, lon].every(finite) ? distanceNm(sample.lat, sample.lon, place.lat, lon) : null;
 }
+const near = (x, nm) => x.homeward && x.toLanding !== null && x.toLanding <= nm;
+const steep = s => finite(s?.bankDeg) && Math.abs(s.bankDeg) > STEEP.bankDeg;
 const sinking = s => finite(s?.vsFpm) && s.vsFpm < -approach.SINK_FPM;
 
 // when(x) liefert den Grund oder ''; er muss holdMs lang derselbe bleiben. x: {s Messwerte, m Gedächtnis, now, held, homeward, c, raw, ex, fromStart, toLanding}
 const REMARKS = [
-    // Der Satz liegt fertig auf dem PC und verfällt, wenn er zu spät käme (holds).
-    { id: 'sink', times: 2, holdMs: approach.SINK_MS,
-        when: x => (x.homeward && x.toLanding !== null && x.toLanding <= FINAL.nm && between(x.s.aglFt, FINAL.aglFt) && sinking(x.s) ? 'final' : ''),
+    // Kurz nach dem Abheben zählt allein die Überziehwarnung des Flugzeugs; eine Fahrt in Knoten ist je Muster verschieden.
+    { id: 'speed', times: 2, safety: true, againMs: 15000, holdMs: 1000,
+        when: x => (x.m.liftoffAt && x.now - x.m.liftoffAt <= TAKEOFF.ms && between(x.s.aglFt, TAKEOFF.aglFt) && x.s.stallState === true ? 'stall' : ''),
+        still: s => s.stallState === true,
+        text: () => 'Anstellwinkel reduzieren.',
+        fact: () => 'Fahrt: Kurz nach dem Start hast du ihn gewarnt, weil die Überziehwarnung des Flugzeugs an war.' },
+    // Kein Verlass auf die Landevorbereitung: Auch wer nach einer kurzen Runde sinkend zum Platz kommt, braucht das Fahrwerk.
+    { id: 'gear', times: 2, safety: true, againMs: 15000, holdMs: 3000,
+        when: x => ((near(x, GEAR.nm) || x.toLanding !== null && x.toLanding <= GEAR.nm && x.m.liftoffAt && x.now - x.m.liftoffAt > TAKEOFF.ms && x.s.vsFpm < -200)
+            && finite(x.s.aglFt) && x.s.aglFt <= GEAR.aglFt && x.s.levers?.gearUp === true
+            && (!x.m.said.gear || x.s.aglFt <= GEAR.lowAglFt) ? 'up' : ''),
+        still: s => s.levers?.gearUp === true,
+        text: () => 'Das Fahrwerk ist noch eingefahren.',
+        fact: () => 'Fahrwerk: Im Anflug hast du ihn erinnert, weil das Fahrwerk noch eingefahren gemeldet wurde.' },
+    { id: 'steep', times: 2, safety: true, againMs: 30000, holdMs: 2000,
+        when: x => (near(x, STEEP.nm) && between(x.s.aglFt, STEEP.aglFt) && steep(x.s) ? 'steep' : ''),
+        still: s => steep(s) && finite(s.aglFt) && s.aglFt >= STEEP.dueAglFt,
+        text: () => 'Etwas weniger Querneigung.',
+        fact: () => `Steile Kurve: Kurz vor der Landung hast du ihn darauf hingewiesen, weil die Querneigung über ${STEEP.bankDeg} Grad lag.` },
+    { id: 'sink', times: 2, safety: true, againMs: GAP_MS, holdMs: approach.SINK_MS,
+        when: x => (near(x, FINAL.nm) && between(x.s.aglFt, FINAL.aglFt) && sinking(x.s) ? 'final' : ''),
+        still: s => sinking(s) && finite(s.aglFt) && s.aglFt >= FINAL.dueAglFt,
         text: () => 'Sinkrate etwas reduzieren.',
         fact: () => `Sinkrate: Im Endteil hast du ihn darauf hingewiesen, weil ihr mit mehr als ${approach.SINK_FPM} Fuß pro Minute gesunken seid.` },
-    { id: 'ice', times: 1, holdMs: 20000,
+    { id: 'ice', times: 1, safety: true, holdMs: 20000,
         when: x => (finite(x.s.icePct) && x.s.icePct >= ICE.pct && finite(x.s.tempC) && x.s.tempC <= ICE.maxTempC ? 'ice' : ''),
         text: () => 'Am Flugzeug setzt sich Eis an. Lass uns hier raus, am besten dorthin zurück, wo es frei war.',
         fact: () => 'Eisansatz: Du hast ihn gewarnt, weil der Simulator Eis am Flugzeug meldet. Ob und wie das Flugzeug enteist werden kann, steht im Flughandbuch.' },
@@ -48,6 +80,26 @@ const REMARKS = [
         text: cause => (cause === 'cloud' ? 'Wir sind in den Wolken. Achte auf deine Instrumente und such uns einen sicheren Weg hinaus.'
             : 'Die Sicht ist deutlich schlechter geworden. Überleg rechtzeitig, ob wir umkehren oder ausweichen.'),
         fact: entry => `Wetter: Du hast ihn darauf hingewiesen, weil ${entry.cause === 'cloud' ? 'ihr in Wolken geflogen seid' : `die gemeldete Sicht unter ${POOR_VISIBILITY_KM} km gefallen ist`}. Die Entscheidung trifft er.` },
+    { id: 'brake', times: 1, ground: true, holdMs: 3000,
+        when: x => (x.s.parkingBrake === true && between(x.s.gsKts, BRAKE.gsKts) ? 'brake' : ''),
+        still: s => s.parkingBrake === true,
+        text: () => 'Die Parkbremse ist noch gesetzt.',
+        fact: () => 'Parkbremse: Du hast ihn beim Rollen darauf hingewiesen, weil sie noch gesetzt gemeldet wurde.' },
+    // Die 10 s trennen schnelles Rollen vom Startlauf: Der ist nach wenigen Sekunden aus diesem Bereich heraus.
+    { id: 'taxi', times: 1, ground: true, holdMs: 10000,
+        when: x => (x.s.onRunway === false && between(x.s.gsKts, TAXI.gsKts) ? 'taxi' : ''),
+        text: () => 'Wir rollen ziemlich schnell. Nimm lieber etwas Tempo raus.',
+        fact: () => `Rollen: Du hast ihn darauf hingewiesen, weil ihr abseits der Bahn länger schneller als ${TAXI.gsKts[0]} Knoten gerollt seid.` },
+    { id: 'wind', times: 1, ground: true, holdMs: 3000,
+        when: x => {
+            const { s } = x;
+            if (s.onRunway !== true || !finite(s.gsKts) || s.gsKts > LINEUP.gsKts || ![s.windKts, s.windDeg, s.hdg].every(finite)) return '';
+            const angle = (s.windDeg - s.hdg) * Math.PI / 180;
+            return -s.windKts * Math.cos(angle) >= LINEUP.tailKts ? 'tail' : Math.abs(s.windKts * Math.sin(angle)) >= LINEUP.crossKts ? 'cross' : '';
+        },
+        text: cause => (cause === 'tail' ? 'Wir haben hier ziemlich viel Rückenwind. Passt die Startrichtung?'
+            : 'Der Wind kommt kräftig von der Seite. Stell dich beim Start darauf ein.'),
+        fact: entry => `Wind beim Aufstellen: Du hast ihn auf viel ${entry.cause === 'tail' ? 'Rückenwind' : 'Seitenwind'} hingewiesen. Welche Grenze gilt, steht im Flughandbuch.` },
     // „Länger tief“ heißt: annähernd gleiche Höhe. Wer steigt oder zur Landung sinkt, verlässt das Band vorher.
     { id: 'low', times: 1, holdMs: 45000,
         when: x => {
@@ -61,6 +113,21 @@ const REMARKS = [
         },
         text: () => 'Wir fliegen schon eine Weile ziemlich tief. Steig lieber etwas, dann haben wir mehr Reserve.',
         fact: () => `Höhe: Du hast ihn erinnert, weil ihr länger unter ${LOW.aglFt} Fuß über Grund wart, weit weg vom Start- und vom Landeplatz.` },
+    // Nur auf dem Weg vom Platz weg: Wer umkehrt oder anfliegt, braucht die Klappen vielleicht.
+    { id: 'flaps_out', times: 1, holdMs: 15000,
+        when: x => {
+            if (x.fromStart === null) return '';
+            x.m.farthestNm = Math.max(x.m.farthestNm || 0, x.fromStart);
+            return !x.homeward && x.m.liftoffAt && x.fromStart > FLAPS_OUT.nm && x.m.farthestNm - x.fromStart <= FLAPS_OUT.backNm
+                && x.s.levers?.flaps === 'set' && x.s.levers.flapsProven ? 'set' : '';
+        },
+        text: () => 'Die Klappen sind noch gesetzt. Brauchst du sie noch?',
+        fact: () => 'Klappen: Nach dem Start hast du ihn erinnert, weil sie weit weg vom Platz noch gesetzt waren.' },
+    // Hat sich der Hebel noch nie bewegt, kann die Meldung falsch sein; dann behauptet der Lehrer nichts, sondern fragt nur.
+    { id: 'flaps_in', times: 1, holdMs: 3000,
+        when: x => (near(x, FLAPS_IN.nm) && between(x.s.aglFt, FLAPS_IN.aglFt) && x.s.levers?.flaps === 'up' ? x.s.levers.flapsProven ? 'up' : 'ask' : ''),
+        text: cause => (cause === 'up' ? 'Die Klappen sind noch eingefahren. Soll das so bleiben?' : 'Hast du an die Klappen gedacht?'),
+        fact: entry => `Klappen: Im Anflug hast du nachgefragt${entry.cause === 'up' ? ', weil sie noch eingefahren waren' : '; ob sie gesetzt sind, weißt du nicht sicher'}. Ohne Klappen zu landen kann Absicht sein; Stufen und Fahrt stehen im Flughandbuch.` },
     // Hat die Landevorbereitung die Böen schon genannt, folgt keine zweite Ansage. Böen misst der Tracker über 15 Sekunden,
     // deshalb braucht es mehr als eine Spitze.
     { id: 'gust', times: 1, holdMs: 20000,
@@ -87,7 +154,17 @@ const REMARKS = [
             : `Bei diesem Wetter kann ein Vergaser vereisen. Hat dein Flugzeug eine Vergaservorwärmung? Dann denk daran, ${CARB_WHEN[cause]}.`),
         note: s => ({ heat: s.carbIcing.heat, weather: s.carbIcing.cause }),
         fact: entry => `Vergaservereisung: Du hast ihn daran erinnert, weil ${CARB_CAUSE[entry.weather] || 'das Wetter danach ist'} und die Temperatur dafür passt. ${entry.heat === 'heat'
-            ? 'Das Flugzeug hat eine Vergaservorwärmung.' : 'Ob das Flugzeug eine Vergaservorwärmung hat, weißt du nicht; das sagt er dir. Einspritzmotoren brauchen keine.'} Wann und wie lange er sie zieht, steht im Flughandbuch.` }
+            ? 'Das Flugzeug hat eine Vergaservorwärmung.' : 'Ob das Flugzeug eine Vergaservorwärmung hat, weißt du nicht; das sagt er dir. Einspritzmotoren brauchen keine.'} Wann und wie lange er sie zieht, steht im Flughandbuch.` },
+    // Lob nur von Hand geflogen und nur, solange der Lehrer sich noch kaum gemeldet hat.
+    { id: 'praise', times: 1, max: 2, holdMs: 240000,
+        when: x => {
+            const { s, m } = x, ref = m.straight;
+            if (x.homeward || s.levers?.autopilot !== false || ![s.altFt, s.hdg, s.aglFt].every(finite) || s.aglFt < STRAIGHT.aglFt) { m.straight = null; return ''; }
+            if (!ref || Math.abs(s.altFt - ref.altFt) > STRAIGHT.altFt || Math.abs((s.hdg - ref.hdg + 540) % 360 - 180) > STRAIGHT.hdgDeg) { m.straight = { altFt: s.altFt, hdg: s.hdg }; return ''; }
+            return 'steady';
+        },
+        text: () => 'Kurs und Höhe hältst du richtig ruhig. Schön geflogen.',
+        fact: () => 'Lob: Du hast ihn gelobt, weil er Kurs und Höhe mehrere Minuten von Hand gehalten hat.' }
 ];
 
 function memory(state) { return state.coaching.remarks ||= { said: {}, since: {}, lastAt: null, sampleAt: null }; }
@@ -95,9 +172,12 @@ function memory(state) { return state.coaching.remarks ||= { said: {}, since: {}
 function next(recipe, state, sample, now, resting) {
     const m = memory(state), c = state.coaching, raw = state.checkpoint.procedureState.activeState, flight = state.flight || {};
     // In einer Übung gelten nur deren Ansagen; danach und nach einer Datenlücke beginnt jede Dauer neu.
-    if (raw.active || (m.sampleAt !== null && now - m.sampleAt > DATA_GAP_MS)) { m.since = {}; m.lowAltFt = null; }
+    if (raw.active || (m.sampleAt !== null && now - m.sampleAt > DATA_GAP_MS)) { m.since = {}; m.lowAltFt = null; m.straight = null; }
     m.sampleAt = now;
     if (raw.active) return '';
+    const ground = sample.onGround === true;
+    if (ground) m.wasOnGround = true;
+    else if (m.wasOnGround && !m.liftoffAt && sample.onGround === false) m.liftoffAt = now;
     const held = (key, on, ms) => {
         if (!on) { delete m.since[key]; return false; }
         m.since[key] ??= now;
@@ -106,23 +186,31 @@ function next(recipe, state, sample, now, resting) {
     const route = recipe.voiceContext?.routeWaypoints || [];
     const x = { s: sample, m, c, raw, now, held, ex: recipe.trainingRecipe.exercises[raw.activeIndex],
         homeward: !!(flight.landingBriefDone || flight.aptLandingBriefDone), fromStart: toPlace(sample, route[0]), toLanding: toPlace(sample, route.at(-1)) };
+    const others = REMARKS.reduce((sum, remark) => sum + (remark.safety ? 0 : m.said[remark.id]?.count || 0), 0);
+    const open = remark => {
+        const said = m.said[remark.id], count = said?.count || 0;
+        if (count >= remark.times) return false;
+        if (remark.safety) return !count || now - said.at >= remark.againMs;
+        return others < (remark.max || MAX) && (m.lastAt === null || now - m.lastAt >= GAP_MS);
+    };
     let due = null;
     for (const remark of REMARKS) {
+        if (ground !== !!remark.ground || (ground && m.liftoffAt)) continue;
         const cause = remark.when(x), key = `${remark.id}:`;
         for (const old of Object.keys(m.since)) if (old.startsWith(key) && old !== key + cause) delete m.since[old];
-        if (cause && held(key + cause, true, remark.holdMs) && !due && (m.said[remark.id]?.count || 0) < remark.times) due = { remark, cause };
+        if (cause && held(key + cause, true, remark.holdMs) && !due && open(remark)) due = { remark, cause };
     }
-    if (!due || resting || (m.lastAt !== null && now - m.lastAt < GAP_MS)) return '';
+    if (!due || resting) return '';
     const { remark, cause } = due;
     m.lastAt = now;
-    m.said[remark.id] = { count: (m.said[remark.id]?.count || 0) + 1, cause, ...remark.note?.(sample) };
-    if (remark.id === 'sink') c.speech.watch = { kind: 'remark', key: remark.id };
+    m.said[remark.id] = { count: (m.said[remark.id]?.count || 0) + 1, cause, at: now, ...remark.note?.(sample) };
+    if (remark.still) c.speech.watch = { kind: 'remark', key: remark.id };
     return remark.text(cause, sample);
 }
-/** Ist die vorbereitete Ansage zur Sinkrate noch rechtzeitig und nötig? */
-function holds(state) {
-    const s = state.coaching?.sample;
-    return s?.onGround !== true && finite(s?.aglFt) && s.aglFt >= FINAL.dueAglFt && sinking(s);
+/** Besteht der Grund für die vorbereitete Sofortansage noch? */
+function holds(state, id) {
+    const s = state.coaching?.sample, remark = REMARKS.find(item => item.id === id);
+    return !!s && !!remark?.still && (s.onGround === true) === !!remark.ground && remark.still(s);
 }
 /** Was der Lehrer schon bemerkt hat, für Rückfragen im Gespräch. */
 function facts(coaching) {
