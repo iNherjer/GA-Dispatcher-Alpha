@@ -251,7 +251,9 @@ test('APT training: one factual sentence after the rollout, spoken by the traini
 
 test('APT training: nothing else is unlocked, counter-check with a flight context', async t => {
   const provoke = async h => {
-    await h.fly(HOME, 40); await h.run(20, {...HOME, onGround: false, gsKts: 90, aglFt: 2000, bankDeg: 65, gForce: 2.4, windKts: 40, visKm: 1, precipState: 4, turbulencePct: 90});
+    await h.fly(HOME, 40);
+    // Mehrere wilde Manöver: Ein einzelnes macht seit 27.12.2026 niemandem mehr übel.
+    for (let i = 0; i < 4; i++) { await h.run(5, {...HOME, onGround: false, gsKts: 90, aglFt: 2000, bankDeg: 65, gForce: 2.4, windKts: 40, visKm: 1, precipState: 4, turbulencePct: 90}); await h.run(2, {...HOME, onGround: false, gsKts: 90, aglFt: 2000, bankDeg: 0, gForce: 1}); }
     for (const nm of [12, 6, 3, 1]) await h.run(5, {lat: 48.6 - nm / 60, lon: 9, onGround: false, gsKts: 90, aglFt: 1500});
     await h.fly(AWAY, 40); await h.land(AWAY, -420, 6, 25);
   };

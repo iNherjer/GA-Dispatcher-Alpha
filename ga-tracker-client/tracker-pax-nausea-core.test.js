@@ -146,3 +146,48 @@ test('steady turbulence is never described as getting better; calm air is, also 
   fly(2.5, 0);
   assert.match(core.feelingText(state, now), /besser/);
 });
+
+// Echte Zählung der Flugbewertung, zwei Messungen je Sekunde. phases: [Sekunden, Messwerte, Übung].
+const comfort = require('../mission-comfort-core.js');
+const LEVEL = { gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 5, turbulencePct: 0 };
+const WILD = [[4, { bankDeg: 50, gForce: 1.6 }], [3, { bankDeg: 52, gForce: 1.7, vsFpm: -2600 }], [2, { bankDeg: 20, gForce: 1.95 }]];
+const fly = (phases, tolerance = {}, { restart = false } = {}) => {
+  let score = null, state = null, now = 1e9, peak = 0;
+  for (const [seconds, patch, exercise] of [[5, {}], ...phases]) for (let i = 0; i < seconds * 2; i++) {
+    now += 500;
+    const sample = { ...LEVEL, ...patch };
+    const result = comfort.evaluate(score, sample, {}, now);
+    score = result.state;
+    state = core.observe(state, { now, summary: result.summary, onGround: false, tolerance, turbulencePct: sample.turbulencePct,
+      exercise: core.exerciseLoad(exercise, sample) });
+    if (restart) state = core.normalizeState(JSON.parse(JSON.stringify(state)));
+    peak = Math.max(peak, state.value);
+  }
+  return Math.round(peak);
+};
+const INSTRUCTOR = { g: 'mittel', bank: 'mittel', roleProfile: 'instructor_calm_precise_v1' };
+const times = (count, pause) => Array(count).fill([...WILD, [pause, {}]]).flat();
+
+test('one manoeuvre counts once with its strongest value, not once per reading (User 27.12.2026)', () => {
+  assert.equal(fly([[20, { bankDeg: 50 }]]), 19, 'steep turn alone as before');
+  assert.equal(fly(times(1, 30)), 19, 'bank, g and sink together');
+  assert.equal(fly(times(1, 30), {}, { restart: true }), 19, 'also across a tracker restart');
+  assert.ok(fly(times(3, 30)) > 45, 'several wild manoeuvres still upset the stomach');
+  assert.ok(fly(times(6, 30)) >= 80);
+  assert.ok(fly(Array(4).fill([[4, { bankDeg: 50 }], [4, {}]]).flat()) > 60, 'turn after turn without a pause is not one manoeuvre');
+});
+
+test('an instructor takes far more, but not everything', () => {
+  assert.ok(fly(times(1, 30), INSTRUCTOR) < 10);
+  assert.ok(fly(times(6, 30), INSTRUCTOR) < 50);
+  assert.ok(fly(times(12, 15), INSTRUCTOR) >= 50);
+});
+
+test('an announced exercise within its limits does not count, far beyond them it does', () => {
+  const steep = { targetBankDeg: 45, maxG: 2.4 }, turn = { targetBankDeg: 30, maxG: 2 };
+  assert.equal(fly([[30, { bankDeg: 48, gForce: 1.65 }, steep], [5, { bankDeg: 28 }], [20, {}]], INSTRUCTOR), 0);
+  assert.equal(fly([[10, { vsFpm: -2600, gForce: 1.7 }, {}], [20, {}]], INSTRUCTOR), 0, 'stall and recovery');
+  assert.equal(fly([[10, { bankDeg: 48 }, turn]], INSTRUCTOR), 8);
+  assert.equal(fly([[10, { bankDeg: 48 }, steep], [5, { bankDeg: 65 }, steep]], INSTRUCTOR), 8, 'in the frame first, then beyond');
+  assert.equal(fly([[10, { bankDeg: 48 }]], INSTRUCTOR), 8, 'without a running exercise');
+});

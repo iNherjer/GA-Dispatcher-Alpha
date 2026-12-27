@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v756';
-const TRACKER_VERSION_CODE = 756;
+const TRACKER_VERSION = 'v757';
+const TRACKER_VERSION_CODE = 757;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -5263,21 +5263,14 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     storageFile: path.join(TRACKER_DATA_DIR, 'compliance-sanctions-v1.json'),
     pilotId: String(syncId), pin: String(pin), log: debugLog
   });
-  // Geplante Aufgaben des Pax (docs/Pax Tasks.md): Planer-Abruf und Funk-Standby leben im Hauptprozess; beide
-  // werden weiter unten gesetzt (Voice-Service, Cockpit-Werkzeuge) und erst im Flug aufgerufen.
-  let paxTaskPlanner = null;
+  // Geplante Aufgaben des Pax (docs/Pax Tasks.md): Funk-Standby lebt im Hauptprozess; er wird weiter unten
+  // gesetzt (Cockpit-Werkzeuge) und erst im Flug aufgerufen.
   let paxTaskRadio = null;
-  const planPaxTask = request => (paxTaskPlanner ? paxTaskPlanner(request) : Promise.resolve({ ok: false, error: 'planner_unavailable' }));
   const tunePaxRadio = payload => (paxTaskRadio ? paxTaskRadio(payload) : Promise.resolve({ ok: false, error: 'radio_unavailable' }));
-  // Missions-Intercom v2 (Umbauplan §26, Paket M1): der Missionspassagier beantwortet freie Fragen im Antwortzug des
-  // Freiflug-Passagiers. Standard seit 23.12.2026; ohne Gemini gilt der alte Weg. Zurückschalten: Datei
-  // mission-intercom.json {"core":"legacy"} im Tracker-Datenordner oder GA_MISSION_INTERCOM=legacy; wirkt ab Tracker-Start.
-  const missionIntercom = (() => {
-    const chosen = require('./tracker-mission-pax-turn.js').readMissionIntercomSwitch(TRACKER_DATA_DIR);
-    const possible = voiceCredentials?.provider === 'gemini' && !!voiceCredentials?.apiKey;
-    debugLog(`MISSION_INTERCOM core=${chosen === 'v2' && possible ? 'v2' : 'legacy'}${chosen === 'v2' && !possible ? ' reason=gemini_required' : ''}`);
-    return chosen === 'v2' && possible ? 'v2' : 'legacy';
-  })();
+  // Missions-Intercom v2 (Umbauplan §26): mit Gemini beantwortet der Missionspassagier freie Fragen im Antwortzug des
+  // Freiflug-Passagiers. OpenAI und der Betrieb ohne Schlüssel behalten den Weg mit Textaktionen (§26.18).
+  const missionIntercom = require('./tracker-mission-pax-turn.js').missionIntercomCore({
+    provider: voiceCredentials?.provider, apiKey: voiceCredentials?.apiKey, directory: TRACKER_DATA_DIR, log: debugLog });
   const playFarewellVoice = request => {
     // Abschied: der Gespraechszustand dieses Laufs ist vorbei.
     missionPaxTurn?.reset('farewell', { missionId: request?.missionId, runId: request?.runId });
@@ -5296,7 +5289,6 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     recordAuthoritySanction: complianceSanctions.record,
     getSceneObjects: () => (missionSceneObjectsProvider ? missionSceneObjectsProvider() : []),
     getPaxRadioList: readPaxRadioList,
-    planPaxTask,
     tunePaxRadio,
     onAuthorityChanged: (reason, snapshot) => broadcastMissionAuthorityUpdate(
       `execution:${reason}`, {}, { ok: true, status: snapshot?.state?.phase || 'updated' }),
@@ -5395,7 +5387,6 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     streamSpeech: require('./tracker-companion-speech-stream.js').streamSpeech,
     log: debugLog
   });
-  paxTaskPlanner = request => trackerVoiceService.planPaxTask(request);
   const trackerVoiceState = trackerVoiceService.publicState();
   if (trackerVoiceState.provider === 'gemini') debugLog(`VOICE_GEMINI_PLAN plan=${trackerVoiceService.geminiPlan()} source=start`);
   if (trackerVoiceState.provider === 'gemini' && trackerVoiceService.sttPin()) debugLog(`VOICE_STT_PIN model=${trackerVoiceService.sttPin()} source=env`);
@@ -5460,7 +5451,6 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     getPaxRadioList: readPaxRadioList,
     paxNotesDirectory: path.join(TRACKER_DATA_DIR, 'pax-notes'),
     paxTasksDirectory: path.join(TRACKER_DATA_DIR, 'pax-notes'),
-    planPaxTask,
     tunePaxRadio,
     getAudioSettings: () => trackerAudioControl?.snapshot().settings || null,
     authorityManager: missionAuthorityManager,

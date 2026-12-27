@@ -10,21 +10,21 @@ function setup(overrides = {}) {
   let plan = { op: 'create', feasible: true, reason: 'ok', trigger: 'landing', repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'Kamerakoffer', spoken: 'Mach ich.' };
   const deps = {
     log: line => logs.push(line), now: () => 0,
-    planPaxTask: async () => ({ ok: true, plan, model: 'm' }),
     telemetry: () => fd, route: () => ({ plan: null, facts: null }), context: () => ({ baseContext: '' }),
     flightState: () => 'enroute', situation: () => '', lookupData: () => '', radioList: () => null, pickFrequency: () => null,
     canSpeak: () => speak, submit: (snapshot, cue, eventId) => { submitted.push({ cue, eventId }); return { ok: true }; },
     speechQueued: () => {}, hadAirborne: () => airborne, ...overrides
   };
   const runtime = createPaxTasksRuntime(deps);
-  return { runtime, fd, logs, submitted, setSpeak: v => { speak = v; }, setPlan: p => { plan = p; } };
+  // Aufgabe anlegen wie der Antwortzug: feste Felder an die Engine.
+  const make = () => { const made = runtime.apply(snap, { plan, question: 'x', language: 'de' }); assert.equal(made.ok, true, JSON.stringify(made)); return made; };
+  return { runtime, make, fd, logs, submitted, setSpeak: v => { speak = v; }, setPlan: p => { plan = p; } };
 }
 const snap = { runId: 'run-1' };
 
 test('landing reminder fires after the rollout (<30 kt), before the full stop at parking', async () => {
-  const { runtime, fd, submitted } = setup();
-  await runtime.decide(snap, { effectId: 'e1', question: 'Nach der Landung an die Kamerakoffer erinnern' });
-  submitted.length = 0;
+  const { runtime, make, fd, submitted } = setup();
+  make();
   runtime.observe(snap, 1000);
   Object.assign(fd, { onGround: true, gsKts: 60 });
   runtime.observe(snap, 2000);
@@ -37,9 +37,8 @@ test('landing reminder fires after the rollout (<30 kt), before the full stop at
 });
 
 test('a due message that cannot be spoken for 3 minutes of run time is dropped, not spoken late', async () => {
-  const { runtime, fd, logs, submitted, setSpeak } = setup();
-  await runtime.decide(snap, { effectId: 'e1', question: 'x' });
-  submitted.length = 0;
+  const { runtime, make, fd, logs, submitted, setSpeak } = setup();
+  make();
   setSpeak(false);
   Object.assign(fd, { onGround: true, gsKts: 10 });
   let at = 1000;
@@ -52,19 +51,31 @@ test('a due message that cannot be spoken for 3 minutes of run time is dropped, 
   assert.ok(logs.some(line => /^PAX_TASK dropped trigger=landing reason=too_old ageS=\d+$/.test(line)), logs.join('|'));
 });
 
-test('a mission that ends while the planner runs gets no task and no file', async () => {
-  let release;
+test('text action task (OpenAI only): no planner, nothing is created or saved, the pax asks to hear it again; once per effect', async () => {
   const saved = [];
-  const { runtime, submitted } = setup({
-    planPaxTask: () => new Promise(resolve => { release = resolve; }),
-    store: { load: () => ({ t: 0, engine: { tasks: [], nextId: 1 } }), save: (...args) => saved.push(args), clear: () => {} }
-  });
-  const pending = runtime.decide(snap, { effectId: 'e1', question: 'x' });
-  runtime.clear();
-  release({ ok: true, plan: { op: 'create', feasible: true, reason: 'ok', trigger: 'now', steps: [{ tool: 'remind' }], task: 'x', spoken: 'Mach ich.' } });
-  assert.deepEqual(await pending, { ok: false, status: 'stale' });
+  const { runtime, submitted, logs } = setup({ store: { load: () => ({ t: 0, engine: { tasks: [], nextId: 1 } }), save: (...args) => saved.push(args), clear: () => {} } });
+  assert.deepEqual(await runtime.decide(snap, { effectId: 'e1', action: 'pax_free_question', question: 'Erinner mich an den Tank' }), { ok: true, status: 'planned' });
+  assert.deepEqual(await runtime.decide(snap, { effectId: 'e1', question: 'x' }), { ok: false, status: 'duplicate' });
+  assert.deepEqual(await runtime.decide(null, { effectId: 'e2' }), { ok: false, status: 'ignored' });
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].eventId, 'run-1:task:e1');
+  assert.equal(submitted[0].cue.prompt, null);
+  assert.equal(submitted[0].cue.fallbackText, require('../mission-pax-task-engine.js').askBackText('planner_failed', 'de'));
   assert.equal(saved.length, 0);
-  assert.equal(submitted.length, 0);
+  assert.deepEqual(runtime.taskIds(snap), []);
+  assert.ok(!logs.some(line => /Tank/.test(line)));
+});
+
+test('tasks saved by an older tracker (made by the planner) load, are listed and become due', async () => {
+  const old = require('../mission-pax-task-engine.js').createEngine();
+  const made = old.apply({ op: 'create', feasible: true, reason: 'ok', trigger: 'time', minutes: 1, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'Tank wechseln', spoken: 'Mach ich, in einer Minute.' }, 'Tank', { t: 100, onGround: false });
+  assert.equal(made.kind, 'created');
+  const { runtime, submitted } = setup({ store: { load: () => JSON.parse(JSON.stringify({ t: 100, engine: old.exportState() })), save: () => {}, clear: () => {} } });
+  let at = 1000; runtime.observe(snap, at);
+  assert.equal(runtime.taskIds(snap).length, 1);
+  for (let i = 0; i < 8; i++) { runtime.observe(snap, at += 10000); await new Promise(resolve => setImmediate(resolve)); }
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].cue.action, 'pax_task_due');
 });
 
 test('fuel gauge lookup: amount always, endurance only once measured in flight', () => {
@@ -86,11 +97,10 @@ test('weather tasks: every state from the telemetry, missing values count as no'
   for (const [weather, on, off] of [['rain', { precipState: 4 }, { precipState: 8 }], ['rain', { precipState: 12 }, { precipState: null }],
     ['snow', { precipState: 8 }, { precipState: 2 }], ['cloud', { inCloud: true }, { inCloud: null }],
     ['poor_visibility', { visKm: 4.9 }, { visKm: null }], ['strong_wind', { windKts: 20 }, { windKts: null }], ['strong_wind', { windKts: 5, windGustKts: 25 }, { windKts: 19 }]]) {
-    const { runtime, fd, submitted, setPlan } = setup();
+    const { runtime, make, fd, submitted, setPlan } = setup();
     setPlan({ op: 'create', feasible: true, reason: 'ok', trigger: 'weather', weather, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'x', spoken: 'Mach ich.' });
     Object.assign(fd, off);
-    await runtime.decide(snap, { effectId: 'e1', question: 'x' });
-    submitted.length = 0;
+    make();
     let at = 1000;
     for (let i = 0; i < 3; i++) runtime.observe(snap, at += 10000);
     await new Promise(resolve => setImmediate(resolve));

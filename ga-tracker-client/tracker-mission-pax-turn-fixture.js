@@ -21,6 +21,9 @@ const RADIO = () => normalizeRadioList({ schema: RADIO_LIST_SCHEMA, dest: { icao
 const SAMPLE = { lat: 48.3, lon: 8.5, hdg: 0, onGround: false, altFt: 3000, indicatedAltFt: 2950, aglFt: 1000, gsKts: 90, windKts: 7, windDeg: 250, tempC: 9, visKm: 30,
   fuelWeightLbs: 180, fuelTotalGallons: 30, fuelWeightPerGallonLbs: 6, traffic: () => ({ contacts: [], alerting: [] }) };
 
+// Reserve, wenn der Antwortzug nichts liefert: fester Satz ohne weiteren Abruf (Umbauplan §26.18).
+const RESERVE = require('../mission-pax-intent-core.js').RESERVE_ANSWER;
+
 /** script: je Gemini-Schritt eine Liste Aufrufe oder eine Funktion(body, url, options) => Response. */
 function createIntercomV2({ script = [], language = 'de', plain = 'Rückfallantwort ohne Werkzeuge.', turnOptions = {}, serviceOptions = {}, boardingOptions = {} } = {}) {
   const requests = [], logs = [], decisions = [], requestedPlain = [];
@@ -143,4 +146,4 @@ async function assertMissionTurn(v2, intent, { secrets = [], cargo = true, front
   return { effect, offered, sent };
 }
 
-module.exports = { createIntercomV2, aptMission, v2Mission, assertMissionTurn, call, say, tick, SAMPLE };
+module.exports = { RESERVE, createIntercomV2, aptMission, v2Mission, assertMissionTurn, call, say, tick, SAMPLE };

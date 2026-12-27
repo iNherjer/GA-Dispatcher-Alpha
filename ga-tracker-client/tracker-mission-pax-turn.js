@@ -2,7 +2,7 @@
 // Antwortzug des Missionspassagiers (docs/Freiflug-Passagier Umbauplan.md §26, Paket M1): die freie Frage
 // (voice.flight, kind pax_query) bekommt den Function-Calling-Zug des Freiflug-Passagiers mit denselben
 // Fachbausteinen. Lebt im Hauptprozess und ersetzt nur die Texterzeugung: Tore, Abwehr, Verlauf, Wiedergabe
-// und Missionsbefehle bleiben, wo sie sind. Standard bei Gemini; zurück mit mission-intercom.json {"core":"legacy"} (tracker.js).
+// und Missionsbefehle bleiben, wo sie sind. Der einzige Weg bei Gemini (M4, §26.18).
 // - Zustand (gesehene Orte, Nachgeschlagenes, Umgebungsspeicher) gilt je Mission und Lauf, sonst nichts.
 // - Werkzeuge laufen je effectId höchstens einmal; Aufträge von vor dem Tracker-Start bekommen keine mehr.
 // - merken und verkehr_beobachten führt weiter der Missionsprozess aus (Notizen, Ausguck); hier entsteht nur die
@@ -11,7 +11,7 @@
 //   Freiflug-Passagier (tracker-companion-proposals.js). played() meldet, ob die Frage zu hören war.
 // - Missionsbefehle, Route und Ziel sind nie ein Werkzeug. Ausnahme: der Fluglehrer steuert auf Zuruf die Übungen
 //   (tracker-mission-training-dialog.js), auf demselben Weg wie der Knopf im Banner.
-// - Liefert der Zug nichts, antwortet der Aufrufer mit dem bisherigen Prompt ohne Aktionen.
+// - Liefert der Zug nichts, spricht der Aufrufer einen festen Satz, der nichts zusagt (tracker-voice-service.js).
 // Ins Log kommen Werkzeugname, Status und Dauer, nie Worte oder Daten.
 
 const fs = require('node:fs');
@@ -90,16 +90,20 @@ const SENTENCES = {
     en: {remember: 'All right, I will remember that.', watch_airspace: 'Will do, I will keep my eyes open and let you know.'}
 };
 
-/** v2 ist Standard (User 23.12.2026). Nur ein ausdrückliches "legacy" schaltet auf den alten Weg zurück. */
-function readMissionIntercomSwitch(directory, {env = process.env, io = fs} = {}) {
+/** Mit Gemini gibt es seit M4 nur noch v2; alles andere ('legacy') gilt für OpenAI und ohne Schlüssel. */
+function missionIntercomCore({provider, apiKey, directory, env = process.env, io = fs, log = () => {}} = {}) {
+    let source = '';
     try {
-        if (env.GA_MISSION_INTERCOM) return env.GA_MISSION_INTERCOM === 'legacy' ? 'legacy' : 'v2';
-        const file = path.join(directory, 'mission-intercom.json');
-        if (!io.existsSync(file)) return 'v2';
-        const stat = io.statSync(file);
-        if (!stat.isFile() || stat.size > 1024) return 'v2';
-        return JSON.parse(io.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))?.core === 'legacy' ? 'legacy' : 'v2';
-    } catch { return 'v2'; }
+        if (env.GA_MISSION_INTERCOM) source = env.GA_MISSION_INTERCOM === 'legacy' ? 'env' : '';
+        else {
+            const file = path.join(directory, 'mission-intercom.json'), stat = io.existsSync(file) ? io.statSync(file) : null;
+            if (stat?.isFile() && stat.size <= 1024 && JSON.parse(io.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))?.core === 'legacy') source = 'file';
+        }
+    } catch { /* Unlesbare Datei: es gibt nichts mehr umzuschalten. */ }
+    const possible = provider === 'gemini' && !!apiKey;
+    if (source) log(`MISSION_INTERCOM switch=legacy source=${source} ignored=1`);
+    log(`MISSION_INTERCOM core=${possible ? 'v2' : 'legacy reason=gemini_required'}`);
+    return possible ? 'v2' : 'legacy';
 }
 
 /** Gewicht zum Vorlesen: beide Einheiten ausgeschrieben, dann muss das Modell nicht umrechnen. */
@@ -247,7 +251,7 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
 
     /**
      * Ein Zug für eine freie Frage. Liefert {text, model, actions}, {stopped: true} (Mission vorbei, nichts mehr
-     * sprechen) oder null: dann antwortet der bisherige Prompt ohne Aktionen. capturedAt: Beginn der Aufnahme oder
+     * sprechen) oder null: dann kommt der feste Reservesatz. capturedAt: Beginn der Aufnahme oder
      * Zeitpunkt des Tippens; taskIds: Kennungen seiner Aufgaben in der Reihenfolge der Liste im Prompt.
      */
     async function run({missionId, runId, effectId, prompt, question, at, capturedAt = null, watch = false, watching = false, taskIds = [], language = 'de',
@@ -386,4 +390,4 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
     return Object.freeze({observe, run, offer, played, awaitingReply, reset, state: () => ({key: context?.key || '', used: used.size})});
 }
 
-module.exports = {createMissionPaxTurn, readMissionIntercomSwitch, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS, INSTRUCTOR_FRONT, PASSENGER_RULE};
+module.exports = {createMissionPaxTurn, missionIntercomCore, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS, INSTRUCTOR_FRONT, PASSENGER_RULE};

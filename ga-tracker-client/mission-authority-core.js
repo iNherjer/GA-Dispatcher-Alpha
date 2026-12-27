@@ -485,7 +485,8 @@ function executionComfortContext(run) {
         motionProtectionEnabled: voice.motionProtectionEnabled === true,
         hasPassenger: voice.mode === 'passenger' || !!voice.passenger?.name,
         // Empfindlichkeit fuer den Uebelkeitswert (tracker-pax-nausea-core.js), aus der Mission mitgebracht.
-        paxTolerance: { g: voice.passenger?.gTolerance || '', bank: voice.passenger?.bankTolerance || '' } });
+        paxTolerance: { g: voice.passenger?.gTolerance || '', bank: voice.passenger?.bankTolerance || '',
+          roleProfile: voice.passenger?.roleProfile || voice.speaker?.roleProfile || '' } });
 }
 function executionPaxQueryContext(run) {
  const bundle=safeObject(run?.resumeBundle);
@@ -2497,6 +2498,7 @@ module.exports = {
   STATE_SCHEMA,
   STATE_VERSION,
   createMissionAuthorityManager,
+  executionComfortContext,
   isMissionCommand,
   resumeBundleBytes
 };

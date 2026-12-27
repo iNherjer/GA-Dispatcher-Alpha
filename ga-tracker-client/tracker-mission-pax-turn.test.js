@@ -3,21 +3,24 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const outputLanguage = require('../mission-output-language.js');
-const { createMissionPaxTurn, readMissionIntercomSwitch, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS } = require('./tracker-mission-pax-turn.js');
-const { createIntercomV2, aptMission, v2Mission, assertMissionTurn, call, say, tick, SAMPLE } = require('./tracker-mission-pax-turn-fixture.js');
+const { createMissionPaxTurn, missionIntercomCore, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS } = require('./tracker-mission-pax-turn.js');
+const { createIntercomV2, aptMission, v2Mission, assertMissionTurn, call, say, tick, SAMPLE, RESERVE } = require('./tracker-mission-pax-turn-fixture.js');
 
-test('switch: v2 is the default; only an explicit legacy brings the old way back', t => {
+test('core: Gemini with a key is always the answer turn; an old legacy switch is ignored and logged once', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-switch-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const file = path.join(directory, 'mission-intercom.json'), read = env => readMissionIntercomSwitch(directory, { env: env || {} });
-  assert.equal(read(), 'v2');
-  for (const [content, expected] of [['{"core":"v2"}', 'v2'], ['\ufeff{"core":"v2"}', 'v2'], ['{"core":"legacy"}', 'legacy'], ['\ufeff{"core":"legacy"}', 'legacy'], ['{"core":true}', 'v2'], ['kaputt', 'v2'], ['null', 'v2'],
-    [`{"core":"legacy","x":"${'x'.repeat(2000)}"}`, 'v2']]) { fs.writeFileSync(file, content); assert.equal(read(), expected, content.slice(0, 30)); }
-  fs.writeFileSync(file, '{"core":"legacy"}');
-  assert.equal(read({ GA_MISSION_INTERCOM: 'v2' }), 'v2');
-  fs.writeFileSync(file, '{"core":"v2"}');
-  assert.equal(read({ GA_MISSION_INTERCOM: 'legacy' }), 'legacy', 'the environment wins');
-  assert.equal(readMissionIntercomSwitch(directory, { env: {}, io: { statSync() { throw new Error('EACCES'); }, readFileSync() { throw new Error('EACCES'); } } }), 'v2');
+  const file = path.join(directory, 'mission-intercom.json');
+  const read = (options = {}) => { const lines = []; return [missionIntercomCore({ provider: 'gemini', apiKey: 'geheim', directory, env: {}, log: line => lines.push(line), ...options }), lines]; };
+  const V2 = 'MISSION_INTERCOM core=v2';
+  assert.deepEqual(read(), ['v2', [V2]]);
+  for (const content of ['{"core":"v2"}', '{"core":true}', 'kaputt', 'null', '', `{"core":"legacy","x":"${'x'.repeat(2000)}"}`]) { fs.writeFileSync(file, content); assert.deepEqual(read(), ['v2', [V2]], content.slice(0, 30)); }
+  for (const content of ['{"core":"legacy"}', '\ufeff{"core":"legacy"}']) { fs.writeFileSync(file, content); assert.deepEqual(read(), ['v2', ['MISSION_INTERCOM switch=legacy source=file ignored=1', V2]]); }
+  assert.deepEqual(read({ env: { GA_MISSION_INTERCOM: 'legacy' } }), ['v2', ['MISSION_INTERCOM switch=legacy source=env ignored=1', V2]]);
+  assert.deepEqual(read({ env: { GA_MISSION_INTERCOM: 'v2' } }), ['v2', [V2]]);
+  fs.rmSync(file); fs.mkdirSync(file); assert.deepEqual(read(), ['v2', [V2]], 'a directory of that name');
+  const broken = () => { throw new Error('EACCES'); };
+  assert.deepEqual(read({ io: { existsSync: broken, statSync: broken, readFileSync: broken } }), ['v2', [V2]]);
+  for (const options of [{ provider: 'openai' }, { apiKey: '' }, { provider: '' }]) assert.deepEqual(read(options), ['legacy', ['MISSION_INTERCOM core=legacy reason=gemini_required']]);
 });
 
 test('system text: tool rule first, output line and action rules gone, question only once, English directive last', () => {
@@ -68,8 +71,8 @@ test('mission without passenger: no free question, no model request', async t =>
   assert.equal(v2.requests.length + v2.requestedPlain.length, 0);
 });
 
-test('without the switch the effect keeps its actions and the voice never enters the new way', async t => {
-  const v2 = createIntercomV2({ plain: 'Noch ein Stück.' });
+test('without Gemini (OpenAI, no key) the effect keeps its actions and the voice never enters the answer turn', async t => {
+  const v2 = createIntercomV2({ serviceOptions: { provider: 'openai' }, plain: () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Noch ein Stück.' } }] }) }) });
   const h = await aptMission(t, { runtimeOptions: { playBoardingVoice: v2.options.playBoardingVoice } });
   v2.attach(h);
   assert.equal((await h.intent('pax_free_question', { text: 'Wie weit noch?' })).ok, true);
@@ -79,6 +82,18 @@ test('without the switch the effect keeps its actions and the voice never enters
   assert.ok(effect.payload.paxActions.includes('remember'));
   assert.equal(v2.requests.length, 0);
   assert.equal(v2.answers().at(-1).answer, 'Noch ein Stück.');
+});
+
+test('an open order saved by an older tracker (text actions, no turn mark) is answered by the reserve without doing anything', async t => {
+  const v2 = createIntercomV2({ plain: 'Notiert.\n[AKTION: remember]' });
+  const h = await aptMission(t, { runtimeOptions: { playBoardingVoice: v2.options.playBoardingVoice } });
+  v2.attach(h);
+  await h.intent('pax_free_question', { text: 'Merk dir Freiburg 118,255' }); await v2.settled(); await h.sample();
+  const effect = v2.effects().at(-1);
+  assert.ok(effect.payload.paxActions.includes('remember') && effect.payload.prompt.includes('ZUERST ENTSCHEIDEN'));
+  assert.equal(v2.answers().at(-1).answer, effect.payload.fallbackText);
+  assert.ok(!h.logs.some(line => /PAX_NOTES add/.test(line)));
+  assert.equal(v2.requestedPlain.length, 0);
 });
 
 test('only tools with data are offered; stale telemetry and empty lists remove them', async t => {
@@ -110,38 +125,38 @@ test('notes and lookout go through the mission process as before; repeated effec
   assert.ok(v2.logs.includes('MISSION_PAX_TURN skipped=repeated'));
 });
 
-test('timeout: a model that never answers ends in the old prompt, with the real deadline logic', async t => {
+test('timeout: a model that never answers ends in the reserve sentence, with the real deadline logic', async t => {
   const { runTurn } = require('./tracker-companion-turn.js');
   const { v2, ask } = await v2Mission(t, {}, { turnOptions: { turn: options => runTurn({ ...options, attemptMs: 30, turnMs: 2500 }) } });
   const never = (body, url, options) => new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
   v2.script.push(never, never);
   await ask('Wie weit noch?'); await v2.settled(1000);
-  assert.equal(v2.answers().at(-1).answer, 'Rückfallantwort ohne Werkzeuge.');
+  assert.equal(v2.answers().at(-1).answer, RESERVE.de);
   assert.ok(v2.logs.some(line => /^MISSION_PAX_TURN api .*status=timeout/.test(line)), v2.logs.join('|'));
 });
 
-test('model failures: unreachable, rejected key and malformed answers fall back to the old prompt without actions', async t => {
+test('model failures: unreachable, rejected key and malformed answers end in the reserve sentence, without another request', async t => {
   const status = code => () => ({ ok: false, status: code, json: async () => ({}) });
   const { v2, ask } = await v2Mission(t);
   const cases = [['key', status(401)], ['network', () => { throw new Error('offline'); }], ['malformed', () => ({ ok: true, status: 200, json: async () => ({}) })]];
   for (const [name, step] of cases) {
     v2.script.length = 0; v2.script.push(step, step);
-    const plainBefore = v2.requestedPlain.length;
     await ask(`Wie weit noch (${name})?`); await v2.settled();
-    assert.equal(v2.answers().at(-1).answer, 'Rückfallantwort ohne Werkzeuge.', name);
-    assert.ok(v2.requestedPlain.length > plainBefore, name);
-    assert.doesNotMatch(JSON.stringify(v2.requestedPlain.at(-1)), /\[AKTION:/, name);
+    assert.equal(v2.answers().at(-1).answer, RESERVE.de, name);
+    assert.equal(v2.requestedPlain.length, 0, name);
   }
 });
 
-test('everything down, also the old prompt: the fallback sentence is spoken and the mission goes on', async t => {
+test('everything down in an English mission: the reserve sentence is English without a request, the mission goes on', async t => {
   const down = () => ({ ok: false, status: 503, headers: { get: () => null }, json: async () => ({}), text: async () => '' });
-  const { v2, h, ask } = await v2Mission(t, {}, { plain: down });
+  const { v2, h, ask } = await v2Mission(t, {}, { plain: down, language: 'en' });
   v2.script.push(down, down);
   await ask('Wie weit noch?'); await v2.settled(2000);
   const effect = v2.effects().at(-1);
   assert.equal(effect.status, 'completed');
-  assert.equal(v2.answers().at(-1).answer, effect.payload.fallbackText);
+  assert.equal(effect.payload.fallbackText, RESERVE.de);
+  assert.equal(v2.answers().at(-1).answer, RESERVE.en);
+  assert.equal(v2.requestedPlain.length, 0);
   assert.equal(h.manager.getActiveRun().runId, h.runId);
 });
 
@@ -152,6 +167,51 @@ test('an accepted note survives a failed answer as a fixed confirmation', async 
     const result = await turn.run({ missionId: 'm', runId: 'r', effectId: language, prompt: 'p', question: 'q', at: Date.now(), language, apiKey: 'k', fetchRemote: async () => null });
     assert.deepEqual(result.actions, ['remember']); assert.ok(result.text);
   }
+});
+
+test('reserve in a mission: whatever it is asked for, nothing is executed, noted or planned', async t => {
+  const down = () => ({ ok: false, status: 503, json: async () => ({}) });
+  const { v2, h, ask } = await v2Mission(t, {}, { plain: 'Ist erledigt.\n[AKTION: remember]\n[AKTION: task]' });
+  for (const text of ['Merk dir Freiburg 118,255', 'Erinner mich in zehn Minuten an den Tank', 'Stell mir das Ziel ein', 'Schau mal raus', 'Achte auf Verkehr']) {
+    v2.script.length = 0; v2.script.push(down, down);
+    await ask(text); await v2.settled(1000); await h.sample();
+    const effect = v2.effects().at(-1);
+    assert.equal(v2.answers().at(-1).answer, effect.payload.fallbackText, text);
+    assert.equal(v2.answers().at(-1).actions, undefined, text);
+  }
+  assert.equal(v2.tuned.length, 0);
+  assert.equal(v2.effects('pax_task_due').length, 0);
+  assert.ok(!h.logs.some(line => /PAX_NOTES add|PAX_TASK|PAX_TRAFFIC watch=on|PAX_LOOKUP|PAX_LANDSCAPE by=ai/.test(line)), h.logs.filter(line => /PAX_/.test(line)).join('|'));
+});
+
+test('turn answer and reserve are both marked as reply, so the radio pause keeps them (v756)', async t => {
+  const down = () => ({ ok: false, status: 503, json: async () => ({}) });
+  const m = await v2Mission(t), { v2, ask } = m, seen = [];
+  const voiceService = { ...v2.service, request: value => { seen.push(value.reply); return v2.service.request(value); } };
+  const { createTrackerMissionBoardingVoice } = require('./tracker-mission-boarding-voice.js');
+  v2.handler = createTrackerMissionBoardingVoice({ authorityManager: m.h.manager, voiceService, paxTurn: v2.turn, paxAnswerTable: null,
+    getAudioSettings: () => ({ enabled: false, paxEnabled: false, effectsEnabled: false }), onPaxTextReady: info => v2.runtime.paxTextReady?.(info) });
+  v2.script.push([say('Bald.')]); await ask('Wie weit noch?'); await v2.settled();
+  v2.script.push(down, down); await ask('Wie weit noch?'); await v2.settled(1000);
+  assert.equal(v2.answers().at(-1).answer, RESERVE.de);
+  assert.deepEqual(seen, [true, true]);
+});
+
+test('failure before an action goes to the reserve, after it the fixed sentence says what was done', async t => {
+  const down = () => ({ ok: false, status: 503, json: async () => ({}) });
+  const { v2, h, ask } = await v2Mission(t);
+  v2.script.push(down, down);
+  await ask('Merk dir Freiburg 118,255'); await v2.settled(1000); await h.sample();
+  assert.equal(v2.answers().at(-1).answer, RESERVE.de);
+  assert.equal(h.logs.filter(line => /^PAX_NOTES add/.test(line)).length, 0);
+  v2.script.length = 0; v2.script.push([call('merken')], down, down);
+  await ask('Merk dir Freiburg 118,255'); await v2.settled(1000); await h.sample();
+  assert.equal(v2.requestedPlain.length, 0);
+  assert.equal(h.logs.filter(line => /^PAX_NOTES add ok=1/.test(line)).length, 1);
+  assert.notEqual(v2.answers().at(-1).answer, RESERVE.de);
+  v2.script.length = 0; v2.script.push([call('erinnern_zeit', { minuten: 10, worum: 'Tank' })], down, down);
+  await ask('Erinner mich in zehn Minuten an den Tank'); await v2.settled(1000);
+  assert.equal(v2.answers().at(-1).answer, 'Ist notiert, in 10 Minuten: Tank.');
 });
 
 const blockedStep = v2 => { let release; const gate = new Promise(resolve => { release = resolve; });
@@ -198,12 +258,12 @@ test('run change inside a turn, farewell and restart', async () => {
   assert.deepEqual(await go('f', { runId: 'r3', signal: stopped.signal }), { stopped: true });
 });
 
-test('restart with an open order: the new process answers from the stored prompt without tools', async t => {
+test('restart with an open order: the new process answers with the reserve sentence, without tools', async t => {
   const { v2, ask } = await v2Mission(t, {}, { turnOptions: { now: () => Date.now() + 3600000 } });
   await ask('Merk dir Freiburg'); await v2.settled();
   assert.ok(v2.logs.includes('MISSION_PAX_TURN skipped=restart'));
   assert.equal(v2.requests.length, 0);
-  assert.equal(v2.answers().at(-1).answer, 'Rückfallantwort ohne Werkzeuge.');
+  assert.equal(v2.answers().at(-1).answer, RESERVE.de);
 });
 
 test('cancelling the voice request aborts the running model request', async t => {

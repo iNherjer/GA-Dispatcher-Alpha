@@ -119,12 +119,11 @@ function runMissionWorker() {
         flightLog,
         // Pax-Notizen (v698) neben den Flugbuch-Dateien, lokal im Tracker-Datenordner.
         ...(options.flightLogDirectory ? { paxNotesDirectory: require('path').join(require('path').dirname(options.flightLogDirectory), 'pax-notes') } : {}),
-        // Geplante Aufgaben (docs/Pax Tasks.md): Ablage neben den Notizen; Planer und Funk im Hauptprozess;
+        // Geplante Aufgaben (docs/Pax Tasks.md): Ablage neben den Notizen; Funk im Hauptprozess;
         // Luftraeume aus dem gehosteten Datensatz wie „Was ist hier?“ (nur bei offener Luftraum-Aufgabe geladen).
         ...(options.flightLogDirectory ? { paxTasksDirectory: require('path').join(require('path').dirname(options.flightLogDirectory), 'pax-notes') } : {}),
         // Rohverlauf der Flugschul-Versuche, ebenfalls neben den Flugbuch-Dateien.
         ...(options.flightLogDirectory ? { trainingAttemptsDirectory: require('path').join(require('path').dirname(options.flightLogDirectory), 'training-attempts') } : {}),
-        planPaxTask: request => invokeParent('planPaxTask', request),
         tunePaxRadio: request => invokeParent('tunePaxRadio', request),
         airspaceAhead: (() => {
           let provider = null;

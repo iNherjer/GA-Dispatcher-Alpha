@@ -29,6 +29,7 @@ liefert alles Offene mit aus.
 
 ## Ausgeliefert
 
+- **27.12.2026 · Tracker v757 Alpha, Web v2761/v2762:** Ein einzelnes wildes Manöver macht nicht mehr übel, der Fluglehrer verträgt deutlich mehr. Mit Gemini gibt es im Missions-Intercom nur noch den neuen Weg (M4). [Release-Doku](Tracker-v757-Release.md)
 - **27.12.2026 · Tracker v756 Alpha, Web v2759/v2760:** Flugzeugwechsel vor dem Einsteigen gilt für die laufende Mission, Pylonen erscheinen auch bei abgelehnter Änderung, Antworten kommen direkt nach dem Funken, Mission wird nicht mehr ohne Ladeliste geladen. [Release-Doku](Tracker-v756-Release.md)
 - **26.12.2026 · Tracker v755 Alpha, Web v2757/v2758:** Beim Aussteigen beginnen Verabschiedung und Türöffnen sofort, während das Fahrzeug noch vorfährt. [Release-Doku](Tracker-v755-Release.md)
 - **26.12.2026 · Tracker v754 Alpha, Web v2755/v2756:** Kartensuche im EFB frei über der Karte, Rundflüge mit echtem Zielflugplatz an MSFS, Flugsicherung und Avionik, geholte Flugpläne mit Start und Ziel, Wetterwahl sofort gespeichert. [Release-Doku](Tracker-v754-Release.md)

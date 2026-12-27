@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {fly, LEVEL, at} = require('./tracker-mission-training-flight-fixture.js');
-const {createIntercomV2, call, say} = require('./tracker-mission-pax-turn-fixture.js');
+const {createIntercomV2, call, say, RESERVE} = require('./tracker-mission-pax-turn-fixture.js');
 const {createTrackerCockpitControl} = require('./tracker-cockpit-control-core.js');
 const dialog = require('./tracker-mission-training-dialog.js');
 
@@ -192,6 +192,19 @@ test('stored airport trainings take the same commands and can be ended', async t
   await h.intent('training_end'); assert.equal(state().trainingTask.state.progress.ended, true);
   assert.equal(dialog.refusal(dialog.read(state()), 'uebung_starten').key, 'over');
   assert.ok(!view().some(action => /^training_/.test(action)));
+});
+
+test('model down during an exercise: the reserve steers nothing, the exercise goes on, afterwards everything works again', async t => {
+  const f = await lesson(t); await f.leg(0, 0.4); await f.step(4);
+  await f.ask('Bereit.', [call('uebung_starten')]);
+  assert.ok(active(f)); const sent = f.intents.length;
+  const down = () => ({ok: false, status: 503, json: async () => ({})});
+  assert.equal(await f.ask('Brich die Übung bitte ab.', down, down), RESERVE.de);
+  assert.equal(f.v2.requestedPlain.length, 0);
+  assert.equal(f.intents.length, sent, 'no command to the lesson'); assert.ok(active(f), 'the exercise is still running');
+  await f.step(2);
+  await f.ask('Brich die Übung bitte ab.', [call('uebung_abbrechen')]);
+  assert.equal(f.intents.length, sent + 1); assert.ok(!active(f));
 });
 
 test('other missions get neither situation nor tools', () => {

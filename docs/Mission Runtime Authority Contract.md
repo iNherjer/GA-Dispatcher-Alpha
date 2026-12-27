@@ -1074,8 +1074,8 @@ Missionsfortschritt.
 ### 8.1 Pax-Aufgaben (seit Tracker v705 Alpha)
 
 Geplante Pax-Aufgaben (`docs/Pax Tasks.md`) gehören allein dem Tracker:
-- Erkennung, Planung, Prüfung, Fälligkeit und Werkzeuge laufen im Missionsprozess bzw. im Hauptprozess.
-- Planer-Abruf und Standby-Tuning laufen per IPC `planPaxTask` / `tunePaxRadio`.
+- Prüfung, Speicher, Fälligkeit und Werkzeuge laufen im Missionsprozess, der Antwortzug mit Gemini im Hauptprozess.
+- Der Antwortzug legt Aufgaben per IPC `paxTaskApply` an, das Standby-Tuning läuft per `tunePaxRadio`.
 - Der Speicher liegt pro Lauf in `pax-notes/pax-tasks.json`.
 - App und EFB zeigen nichts davon an und entscheiden nichts.
 - Der Pax bedient im Cockpit nur den Standby-Kanal von COM, und zwar über denselben `radio_tune`-Pfad wie die

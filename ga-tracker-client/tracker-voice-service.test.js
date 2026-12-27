@@ -856,18 +856,22 @@ test('generateText returns plain text for preparation work and stays off without
   assert.deepEqual(await off.generateText({ prompt: 'x' }), { text: '', textModel: '' });
 });
 
+// Textaktionen und Füllsatz gibt es seit M4 (Umbauplan §26.18) nur noch mit OpenAI.
+const openAiSpeech = () => ({ ok: true, status: 200, arrayBuffer: async () => Buffer.from([1, 2]) });
+const openAiText = text => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: text } }] }) });
+
 test('intercom Variante B: the action line is never spoken and only permitted actions come back', async () => {
   const spoken = [];
   const service = createTrackerVoiceService({
-    provider: 'gemini',
+    provider: 'openai',
     apiKey: 'k',
     fetchRemote: async (url, options) => {
       const body = JSON.parse(options.body);
-      if (/tts/.test(url)) {
-        spoken.push(body.contents[0].parts.map(part => part.text).join(' '));
-        return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { data: Buffer.from([1, 2]).toString('base64'), mimeType: 'audio/L16;rate=24000' } }] } }] }) };
+      if (/audio\/speech/.test(url)) {
+        spoken.push(body.input);
+        return openAiSpeech();
       }
-      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Klar, ich schau mit.\n[AKTION: watch_airspace]' }] } }] }) };
+      return openAiText('Klar, ich schau mit.\n[AKTION: watch_airspace]');
     }
   });
   const early = [];
@@ -896,12 +900,12 @@ test('look_outside (v702): the decision speaks only a fixed filler, stored per v
   const answers = ['Puh, keine Ahnung, ich schau mal.\n[AKTION: look_outside]', '[AKTION: look_outside]'];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-'));
   const options = {
-    provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0,
+    provider: 'openai', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0,
     storageFile: path.join(dir, 'voice-cache.json'),
     fetchRemote: async (url, options) => {
       calls.push(url);
-      if (/tts/.test(url)) return geminiAudioResponse();
-      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: answers.shift() }] } }] }) };
+      if (/audio\/speech/.test(url)) return openAiSpeech();
+      return openAiText(answers.shift());
     }
   };
   const service = createTrackerVoiceService(options);
@@ -1134,11 +1138,11 @@ test('lookup filler (v702): a slow first TTS never holds the answer; it is store
   const logs = [];
   let ttsDelay = 200;
   const options = {
-    provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0, fillerFirstWaitMs: 40,
+    provider: 'openai', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0, fillerFirstWaitMs: 40,
     storageFile: path.join(dir, 'voice-cache.json'),
     fetchRemote: async url => {
-      if (/tts/.test(url)) { await new Promise(resolve => setTimeout(resolve, ttsDelay)); return geminiAudioResponse(); }
-      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '[AKTION: check_radio]' }] } }] }) };
+      if (/audio\/speech/.test(url)) { await new Promise(resolve => setTimeout(resolve, ttsDelay)); return openAiSpeech(); }
+      return openAiText('[AKTION: check_radio]');
     }
   };
   const service = createTrackerVoiceService(options);
@@ -1160,11 +1164,11 @@ test('lookup filler (v702): the boarding greeting prepares the first filler of t
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-prep-'));
   const logs = [], tts = [];
   const service = createTrackerVoiceService({
-    provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0,
+    provider: 'openai', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0,
     storageFile: path.join(dir, 'voice-cache.json'),
     fetchRemote: async (url, options) => {
-      if (/tts/.test(url)) { tts.push(JSON.stringify(JSON.parse(options.body).contents)); return geminiAudioResponse(); }
-      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '[AKTION: check_radio]' }] } }] }) };
+      if (/audio\/speech/.test(url)) { tts.push(JSON.stringify(JSON.parse(options.body).contents)); return openAiSpeech(); }
+      return openAiText('[AKTION: check_radio]');
     }
   });
   service.request({ effectId: 'run-1:board', kind: 'boarding', language: 'de', text: 'Hallo, ich bin Mara.', speaker: { gender: 'female' } });
@@ -1185,61 +1189,68 @@ test('lookup filler (v702): the boarding greeting prepares the first filler of t
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('pax tasks: the planner asks Flash-Lite for JSON with the schema, falls back once, logs no prompt text', async () => {
-  const calls = [];
-  const logs = [];
-  const registry = require('../mission-pax-task-registry.js');
-  const plan = { op: 'create', feasible: true, reason: 'ok', trigger: 'time', minutes: 5, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'Tank', spoken: 'Mach ich.' };
-  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'gemini-secret', log: line => logs.push(line),
-    fetchRemote: async (url, options) => {
-      calls.push({ url, body: JSON.parse(options.body) });
-      if (calls.length === 1) return { ok: false, status: 503, json: async () => ({}) };
-      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(plan) }] } }] }) };
-    } });
-  const result = await service.planPaxTask({ prompt: 'Der Pilot sagt zu dir: „Erinner mich in 5 Minuten an den Tank“', schema: registry.schema({}) });
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.plan, plan);
-  assert.match(calls[0].url, /gemini-3\.5-flash-lite:generateContent$/);
-  assert.match(calls[1].url, /gemini-3-flash-preview:generateContent$/);
-  assert.equal(calls[0].body.generationConfig.responseMimeType, 'application/json');
-  assert.ok(calls[0].body.generationConfig.responseSchema.properties.trigger);
-  assert.equal(calls[1].body.generationConfig.thinkingConfig.thinkingLevel, 'minimal');
-  assert.ok(logs.some(line => /^PAX_TASK planner model=gemini-3\.5-flash-lite status=503 ms=\d+$/.test(line)));
-  assert.ok(!logs.some(line => /Tank|gemini-secret/.test(line)));
-  const openai = createTrackerVoiceService({ provider: 'openai', apiKey: 'x', fetchRemote: async () => { throw new Error('no call'); } });
-  assert.deepEqual(await openai.planPaxTask({ prompt: 'x', schema: {} }), { ok: false, error: 'planner_unavailable' });
+// ---- Reserve mit Gemini (Umbauplan §26.18): ohne Aktionen, ohne Zusage --------------------------------------------
+const reserveAsk = async ({ answer, provider = 'gemini', ...request }) => {
+  const prompts = [], decisions = [], logs = [];
+  const service = createTrackerVoiceService({ provider, apiKey: 'k', log: line => logs.push(String(line)), fetchRemote: async (url, options) => {
+    const body = JSON.parse(options.body);
+    prompts.push(provider === 'openai' ? body.messages.at(-1).content : body.contents[0].parts[0].text);
+    return provider === 'openai' ? openAiText(answer) : { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: answer }] } }] }) };
+  } });
+  service.request({ effectId: 'run-r:1', kind: 'direct', paxMenuRequest: true, synthesizeAudio: false, prompt: 'Frage', fallbackText: 'Sag das bitte gleich noch einmal.',
+    speaker: { gender: 'female' }, onTextReady: info => decisions.push(info), ...request });
+  return { ready: await service.wait('run-r:1'), prompts, decisions, logs };
+};
+
+test('reserve with Gemini: a failed turn or an order from the time of the text actions gets the fixed sentence, no request, no action', async () => {
+  const old = { paxActions: ['remember', 'task', 'look_outside', 'watch_airspace'], taskProbe: 'alt' };
+  for (const extra of [{ paxTurn: async () => null }, { paxTurn: async () => { throw new Error('offline'); } }, old]) {
+    const { ready, prompts, decisions } = await reserveAsk({ ...extra, answer: 'Ist im Standby.\n[AKTION: task]' });
+    assert.equal(prompts.length, 0);
+    assert.equal(ready.text, 'Sag das bitte gleich noch einmal.');
+    assert.equal(ready.paxActions, undefined);
+    assert.notEqual(ready.decisionOnly, true);
+    assert.ok(decisions.every(info => !info.actions?.length), JSON.stringify(decisions));
+  }
+  const { RESERVE_ANSWER } = require('../mission-pax-intent-core.js');
+  const english = await reserveAsk({ paxTurn: async () => null, language: 'en', fallbackText: RESERVE_ANSWER.de, answer: 'x' });
+  assert.deepEqual([english.ready.text, english.prompts.length], [RESERVE_ANSWER.en, 0]);
 });
 
-test('pax tasks: the yes/no probe turns an answer without own action into a silent task decision; an own action of the intercom wins', async () => {
-  const logs = [];
-  const run = async (answer, probe) => {
-    const decisions = [];
-    const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', log: line => logs.push(line),
-      fetchRemote: async (url, options) => {
-        const body = JSON.parse(options.body);
-        const text = body.generationConfig?.responseSchema ? JSON.stringify({ task: probe }) : answer;
-        return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text }] } }] }) };
-      } });
-    const id = `run-t:${Math.random().toString(36).slice(2)}`;
-    service.request({ effectId: id, kind: 'direct', prompt: 'Pilot: Sag Bescheid wenn es regnet', paxMenuRequest: true, paxActions: ['remember', 'task', 'look_outside'],
-      taskProbe: 'Ist das ein Auftrag?', synthesizeAudio: false, onTextReady: info => { if (info.actions.length) decisions.push(info.actions); } });
-    await service.wait(id);
-    return decisions;
-  };
-  assert.deepEqual(await run('Mach ich, Chef.', true), [['task']], 'empty promise becomes a task decision');
-  assert.deepEqual(await run('Mach ich, Chef.', false), [], 'no task: the answer is spoken');
-  assert.deepEqual(await run('Freiburg 118,255, notiert.\n[AKTION: remember]', true), [['remember']], 'the intercom chose remember');
-  assert.ok(logs.some(line => /^PAX_TASK detect effectId=run-t:\S+ task=1 status=200 ms=\d+$/.test(line)), logs.join('|'));
+test('plain Gemini answers still ask the model; OpenAI keeps its actions and asks nothing extra', async () => {
+  const plain = await reserveAsk({ answer: 'Schöner Flug.' });
+  assert.deepEqual([plain.ready.text, plain.prompts.length], ['Schöner Flug.', 1]);
+  const openai = await reserveAsk({ provider: 'openai', paxActions: ['remember', 'task'], taskProbe: 'Ist das ein Auftrag?', answer: 'Notiert.\n[AKTION: remember]' });
+  assert.equal(openai.prompts.length, 1);
+  assert.equal(openai.ready.text, 'Notiert.');
+  assert.deepEqual(openai.ready.paxActions, ['remember']);
+  const task = await reserveAsk({ provider: 'openai', paxActions: ['remember', 'task'], answer: '[AKTION: task]' });
+  assert.deepEqual(task.decisions, [{ text: '', actions: ['task'] }]);
+});
+
+test('Gemini prepares only the not-understood line of a voice, no lookup filler', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-gemini-'));
+  const logs = [], tts = [];
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0, storageFile: path.join(dir, 'voice-cache.json'),
+    fetchRemote: async (url, options) => { assert.match(url, /tts/); tts.push(options.body); return geminiAudioResponse(); } });
+  service.request({ effectId: 'run-1:board', kind: 'boarding', language: 'de', text: 'Hallo, ich bin Mara.', speaker: { gender: 'female' } });
+  await service.wait('run-1:board');
+  for (let i = 0; i < 40 && !logs.some(line => /VOICE_FILLER_PREPARED/.test(line)); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(tts.length, 2, 'greeting plus the not-understood line');
+  const intent = require('../mission-pax-intent-core.js');
+  assert.ok(intent.PAX_FIXED_PHRASES.not_understood.de.some(phrase => tts[1].includes(phrase)), tts[1]);
+  assert.ok(!intent.PAX_LOOKUP_FILLERS.de.some(phrase => tts.join('').includes(phrase)));
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('pax tasks: a silent task decision plays no "let me check" filler', async () => {
   const calls = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-task-'));
-  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', random: () => 0, storageFile: path.join(dir, 'voice-cache.json'),
+  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'k', random: () => 0, storageFile: path.join(dir, 'voice-cache.json'),
     fetchRemote: async url => {
       calls.push(url);
-      if (/tts/.test(url)) return geminiAudioResponse();
-      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '[AKTION: task]' }] } }] }) };
+      if (/audio\/speech/.test(url)) return openAiSpeech();
+      return openAiText('[AKTION: task]');
     } });
   service.request({ effectId: 'run-11:task', kind: 'direct', paxMenuRequest: true, paxActions: ['task'], language: 'de',
     prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });

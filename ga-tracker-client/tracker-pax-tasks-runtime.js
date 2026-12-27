@@ -1,11 +1,11 @@
 'use strict';
 // Geplante Aufgaben des Pax im Missionsprozess (docs/Pax Tasks.md).
-// - decide(): die Intercom hat `task` gewaehlt -> Planer-Abruf (Hauptprozess) -> Engine -> Zusage/Rueckfrage sprechen.
+// - apply(): Aufgabe mit festen Feldern aus dem Antwortzug v2 (Gemini) -> Engine -> fester Satz.
+// - decide(): Textaktion `task` (nur noch OpenAI): es gibt keinen Planer, der Pax bittet um Wiederholung.
 // - observe(): im Telemetrie-Takt Lage bauen, Engine ticken, faellige Aufgaben mit Werkzeugen ausfuehren und melden.
 // Pilotenworte (Frage, task, spoken) nie ins Log; geloggt werden nur Art, Ausloeser, Werkzeuge, Zeiten.
 
 const engineCore = require('../mission-pax-task-engine.js');
-const registry = require('../mission-pax-task-registry.js');
 const prompts = require('../mission-pax-task-prompts.js');
 const radioCore = require('../radio-tuning-core.js');
 const { weatherStates } = require('./tracker-weather-states.js');
@@ -23,7 +23,7 @@ const DUE_QUESTION = '[Pax meldet sich]';
 const finite = value => (value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
 const clip = (value, max) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
 
-// deps: log, now, store, planPaxTask, tunePaxRadio, airspaceAhead, telemetry(), route() -> { plan, facts },
+// deps: log, now, store, tunePaxRadio, airspaceAhead, telemetry(), route() -> { plan, facts },
 //   context(), flightState(snapshot), situation(snapshot, flightState), lookupData(id, snapshot), radioList(), nextRadio(),
 //   surroundings (Kacheln fuer Fluss/Strasse/Grenze), offerStandby (Antwortzug v2: Funk nur nach Rueckfrage),
 //   canSpeak(snapshot), submit(snapshot, cue, eventId, reason), speechQueued(), hadAirborne(), manifestAvailable(snapshot)
@@ -71,20 +71,6 @@ function createPaxTasksRuntime(deps = {}) {
       fuel: { lbs, gal: finite(fd.fuelTotalGallons), lbsPerGal: finite(fd.fuelWeightPerGallonLbs) ?? finite(fd.fuelDensityLbsPerGal),
         enduranceMin: lbs != null ? entry.fuelRate.enduranceMin(lbs) : null, capGal: finite(fd.fuelCapacityGal),
         leftGal: finite(fd.fuelLeftGal), rightGal: finite(fd.fuelRightGal), leftCapGal: finite(fd.fuelLeftCapacityGal), rightCapGal: finite(fd.fuelRightCapacityGal) }
-    };
-  }
-
-  function capabilities(snapshot) {
-    const fd = deps.telemetry() || {};
-    return {
-      radio: typeof deps.tunePaxRadio === 'function',
-      radioList: Boolean(deps.lookupData('check_radio', snapshot)),
-      fuel: (finite(fd.fuelWeightLbs) || 0) > 0,
-      airspace: Boolean(deps.airspaceAhead),
-      weather: true,
-      route: Boolean(deps.route()?.plan),
-      manifest: Boolean(deps.lookupData('check_manifest', snapshot)),
-      look: false // Hinausschauen bleibt die eigene Such-Aktion (Kartentreffer); als geplantes Werkzeug spaeter
     };
   }
 
@@ -158,50 +144,17 @@ function createPaxTasksRuntime(deps = {}) {
       .catch(() => {}).finally(() => { entry.lineChecking = false; });
   }
 
-  function routeText(s) {
-    if (!s.waypoints.length) return '';
-    return `Route (Nummern wie im EFB): ${s.waypoints.map((name, i) => `${i} ${name || 'Wegpunkt'}${i === 0 ? ' (Start)' : i === s.waypoints.length - 1 ? ' (Ziel)' : ''}`).join(', ')}.`;
-  }
-
-  // Die Intercom hat `task` gewaehlt. question: Worte des Piloten (nur Speicher), effectId der stummen Entscheidung.
+  // Die Intercom hat `task` gewaehlt (nur noch OpenAI). Einen Planer gibt es dort nicht: Der Pax bittet, es noch einmal
+  // zu sagen, angelegt wird nichts. Aufgaben entstehen allein im Antwortzug (apply).
   async function decide(snapshot, input = {}) {
     if (!snapshot?.runId || !input.effectId) return { ok: false, status: 'ignored' };
     const entry = current(snapshot.runId);
     if (entry.decided.has(input.effectId)) return { ok: false, status: 'duplicate' };
     entry.decided.add(input.effectId);
-    const question = clip(input.question, 400);
-    const s = state(entry);
-    const caps = capabilities(snapshot);
-    const context = deps.context() || {};
-    const flightState = deps.flightState(snapshot);
-    const prompt = prompts.plannerPrompt({ base: context.baseContext || '', situationText: deps.situation(snapshot, flightState, { withTalk: false }), routeText: routeText(s),
-      listText: entry.engine.numbered(s), question, spoken: input.spoken === true, capabilities: caps,
-      talkText: prompts.talkText(snapshot.state?.voice?.paxConversation, now()) });
-    const startedAt = now();
-    let planned = { ok: false, error: 'planner_unavailable' };
-    try { planned = typeof deps.planPaxTask === 'function' ? await deps.planPaxTask({ prompt, schema: registry.schema(caps) }) : planned; }
-    catch (error) { planned = { ok: false, error: clip(error?.message, 60) || 'planner_failed' }; }
-    const ms = now() - startedAt;
-    // Mission in der Zwischenzeit beendet oder gewechselt: nichts anlegen, nichts schreiben.
-    if (run !== entry) { log(`PAX_TASK plan stale=1 ms=${ms}`); return { ok: false, status: 'stale' }; }
-    let spoken;
-    if (!planned || !planned.ok || !planned.plan) {
-      log(`PAX_TASK plan ok=0 error=${clip(planned?.error, 60) || 'planner_failed'} ms=${ms}`);
-      spoken = engineCore.askBackText('planner_failed', 'de');
-    } else {
-      const plan = planned.plan;
-      // Engine mit frischer Lage (der Abruf dauerte ~1 s).
-      const result = entry.engine.apply(plan, question, state(entry));
-      const task = result.task;
-      log(`PAX_TASK plan op=${clip(plan.op, 10) || '-'} result=${result.kind}${result.error ? ` reason=${result.error}` : ''}${result.reason ? ` reason=${clip(result.reason, 30)}` : ''}`
-        + `${task ? ` trigger=${task.trigger} tools=${task.steps.map(step => step.tool).join('>')} repeat=${task.repeat ? 1 : 0}${task.repeatDropped ? ' repeatDropped=1' : ''}` : ''}`
-        + `${result.count != null ? ` count=${result.count}` : ''} open=${entry.engine.list().length} model=${clip(planned.model, 40)} ms=${ms}`);
-      persist(entry, true);
-      spoken = result.kind === 'ask_back' ? engineCore.askBackText(result.error, 'de') : prompts.speakable(plan.spoken) || (result.kind === 'refused' ? 'Das kann ich leider nicht.' : 'Mach ich.');
-    }
+    log('PAX_TASK plan ok=0 error=planner_unavailable');
     // Gesprochen wie die Abwehr-Antwort: fester Text (bei englischer Mission uebersetzt die Stimme ihn).
-    const cue = { kind: 'pax_query', action: input.action, prompt: null, label: 'Frage', question: input.cueQuestion || question, delayMs: 0,
-      fallbackText: spoken.slice(0, 400), afterEffectId: input.effectId };
+    const cue = { kind: 'pax_query', action: input.action, prompt: null, label: 'Frage', question: input.cueQuestion || clip(input.question, 400), delayMs: 0,
+      fallbackText: engineCore.askBackText('planner_failed', 'de').slice(0, 400), afterEffectId: input.effectId };
     const result = deps.submit(snapshot, cue, `${snapshot.runId}:task:${input.effectId}`, 'intent:pax_task');
     if (result?.ok) deps.speechQueued();
     return { ok: result?.ok === true, status: 'planned' };
@@ -311,7 +264,7 @@ function createPaxTasksRuntime(deps = {}) {
     if (store) store.clear();
   }
 
-  return { decide, apply, observe, listLines, taskIds, clear, capabilities, fuelText };
+  return { decide, apply, observe, listLines, taskIds, clear, fuelText };
 }
 
 module.exports = { createPaxTasksRuntime, TASK_DUE };

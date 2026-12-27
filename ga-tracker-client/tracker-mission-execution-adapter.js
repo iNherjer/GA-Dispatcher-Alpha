@@ -114,6 +114,13 @@ function replacementExpiryDate(seed, issuedAt) {
   return date.toISOString().slice(0, 10);
 }
 
+// Trainingsübung, die gerade geflogen wird: Der Fluglehrer hat sie angesagt, ihr Manöver überrascht ihn nicht.
+function runningExercise(snapshot, poiRecipe, aptRecipe) {
+  const state = (snapshot.state.poiTask?.trainingState || snapshot.state.trainingTask?.state)?.checkpoint?.procedureState?.activeState;
+  if (!state?.active) return null;
+  return (poiRecipe?.trainingRecipe || aptRecipe?.()?.trainingRecipe)?.exercises?.[state.activeIndex] || null;
+}
+
 function errorResult(error, details = {}) {
   return { ok: false, status: 'blocked', error, sideEffect: false, ...details };
 }
@@ -1066,10 +1073,10 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       // Gezielte Blicke (Katalog, v699) nur anbieten, wenn es Daten dafuer gibt.
       const lookupIds = guard.verdict === 'ok' && !missionIntercomV2 ? Object.keys(paxIntentCore.PAX_LOOKUPS).filter(id => paxLookupData(id, current)) : [];
       // Missions-Intercom v2 (Umbauplan §26, M1): der Hauptprozess antwortet mit Werkzeugen (tracker-mission-pax-turn.js).
-      // Die Frage traegt dann keine Aktionsregeln; ihr Prompt ist zugleich der Rueckfall, wenn der Zug scheitert.
+      // Die Frage traegt dann keine Aktionsregeln; ihr Prompt ist die Grundlage des Zugs. Textaktionen gibt es nur noch ohne Gemini (§26.18).
       const turnV2 = missionIntercomV2 && guard.verdict === 'ok';
       const canWatch = paxIntentCore.fitsState('pax_watch_airspace', flightState);
-      const paxActions = turnV2 ? [] : (canWatch ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : [])
+      const paxActions = missionIntercomV2 ? [] : (canWatch ? ['watch_airspace'] : []).concat(offerLook ? ['look_outside'] : [])
         .concat(guard.verdict === 'ok' ? ['remember', 'task'] : []).concat(lookupIds);
       const notes = paxNotes.list(snapshot.runId);
       const paxTaskLines = guard.verdict === 'ok' ? paxTasks.listLines(current) : [];
@@ -1082,7 +1089,6 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         spoken: safeObject(request.payload).spoken === true }, flightState);
       if (glance) log(`PAX_TRAFFIC glance=${glance.status} seen=${glance.seen.map(item => `${item.clock}h/${item.relation}/${item.distNm}`).join(',') || '-'}`);
       if (!cue) return errorResult('pax_query_not_available');
-      // Geplante Aufgaben: kleiner Ja/Nein-Abruf parallel zur Antwort (tracker-voice-service.js), nur Fragetext und Liste.
       // Nur die Kennung des Zugs, keine Missionsdaten (Checkpoint): at trennt Auftraege von vor einem Neustart.
       // capturedAt: ab wann er gesprochen oder getippt hat (ein Ja zaehlt nur nach der Rueckfrage, Umbauplan §26.17).
       if (turnV2 && cue.prompt) {
@@ -1090,6 +1096,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         cue.paxTurn = { at, watch: canWatch === true, watching: trafficSpotter.watching(snapshot.runId, at), tasks: paxTasks.taskIds(current),
           capturedAt: safeObject(request.payload).spoken !== true ? at : captured > 0 && captured <= at ? captured : null };
       }
+      // Wird nicht mehr abgefragt; steht nur noch im Auftrag, damit er bei OpenAI bleibt wie er war (§26.18).
       if (paxActions.includes('task')) cue.taskProbe = paxTaskPrompts.detectPrompt({ question, tasks: paxTaskLines });
       const result = submitEvent(current, 'APT_FLIGHT_VOICE_REQUESTED', cue, `${snapshot.runId}:intent:${commandId}`, `intent:${intent}`);
       if (result?.ok && guard.verdict === 'ok') observations.paxQuestions = { runId: snapshot.runId, list: recent.concat(question).slice(-3) };
@@ -1624,12 +1631,11 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     }
   };
 
-  // Geplante Aufgaben (docs/Pax Tasks.md): Planer im Hauptprozess, Engine und Takt hier; Ablage lokal, nie im Log.
+  // Geplante Aufgaben (docs/Pax Tasks.md): Engine und Takt hier; Ablage lokal, nie im Log.
   const paxTasks = createPaxTasksRuntime({
     log, now,
     store: options.paxTasks && typeof options.paxTasks.load === 'function' ? options.paxTasks
       : createPaxTasksStore({ directory: options.paxTasksDirectory || options.paxNotesDirectory }),
-    planPaxTask: typeof options.planPaxTask === 'function' ? options.planPaxTask : null,
     tunePaxRadio: typeof options.tunePaxRadio === 'function' ? options.tunePaxRadio : null,
     surroundings, offerStandby: missionIntercomV2,
     airspaceAhead: options.airspaceAhead && typeof options.airspaceAhead.check === 'function' ? options.airspaceAhead : null,
@@ -1640,9 +1646,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     destination: () => observations.latestDestination || {},
     context: () => authorityManager.getExecutionPaxQueryContext?.() || {},
     flightState: snapshot => paxIntentCore.flightState(snapshot.state, observations.latestTelemetry || {}, observations.latestDestination || {}),
-    situation: (snapshot, flightState, options = {}) => paxIntentCore.situation(authorityManager.getExecutionPaxQueryContext?.() || {}, { flightData: observations.latestTelemetry || {},
+    situation: (snapshot, flightState) => paxIntentCore.situation(authorityManager.getExecutionPaxQueryContext?.() || {}, { flightData: observations.latestTelemetry || {},
       destination: observations.latestDestination || {}, route: paxRouteFacts(), comfortSummary: observations.comfort?.summary || null, ...nauseaFacts(false), now: now(),
-      conversation: snapshot.state?.voice?.paxConversation || [] }, flightState, { withRoute: true, withTalk: options.withTalk !== false }),
+      conversation: snapshot.state?.voice?.paxConversation || [] }, flightState, { withRoute: true }),
     lookupData: (id, snapshot) => paxLookupData(id, snapshot) || '',
     radioList: () => (paxLookups.radioListUsable(observations.paxRadioList, now()) ? observations.paxRadioList : null),
     pickFrequency: (list, station) => {
@@ -1825,6 +1831,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         if (hasPassenger) {
           const nausea = nauseaCore.observe(previousNausea, { now: observedAt, summary: observations.comfort.summary,
             turbulencePct: sample.turbulencePct, onGround: sample.onGround, tolerance: context.paxTolerance,
+            exercise: nauseaCore.exerciseLoad(runningExercise(snapshot, poiRecipe, authorityManager.getExecutionTrainingRecipe), sample),
             motionProtectionEnabled: context.motionProtectionEnabled === true });
           if (nausea) observations.comfort.nausea = nausea;
           if (nausea && nausea.stage !== (previousNausea?.stage || '')) log(`PAX_NAUSEA stage=${nausea.stage || 'ok'} value=${Math.round(nausea.value)} episode=${nausea.episode}`);

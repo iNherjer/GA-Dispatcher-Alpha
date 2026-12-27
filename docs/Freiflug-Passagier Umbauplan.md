@@ -1405,9 +1405,9 @@ Anlass war der Flug mit v747: 160 ft/min, 3,8 m neben der Mitte einer 16 m breit
 - Log: `COMPANION_LANDING … hop off`, `MISSION_LANDING_VOICE … hop off`.
 - Offen: Feldtest: passt das Urteil, werden Hüpfer erkannt, kommen jetzt Bemerkungen und nicht zu viele?
 
-## 26. Missions-Intercom auf den neuen Gesprächskern (M0 bis M3 und M5 bis M7 ausgeliefert, M4 offen)
+## 26. Missions-Intercom auf den neuen Gesprächskern (M0 bis M3 und M5 bis M7 ausgeliefert, M4 ausgeliefert mit Tracker v757 Alpha)
 
-**Ziel:** Der Missionspassagier versteht Anliegen so zuverlässig wie Maren, ohne dass sich am Missionsablauf etwas ändert. Seit 23.12.2026 ist v2 bei Gemini Standard, der alte Weg bleibt als Rückfall (§26.12).
+**Ziel:** Der Missionspassagier versteht Anliegen so zuverlässig wie Maren, ohne dass sich am Missionsablauf etwas ändert. Mit Gemini gibt es seit M4 nur noch v2 (§26.18).
 
 ### 26.1 Wie es heute läuft
 
@@ -1455,11 +1455,11 @@ Aktionen stehen als Textzeile `[AKTION: …]` in der Antwort. Für einen Blick a
 - **Eigene Meldungen:** Ankunft, Abschied, Rückblick, Landung, Übelkeit und Ladungsschaden laufen weiter über die Mission. Marens Bemerkungen und Flugangst kommen nicht dazu, sonst spräche der Pax doppelt. Ein Landungskommentar nach Rolle ist seit 23.12.2026 gewünscht (M6, §26.12).
 - **Gedächtnis:** nur innerhalb des Laufs. Marens Langzeitdatei bleibt unberührt.
 - Menüknöpfe samt vorbereiteter Antworten, Abwehr von Beleidigungen, „Anweisung wiederholen“, Schweigen ohne Passagier.
-- **Alter Weg dauerhaft** für OpenAI (überholt, §27.2), ohne Schlüssel und mit ausgeschalteter KI. Bei Gemini entfällt er nach der Abnahme.
+- **Alter Weg dauerhaft** für OpenAI (überholt, §27.2), ohne Schlüssel und mit ausgeschalteter KI. Bei Gemini ist er seit M4 entfernt (§26.18).
 
 ### 26.5 Schalter
 
-**Seit 23.12.2026 umgekehrt, siehe §26.12.** Bis v744: Datei `mission-intercom.json` mit `{"core":"v2"}` im Tracker-Datenordner oder `GA_MISSION_INTERCOM=v2`, wirksam ab dem nächsten Tracker-Start. Ohne Datei, bei Lesefehler und ohne Gemini gilt der alte Weg. Eine Logzeile nennt beim Start den gewählten Weg.
+**Seit M4 ohne Wirkung (§26.18).** Von v745 bis M4 umgekehrt, siehe §26.12. Bis v744: Datei `mission-intercom.json` mit `{"core":"v2"}` im Tracker-Datenordner oder `GA_MISSION_INTERCOM=v2`, wirksam ab dem nächsten Tracker-Start. Ohne Datei, bei Lesefehler und ohne Gemini gilt der alte Weg. Eine Logzeile nennt beim Start den gewählten Weg.
 
 ### 26.6 Pakete, je ein eigener Chat
 
@@ -1474,7 +1474,7 @@ Fertig, wenn alle Aufgabenarten aus `docs/Pax Tasks.md` weiter gehen und kein fr
 
 **M3 Schneller Ton.** Gestreamte Sprachausgabe für Pax-Antworten. Vorher messen, ob Übersetzung und Vorrang der Ansagen damit zusammengehen.
 
-**M4 Abschluss, erst nach Abnahme im Sim.** v2 wird Standard, danach fallen bei Gemini Textaktionen, Zusatzabruf und Planer weg.
+**M4 Abschluss (fertig 27.12.2026, §26.18).** v2 wird Standard, danach fallen bei Gemini Textaktionen, Zusatzabruf und Planer weg.
 
 **M5 Flugbewertung, unabhängig.** `mission-comfort-core.js` zählt jedes Über- und Unterschreiten einer Grenze neu. Pendelt ein Wert um die Grenze, wächst die Strafe, ohne dass viel passiert ist. Betroffen sind Befinden, Abschied und Bewertung aller Missionen mit Passagier oder Fracht. Vorschlag: Ein Ereignis endet erst deutlich unter der Grenze. Die Datei entsteht aus `passenger-voice.js`, die Änderung gehört also dorthin. Bewertungen fallen dadurch milder aus, daher eigene Freigabe.
 
@@ -1573,7 +1573,7 @@ Skript `tools/mission-intercom-turn-probe.cjs`, Rohdaten lokal in `analysis/miss
 
 ### 26.12 v2 als Standard, Streaming und Landungskommentar (User 23.12.2026)
 
-**v2 ist Standard,** umgesetzt nach v744. Zurück auf den alten Weg: `mission-intercom.json` mit `{"core":"legacy"}` oder `GA_MISSION_INTERCOM=legacy`, dann Tracker-Neustart. Ohne Gemini gilt automatisch der alte Weg. Scheitert ein einzelner Zug, antwortet wie bisher der alte Prompt ohne Aktionen. Der alte Code bleibt bis M4.
+**v2 ist Standard,** umgesetzt nach v744. Zurück auf den alten Weg: `mission-intercom.json` mit `{"core":"legacy"}` oder `GA_MISSION_INTERCOM=legacy`, dann Tracker-Neustart. Ohne Gemini gilt automatisch der alte Weg. Scheitert ein einzelner Zug, antwortet wie bisher der alte Prompt ohne Aktionen. Der alte Code bleibt bis M4. **Seit M4 überholt:** Der Schalter wird ignoriert, und bei einem Ausfall kommt ein fester Satz (§26.18).
 
 **M3 vorgezogen (Chat 23.12.2026):** gestreamte Sprache für `pax_query` mit `tracker-companion-speech-stream.js`. Zuerst messen und den Vertrag klären: Vorrang der Ansagen, Abbruch, genau eine Fertigmeldung, Verlauf erst nach Wiedergabe, Neustart, englische Mission, EFB-/Desktop-Ausgabe. Scheitert der Stream vor dem ersten Ton, spricht der Weg am Stück; nach dem ersten Ton nie doppelt. Vorbereitete und automatische Ansagen bleiben unverändert. Höchstens 15 Abrufe.
 
@@ -1880,7 +1880,7 @@ In den echten Aufzeichnungen fiel je ein doppelt gezähltes Abfangen weg (g-Kraf
 
 ### 26.17 Paket M2: Handeln und Erinnern (24.12.2026)
 
-**Stand:** ausgeliefert mit Tracker v751 Alpha (24.12.2026), Feldtest offen. Gilt für die Missionsantwort v2 mit Gemini, auch für den Fluglehrer im Training: Im nachgestellten Trainingsflug lief eine Frage über diesen Weg, und eine Erinnerung kam während des laufenden Trainings. Übungen steuert er damit nicht, das bleibt Paket T3/T4 im Trainingsplan. Der alte Weg bleibt für OpenAI, ohne Schlüssel, mit KI aus und bis M4 als Rückfall.
+**Stand:** ausgeliefert mit Tracker v751 Alpha (24.12.2026), vom User abgenommen (27.12.2026). Offen ist nur die Meldung beim Überflug im Sim. Gilt für die Missionsantwort v2 mit Gemini, auch für den Fluglehrer im Training: Im nachgestellten Trainingsflug lief eine Frage über diesen Weg, und eine Erinnerung kam während des laufenden Trainings. Übungen steuert er damit nicht, das bleibt Paket T3/T4 im Trainingsplan. Der alte Weg bleibt für OpenAI, ohne Schlüssel, mit KI aus und bis M4 als Rückfall.
 
 **Gemeinsames Modul:** Die Regeln für Vorschlag, Rückfrage und Ja liegen in `tracker-companion-proposals.js`, Maren und der Missionspassagier nutzen dasselbe. Der Vergleich alter gegen neuer Stand über 7000 nachgestellte Züge ergab für Maren keinen Unterschied. Die Erkennung von Flüssen, Straßen und Grenzen liegt ebenso gemeinsam in `tracker-overflight.js`.
 
@@ -1902,19 +1902,67 @@ In den echten Aufzeichnungen fiel je ein doppelt gezähltes Abfangen weg (g-Kraf
 
 **Nicht geprüft:** Sim-Flug, echte Spracherkennung und Wiedergabe über den Desktop, Überflug mit echten Kacheln in einer Mission.
 
-## 27. Stand und nächste Schritte (24.12.2026)
+### 26.18 Ergebnis M4: Alter Weg bei Gemini entfernt (27.12.2026)
 
-Live: Tracker v752 Alpha, Desktop 1.7.27, Web v2751, Stable-Tracker v666. Nichts wartet auf ein Release.
+**Stand:** ausgeliefert mit Tracker v757 Alpha (27.12.2026). Im Sim nicht geflogen.
+
+**Was sich ändert**
+- Mit Gemini und Schlüssel gibt es nur noch den Antwortzug v2. Textaktionen, Ja/Nein-Zusatzabruf und Planer sind dort weg.
+- `mission-intercom.json` und `GA_MISSION_INTERCOM` mit `legacy` werden ignoriert. Das Log nennt es einmal beim Start: `MISSION_INTERCOM switch=legacy source=… ignored=1`.
+- **Reserve ist ein fester Satz ohne weiteren Abruf:** „Entschuldige, da war ich gerade in Gedanken. Was hast du gesagt?“ (`RESERVE_ANSWER`, deutsch und englisch). Er kommt, wenn der Zug scheitert, bevor etwas ausgeführt wurde, und bei offenen Fragen nach einem Tracker-Neustart.
+- **Warum kein freier Text:** Zuerst antwortete das Modell mit dem alten Prompt und der Regel, nichts zuzusagen. In der Live-Kontrolle behauptete es bei allen sieben Bitten trotzdem Vollzug oder sagte zu, etwa „Mach ich, ist im Standby!“. Preis des festen Satzes: Auch auf eine Plauderfrage bittet er bei einem Ausfall um Wiederholung.
+- Unverändert: Scheitert der Zug nach einer Handlung, sagt ein fester Satz, was getan ist. Eine offene Standby-Rückfrage wird wiederholt.
+- Für Gemini wird kein „ich schau kurz nach“-Satz mehr vorbereitet, nur noch „nicht verstanden“. Das spart einen Sprachabruf je neuer Stimme.
+
+**Bestand vor dem Löschen**
+
+| Stelle | Wer brauchte sie | Ergebnis |
+| --- | --- | --- |
+| Schalter `readMissionIntercomSwitch` | nur Gemini | entfernt, neu `missionIntercomCore` |
+| Planer `planPaxTask` (Sprachdienst, `tracker.js`, IPC, Missionsprozess) | nur Gemini auf dem alten Weg, OpenAI bekam immer `planner_unavailable` | entfernt |
+| Planer-Prompt, JSON-Schema, Katalog, `capabilities` | nur der Planer | entfernt |
+| Parallel laufender Ja/Nein-Abruf `taskProbe` im Sprachdienst | nur Gemini | entfernt |
+| `detectPaxTaskGemini`, `DETECT_SCHEMA` | alter Freiflug-Kern (`checkMemoryIntent`) | bleibt |
+| Aktionsregeln im Prompt (ZUERST ENTSCHEIDEN), `[AKTION: …]`, stumme Entscheidung, Füllsatz | OpenAI. Ohne Schlüssel stehen sie nur im gespeicherten Auftrag | bleibt für OpenAI, mit Gemini gesperrt |
+| Folgeantworten der Mission nach `look_outside` und `check_*` | OpenAI | bleibt für OpenAI |
+| `paxTasks.decide()` | OpenAI | bleibt, bittet um Wiederholung wie bisher |
+| `remember` und `watch_airspace` in der Mission | v2 und OpenAI | bleibt |
+| Aufgaben-Engine, Speicher, fällige Meldungen | v2 und gespeicherte Läufe | bleibt |
+| Freier Prompt ohne Aktionen | v2 (Grundlage des Systemtexts), OpenAI, Reaktion auf Beleidigungen | bleibt |
+| Menüknöpfe mit vorbereiteten Antworten | alle Wege, eigener Pfad | unberührt |
+| Fluglehrer im Training | nur v2 | unberührt, Reserve wie oben |
+| Web-App | nutzt weder Textaktionen noch Planer | unberührt |
+
+**Liste für das Paket „OpenAI entfernen“**
+- `mission-pax-intent-core.js`: `PAX_ACTIONS`, `PAX_LOOKUPS`, Aktionsblock in `renderFreeQuestion`, `PAX_LOOKUP_FILLERS`. `splitPaxActions` nutzen v2 und der alte Freiflug-Kern noch, um Steuerzeilen zu entfernen.
+- `tracker-voice-service.js`: erlaubte Aktionen, `decisionOnly`, `fillerAudio`.
+- `tracker-mission-boarding-voice.js`: Weitergabe von `paxActions` und Behandlung stummer Entscheidungen.
+- `tracker-mission-execution-adapter.js`: `paxActions`, `taskProbe`, `paxTextReady`, `answerLookOutside`, `answerLookup`, Kartenumgebung im Missionsprozess.
+- `tracker-pax-tasks-runtime.js`: `decide()` und das direkte Stellen in `runTools` ohne Rückfrage (heute nur noch bei gespeicherten Aufgaben ohne Gemini).
+- `mission-pax-task-prompts.js`: `detectPrompt`.
+- Vorher klären: Ohne Schlüssel stehen Aktionen und `taskProbe` weiter im Auftrag. Gesprochen wird dort nur der feste Satz.
+
+**Prüfung**
+- `tools/mission-intercom-compare.cjs` spielt 14 Fragen und 8 Menüknöpfe durch, für OpenAI (deutsch, englisch, KI aus), Gemini und OpenAI ohne Schlüssel, v2 und v2 mit KI aus. Prompts, Effekte, Verlauf und gespeicherte Aufgaben sind vor und nach dem Umbau gleich. Einziger Unterschied: Die Logzeile `PAX_TASK plan ok=0 error=planner_unavailable` hat kein `ms` mehr.
+- Neue Tests: Ausfall vor und nach einer Handlung, Reserve bei fünf Bitten, englische Mission, offener Auftrag und gespeicherte Aufgaben aus älteren Versionen, Schalter-Datei, Übung läuft beim Ausfall weiter, `reply` in der Funkpause.
+- Tracker 3027 Tests: 3025 bestanden, 2 übersprungen, 0 rot. Übriger Teil: 1403 bestanden, 17 rot, 1 übersprungen. Die 17 sind Test für Test dieselben wie auf dem Ausgangsstand (`96a01aa7f`). Nach dem Testlauf fielen noch die unbenutzte Funktion `capabilities` und Kommentare weg, die betroffenen Tests liefen danach erneut grün. Langer Probeflug mit `--lang`: 45 von 45.
+- Live: 12 von 20 freigegebenen Gemini-Abrufen (`tools/mission-intercom-m4-probe.cjs`). 9 zeigten, dass eine freie Reserve nicht ehrlich bleibt. 3 über den Antwortzug waren richtig: Notiz angelegt, Erinnerung angelegt, normale Antwort. Der feste Reservesatz braucht keinen Abruf.
+
+**Nicht geprüft:** Sim-Flug, echte Spracherkennung und Wiedergabe, ein echter Ausfall von Gemini im Flug, OpenAI mit echtem Schlüssel.
+
+## 27. Stand und nächste Schritte (27.12.2026)
+
+Live: Tracker v756 Alpha, Desktop 1.7.27, Web v2760, Stable-Tracker v666. M4 (§26.18) ist fertig und wartet auf das nächste Tracker-Release.
 
 ### 27.1 Reihenfolge
 
-1. **Feldtest v738 bis v752 auswerten.** Der User arbeitet die Punkte im Feldtest-Plan nach und nach ab, M2 läuft in derselben Testreihe mit. Danach Logs prüfen und kleine Funde aus §27.3 beheben.
-2. **M4 (§26.6), erst nach Abnahme von M2 im Sim und eigener Freigabe.** v2 ist schon Standard (§26.12). Übrig ist, bei Gemini Textaktionen, Zusatzabruf und Planer zu entfernen. Als Reserve bleibt eine einfache Antwort ohne Aktionen. Ohne Schlüssel und mit KI aus bleibt alles wie heute, vorher prüfen, was beide noch vom alten Code brauchen (auch vom alten Freiflug-Kern).
-   **Dazu ein eigenes Paket: OpenAI entfernen** (User 24.12.2026), im Tracker, in der Desktop-App, in der Web-App samt Missionserzeugung, in Einrichtung und Anleitungen. Wer OpenAI eingestellt hat, bekommt einen klaren Hinweis auf Gemini. Gespeicherte Profile und Einstellungen mit OpenAI-Feldern müssen lesbar bleiben.
+1. **Feldtest ab v738 auswerten.** Der User arbeitet die Punkte im Feldtest-Plan nach und nach ab. M2 ist abgenommen (27.12.2026), offen ist dort nur die Meldung beim Überflug im Sim. Danach Logs prüfen und kleine Funde aus §27.3 beheben.
+2. **M4 ist fertig (27.12.2026, §26.18):** mit nächstem Tracker-Release ausliefern, danach Feldtest.
+   **Danach ein eigenes Paket: OpenAI entfernen** (User 24.12.2026), im Tracker, in der Desktop-App, in der Web-App samt Missionserzeugung, in Einrichtung und Anleitungen. Wer OpenAI eingestellt hat, bekommt einen klaren Hinweis auf Gemini. Was im Tracker dafür noch steht, listet §26.18. Gespeicherte Profile und Einstellungen mit OpenAI-Feldern müssen lesbar bleiben.
 3. **Beziehung entwickelt sich (§25):** erst planen, setzt den Feldtest von Magen, Flugangst und Landung voraus.
 4. **Später:** Bordbibliothek (§24), Restflugzeit und Tankunterschied als Auslöser (§23.15), Etappe 8 (§7), englische Freiflug-Begleitung, Stable-Freigabe.
 
-Das Gespräch mit dem Fluglehrer (`docs/Training Fluglehrer Plan.md`, T3/T4) plant ein eigener Chat. Es nutzt dieselben Dateien wie M4 (`tracker-mission-pax-turn.js`), deshalb nicht gleichzeitig bauen.
+Das Gespräch mit dem Fluglehrer (`docs/Training Fluglehrer Plan.md`, T3/T4) plant ein eigener Chat. Es nutzt dieselben Dateien wie M4 (`tracker-mission-pax-turn.js`). T5 deshalb erst beginnen, wenn M4 übernommen ist.
 
 ### 27.2 Entscheidungen des Users
 

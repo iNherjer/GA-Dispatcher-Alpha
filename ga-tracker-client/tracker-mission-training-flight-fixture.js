@@ -15,6 +15,7 @@ const LEVEL = {onGround: false, aglFt: 3000, altFt: 3000, gsKts: 90, iasKts: 90,
 async function fly(t, options = {}) {
   const b = fixture.bundle();
   if (options.required) b.executionPoiRecipe.trainingRecipe.requiredCount = options.required;
+  if (options.roleProfile) b.executionPoiRecipe.voiceContext.passenger.roleProfile = options.roleProfile;
   if (options.exercises) b.executionPoiRecipe.trainingRecipe.exercises = options.exercises.map(item => trainingCore.normalizeExercise(item));
   b.executionEffectPlan.effects['voice.approach'].context = {...b.executionPoiRecipe.voiceContext,
     ...context({missionId: b.missionId}), passenger: b.executionPoiRecipe.voiceContext.passenger};

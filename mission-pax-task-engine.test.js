@@ -2,7 +2,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createEngine, createFuelRate, askBackText } = require('./mission-pax-task-engine.js');
-const registry = require('./mission-pax-task-registry.js');
 const prompts = require('./mission-pax-task-prompts.js');
 
 // Lage wie aus dem Tracker-Adapter (Testwerte).
@@ -161,26 +160,13 @@ test('refusals and ask-backs, list survives export/restore', () => {
   assert.equal(askBackText('fuel_threshold_missing', 'en'), 'How low should the fuel get before I tell you?');
 });
 
-test('schema and catalog follow the capabilities', () => {
-  const none = registry.schema({});
-  assert.equal(none.properties.fuelMeasure, undefined);
-  assert.ok(!none.properties.trigger.enum.includes('fuel'));
-  assert.ok(!none.properties.steps.items.properties.tool.enum.includes('radio_standby'));
-  const all = registry.schema({ fuel: true, radio: true, radioList: true, airspace: true, weather: true, route: true, manifest: true, look: true });
-  assert.ok(all.properties.trigger.enum.includes('fuel'));
-  assert.ok(all.properties.steps.items.properties.tool.enum.includes('radio_standby'));
-  assert.match(registry.catalogText({ fuel: true }), /fuelMeasure/);
-});
-
-test('due facts say when nothing was set on the radio, speakable strips asides', () => {
+test('due facts say when nothing was set on the radio', () => {
   const engine = createEngine();
   const s = state();
   const created = engine.apply(plan({ trigger: 'destination', leadMinutes: 10, steps: [{ tool: 'radio_lookup', station: 'Ziel' }] }), 'x', s);
   const facts = prompts.dueFacts({ task: created.task, info: { distNm: 16, minutes: 10 } }, { state: s, tools: [{ tool: 'radio_lookup', ok: true, text: 'FUNK-LISTE: Ziel Info 124.230' }], minutesAgo: 3 });
   assert.match(facts, /Am Funkgeraet hast du nichts verstellt/);
   assert.doesNotMatch(facts, /noch \d+:\d+/);
-  assert.equal(prompts.speakable('Steht auf Standby. *(Gemeint ist COM2)* „Gut“'), 'Steht auf Standby. Gut');
-  assert.match(prompts.plannerPrompt({ question: 'x', capabilities: { radio: true } }), /ausser dem Funkgeraet \(STANDBY\)/);
 });
 
 test('route triggers (destination, waypoint, route fraction) never fire on the ground before takeoff (field test 11.12.2026)', () => {
@@ -232,16 +218,4 @@ test('fuel imbalance (field test 11.12.2026): "left tank ten gallons emptier tha
   assert.deepEqual([otherSide[0].info.fuel.leftGal, otherSide[0].info.fuel.rightGal], [20, 33], 'both tanks in the message');
   assert.equal(createEngine().apply(plan({ trigger: 'fuel', fuelMeasure: 'imbalance', fuelTarget: 5 }), 'x', s(20, 33)).error, 'fuel_imbalance_already');
   assert.equal(createEngine().apply(plan({ trigger: 'fuel', fuelMeasure: 'imbalance', fuelTarget: 5 }), 'x', state({ fuel: { lbs: 300, gal: 50 } })).error, 'fuel_tank_unavailable');
-});
-
-test('planner sees the last intercom exchanges (field test 11.12.2026 evening): "na gut, dann mach das bitte" has a referent', () => {
-  const prompts = require('./mission-pax-task-prompts.js');
-  const now = 20 * 60 * 1000;
-  const rows = [{ question: 'alt', answer: 'zu alt', at: 1 }, { question: 'Dreh mir Winzeln rein', answer: 'Auf Standby lege ich sie dir gern.', at: now - 60000 }];
-  const talk = prompts.talkText(rows, now);
-  assert.doesNotMatch(talk, /zu alt/, 'older than 10 min drops out');
-  assert.match(talk, /Pilot: „Dreh mir Winzeln rein“\n- Du: „Auf Standby lege ich sie dir gern\.“/);
-  const prompt = prompts.plannerPrompt({ question: 'Na gut, dann mach das bitte.', talkText: talk, capabilities: { radio: true } });
-  assert.match(prompt, /ZULETZT IM GESPRAECH[^\n]*\n- Pilot: „Dreh mir Winzeln rein“/);
-  assert.doesNotMatch(prompts.plannerPrompt({ question: 'x', capabilities: {} }), /ZULETZT IM GESPRAECH/);
 });
