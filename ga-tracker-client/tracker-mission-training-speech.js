@@ -93,8 +93,9 @@ function deviation(recipe,state) {
   }
   return null;
 }
-// Sprechpausen: Warnung und Korrektur zum selben Wert folgen nie direkt aufeinander.
-const PAUSE={any:8000,warning:20000,sameWorse:15000,same:30000,advice:15000};
+// Sprechpausen. overdue: Die Grenze ist trotz Warnung überschritten und der Wert kehrt nicht um; dann wartet die
+// Korrektur nur diese Zeit und schweigt erst knapp vor „Gleich ausleiten“ (overdueCueSec), sonst käme sie in kurzen Kurven nie.
+const PAUSE={any:8000,warning:20000,overdue:5000,overdueCueSec:3,sameWorse:15000,same:30000,advice:15000};
 const ADVICE_REST_SEC=20;
 const since=(at,now)=>at==null?Infinity:now-at;
 /** Einmal je Messwert, bevor etwas gesagt wird: Verlauf fortschreiben und eine Empfehlung vormerken. */
@@ -148,15 +149,16 @@ function feedback(recipe,state,now) {
   const bad=deviation(recipe,state),key=bad?.key||'good';
   if(m.candidate!==key){m.candidate=key;m.since=now;}
   // Short excursions stay silent; spoken corrections leave room to fly.
-  if(now-m.since<3000 || (m.lastSpokenAt!=null&&now-m.lastSpokenAt<8000)
+  const warned=bad?tendency.warnedAt(m,key):null;
+  const overdue=warned!=null&&warned===m.lastWarningAt&&!tendency.improving(m,key);
+  if(now-m.since<3000 || since(m.lastSpokenAt,now)<(overdue&&m.lastSpokenAt===warned?PAUSE.overdue:PAUSE.any)
       || (m.lastFeedbackAt!=null&&now-m.lastFeedbackAt<30000))return '';
   // Kurz vor „Gleich ausleiten“ und dem nächsten Abschnitt stiehlt eine Korrektur diesem Satz den Platz.
-  if(!URGENT_KEYS.has(key)&&tendency.cueSoon(ex,a,now))return '';
+  if(!URGENT_KEYS.has(key)&&tendency.cueSoon(ex,a,now,overdue?PAUSE.overdueCueSec:undefined))return '';
   if(bad) {
     if(m.lastKey===key&&m.lastCorrectionAt!=null&&now-m.lastCorrectionAt<60000)return '';
     // Vorgewarnt: Korrigiert der Pilot schon, bleibt es still, sonst folgt die Korrektur mit Abstand.
-    const warned=tendency.warnedAt(m,key);
-    if(warned!=null&&now-warned<(tendency.worsening(m,key)?PAUSE.sameWorse:PAUSE.same))return '';
+    if(warned!=null&&!overdue&&now-warned<(tendency.worsening(m,key)?PAUSE.sameWorse:PAUSE.same))return '';
     tendency.remember(m,key,now);
     m.lastKey=key;m.lastCorrectionAt=now;m.lastFeedbackAt=now;m.corrected=true;m.watch={kind:'correction',key};
     return bad.text;

@@ -80,7 +80,7 @@ for (const [name, rate, expected] of [['sinking', -100 / 60, 'Du beginnst zu sin
     const lead = (limit.log.at - first.at) / 1000;
     assert.ok(lead >= (Math.abs(rate) > 5 ? 3 : 10) && lead <= 20, `${lead} s before the limit`);
     const later = h.find(/Korrigiere sanft/);
-    if (later.length) assert.ok(later[0].at - first.at >= 15000);
+    if (later.length) assert.ok(later[0].at - first.at >= 5000);
     assert.equal(h.warnings.length, 1, 'one hint per tendency');
   });
 }
@@ -193,6 +193,21 @@ test('a pilot who corrects after the warning hears nothing more, even just past 
     } });
     assert.equal(h.warnings.length, 1);
     assert.deepEqual(h.find(/Korrigiere|Passt wieder/), [], `peak ${peak}`);
+  }
+});
+test('an ignored warning is followed by the correction before the roll-out cue, also in a quick turn and with noise', () => {
+  for (const rate of [3, 6]) for (const noise of [0, 6]) {
+    const random = rng(7), h = harness({ type: 'turn_180' }), limit = crossing(100);
+    h.start();
+    for (let sec = 0.5; sec * rate < 180 && h.active; sec += 0.5) {
+      const height = sec > 6 ? -(sec - 6) * 9 : 0;
+      limit.watch(h, height);
+      h.observe({ hdg: mod(90 + sec * rate), bankDeg: -30, altFt: 3000 + height + (random() - 0.5) * noise });
+    }
+    const label = `${rate} deg/s, noise ${noise}: ${JSON.stringify(h.said)}`, [warning] = h.warnings, [correction] = h.find(/Korrigiere/), [cue] = h.find(/^Gleich ausleiten/);
+    assert.ok(warning && correction && cue, label);
+    assert.ok(warning.at < limit.log.at && correction.at - warning.at >= 5000 && correction.at - limit.log.at <= 6000, label);
+    assert.ok(cue.at - correction.at >= 2500, label);
   }
 });
 test('warning and correction never follow each other directly, and a long bad flight does not become chatter', () => {

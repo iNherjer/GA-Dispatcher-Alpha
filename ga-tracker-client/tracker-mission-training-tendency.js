@@ -67,9 +67,9 @@ function remainingSec(ex, a, now, leadDeg = 0) {
     return a.phase === 'hold_to_break' || a.phase === 'recovery' ? 0 : null;
 }
 
-function cueSoon(ex, a, now) {
+function cueSoon(ex, a, now, withinSec = LIMITS.beforeCueSec) {
     const rest = a.phase === 'hold_initial' ? ex.holdSec - (now - a.phaseStartedAt) / 1000 : remainingSec(ex, a, now, GRADING.rolloutLeadDeg);
-    return rest !== null && rest < LIMITS.beforeCueSec;
+    return rest !== null && rest < withinSec;
 }
 
 /** Schreibt die Glättung mit einem Messwert fort. m: gespeichertes Gedächtnis der Ansagen. */
@@ -138,10 +138,15 @@ function worsening(m, key) {
     const v = m.trend?.values[key];
     return !!v && v.rate * Math.sign(v.now) >= LIMITS.minRate && Math.abs(v.now) >= Math.abs(v.fast);
 }
+/** Kehrt der Wert zum Soll zurück? Ohne Verlauf gilt er als unklar und damit als ja: dann bleibt es bei der langen Pause. */
+function improving(m, key) {
+    const v = m.trend?.values[key];
+    return !v || Math.abs(v.now) < Math.abs(v.fast);
+}
 /** Stimmt eine eben beschlossene Warnung noch? Nein, sobald der Wert umkehrt; ein einzelner Wackler zählt nicht. */
 function holds(m, key, side) {
     const v = m.trend?.values[key];
     return !!v && v.side === side && !(v.rate * Math.sign(v.now) < LIMITS.minRate && Math.abs(v.now) < Math.abs(v.fast));
 }
 
-module.exports = {LIMITS, TEXTS, cueSoon, holds, update, due, remember, warnedAt, worsening, remainingSec};
+module.exports = {LIMITS, TEXTS, cueSoon, holds, update, due, remember, warnedAt, improving, worsening, remainingSec};
