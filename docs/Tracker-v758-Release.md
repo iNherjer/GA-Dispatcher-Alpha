@@ -19,3 +19,5 @@
 - Unter Windows und im Simulator noch nicht geprüft, echte Gemini-Abrufe ebenfalls nicht.
 - Tracker-Tests: 3001 bestanden, 2 übersprungen, 0 rot. Übrige Tests ohne neue Fehler gegenüber v757.
 - Probeflug mit `--lang`: 45 von 45.
+- Release-Commit `08817bcdb`. Öffentlicher Download bytegenau geprüft. Web v2764 schaltet den Alpha-Kanal um.
+- `VFR-Multitool-Tracker.exe` · 201620246 Bytes · SHA-256 `c929e33cacf7775f410341d82a277654f7cc851232268d936b0c9b0f9c71908d`
