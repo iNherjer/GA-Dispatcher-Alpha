@@ -19,7 +19,8 @@ const until = async (ready, text = 'Bedingung nicht erfüllt') => { for (let i =
 const lines = (...de) => de.map(text => ({ de: text, en: phrases.english(text) }));
 
 function setup(t, { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-instant-')), language = 'de', fail = () => false, hold = null, ...options } = {}) {
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Der Dienst schreibt seinen Zwischenspeicher kurz nach dem letzten Abruf noch fertig.
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }));
   const h = { dir, logs: [], calls: [], talking: false, skip: 0, get clock() { return Date.now() + h.skip; }, set clock(value) { h.skip = value - Date.now(); } };
   const service = h.service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', audioCueDirectory: false, storageFile: path.join(dir, 'cache.json'),
     lineGapMs: 1, lineRetryMs: 1, now: () => h.clock, pilotTalking: () => h.talking, missionLanguage: () => language, log: line => h.logs.push(String(line)),
