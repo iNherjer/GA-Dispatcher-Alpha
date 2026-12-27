@@ -1,7 +1,6 @@
 'use strict';
 // Geplante Aufgaben des Pax im Missionsprozess (docs/Pax Tasks.md).
 // - apply(): Aufgabe mit festen Feldern aus dem Antwortzug v2 (Gemini) -> Engine -> fester Satz.
-// - decide(): Textaktion `task` (nur noch OpenAI): es gibt keinen Planer, der Pax bittet um Wiederholung.
 // - observe(): im Telemetrie-Takt Lage bauen, Engine ticken, faellige Aufgaben mit Werkzeugen ausfuehren und melden.
 // Pilotenworte (Frage, task, spoken) nie ins Log; geloggt werden nur Art, Ausloeser, Werkzeuge, Zeiten.
 
@@ -37,7 +36,7 @@ function createPaxTasksRuntime(deps = {}) {
     if (run && run.runId === runId) return run;
     const saved = store ? store.load(runId) : { t: 0, engine: { tasks: [], nextId: 1 } };
     run = { runId, engine: engineCore.createEngine(saved.engine), t: saved.t || 0, lastAt: null, fuelRate: engineCore.createFuelRate(),
-      queue: [], lastSpokeAt: 0, busy: false, decided: new Set(), linesHit: new Set(), lineCheckAt: -Infinity, lineChecking: false };
+      queue: [], lastSpokeAt: 0, busy: false, linesHit: new Set(), lineCheckAt: -Infinity, lineChecking: false };
     return run;
   }
   const persist = (entry, force) => { if (store) store.save(entry.runId, { t: entry.t, engine: entry.engine.exportState() }, now(), force); };
@@ -72,25 +71,6 @@ function createPaxTasksRuntime(deps = {}) {
         enduranceMin: lbs != null ? entry.fuelRate.enduranceMin(lbs) : null, capGal: finite(fd.fuelCapacityGal),
         leftGal: finite(fd.fuelLeftGal), rightGal: finite(fd.fuelRightGal), leftCapGal: finite(fd.fuelLeftCapacityGal), rightCapGal: finite(fd.fuelRightCapacityGal) }
     };
-  }
-
-  // Blick auf die Tankanzeige (Intercom-Frage nach dem Treibstoff): Menge und, wenn bekannt, Restflugzeit.
-  function fuelText(snapshot) {
-    if (!snapshot?.runId) return '';
-    const s = state(current(snapshot.runId));
-    const f = s.fuel;
-    if (f.lbs == null || f.lbs <= 0) return '';
-    // Standardflugzeuge liefern nur das Gewicht (resolveFuelWeightData): in Gallonen umrechnen wie die Aufgaben (AvGas 6 lbs/gal).
-    const gal = f.gal != null ? f.gal : f.lbs / (f.lbsPerGal || 6);
-    const pct = (value, cap) => (value != null && cap > 0 ? `, etwa ${Math.round(value / cap * 100)} % voll` : '');
-    const amount = `${Math.round(gal)} Gallonen (${Math.round(gal * 3.785)} Liter, ${Math.round(f.lbs)} Pfund)${pct(gal, f.capGal)}`;
-    const sides = f.leftGal != null && f.rightGal != null
-      ? ` Linker Tank ${Math.round(f.leftGal)} Gallonen${pct(f.leftGal, f.leftCapGal)}, rechter Tank ${Math.round(f.rightGal)} Gallonen${pct(f.rightGal, f.rightCapGal)}.` : '';
-    const endurance = f.enduranceMin != null
-      ? `Beim jetzigen Verbrauch reicht das noch etwa ${Math.round(f.enduranceMin)} Minuten.`
-      : 'Wie lange das reicht, laesst sich erst nach einigen Minuten im Flug am Verbrauch ablesen.';
-    const dest = s.destNm != null ? ` Bis zum Ziel sind es noch ${Math.round(s.destNm)} NM.` : '';
-    return `Tankanzeige: ${amount} an Bord.${sides} ${endurance}${dest}`;
   }
 
   // Fuer den Intercom-Prompt: Liste DEINE AUFGABEN (deutsche Kurzbeschreibung).
@@ -142,22 +122,6 @@ function createPaxTasksRuntime(deps = {}) {
     const ids = new Map(open.map(task => [task.line, task.id]));
     checkLines(deps.surroundings, { lat, lon, hdg: finite(fd.hdg) }, [...ids.keys()], line => entry.linesHit.add(ids.get(line)))
       .catch(() => {}).finally(() => { entry.lineChecking = false; });
-  }
-
-  // Die Intercom hat `task` gewaehlt (nur noch OpenAI). Einen Planer gibt es dort nicht: Der Pax bittet, es noch einmal
-  // zu sagen, angelegt wird nichts. Aufgaben entstehen allein im Antwortzug (apply).
-  async function decide(snapshot, input = {}) {
-    if (!snapshot?.runId || !input.effectId) return { ok: false, status: 'ignored' };
-    const entry = current(snapshot.runId);
-    if (entry.decided.has(input.effectId)) return { ok: false, status: 'duplicate' };
-    entry.decided.add(input.effectId);
-    log('PAX_TASK plan ok=0 error=planner_unavailable');
-    // Gesprochen wie die Abwehr-Antwort: fester Text (bei englischer Mission uebersetzt die Stimme ihn).
-    const cue = { kind: 'pax_query', action: input.action, prompt: null, label: 'Frage', question: input.cueQuestion || clip(input.question, 400), delayMs: 0,
-      fallbackText: engineCore.askBackText('planner_failed', 'de').slice(0, 400), afterEffectId: input.effectId };
-    const result = deps.submit(snapshot, cue, `${snapshot.runId}:task:${input.effectId}`, 'intent:pax_task');
-    if (result?.ok) deps.speechQueued();
-    return { ok: result?.ok === true, status: 'planned' };
   }
 
   // Werkzeuge einer faelligen Aufgabe ausfuehren. Liefert [{ tool, ok, text }] (Text nur fuer den Prompt, nie ins Log).
@@ -264,7 +228,7 @@ function createPaxTasksRuntime(deps = {}) {
     if (store) store.clear();
   }
 
-  return { decide, apply, observe, listLines, taskIds, clear, fuelText };
+  return { apply, observe, listLines, taskIds, clear };
 }
 
 module.exports = { createPaxTasksRuntime, TASK_DUE };

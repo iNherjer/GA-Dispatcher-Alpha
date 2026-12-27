@@ -35,9 +35,9 @@ test('production Bush planner preserves single wrapped plans while other familie
  const raw={plan:{bushReconPlan:{radiusNm:0.25,observationSeconds:3,rationale:'Ein Überflug'}}};
  let seen;
  const a=vm.createContext({window:{},document:{getElementById:()=>({checked:true})},
- isMissionPipelineV4Enabled:()=>true,getSelectedAiProvider:()=> 'gemini',getSelectedAiApiKey:()=> 'fixture',
+ isMissionPipelineV4Enabled:()=>true,getSelectedAiApiKey:()=> 'fixture',
  buildMissionPlannerV2Draft:()=>({}),_missionPipelineV4ResolveContextBundle:async()=>({working:{},bundle:{}}),
- getSelectedAiModelProfile:()=> 'standard',normalizeAiProvider:x=>x,_missionPipelineV4Prompt:()=> 'fixture',
+ getSelectedAiModelProfile:()=> 'standard',_missionPipelineV4Prompt:()=> 'fixture',
  fetchGeminiJsonWithFallback:async()=>({parsed:[raw]}),_missionPipelineV3AirportDetails:()=>null,
  sanitizeMissionPlannerV4Result:x=>{seen=x;return {status:'ready',plan:{},debug:{}};},
  normalizeBushReconPlan:c.normalizeBushReconPlan,MISSION_PIPELINE_V4_PLANNER_VERSION:'fixture'});

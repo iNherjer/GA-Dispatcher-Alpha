@@ -203,10 +203,10 @@ test('restart: unheard answers are made anew, heard ones never speak again', asy
   assert.equal((await setup({ storageFile }).service.waitForPlayback('answer')).completed, true);
 });
 
-test('counter-check: everything without the mark, OpenAI, another first model and no stream module use the usual way', async () => {
-  const cases = [[{}, { streamAudio: undefined }], [{}, { streamAudio: false, missionScope: { missionId: 'm', runId: 'r', policy: 'run' }, isPlaybackAllowed: () => true }], [{ provider: 'openai' }, {}], [{}, { paxMenuRequest: false, ttsModels: ['gemini-3.1-flash-tts-preview', 'gemini-3.8-flash-tts'] }], [{ streamSpeech: undefined }, {}]];
+test('counter-check: everything without the mark, another first model and no stream module use the usual way', async () => {
+  const cases = [[{}, { streamAudio: undefined }], [{}, { streamAudio: false, missionScope: { missionId: 'm', runId: 'r', policy: 'run' }, isPlaybackAllowed: () => true }], [{}, { paxMenuRequest: false, ttsModels: ['gemini-3.1-flash-tts-preview', 'gemini-3.8-flash-tts'] }], [{ streamSpeech: undefined }, {}]];
   for (const [options, extra] of cases) {
-    const h = setup({ ...options, ...(options.provider ? { fetchRemote: async () => ({ ok: true, status: 200, arrayBuffer: async () => Buffer.alloc(100, 1) }) } : {}) });
+    const h = setup(options);
     h.ask(extra); const job = await h.service.wait('answer');
     assert.equal(job.audioAvailable, true, JSON.stringify([options, extra])); assert.equal(h.stream.calls.length, 0); assert.equal(job.streamed, undefined);
     assert.ok(!h.logs.some(line => /VOICE_TTS_STREAM/.test(line)));
@@ -427,9 +427,7 @@ test('sounds around an announcement: before it with part one, after it only behi
   h.release(tail); await settle(); assert.equal(result[0].voiceOutcome.playback, 'completed');
 });
 
-test('counter-check: OpenAI and switched-off voices leave every announcement as it was', async () => {
-  const openai = setup({ provider: 'openai', fetchRemote: async url => url.includes('speech') ? { ok: true, status: 200, arrayBuffer: async () => Buffer.alloc(100, 1) } : json({ choices: [{ message: { content: ANSWER } }] }) });
-  announcements(openai).send('voice.boarding'); assert.equal((await openai.service.wait('mfx')).audioAvailable, true); assert.equal(openai.stream.calls.length, 0);
+test('counter-check: switched-off voices leave every announcement as it was', async () => {
   const off = setup(), quiet = announcements(off, { handlerOptions: { getAudioSettings: () => ({ enabled: false, paxEnabled: false, effectsEnabled: false }) } });
   assert.equal((await quiet.send('voice.boarding')).ok, true); assert.equal(off.stream.calls.length + off.speechCalls.length, 0);
 });

@@ -7,7 +7,7 @@ import {extractOriginalFunction} from './extract-original-function.mjs';
 const require=createRequire(import.meta.url),source=fs.readFileSync('app.js','utf8');
 const sar=require('../mission-sar-scene-core.js');
 function ai(fetch,models=[['primary','Primary','flash'],['fallback','Fallback','flash']]){
- const env=vm.createContext({fetch,AbortController,window:{},normalizeAiProvider:x=>x,getSelectedAiProvider:()=> 'gemini',getSelectedAiApiKey:()=> 'test-key',getSelectedAiModelProfile:()=> 'auto',getAiTextModelCandidatesForPrompt:()=>models,incrementApiUsage:()=>{},_missionParseJsonTextDetailed:text=>{try{return {parsed:JSON.parse(text)}}catch{return {parsed:null}}},setTimeout:(fn,ms)=>ms===750?setTimeout(fn,0):setTimeout(fn,ms),clearTimeout});
+ const env=vm.createContext({fetch,AbortController,window:{},getSelectedAiApiKey:()=> 'test-key',getSelectedAiModelProfile:()=> 'auto',getAiTextModelCandidatesForPrompt:()=>models,incrementApiUsage:()=>{},_missionParseJsonTextDetailed:text=>{try{return {parsed:JSON.parse(text)}}catch{return {parsed:null}}},setTimeout:(fn,ms)=>ms===750?setTimeout(fn,0):setTimeout(fn,ms),clearTimeout});
  vm.runInContext(extractOriginalFunction(source,'geminiQuotaDetails'),env);
  vm.runInContext(source.slice(source.indexOf('async function fetchAiJsonWithFallback'),source.indexOf('window.fetchAiJsonWithFallback')),env);
  vm.runInContext(extractOriginalFunction(source,'formatAiJsonFailure'),env);vm.runInContext(extractOriginalFunction(source,'createAiJsonFailure'),env);return env;
@@ -34,7 +34,7 @@ test('error messages distinguish overload, unavailable model, timeout and missin
 });
 test('current shared Gemini profiles have available modern fallbacks without duplicate model ids',()=>{
  const env=vm.createContext({});vm.runInContext(source.slice(source.indexOf('const AI_TEXT_MODEL_PROFILES'),source.indexOf('const AI_COST_ESTIMATE_COPY'))+'\nglobalThis.profiles=AI_TEXT_MODEL_PROFILES;',env);
- for(const rows of Object.values(env.profiles.gemini)){assert.equal(new Set(rows.map(r=>r[0])).size,rows.length);assert.ok(rows.some(r=>r[0]==='gemini-3.6-flash'));assert.ok(rows.every(r=>!r[0].startsWith('gemini-2.5')));}
+ for(const rows of Object.values(env.profiles)){assert.equal(new Set(rows.map(r=>r[0])).size,rows.length);assert.ok(rows.some(r=>r[0]==='gemini-3.6-flash'));assert.ok(rows.every(r=>!r[0].startsWith('gemini-2.5')));}
 });
 const target={name:'Suchraum',lat:48.01369,lon:10.02912};
 const coords=[[-.03,-.03],[-.03,.03],[.03,.03],[.03,-.03]].map(([lat,lon],i)=>({type:'node',id:i+1,lat:target.lat+lat,lon:target.lon+lon}));

@@ -170,38 +170,6 @@ test('a spoken free question tells the passenger it may contain misheard words, 
  assert.doesNotMatch(insult.prompt,/Spracherkennung/);
 });
 
-test('look_outside (v690): the decision is only the action line, the answer replies to the pilot without filler', () => {
- const ctx={hasPassenger:true,baseContext:'Rolle: Monteurin.',missionData:{dest:'EDTQ'}};
- const first=core.renderFreeQuestion('Siehst du da vorne den Kirchturm?',ctx,{flightData:{},destination:{},paxActions:['look_outside'],spoken:true},'enroute');
- assert.deepEqual(first.paxActions,['look_outside']);
- assert.match(first.prompt,/\[AKTION: look_outside\]/);
- assert.match(first.prompt,/Schreib jetzt also keinen Satz, sondern nur diese eine Zeile/);
- assert.match(first.prompt,/Plaene fuer spaeter, ueber die Kabine oder das Gepaeck, dann antworte normal und ohne solche Zeile/);
- // Testflug 07.12.2026: „kenne mich nicht aus“ darf der Such-Aktion nicht widersprechen.
- assert.match(first.prompt,/dass du es nicht weisst \(fragt der Pilot nach etwas, das draussen zu sehen ist, gilt stattdessen die Regel zum Hinausschauen oben\)/);
- // v691: Aktionen direkt hinter der Aeusserung, vor den Antwort-Regeln (Flash-Lite ueberlas sie am Ende).
- assert.ok(first.prompt.indexOf('ZUERST ENTSCHEIDEN:') > first.prompt.indexOf('Der Pilot sagt zu dir'));
- assert.ok(first.prompt.indexOf('[AKTION: look_outside]') < first.prompt.indexOf('Antworte als diese Figur'));
- assert.ok(first.prompt.indexOf('[AKTION: look_outside]') < first.prompt.indexOf('Regeln: Bleib immer in der Rolle'));
- assert.match(first.prompt,/nicht: nach Verkehr oder anderen Flugzeugen Ausschau halten/);
- const plain=core.renderFreeQuestion('Wie geht es dir?',ctx,{flightData:{},destination:{}},'enroute');
- assert.doesNotMatch(plain.prompt,/Regel zum Hinausschauen/,'without the action the fact rule is unchanged');
- assert.match(plain.prompt,/Dein Anliegen darf ab und zu anklingen/);
- assert.deepEqual(core.splitPaxActions('[AKTION: look_outside]',['look_outside']),{text:'',actions:['look_outside']});
- assert.deepEqual(core.splitPaxActions('Moment.\n[AKTION: look_outside]',[]).actions,[],'not offered, not taken');
- const answer=core.renderFreeQuestion('Siehst du da vorne den Kirchturm?',ctx,{flightData:{},destination:{},lookFollowUp:true,spoken:true,
-   landscape:{ok:true,text:'KARTE: vorne, ca. 1 NM: Muenster'},landscapeFeatures:[{name:'Muenster',label:'Kirche',distanceNm:1,side:'vorne'}]},'enroute');
- assert.equal(answer.paxActions,undefined);
- assert.match(answer.prompt,/Der Pilot hat dich gefragt: „Siehst du da vorne den Kirchturm\?“/);
- assert.match(answer.prompt,/Antworte ihm jetzt direkt auf seine Frage, als Antwort an ihn \(nicht so, als haettest du es gerade selbst entdeckt\)/);
- assert.match(answer.prompt,/KARTE: vorne, ca\. 1 NM: Muenster/);
- assert.match(answer.prompt,/erwaehne keine Karte/);
- assert.match(answer.prompt,/Gesprochen und per Spracherkennung/);
- assert.match(answer.prompt,/dein Anliegen gehoert hier nicht hinein/);
- assert.doesNotMatch(answer.prompt,/Dein Anliegen darf|Du hast eben geantwortet|schau mal/);
- assert.match(answer.fallbackText,/Muenster/);
-});
-
 test('conversation rows older than 30 minutes drop out (v693, answer from the day before)',()=>{
  const t=Date.parse('2026-12-08T07:05:00Z');
  const facts={now:t,conversation:[{question:'a',answer:'gestern: gleich in Freiburg aussteigen',at:t-14*3600e3},{question:'b',answer:'eben: ich hoere dich',at:t-60e3}]};
@@ -212,7 +180,7 @@ test('conversation rows older than 30 minutes drop out (v693, answer from the da
  assert.match(core.situation({},{conversation:facts.conversation},'taxi_out'),/gestern/,'without now nothing is dropped');
 });
 
-test('look-outside on the ground names far hits as behind the airfield, never seen from above (v693)',()=>{
+test('map hits on the ground: far ones lie behind the airfield, never seen from above (v693)',()=>{
  const landscape=require('../mission-pax-landscape-core.js');
  const features=[{kind:'village',name:'Aichhalden',label:'Dorf',distanceNm:3.4,side:'rechts',unique:true},{kind:'tower',name:'Wasserturm',label:'Turm',distanceNm:0.3,side:'fast unter uns',unique:true}];
  const ground=landscape.describe({direction:'right',kinds:['village']},features,'ok',null,{groundViewNm:2});
@@ -222,11 +190,6 @@ test('look-outside on the ground names far hits as behind the airfield, never se
  assert.match(ground.text,/- ganz nah, ca\. unter 0,5 NM: Wasserturm \(Turm, einziger dieser Art dort: eindeutig\)$/m);
  const air=landscape.describe({direction:'right',kinds:['village']},features,'ok',null);
  assert.equal(air.ground,false);assert.doesNotMatch(air.text,/Boden|hinter dem Flugplatz/);assert.match(air.text,/fast unter uns/);
- const cue=core.renderFreeQuestion('Was ist das fuer ein Dorf rechts?',{hasPassenger:true,baseContext:'x'},{flightData:{onGround:true,gsKts:0},landscape:ground,lookFollowUp:true},'taxi_out');
- assert.match(cue.prompt,/nennst du als das, was in dieser Richtung hinter dem Flugplatz liegt/);
- assert.match(cue.prompt,/Sprich aus deiner Sicht am Boden: erwaehne keine Karte/);
- const none=core.renderFreeQuestion('Was ist das fuer ein Dorf rechts?',{hasPassenger:true,baseContext:'x'},{flightData:{onGround:true},landscape:{ok:false,text:'UMGEBUNG: nichts'},lookFollowUp:true},'taxi_out');
- assert.match(none.prompt,/Ihr steht am Boden: sag dazu, dass man es von hier unten nicht richtig sieht\./);
 });
 
 test('spontaneous voices carry the comfort mood before the moment, once, never without a rating (User 09.12.2026)', () => {

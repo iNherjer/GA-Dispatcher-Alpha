@@ -1059,3 +1059,10 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Konsequenz:** `tracker-pax-nausea-core.js` zählt je Manöver nur den stärksten Messwert (`boutStep`), bei allen Passagieren und bei der Freiflug-Begleitung. Der Fluglehrer hat Faktor 0,4. Angesagte Übungen in ihrem Rahmen (`exerciseLoad`) zählen nicht. Die Flugbewertung bleibt unverändert.
 - **Simulation, mittlere Toleranz:** ein wildes Manöver 56 → 19, sechs mit je 30 s Pause 100 → 83. Lehrer: 56 → 8 und 100 → 33.
 - **Offen:** Gegenprobe im Sim.
+
+## 27.12.2026 · OpenAI entfernt: Funde nebenbei
+
+- **Zufall in Browser-Vergleichen:** Ein gemeinsamer Startwert für `Math.random` reicht nicht. Hintergrundtimer verbrauchen Werte und verschieben die Missionserzeugung. **Konsequenz:** Zufall je aufrufender Funktion ableiten (`tools/web-ai-compare.mjs`), dann sind zwei Läufe gleich.
+- **`GROUND_SPOT` fehlt mit Gemini (Beleg im Code):** Die Beobachtung läuft nur ohne v2. Im Log eines Gemini-Flugs taucht die Zeile deshalb nie auf. Offen, ob sie noch gebraucht wird.
+- **Veranstaltungssuche ohne Schlüssel (Beleg im nachgestellten Lauf):** Auch ohne Gemini-Schlüssel gehen zwei Anfragen mit leerem Schlüssel an Google und scheitern. War schon vorher so, unverändert.
+- **Wackeltest `tracker-voice-stream`:** Unter Last scheitert selten das Löschen des Testordners (`ENOTEMPTY`), je einmal auf altem und neuem Stand. Die geprüfte Wiedergabe ist nicht betroffen.

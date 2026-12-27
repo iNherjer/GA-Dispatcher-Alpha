@@ -329,15 +329,9 @@
               <p id="audioPlaybackStatus" class="form-message" role="status" data-i18n-initial>Tracker-Audio wird verbunden.</p>
             </div>
             <form data-part="aikey" id="voiceCredentialsForm" class="voice-credentials-form">
+              <p id="retiredVoiceHint" class="voice-retired-hint" role="note" data-i18n="desk.openai-nicht-mehr" hidden>OpenAI wird nicht mehr unterstützt. Für die KI-Stimmen trage bitte einen Gemini-Schlüssel ein; bis dahin läuft alles wie ohne Schlüssel. Dein OpenAI-Schlüssel liegt noch verschlüsselt auf diesem PC, wird aber nicht mehr benutzt. Ein neuer Gemini-Schlüssel ersetzt ihn, mit „Entfernen“ löschst du ihn sofort.</p>
               <label>
-                <span>Provider</span>
-                <select id="voiceProviderSelect" name="voiceProvider">
-                  <option value="gemini">Gemini</option>
-                  <option value="openai">OpenAI</option>
-                </select>
-              </label>
-              <label>
-                <span data-i18n="desk.api-key">API-Key</span>
+                <span data-i18n="desk.api-key">Gemini API-Key</span>
                 <input id="voiceApiKeyInput" name="voiceApiKey" type="password" maxlength="1024" autocomplete="new-password" placeholder="API-Key eingeben">
               </label>
               <div class="voice-credentials-actions">

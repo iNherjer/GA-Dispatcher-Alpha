@@ -529,7 +529,7 @@ deshalb read-only; der POST ist nur ein lokaler Debug-Rueckkanal.
 Der lokale v363-Kandidat erweitert diese Grenze erstmals um den getrennten
 Voice-Effektvertrag `voice.playback.v1`; Missions-, Cargo-, Pax- und
 SimConnect-Endpunkte bleiben weiterhin read-only. Der Tracker-Desktop 1.6.3
-speichert genau einen aktiven Gemini- oder OpenAI-Key mit Electron
+speichert genau einen aktiven Stimmen-Key (seit 27.12.2026 nur Gemini) mit Electron
 `safeStorage` und damit unter Windows benutzergebunden per DPAPI. Nur der
 Ciphertext liegt in LocalAppData. Der entschluesselte Key erreicht die Engine
 einmal ueber ihre lokale `stdin`-Pipe und bleibt aus Prozessargumenten,

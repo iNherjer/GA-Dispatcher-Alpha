@@ -1,9 +1,7 @@
 'use strict';
 // Fixed list: the window can only ask for one of these names, never for a free URL.
 const PROVIDER_LINKS = Object.freeze({
-  gemini: 'https://aistudio.google.com/apikey',
-  openai: 'https://platform.openai.com/api-keys',
-  openaiBilling: 'https://platform.openai.com/settings/organization/billing/overview'
+  gemini: 'https://aistudio.google.com/apikey'
 });
 const WEB_APP = Object.freeze({
   stable: 'https://inherjer.github.io/VFR-Multitool/',

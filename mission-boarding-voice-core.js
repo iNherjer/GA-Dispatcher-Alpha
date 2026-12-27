@@ -13,7 +13,6 @@
         'gemini-3.6-flash',
         'gemini-3.5-flash-lite'
     ]);
-    var OPENAI_TEXT_MODELS = Object.freeze(['gpt-5.4', 'gpt-5.4-mini']);
     // 3.8 Flash TTS zuerst (User 2026-12-05): klingt im Intercom sehr gut und kostet weniger
     // als 3.1 Preview (0,225 statt 0,5 ct pro 10 s; ab 2027 0,45 ct). 3.1/2.5 bleiben Rueckfall.
     var GEMINI_TTS_MODELS = Object.freeze([
@@ -92,10 +91,6 @@
             "en-us-tutor-22|m|39","en-us-tutor-23|f|55","en-us-tutor-24|m|51","en-us-tutor-25|m|53","en-us-tutor-3|m|37","en-us-tutor-4|m|24","en-us-tutor-5|f|57",
             "en-us-tutor-6|m|22","en-us-tutor-7|m|42","en-us-tutor-8|m|36","en-us-tutor-9|f|65","en-us-varo|m|36","en-us-veda|f|30","en-us-zuri|f|33"
         ])
-    });
-    var OPENAI_VOICES = Object.freeze({
-        male: Object.freeze(['onyx', 'echo', 'ash']),
-        female: Object.freeze(['nova', 'shimmer', 'coral'])
     });
 
     function object(value) {
@@ -268,13 +263,12 @@
     // options.model: TTS-Modell des Abrufs; Bibliotheksstimmen nur fuer LIBRARY_TTS_MODEL (aeltere
     // Modelle antworten mit 400). Ohne Modell (z. B. Clip-Suche) steht die Bibliotheksstimme vorn.
     function voiceCandidates(provider, rawSpeaker, explicitVoiceName, options) {
-        var normalizedProvider = String(provider || '').trim().toLowerCase() === 'openai' ? 'openai' : 'gemini';
         var opts = object(options);
         var model = text(opts.model, 100);
         var speaker = normalizeSpeaker(rawSpeaker);
-        var pool = normalizedProvider === 'openai' ? OPENAI_VOICES[speaker.gender] : GEMINI_VOICES[speaker.gender];
+        var pool = GEMINI_VOICES[speaker.gender];
         var candidates = rotateVoices(pool, speaker);
-        var libraryAllowed = normalizedProvider === 'gemini' && (!model || model === LIBRARY_TTS_MODEL);
+        var libraryAllowed = !model || model === LIBRARY_TTS_MODEL;
         if (libraryAllowed) {
             var fromLibrary = libraryVoice(speaker, opts.language);
             if (fromLibrary) candidates.unshift(fromLibrary);
@@ -406,6 +400,16 @@
         }).slice(0, Math.max(1, Number(maxEntries) || 6));
     }
 
+    // openai steht nur noch in Rezepten frueherer Versionen. Die Liste wird nie abgefragt, bleibt aber erhalten:
+    // Sie zaehlt zum Fingerabdruck offener Sprachauftraege (tracker-voice-service.js).
+    function normalizeTextModels(value) {
+        var source = object(value);
+        var result = { gemini: normalizeModelList(source.gemini, GEMINI_TEXT_MODELS, 8) };
+        var earlier = Array.isArray(source.openai) ? normalizeModelList(source.openai, [], 8) : [];
+        if (earlier.length) result.openai = earlier;
+        return result;
+    }
+
     // Current boarding location only; outlooks and destination weather are not a start baseline.
     function normalizeBoardingWeather(raw) {
         return (Array.isArray(raw) ? raw : []).slice(0, 2).map(function (row) {
@@ -472,10 +476,7 @@
             fallbackText: fallbackText,
             taskDomain: taskDomain,
             speaker: normalizeSpeaker(source.speaker),
-            textModels: {
-                gemini: normalizeModelList(object(source.textModels).gemini, GEMINI_TEXT_MODELS, 8),
-                openai: normalizeModelList(object(source.textModels).openai, OPENAI_TEXT_MODELS, 8)
-            },
+            textModels: normalizeTextModels(source.textModels),
             ttsModels: normalizeModelList(source.ttsModels, GEMINI_TTS_MODELS, 4),
             ttsHedgeEnabled: source.ttsHedgeEnabled !== false,
             ttsHedgeDelayMs: Math.max(1000, Math.min(10000, Math.round(Number(source.ttsHedgeDelayMs) || 3000)))
@@ -509,7 +510,7 @@
     return Object.freeze({
         GEMINI_TEXT_MODELS: GEMINI_TEXT_MODELS,
         GEMINI_TTS_MODELS: GEMINI_TTS_MODELS,
-        OPENAI_TEXT_MODELS: OPENAI_TEXT_MODELS,
+        normalizeTextModels: normalizeTextModels,
         RECIPE_SCHEMA: RECIPE_SCHEMA,
         buildBoardingText: buildBoardingText,
         audioCueCandidateNames: audioCueCandidateNames,

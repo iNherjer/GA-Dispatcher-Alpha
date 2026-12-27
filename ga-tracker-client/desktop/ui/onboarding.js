@@ -12,7 +12,6 @@
     parts: ['Bausteine', 'Building blocks'], comfort: ['Bequem starten', 'Easy start'], done: ['Fertig', 'Done']
   };
   let step = 'welcome';
-  let provider = 'gemini';
   let keyPath = '';
   let accountPath = '';
   let autoOpened = false;
@@ -117,8 +116,9 @@
     },
     key() {
       const saved = settings().hasVoiceApiKey;
-      const nodes = [para(L('Mit einem KI-Schlüssel (API-Key) sprechen deine Passagiere passend zu deinem Flug. Der Schlüssel ist wie ein persönliches Passwort, mit dem dieses Programm den KI-Dienst von Google oder OpenAI nutzen darf.', 'With an AI key (API key), your passengers talk to match your flight. The key is like a personal password that lets this program use the AI service of Google or OpenAI.'), 'ob-lead')];
+      const nodes = [para(L('Mit einem KI-Schlüssel (API-Key) sprechen deine Passagiere passend zu deinem Flug. Der Schlüssel ist wie ein persönliches Passwort, mit dem dieses Programm den KI-Dienst von Google nutzen darf.', 'With an AI key (API key), your passengers talk to match your flight. The key is like a personal password that lets this program use the AI service of Google.'), 'ob-lead')];
       nodes.push(para(L('Gut zu wissen: Aus Sicherheitsgründen wird der Schlüssel nicht mit deinem Konto übertragen. Du trägst ihn auf jedem Gerät einmal ein, also auch hier, wenn er in der Web-App schon steht.', 'Good to know: for security, the key is not transferred with your account. You enter it once on every device, so here too, even if the web app already has it.'), 'ob-box'));
+      if (settings().retiredVoiceKey) nodes.push(para(L('OpenAI wird nicht mehr unterstützt. Dein gespeicherter OpenAI-Schlüssel wird nicht mehr benutzt. Trage hier bitte einen Gemini-Schlüssel ein; er ersetzt den alten.', 'OpenAI is no longer supported. Your saved OpenAI key is no longer used. Please enter a Gemini key here; it replaces the old one.'), 'ob-box'));
       if (saved) nodes.push(para(L('✓ Auf diesem PC ist bereits ein Schlüssel gespeichert. Du kannst einfach weitergehen oder ihn unten ersetzen.', '✓ A key is already saved on this PC. Just continue, or replace it below.'), 'ob-ok'));
       nodes.push(choice([
         ['have', L('Ich habe schon einen', 'I already have one'), L('Zum Beispiel in der Web-App', 'For example in the web app')],
@@ -130,45 +130,31 @@
         return nodes;
       }
       if (!keyPath) return nodes;
-      nodes.push(para(L('Welcher Anbieter?', 'Which provider?'), 'ob-question'), choice([
-        ['gemini', 'Google Gemini', L('Mit einem Google-Konto', 'With a Google account')],
-        ['openai', 'OpenAI', L('Die Firma hinter ChatGPT', 'The company behind ChatGPT')]
-      ], provider, (id) => { provider = id; draft.key = ''; notice = {}; }));
       const box = el('div', 'ob-box');
       if (keyPath === 'have') {
         box.append(el('strong', '', L('So kommst du an deinen vorhandenen Schlüssel', 'How to get your existing key')),
           para(L('Die Web-App zeigt einen gespeicherten Schlüssel aus Sicherheitsgründen nur als Punkte an. Von dort lässt er sich meist nicht kopieren. So findest du ihn wieder:', 'For security, the web app shows a saved key only as dots, so it usually cannot be copied from there. This is how you find it again:')));
-        box.append(list(provider === 'gemini' ? [
+        box.append(list([
           L('Hast du ihn bei der Einrichtung der Web-App als Textdatei gespeichert, kopiere ihn von dort. Schau sonst in deinem Passwortmanager nach (Eintrag „GA Dispatcher Gemini API-Key“).', 'If you saved it as a text file when setting up the web app, copy it from there. Otherwise check your password manager (entry “GA Dispatcher Gemini API-Key”).'),
           L('Sonst: Google AI Studio mit demselben Google-Konto öffnen wie damals.', 'Otherwise: open Google AI Studio with the same Google account as before.'),
           L('In der Liste deinen Schlüssel anklicken und „Copy key“ (Schlüssel kopieren) wählen.', 'Click your key in the list and choose “Copy key”.'),
           L('Hier unten einfügen (Strg + V).', 'Paste it below (Ctrl + V).')
-        ] : [
-          L('Hast du ihn bei der Einrichtung der Web-App als Textdatei gespeichert, kopiere ihn von dort. Schau sonst in deinem Passwortmanager nach (Eintrag „GA Dispatcher OpenAI API-Key“).', 'If you saved it as a text file when setting up the web app, copy it from there. Otherwise check your password manager (entry “GA Dispatcher OpenAI API-Key”).'),
-          L('OpenAI zeigt einen Schlüssel nur einmal beim Erstellen. Findest du ihn nicht mehr, erstelle einfach einen zweiten. Der alte bleibt in der Web-App gültig.', 'OpenAI shows a key only once when it is created. If you cannot find it, simply create a second one. The old one stays valid in the web app.'),
-          L('Hier unten einfügen (Strg + V).', 'Paste it below (Ctrl + V).')
         ]));
       } else {
         box.append(el('strong', '', L('So bekommst du einen Schlüssel', 'How to get a key')));
-        box.append(list(provider === 'gemini' ? [
+        box.append(list([
           L('Auf „Google AI Studio öffnen“ klicken und mit deinem Google-Konto anmelden.', 'Click “Open Google AI Studio” and sign in with your Google account.'),
           L('„Create API key“ (API-Schlüssel erstellen) wählen. Fragt Google nach einem Projekt, nimm das angebotene oder lege ein neues an.', 'Choose “Create API key”. If Google asks for a project, take the one offered or create a new one.'),
           L('Den Schlüssel kopieren und hier unten einfügen (Strg + V).', 'Copy the key and paste it below (Ctrl + V).'),
           L('Tipp: Trage denselben Schlüssel auch in der Web-App unter Einstellungen ein, dann schreibt die KI auch deine Aufträge.', 'Tip: enter the same key in the web app settings too, then the AI also writes your missions.')
-        ] : [
-          L('Auf „OpenAI öffnen“ klicken und anmelden oder registrieren.', 'Click “Open OpenAI” and sign in or register.'),
-          L('„Create new secret key“ wählen und den Schlüssel sofort kopieren. Er wird nur dieses eine Mal gezeigt.', 'Choose “Create new secret key” and copy it right away. It is shown only this once.'),
-          L('Prüfe unter „Billing“, ob Guthaben vorhanden ist. Ein ChatGPT-Abo reicht dafür nicht aus.', 'Check under “Billing” that you have credit. A ChatGPT subscription is not enough.'),
-          L('Den Schlüssel hier unten einfügen (Strg + V).', 'Paste the key below (Ctrl + V).')
         ]));
       }
       const links = el('div', 'ob-links');
-      if (provider === 'gemini') links.append(link('gemini', L('Google AI Studio öffnen', 'Open Google AI Studio')));
-      else links.append(link('openai', L('OpenAI öffnen', 'Open OpenAI')), link('openaiBilling', L('Guthaben prüfen', 'Check credit')));
+      links.append(link('gemini', L('Google AI Studio öffnen', 'Open Google AI Studio')));
       box.append(links);
-      nodes.push(box, form('key', [reveal(field(provider === 'gemini' ? 'Gemini API-Key' : 'OpenAI API-Key', 'key', { type: 'password', maxlength: '1024', autocomplete: 'off', spellcheck: 'false', placeholder: L('Schlüssel hier einfügen', 'Paste key here') }), L('Anzeigen', 'Show'))],
+      nodes.push(box, form('key', [reveal(field('Gemini API-Key', 'key', { type: 'password', maxlength: '1024', autocomplete: 'off', spellcheck: 'false', placeholder: L('Schlüssel hier einfügen', 'Paste key here') }), L('Anzeigen', 'Show'))],
         L('Schlüssel speichern', 'Save key'), async () => {
-          const result = await api.saveVoiceCredentials(provider, String(draft.key || '').trim());
+          const result = await api.saveVoiceCredentials('gemini', String(draft.key || '').trim());
           if (!result?.ok) return { ok: false, message: result?.message };
           draft.key = '';
           return { ok: true, message: L('Gespeichert und auf diesem PC verschlüsselt. Ob der Anbieter ihn annimmt, zeigt sich bei der ersten Ansage.', 'Saved and encrypted on this PC. Whether the provider accepts it shows with the first announcement.') };
@@ -385,7 +371,6 @@
     notice = {};
     keyPath = '';
     accountPath = '';
-    provider = settings().voiceProvider === 'openai' ? 'openai' : 'gemini';
     await ui.borrow(true);
     dialog.showModal();
     render(true);

@@ -59,17 +59,6 @@ for(const menu of [false,true])for(const missingCore of [false,true])test(`brows
   assert.deepEqual(captures[1],captures[0]);
   for(const call of captures[1])assertClean(call.body.generationConfig);
 });
-test('OpenAI voice text requests remain identical',async()=>{
-  const captures=[];
-  for(const old of [true,false]){
-    const calls=[],core=voiceCore(old?before('mission-boarding-voice-core.js'):read('mission-boarding-voice-core.js'));
-    const h=voiceHarness(old?before('passenger-voice.js'):read('passenger-voice.js'),core,async(url,options)=>{
-      calls.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({choices:[{message:{content:'Das Zielwetter ist unbekannt.'}}]})};
-    },'test-key',{provider:'openai'});
-    assert.equal(await h._generateSpokenText('test-key',voicePrompt),'Das Zielwetter ist unbekannt.');captures.push(calls);
-  }
-  assert.deepEqual(captures[1],captures[0]);
-});
 for(const model of ['gemini-3.8-flash-tts','gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts'])test(`TTS ${model} retains exact payload and bytes`,async()=>{
   const captures=[];
   for(const old of [true,false]){

@@ -904,13 +904,6 @@
         </div>
         <div class="ai-provider-grid">
             <label class="ai-provider-field">
-                <span>Provider</span>
-                <select id="aiProviderSelect" onchange="saveAiProvider(this.value)">
-                    <option value="gemini">Gemini</option>
-                    <option value="openai">ChatGPT (OpenAI)</option>
-                </select>
-            </label>
-            <label class="ai-provider-field">
                 <span data-i18n="settings.dispatcher.profile">Profil</span>
                 <select id="aiModelProfileSelect" onchange="saveAiModelProfile(this.value)">
                     <option value="auto">Auto</option>
@@ -925,18 +918,21 @@
                 </label>
             </div>
         </div>
+        <div id="aiRetiredNotice" class="ai-retired-notice" role="note" hidden>
+            <p id="aiRetiredText" data-i18n="settings.dispatcher.retired">OpenAI wird nicht mehr unterstützt. Für KI-Aufträge und Stimmen trage bitte unten einen Gemini-Schlüssel ein. Bis dahin läuft die App wie ohne Schlüssel.</p>
+            <button type="button" id="aiRetiredConfirm" class="btn-preset" onclick="confirmGeminiProvider()" data-i18n="settings.dispatcher.retiredConfirm" hidden>Gespeicherten Gemini-Schlüssel verwenden</button>
+            <div data-retired-openai-key hidden>
+                <p data-i18n="settings.dispatcher.retiredKey">Dein alter OpenAI-Schlüssel ist noch in diesem Browser gespeichert. Er wird nicht mehr benutzt.</p>
+                <button type="button" class="btn-preset" onclick="deleteRetiredOpenAiKey(this)" data-i18n="settings.dispatcher.retiredDelete">OpenAI-Schlüssel löschen</button>
+            </div>
+            <p data-retired-openai-deleted role="status" tabindex="-1" data-i18n="settings.dispatcher.retiredDeleted" hidden>Der OpenAI-Schlüssel wurde aus diesem Browser gelöscht.</p>
+        </div>
         <input type="text" style="display:none;" aria-hidden="true" autocomplete="username">
-        <div id="aiKeyGemini" class="ai-provider-key">
+        <div class="ai-provider-key">
         <label class="ai-key-field" for="apiKeyInput">Gemini API-Key</label>
         <a class="ai-key-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" data-i18n="settings.dispatcher.geminiKeyLink">Key in Google AI Studio holen oder verwalten</a>
-        <input type="password" id="apiKeyInput" placeholder="Optional. Leer = Lokale Datenbank" data-i18n-placeholder="settings.dispatcher.geminiKeyPlaceholder" onchange="saveApiKey(true, 'gemini')" autocomplete="new-password">
+        <input type="password" id="apiKeyInput" placeholder="Optional. Leer = Lokale Datenbank" data-i18n-placeholder="settings.dispatcher.geminiKeyPlaceholder" onchange="saveApiKey(true)" autocomplete="new-password">
         <div id="apiKeyStatus" style="font-size:11px; margin-top:6px; color:#888;" aria-live="polite" data-i18n-initial>Noch nicht geprueft.</div>
-        </div>
-        <div id="aiKeyOpenai" class="ai-provider-key" hidden>
-        <label class="ai-key-field" for="openAiApiKeyInput">OpenAI API-Key</label>
-        <a class="ai-key-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" data-i18n="settings.dispatcher.openaiKeyLink">Key bei OpenAI holen oder verwalten</a>
-        <input type="password" id="openAiApiKeyInput" placeholder="Optional. sk-..." data-i18n-placeholder="a11y.008" onchange="saveApiKey(true, 'openai')" autocomplete="new-password">
-        <div id="openAiApiKeyStatus" style="font-size:11px; margin-top:6px; color:#888;" aria-live="polite" data-i18n-initial>Noch nicht geprueft.</div>
         </div>
     </div>
 
@@ -976,8 +972,8 @@
         <small id="pilotWeightHint" data-i18n="settings.pilot.weightHint">Mit Kleidung und persönlicher Ausrüstung. Leer lassen, um das Gewicht aus dem Simulator zu verwenden.</small>
         <div id="pilotWeightStatus" role="status"></div>
         <div class="tracker-download" style="margin: 0 0 12px 0; display: flex; justify-content: center;">
-            <a href="https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/tracker-desktop-v1.7.27/VFR-Multitool-Tracker-Setup-1.7.27.exe" class="btn-preset" style="font-size: 0.85em; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; padding: 8px 16px; background: rgba(77, 166, 255, 0.1); border: 1px solid var(--blue); color: var(--blue); border-radius: 6px; font-weight: bold; transition: all 0.2s; width: 100%; justify-content: center;">
-                <span>📥</span> Tracker Desktop 1.7.27 installieren
+            <a href="https://github.com/iNherjer/GA-Dispatcher-Alpha/releases/download/tracker-desktop-v1.7.28/VFR-Multitool-Tracker-Setup-1.7.28.exe" class="btn-preset" style="font-size: 0.85em; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; padding: 8px 16px; background: rgba(77, 166, 255, 0.1); border: 1px solid var(--blue); color: var(--blue); border-radius: 6px; font-weight: bold; transition: all 0.2s; width: 100%; justify-content: center;">
+                <span>📥</span> Tracker Desktop 1.7.28 installieren
             </a>
         </div>
         <div id="remoteAutostartBox" class="remote-autostart" hidden>
@@ -3462,7 +3458,15 @@
     <form id="dispatchApiKeyForm" method="post" autocomplete="on">
         <button id="dispatchApiKeyClose" type="button" aria-label="API-Key-Hinweis schließen" data-i18n-aria-label="apiKeyDialog.close" class="dispatch-api-key-close">×</button>
         <h2 id="dispatchApiKeyTitle">API-Key fehlt</h2>
-        <p id="dispatchApiKeyDescription"><span data-i18n="apiKeyDialog.descBefore">Für die KI-Generierung mit</span> <strong id="dispatchApiKeyProvider">Gemini</strong> <span data-i18n="apiKeyDialog.descAfter">wird ein API-Key benötigt. Du kannst ihn hier eingeben oder die App ohne KI nutzen.</span></p>
+        <p id="dispatchApiKeyDescription"><span data-i18n="apiKeyDialog.descBefore">Für die KI-Generierung mit</span> <strong>Gemini</strong> <span data-i18n="apiKeyDialog.descAfter">wird ein API-Key benötigt. Du kannst ihn hier eingeben oder die App ohne KI nutzen.</span></p>
+        <div id="dispatchApiKeyRetired" class="ai-retired-notice" role="note" hidden>
+            <p data-i18n="apiKeyDialog.retired">OpenAI wird nicht mehr unterstützt. Trage hier einen Gemini-Schlüssel ein; ein schon gespeicherter steht bereits im Feld.</p>
+            <div data-retired-openai-key hidden>
+                <p data-i18n="settings.dispatcher.retiredKey">Dein alter OpenAI-Schlüssel ist noch in diesem Browser gespeichert. Er wird nicht mehr benutzt.</p>
+                <button type="button" class="btn-preset" onclick="deleteRetiredOpenAiKey(this)" data-i18n="settings.dispatcher.retiredDelete">OpenAI-Schlüssel löschen</button>
+            </div>
+            <p data-retired-openai-deleted role="status" tabindex="-1" data-i18n="settings.dispatcher.retiredDeleted" hidden>Der OpenAI-Schlüssel wurde aus diesem Browser gelöscht.</p>
+        </div>
         <label for="dispatchApiKeyUsername" data-i18n="apiKeyDialog.managerEntry">Eintrag im Passwortmanager</label>
         <input id="dispatchApiKeyUsername" name="username" type="text" autocomplete="username" readonly>
         <label for="dispatchApiKeyPassword" data-i18n="apiKeyDialog.keyLabel">API-Key</label>

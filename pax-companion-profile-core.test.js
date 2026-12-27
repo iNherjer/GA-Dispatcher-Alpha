@@ -19,10 +19,7 @@ test('all templates are independent and stable across JSON round trips', () => {
         assert.throws(()=>original.interests.push('test'));
         assert.throws(()=>{original.traits.humor=0;});
         const ctx = core.intercom(original);
-        for (const provider of ['gemini','openai']) {
-            const pool = voice.voiceCandidates(provider,ctx.passenger);
-            assert.ok(pool.includes(ctx.voices[provider]),key+' '+provider);
-        }
+        assert.ok(voice.voiceCandidates('gemini',ctx.passenger).includes(ctx.voices.gemini),key);
     }
 });
 
@@ -56,10 +53,8 @@ test('rename and partial edits preserve identity, voice and unrelated values', (
     assert.equal(original.name,'Maren');
     const before = core.intercom(original);
     const after = core.intercom(core.update(original,{name:'Test'}));
-    for (const provider of ['gemini','openai']) {
-        for (const ctx of [before,after]) {
-            assert.equal(voice.voiceCandidates(provider,ctx.passenger,ctx.voices[provider])[0],original.voices[provider]);
-        }
+    for (const ctx of [before,after]) {
+        assert.equal(voice.voiceCandidates('gemini',ctx.passenger,ctx.voices.gemini)[0],original.voices.gemini);
     }
     const copy = core.duplicate(renamed);
     assert.notEqual(copy.id,renamed.id);
@@ -116,34 +111,37 @@ test('profile IDs isolate memories even for same-name copies', async () => {
     assert.equal(db.start('pilot',renamed.id).read('a'),'first');
 });
 
-test('actual tracker service sends the selected voice without profile data to both mocked providers',async()=>{
+test('actual tracker service sends the selected voice without profile data to the mocked provider',async()=>{
     const {createTrackerVoiceService} = require('./ga-tracker-client/tracker-voice-service.js');
     const p = core.update(core.fromTemplate(),{age:34,voices:{gemini:'Leda',openai:'coral'}});
-    assert.throws(()=>core.speechFields(p,'auto'));
-    for (const provider of ['gemini','openai']) {
-        const sent=[];
-        const service=createTrackerVoiceService({provider,apiKey:'mock',fetchRemote:async (_,options)=>{
-            const data=JSON.parse(options.body);
-            sent.push(data);
-            const inlineData={data:'AQIDBA==',mimeType:'audio/L16;rate=24000'};
-            return {ok:true,status:200,arrayBuffer:async()=>Buffer.from('mock'),
-                json:async()=>({candidates:[{content:{parts:[{inlineData}]}}]})};
-        }});
-        for (const name of ['Maren','Ada']) {
-            const fields=core.speechFields(core.update(p,{name}),provider);
-            assert.deepEqual(Object.keys(fields.speaker).sort(),['age','gender','name','role']);
-            const job=service.request({effectId:'companion-test:'+name,text:'Hallo.',...fields});
-            const ready=await service.wait(job.effectId);
-            assert.equal(ready.status,'ready');
-            assert.equal(ready.voiceName,p.voices[provider]);
-        }
-        assert.equal(sent.length,2);
-        for (const data of sent) {
-            assert.equal(provider==='openai' ? data.voice :
-                data.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,p.voices[provider]);
-            assert.doesNotMatch(JSON.stringify(data),/Multitool|Entwicklung|Freundin/);
-        }
+    for (const provider of ['auto','openai']) assert.throws(()=>core.speechFields(p,provider));
+    const sent=[];
+    const service=createTrackerVoiceService({provider:'gemini',apiKey:'mock',fetchRemote:async (_,options)=>{
+        sent.push(JSON.parse(options.body));
+        const inlineData={data:'AQIDBA==',mimeType:'audio/L16;rate=24000'};
+        return {ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{inlineData}]}}]})};
+    }});
+    for (const name of ['Maren','Ada']) {
+        const fields=core.speechFields(core.update(p,{name}),'gemini');
+        assert.deepEqual(Object.keys(fields.speaker).sort(),['age','gender','name','role']);
+        const job=service.request({effectId:'companion-test:'+name,text:'Hallo.',...fields});
+        const ready=await service.wait(job.effectId);
+        assert.equal(ready.status,'ready');
+        assert.equal(ready.voiceName,p.voices.gemini);
     }
+    assert.equal(sent.length,2);
+    for (const data of sent) {
+        assert.equal(data.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,p.voices.gemini);
+        assert.doesNotMatch(JSON.stringify(data),/Multitool|Entwicklung|Freundin/);
+    }
+});
+
+test('stored profiles keep their former OpenAI voice (older trackers insist on it), new ones carry it too, only Gemini is offered',()=>{
+    const p = core.update(core.fromTemplate(),{voices:{openai:'coral'}});
+    assert.equal(core.restore(snapshot(p)).voices.openai,'coral');
+    assert.equal(core.update(p,{voices:{gemini:'Leda'}}).voices.openai,'coral');
+    assert.ok(core.fromTemplate().voices.openai);
+    assert.deepEqual(Object.keys(core.voiceOptions('female')),['gemini']);
 });
 
 test('context consent is per profile, absent from legacy profiles and reset on copy',()=>{

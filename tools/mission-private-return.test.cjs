@@ -63,7 +63,7 @@ test('private return stays onsite A-B, rejects mismatched start/destination, pre
 });
 test('one return writer call produces shared recap and bound fresh weather; invalid response preserves retryable request',async()=>{
  const {md,record}=fixture(),req=core.request(md,record);let calls=0;
- const c={window:{MissionPrivateReturnCore:core},getSelectedAiApiKey:()=> 'TEST',getSelectedAiProvider:()=> 'gemini',
+ const c={window:{MissionPrivateReturnCore:core},getSelectedAiApiKey:()=> 'TEST',
  fetchGeminiJsonWithFallback:async(p,k,o)=>{calls++;assert.ok(p.includes('"gustKts":14'));assert.equal(o.promptVersion,'mission-private-return-'+core.REVISION);return {parsed:raw()};}};
  vm.createContext(c);extract(c,'app.js',['fetchPrivateReturnStory']);
  const m=await c.fetchPrivateReturnStory({missionContractV4:contract(),followupSeed:req,start:target,dest:home,aiModeEnabled:true});
@@ -79,14 +79,14 @@ test('return voice uses recap for all A-B phases, keeps both provider voices and
  const m=core.mission(req,{start:target,dest:home},r).mission;m.missionId='return';
  const c={window:{MissionPrivateReturnCore:core,currentMissionData:m,activePassenger:m.passenger},
  _activeTaskDomain:()=> 'private_return',_normSpeakerGender:p=>p.gender,_hashStable:s=>[...s].reduce((a,x)=>a+x.charCodeAt(0),0),
- _PAX_TTS_VOICE_POOL:{female:['A','B','C']},_PAX_OPENAI_TTS_VOICE_POOL:{female:['a','b','c']}};
+ _PAX_TTS_VOICE_POOL:{female:['A','B','C']}};
  vm.createContext(c);vm.runInContext("let _privateReturnSpoken = {missionId:'',lines:[]};",c);
- extract(c,'passenger-voice.js',['_privateReturnVoiceContext','_capturePrivateReturnNarrative','_privateReturnNarrativeHint','_aptArrivalContextLine','_aptArrivalApproachHint','_aptArrivalAfterLandingHint','_aptArrivalFarewellHint','_greetingMissionGuidance','_ttsVoiceCandidatesForSpeaker','_openAiTtsVoiceCandidatesForSpeaker']);
+ extract(c,'passenger-voice.js',['_privateReturnVoiceContext','_capturePrivateReturnNarrative','_privateReturnNarrativeHint','_aptArrivalContextLine','_aptArrivalApproachHint','_aptArrivalAfterLandingHint','_aptArrivalFarewellHint','_greetingMissionGuidance','_ttsVoiceCandidatesForSpeaker']);
  for(const fn of ['_aptArrivalContextLine','_aptArrivalApproachHint','_aptArrivalAfterLandingHint','_aptArrivalFarewellHint']){
   const hint=c[fn]();assert.ok(hint.includes('Gemeinsamer Ausstellungsbesuch'));assert.ok(!hint.includes('Vorfreude'));
  }
  c._capturePrivateReturnNarrative('Die Farben haben mich beeindruckt.');assert.ok(c._aptArrivalApproachHint().includes('Die Farben haben mich beeindruckt.'));
- for(const fn of ['_ttsVoiceCandidatesForSpeaker','_openAiTtsVoiceCandidatesForSpeaker']) assert.deepEqual(clone(c[fn](md.passenger)),clone(c[fn](m.passenger)));
+ for(const fn of ['_ttsVoiceCandidatesForSpeaker']) assert.deepEqual(clone(c[fn](md.passenger)),clone(c[fn](m.passenger)));
  c.window.currentMissionData={missionId:'other'};c.window.activePassenger=null;assert.equal(c._privateReturnNarrativeHint(), '');
 });
 test('deep cloud compaction retains private episode, recap and voice identity',()=>{
@@ -107,7 +107,7 @@ test('delivered speaker snapshots and shared boarding voice preserve original vo
  const c={window:{activePassenger:m.passenger}};vm.createContext(c);extract(c,'passenger-voice.js',['_speakerSnapshotForActivePax']);
  const speaker=clone(c._speakerSnapshotForActivePax());assert.equal(speaker.voiceIdentity,req.privateReturn.voiceIdentity);
  const voice=require('../mission-boarding-voice-core.js');
- for(const provider of ['gemini','openai']) assert.deepEqual(voice.voiceCandidates(provider,md.passenger),voice.voiceCandidates(provider,speaker));
+ for(const provider of ['gemini']) assert.deepEqual(voice.voiceCandidates(provider,md.passenger),voice.voiceCandidates(provider,speaker));
 });
 test('dismissed return tombstones survive sync and suppress duplicate completion hooks',()=>{
  const c=followupSandbox(),{md,record}=fixture();const req=core.request(md,record);

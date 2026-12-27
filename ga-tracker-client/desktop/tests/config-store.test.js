@@ -62,6 +62,7 @@ test('credentials are encrypted in app data while personal tracker config is pre
     voiceProvider: 'gemini',
     geminiPlan: 'free',
     hasVoiceApiKey: false,
+    retiredVoiceKey: false,
     runtimeChannel: 'alpha',
     desktopUpdatePolicy: 'automatic',
     updatePolicy: 'automatic',
@@ -128,6 +129,7 @@ test('startup preferences default to automatic tracker start and visible window'
     voiceProvider: 'gemini',
     geminiPlan: 'free',
     hasVoiceApiKey: false,
+    retiredVoiceKey: false,
     runtimeChannel: 'stable',
     desktopUpdatePolicy: 'ask',
     updatePolicy: 'ask',
@@ -173,16 +175,33 @@ test('PIN validation and unavailable OS encryption are rejected', () => {
   assert.throws(() => unavailable.saveCredentials('Pilot', '1234'), /Windows-Schutz/);
 });
 
+test('an OpenAI key saved by an earlier version stays stored, counts as no key and never reaches the tracker', () => {
+  const store = createStore();
+  store.saveVoiceCredentials('gemini', 'sk-old-openai');
+  const old = store.readDesktop();
+  store.writeDesktop({ ...old, voice: { ...old.voice, provider: 'openai' } });
+  const before = store.readDesktop().voice.encryptedApiKey;
+  assert.equal(store.voiceCredentials(), null);
+  assert.deepEqual([store.publicSettings().voiceProvider, store.publicSettings().hasVoiceApiKey, store.publicSettings().retiredVoiceKey], ['gemini', false, true]);
+  store.setGeminiPlan('paid');
+  assert.equal(store.voiceCredentials(), null, 'changing the plan does not revive it');
+  assert.equal(store.readDesktop().voice.encryptedApiKey, before, 'never deleted silently');
+  assert.throws(() => store.saveVoiceCredentials('openai', 'sk-new'), /Gemini/);
+  store.saveVoiceCredentials('gemini', 'gemini-key');
+  assert.equal(store.voiceCredentials().apiKey, 'gemini-key');
+  assert.equal(store.publicSettings().retiredVoiceKey, false);
+});
+
 test('voice API key is OS-encrypted, never exposed through public settings, and can be removed', () => {
   const store = createStore();
-  store.saveVoiceCredentials('openai', 'sk-secret-voice-value');
+  store.saveVoiceCredentials('gemini', 'sk-secret-voice-value');
 
   const desktopConfig = store.readDesktop();
   const serialized = JSON.stringify(desktopConfig);
-  assert.equal(desktopConfig.voice.provider, 'openai');
+  assert.equal(desktopConfig.voice.provider, 'gemini');
   assert.equal(desktopConfig.voice.encryptedApiKey, Buffer.from('protected:sk-secret-voice-value').toString('base64'));
   assert.equal(serialized.includes('sk-secret-voice-value'), false);
-  assert.deepEqual(store.voiceCredentials(), { provider: 'openai', apiKey: 'sk-secret-voice-value', geminiPlan: 'free' });
+  assert.deepEqual(store.voiceCredentials(), { provider: 'gemini', apiKey: 'sk-secret-voice-value', geminiPlan: 'free' });
   assert.equal(store.setGeminiPlan('paid'), 'paid');
   assert.equal(store.publicSettings().geminiPlan, 'paid', 'a choice made from 1.7.9 on is kept');
   assert.equal(store.voiceCredentials().geminiPlan, 'paid');
@@ -191,7 +210,7 @@ test('voice API key is OS-encrypted, never exposed through public settings, and 
   assert.equal(store.voiceCredentials().geminiPlan, 'free', 'the plan travels with the key to the tracker');
   assert.equal(store.setGeminiPlan('bogus'), 'free');
   assert.equal(store.readDesktop().voice.encryptedApiKey, Buffer.from('protected:sk-secret-voice-value').toString('base64'), 'changing the plan keeps the key');
-  assert.equal(store.publicSettings().voiceProvider, 'openai');
+  assert.equal(store.publicSettings().voiceProvider, 'gemini');
   assert.equal(store.publicSettings().hasVoiceApiKey, true);
   assert.equal(Object.hasOwn(store.publicSettings(), 'apiKey'), false);
   assert.equal(Object.hasOwn(store.publicSettings(), 'encryptedApiKey'), false);

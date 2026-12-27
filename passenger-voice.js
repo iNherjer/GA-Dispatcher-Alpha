@@ -1157,11 +1157,6 @@ function _getApiKey() {
     return document.getElementById('apiKeyInput')?.value.trim() || '';
 }
 
-function _getAiProvider() {
-    if (typeof window.getSelectedAiProvider === 'function') return window.getSelectedAiProvider();
-    return 'gemini';
-}
-
 let _paxTrackerVoiceClient = null;
 let _paxTrackerVoicePresentationKey = '';
 
@@ -1202,24 +1197,14 @@ function _paxTrackerVoiceEffectId(effectKey, text, speaker = null) {
     return `mission-${runKey}:voice-${_hashStable(effectSeed).toString(36)}`;
 }
 
-function _paxAiTextModels(provider = _getAiProvider()) {
-    if (typeof window.getAiVoiceTextModelCandidates === 'function') return window.getAiVoiceTextModelCandidates(provider);
-    if (typeof window.getAiTextModelCandidates === 'function') return window.getAiTextModelCandidates(provider);
+function _paxAiTextModels() {
+    if (typeof window.getAiVoiceTextModelCandidates === 'function') return window.getAiVoiceTextModelCandidates();
+    if (typeof window.getAiTextModelCandidates === 'function') return window.getAiTextModelCandidates();
     return [
         ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
         ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash'],
         ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'lite']
     ];
-}
-
-function _arrayBufferToBase64(buffer) {
-    const bytes = new Uint8Array(buffer || new ArrayBuffer(0));
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-    }
-    return btoa(binary);
 }
 
 function _explicitMissionModeHint() {
@@ -4688,45 +4673,7 @@ async function _generateSpokenText(apiKey, situationPrompt, options = {}) {
     if ((window.activePassenger?.taskDomain === 'club_utility' || ['charter-idea.v1','sightseeing-idea.v1','apt-news-idea.v1'].includes(window.activePassenger?.narrativeSchema)) && window.GAMissionRouteVoiceCore) {
         situationPrompt = window.GAMissionRouteVoiceCore.conversationPrompt(situationPrompt, window.missionClubSpeechHistory?.());
     }
-    const provider = _getAiProvider();
-    if (provider === 'openai') {
-        for (const [model, source, usageKey] of _paxAiTextModels('openai')) {
-            try {
-                _paxLog(`Textgen -> ${source}`, 'send');
-                const res = await fetch('https://api.openai.com/v1/chat/completions', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${apiKey}`
-                    },
-                    body: JSON.stringify({
-                        model,
-                        messages: [
-                            {
-                                role: 'system',
-                                content: 'Schreibe kurze, natuerliche deutsche Passenger-Voice-Zeilen. Keine Markdown-Formatierung.'
-                            },
-                            { role: 'user', content: situationPrompt }
-                        ]
-                    })
-                });
-                if (!res.ok) {
-                    _paxLog(`Textgen ${source} HTTP ${res.status}`, 'warn');
-                    continue;
-                }
-                const data = await res.json();
-                const text = data?.choices?.[0]?.message?.content?.trim();
-                if (text) {
-                    if (typeof incrementApiUsage === 'function') incrementApiUsage(usageKey || 'openaiText');
-                    _paxLog(`Textgen OK (${source}, ${text.length} Zeichen): "${text}"`, 'recv');
-                    return text;
-                }
-                _paxLog(`Textgen ${source} leere Antwort: ${JSON.stringify(data).slice(0, 120)}`, 'warn');
-            } catch(e) { _paxLog(`Textgen ${source} Fehler: ${e.message}`, 'warn'); }
-        }
-        return null;
-    }
-    let models = _paxAiTextModels('gemini');
+    let models = _paxAiTextModels();
     if (options.paxMenuRequest === true) models = [['gemini-3.8-flash', 'Gemini 3.8 Flash (Pax-Menü)', 'flash'], ...models.filter(entry => entry[0] !== 'gemini-3.8-flash')];
     const payload = {
         contents: [{ parts: [{ text: situationPrompt }] }],
@@ -4999,11 +4946,6 @@ const _PAX_TTS_VOICE_POOL = {
     female: ['Kore', 'Leda', 'Aoede']
 };
 
-const _PAX_OPENAI_TTS_VOICE_POOL = {
-    male: ['onyx', 'echo', 'ash'],
-    female: ['nova', 'shimmer', 'coral']
-};
-
 function _normSpeakerGender(pax) {
     const raw = String(pax?.gender || '').trim().toLowerCase();
     if (/^(male|m|mann|maennlich|männlich)$/.test(raw)) return 'male';
@@ -5058,30 +5000,6 @@ function _ttsVoiceCandidatesForSpeaker(pax) {
         ? { ...pax, voiceIdentity: pax.privateReturn.voiceIdentity } : pax;
     const fromLibrary = window.GAMissionBoardingVoiceCore?.libraryVoice?.(libraryPax, 'de') || '';
     if (fromLibrary && !dedup.includes(fromLibrary)) dedup.unshift(fromLibrary);
-    return dedup;
-}
-
-function _openAiTtsVoiceCandidatesForSpeaker(pax) {
-    const gender = _normSpeakerGender(pax);
-    const basePool = Array.isArray(_PAX_OPENAI_TTS_VOICE_POOL[gender])
-        ? _PAX_OPENAI_TTS_VOICE_POOL[gender].slice()
-        : (gender === 'male' ? ['onyx'] : ['nova']);
-    const fallback = gender === 'male' ? 'onyx' : 'nova';
-    if (!basePool.includes(fallback)) basePool.push(fallback);
-    const identity = (pax?.taskDomain === 'private_return' && pax.voiceIdentity) || (pax?.privateReturn?.schema === 'private-return.v1' && pax.privateReturn.voiceIdentity)
-        || `${pax?.name || ''}|${pax?.role || ''}|${pax?.roleProfile || ''}|${pax?.taskDomain || ''}`;
-    const seed = `${identity}|openai`;
-    const start = basePool.length ? (_hashStable(seed) % basePool.length) : 0;
-    const rotated = basePool.map((_, idx) => basePool[(start + idx) % basePool.length]);
-    const dedup = [];
-    const seen = new Set();
-    for (const v of rotated) {
-        const n = String(v || '').trim().toLowerCase();
-        if (!n || seen.has(n)) continue;
-        seen.add(n);
-        dedup.push(n);
-    }
-    if (!dedup.includes(fallback)) dedup.push(fallback);
     return dedup;
 }
 
@@ -5867,51 +5785,6 @@ async function _requestTTSAudioForModel(apiKey, model, text, pax, voiceCandidate
     return null;
 }
 
-async function _requestOpenAiTTSAudio(apiKey, text, pax, voiceCandidates) {
-    const model = 'gpt-4o-mini-tts';
-    let lastErr = null;
-    for (const voiceName of voiceCandidates) {
-        if (!_paxCanGenerateVoice()) return null;
-        try {
-            const res = await fetch('https://api.openai.com/v1/audio/speech', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${apiKey}`
-                },
-                body: JSON.stringify({
-                    model,
-                    voice: voiceName,
-                    input: text,
-                    ...(window.GAMissionBoardingVoiceCore?.conversationalTtsStyle(pax) ? { instructions: window.GAMissionBoardingVoiceCore.conversationalTtsStyle(pax) } : {}),
-                    response_format: 'mp3'
-                })
-            });
-            if (!res.ok) {
-                const errBody = await res.text().catch(() => '(unlesbar)');
-                _paxLog(`TTS ${model}/${voiceName} HTTP ${res.status}: ${errBody.slice(0, 220)}`, 'warn');
-                lastErr = new Error(`OpenAI TTS ${model}/${voiceName} HTTP ${res.status}`);
-                continue;
-            }
-            const audioBuffer = await res.arrayBuffer();
-            const b64 = _arrayBufferToBase64(audioBuffer);
-            if (!b64) {
-                lastErr = new Error(`OpenAI TTS ${model}/${voiceName}: Keine Audio-Daten`);
-                continue;
-            }
-            _paxLog(`OpenAI TTS Stimme aktiv: ${voiceName}`, 'state');
-            _paxLog(`TTS OK (${model}) | mime: audio/mpeg | ${b64.length} chars base64`, 'recv');
-            if (typeof incrementApiUsage === 'function') incrementApiUsage('openaiTts');
-            return { text, speaker: pax, b64, mimeType: 'audio/mpeg', voiceName, model, provider: 'openai', sourceLabel: 'OpenAI TTS' };
-        } catch(e) {
-            lastErr = e;
-            _paxLog(`OpenAI TTS ${model}/${voiceName} Fehler: ${e.message}`, 'warn');
-        }
-    }
-    if (lastErr) throw lastErr;
-    return null;
-}
-
 function _requestTTSAudioHedged(apiKey, text, pax, voiceCandidates, primaryModel, fallbackModel) {
     const hedgeDelayMs = _paxTtsHedgeDelayMs();
     _paxLog(`TTS-Hedge aktiv: ${primaryModel} zuerst, ${fallbackModel} nach ${hedgeDelayMs}ms`, 'state');
@@ -5998,16 +5871,6 @@ async function _requestTTSAudio(text, speaker = null, options = {}) {
     const apiKey = _getApiKey();
     if (!apiKey) { _paxLog('Kein API-Key für TTS und keine Tracker-Voice verfügbar', 'warn'); return null; }
     const resolvedGender = _normSpeakerGender(pax);
-    if (_getAiProvider() === 'openai') {
-        const openAiVoices = _openAiTtsVoiceCandidatesForSpeaker(pax);
-        _paxLog(`OpenAI TTS Stimmen: ${openAiVoices.join(' -> ')} | Persona: ${pax?.name || 'unbekannt'} | Gender: ${resolvedGender}`, 'state');
-        try {
-            return await _requestOpenAiTTSAudio(apiKey, text, pax, openAiVoices);
-        } catch (e) {
-            _paxLog(`OpenAI TTS Fehler: ${e.message}`, 'warn');
-            return null;
-        }
-    }
     const voiceCandidates = _ttsVoiceCandidatesForSpeaker(pax);
     _paxLog(`TTS Stimmen: ${voiceCandidates.join(' -> ')} | Persona: ${pax?.name || 'unbekannt'} | Gender: ${resolvedGender} (raw: ${String(pax?.gender || 'n/a')})`, 'state');
     let ttsModels = _paxTtsModelPref === '3.1'
@@ -7306,7 +7169,7 @@ window.paxVoiceBuildBoardingEffectRecipe = function() {
     contract = contract || window.activeMissionContract || (typeof currentMissionData !== 'undefined' ? currentMissionData?.missionContract : null) || {};
     const md = (typeof currentMissionData !== 'undefined' && currentMissionData) ? currentMissionData : null;
     const speaker = _speakerSnapshotForMissionVoice('boarding');
-    const modelIds = provider => _paxAiTextModels(provider).map(entry => Array.isArray(entry) ? entry[0] : entry).filter(Boolean);
+    const modelIds = _paxAiTextModels().map(entry => Array.isArray(entry) ? entry[0] : entry).filter(Boolean);
     const hasBoardingPassenger = !!(window.activePassenger || _missionHasPax());
     const cueId = hasBoardingPassenger && _paxAudioEffectsEnabled
         ? _paxMissionAudioCueId('cargo', 'passenger_load', 'boarding_pax')
@@ -7327,8 +7190,7 @@ window.paxVoiceBuildBoardingEffectRecipe = function() {
         taskDomain: _activeTaskDomain(),
         speaker,
         textModels: {
-            gemini: modelIds('gemini'),
-            openai: modelIds('openai')
+            gemini: modelIds
         },
         ttsModels: _paxTtsModelPref === '3.1'
             ? ['gemini-3.1-flash-tts-preview']
@@ -10554,7 +10416,7 @@ function _farewellAuthorityContext() {
             : (isBush
                 ? 'farewell_context_bush_not_migrated'
                 : (isSarHeli ? 'farewell_context_sar_heli_not_migrated' : null)));
-    const modelIds = provider => _paxAiTextModels(provider)
+    const modelIds = _paxAiTextModels()
         .map(entry => Array.isArray(entry) ? entry[0] : entry)
         .filter(Boolean);
     const storyFrame = _activeMissionStoryFrame();
@@ -10565,8 +10427,7 @@ function _farewellAuthorityContext() {
         audioEnabled: !!_paxVoiceEnabled,
         taskDomain: _activeTaskDomain(),
         textModels: {
-            gemini: modelIds('gemini'),
-            openai: modelIds('openai')
+            gemini: modelIds
         },
         ttsModels: _paxTtsModelPref === '3.1'
             ? ['gemini-3.1-flash-tts-preview']
@@ -10669,7 +10530,7 @@ window.paxVoiceBuildPoiAuthorityContext = function(missionId) {
         loadGlobalCities().catch(() => {});
         return null;
     }
-    const modelIds = provider => _paxAiTextModels(provider)
+    const modelIds = _paxAiTextModels()
         .map(entry => Array.isArray(entry) ? entry[0] : entry).filter(Boolean);
     const policy = _paxApproachLandmarkPolicy();
     const context = {
@@ -10719,7 +10580,7 @@ window.paxVoiceBuildPoiAuthorityContext = function(missionId) {
         visualLandmarks: policy ? _paxConfirmedVisualLandmarks(policy.maxDistM) : [],
         targetGeoContext: { anchors: _paxTargetGeoContext()?.anchors || {} },
         speaker: _speakerSnapshotForActivePax(), audioEnabled: !!_paxVoiceEnabled,
-        textModels: { gemini: modelIds('gemini'), openai: modelIds('openai') },
+        textModels: { gemini: modelIds },
         ttsModels: _paxTtsModelPref === '3.1' ? ['gemini-3.1-flash-tts-preview']
             : (_paxTtsModelPref === '2.5' ? ['gemini-2.5-flash-preview-tts']
                 : ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
@@ -10759,7 +10620,7 @@ window.paxVoiceBuildTrainingAuthorityContext = function(missionId) {
     const target = point(wps[wps.length - 1]);
     if (!missionId || !md || !pax || !_missionHasPax() || !isApt || !trainingDomains.test(taskDomain)
         || !trainingPlan || !trainingRecipe || wps.length < 2 || !departure || !target) return null;
-    const modelIds = provider => _paxAiTextModels(provider)
+    const modelIds = _paxAiTextModels()
         .map(entry => Array.isArray(entry) ? entry[0] : entry).filter(Boolean);
     const context = {
         schema: 'ga.mission-training-authority-context.v1', version: 1, missionId,
@@ -10772,7 +10633,7 @@ window.paxVoiceBuildTrainingAuthorityContext = function(missionId) {
         landingProtectionEnabled: _paxDebugMotionProtectionEnabled(),
         speaker: _speakerSnapshotForActivePax(), audioEnabled: !!_paxVoiceEnabled,
         routeWaypoints: wps, departure, target, home: departure,
-        textModels: { gemini: modelIds('gemini'), openai: modelIds('openai') },
+        textModels: { gemini: modelIds },
         ttsModels: _paxTtsModelPref === '3.1' ? ['gemini-3.1-flash-tts-preview']
             : (_paxTtsModelPref === '2.5' ? ['gemini-2.5-flash-preview-tts']
                 : ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']),
@@ -10843,7 +10704,7 @@ window.paxVoiceBuildFarewellEffectRecipe = function(record = null) {
     const ctx = _farewellPreparedContext(record);
     if (!ctx?.key) return null;
     const md = (typeof currentMissionData !== 'undefined' && currentMissionData) ? currentMissionData : null;
-    const modelIds = provider => _paxAiTextModels(provider).map(entry => Array.isArray(entry) ? entry[0] : entry).filter(Boolean);
+    const modelIds = _paxAiTextModels().map(entry => Array.isArray(entry) ? entry[0] : entry).filter(Boolean);
     const cargoOnly = !window.activePassenger || !_missionHasPax();
     const cueId = !cargoOnly && _paxAudioEffectsEnabled
         ? _paxMissionAudioCueId('cargo', 'passenger_unload', 'deboarding_pax')
@@ -10862,8 +10723,7 @@ window.paxVoiceBuildFarewellEffectRecipe = function(record = null) {
         taskDomain: _activeTaskDomain(),
         speaker: ctx.speaker || _speakerSnapshotForMissionVoice('farewell'),
         textModels: {
-            gemini: modelIds('gemini'),
-            openai: modelIds('openai')
+            gemini: modelIds
         },
         ttsModels: _paxTtsModelPref === '3.1'
             ? ['gemini-3.1-flash-tts-preview']

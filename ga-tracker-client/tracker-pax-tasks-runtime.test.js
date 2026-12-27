@@ -51,21 +51,6 @@ test('a due message that cannot be spoken for 3 minutes of run time is dropped, 
   assert.ok(logs.some(line => /^PAX_TASK dropped trigger=landing reason=too_old ageS=\d+$/.test(line)), logs.join('|'));
 });
 
-test('text action task (OpenAI only): no planner, nothing is created or saved, the pax asks to hear it again; once per effect', async () => {
-  const saved = [];
-  const { runtime, submitted, logs } = setup({ store: { load: () => ({ t: 0, engine: { tasks: [], nextId: 1 } }), save: (...args) => saved.push(args), clear: () => {} } });
-  assert.deepEqual(await runtime.decide(snap, { effectId: 'e1', action: 'pax_free_question', question: 'Erinner mich an den Tank' }), { ok: true, status: 'planned' });
-  assert.deepEqual(await runtime.decide(snap, { effectId: 'e1', question: 'x' }), { ok: false, status: 'duplicate' });
-  assert.deepEqual(await runtime.decide(null, { effectId: 'e2' }), { ok: false, status: 'ignored' });
-  assert.equal(submitted.length, 1);
-  assert.equal(submitted[0].eventId, 'run-1:task:e1');
-  assert.equal(submitted[0].cue.prompt, null);
-  assert.equal(submitted[0].cue.fallbackText, require('../mission-pax-task-engine.js').askBackText('planner_failed', 'de'));
-  assert.equal(saved.length, 0);
-  assert.deepEqual(runtime.taskIds(snap), []);
-  assert.ok(!logs.some(line => /Tank/.test(line)));
-});
-
 test('tasks saved by an older tracker (made by the planner) load, are listed and become due', async () => {
   const old = require('../mission-pax-task-engine.js').createEngine();
   const made = old.apply({ op: 'create', feasible: true, reason: 'ok', trigger: 'time', minutes: 1, repeatWords: '', repeat: false, steps: [{ tool: 'remind' }], task: 'Tank wechseln', spoken: 'Mach ich, in einer Minute.' }, 'Tank', { t: 100, onGround: false });
@@ -76,21 +61,6 @@ test('tasks saved by an older tracker (made by the planner) load, are listed and
   for (let i = 0; i < 8; i++) { runtime.observe(snap, at += 10000); await new Promise(resolve => setImmediate(resolve)); }
   assert.equal(submitted.length, 1);
   assert.equal(submitted[0].cue.action, 'pax_task_due');
-});
-
-test('fuel gauge lookup: amount always, endurance only once measured in flight', () => {
-  const { runtime, fd } = setup();
-  Object.assign(fd, { fuelWeightLbs: 240, fuelTotalGallons: 40, onGround: true, gsKts: 0 });
-  runtime.observe(snap, 1000);
-  assert.match(runtime.fuelText(snap), /^Tankanzeige: 40 Gallonen \(151 Liter, 240 Pfund\) an Bord\. Wie lange das reicht, laesst sich erst nach einigen Minuten im Flug/);
-  Object.assign(fd, { onGround: false, gsKts: 100 });
-  let at = 1000; let lbs = 240;
-  for (let i = 0; i < 40; i++) { fd.fuelWeightLbs = lbs -= 0.5; runtime.observe(snap, at += 10000); } // 3 lbs/min
-  assert.match(runtime.fuelText(snap), /reicht das noch etwa 7\d Minuten\./);
-  Object.assign(fd, { fuelTotalGallons: null, fuelWeightLbs: 120 });
-  assert.match(runtime.fuelText(snap), /^Tankanzeige: 20 Gallonen \(76 Liter, 120 Pfund\)/, 'weight only: gallons via AvGas density');
-  fd.fuelWeightLbs = 0;
-  assert.equal(runtime.fuelText(snap), '');
 });
 
 test('weather tasks: every state from the telemetry, missing values count as no', async () => {

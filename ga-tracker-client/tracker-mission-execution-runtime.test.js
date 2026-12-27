@@ -1524,14 +1524,9 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   const options = { authorityManager: manager, enabled: true, playBoardingVoice: request => {
     calls.push(request.effect.type);
     const payload = request.effect.payload;
-    // Such-Aktion (v690): Bei der Autobahn-Frage entscheidet die "KI" stumm look_outside (kein Text, nichts gespielt).
-    const look = payload.action === 'pax_free_question' && (payload.paxActions || []).includes('look_outside') && /Autobahn/.test(payload.question || '');
-    if (look) runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: ['look_outside'] });
     return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
-      text: look ? '' : payload.action === 'pax_free_question' ? 'Ja, als Kind war ich oft am Platz.' : 'Komforttest', status: 'ok', playback: look ? 'skipped' : 'completed',
-      ...(look ? { paxActions: ['look_outside'] } : {}) } };
-  }, landscapeLookup: async (position, request) => ({ status: 'ok', features: request.direction === 'left'
-    ? [{ kind: 'road', label: 'Strasse', name: 'Autobahn A 5', distanceNm: 1.6, side: 'links' }] : [] }) };
+      text: payload.action === 'pax_free_question' ? 'Ja, als Kind war ich oft am Platz.' : 'Komforttest', status: 'ok', playback: 'completed' } };
+  } };
   let runtime = createTrackerMissionExecutionRuntime(options);
   const simulator = { getLivePosition: () => ({ lat: 48.1, lon: 8.2 }),
     dispatchCommand: () => ({ ok: true, status: 'completed' }), syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }),
@@ -1587,30 +1582,7 @@ test('private return and manual PAX use Tracker telemetry, pause handling and du
   const talk=manager.getExecutionSnapshot().state.voice.paxConversation;
   assert.equal(talk.at(-1).question,'Warst du schon mal hier?');
   assert.equal(talk.at(-1).answer,'Ja, als Kind war ich oft am Platz.');
-  // E3b: Landschaftsfrage bekommt die Kartentreffer auf den Lagezettel.
-  for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.allowedActions.includes('pax_weather'); i++) await new Promise(resolve => setImmediate(resolve));
-  run=manager.getActiveRun();
-  const landscapeResult=await runtime.executeIntent({missionId:run.missionId,runId:run.runId,expectedRevision:run.revision,commandId:'free-2',intent:'pax_free_question',payload:{text:'Was ist das für eine Autobahn links von uns?'}});
-  assert.equal(landscapeResult.ok,true,JSON.stringify(landscapeResult));
-  await new Promise(resolve=>setImmediate(resolve));
-  // Such-Aktion (v688): Stufe 1 bietet look_outside an, ohne selbst zu suchen ...
-  const autobahn=()=>manager.getExecutionSnapshot().state.effects.filter(e=>e.payload.action==='pax_free_question' && /Autobahn/.test(e.payload.question || ''));
-  const lookFirst=autobahn()[0];
-  assert.ok(lookFirst.payload.paxActions.includes('look_outside'));
-  assert.doesNotMatch(lookFirst.payload.prompt || '',/Autobahn A 5/);
-  if (lookFirst.payload.prompt) assert.match(lookFirst.payload.prompt,/\[AKTION: look_outside\]/);
-  // ... die Antwort mit dem Kartentreffer folgt dem festen Fuellsatz der Entscheidung (v702).
-  for (let i = 0; i < 40 && autobahn().length < 2; i++) { tick(270000 + i * 1000,{windKts:30}); await new Promise(resolve=>setImmediate(resolve)); }
-  assert.equal(autobahn().length,2,'answer queued once after the decision');
-  const landscapeCue=autobahn()[1];
-  assert.equal(landscapeCue.payload.question,'Was ist das für eine Autobahn links von uns?');
-  assert.equal(landscapeCue.payload.paxActions,undefined,'no action in the second answer');
-  assert.match(landscapeCue.payload.fallbackText,/A 5/);
-  if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/links, ca\. 1,6 NM: Autobahn A 5/);
-  assert.equal(landscapeCue.payload.afterEffectId,lookFirst.effectId,'plays after the filler of the decision (v702)');
-  if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/Du hast eben kurz hinausgeschaut\. Antworte ihm jetzt direkt auf seine Frage/);
-  if (landscapeCue.payload.prompt) assert.doesNotMatch(landscapeCue.payload.prompt,/Du hast eben geantwortet/);
-  if (landscapeCue.payload.prompt) assert.match(landscapeCue.payload.prompt,/Bisheriges Gespraech[\s\S]*Pilot: „Warst du schon mal hier\?“ \/ Du: „/);
+  assert.equal(free.payload.paxActions,undefined,'the order names no text actions');
   for (let i = 0; i < 40 && manager.getExecutionSnapshot().state.effects.some(e=>e.payload.action==='pax_free_question' && e.status!=='completed'); i++) {
     tick(310000 + i * 1000,{windKts:30}); await new Promise(resolve=>setImmediate(resolve)); }
   // E6: Beleidigung geht ohne Wortlaut raus, beim zweiten Mal schweigt der Pax (auch Menuefragen).
@@ -1677,164 +1649,6 @@ test('pax lookout: watch request, then the pax reports traffic in his field of v
   assert.ok(logs.some(line => /PAX_TRAFFIC sighting clock=2 .*watching=true ok=true/.test(line)), logs.filter(l => /PAX_TRAFFIC/.test(l)).join('\n'));
   for (let i = 0; i < 20 && !(manager.getExecutionSnapshot().state.voice.paxConversation || []).some(row => row.question === '[Pax meldet Verkehr]'); i++) await tick(113000 + i * 1000, []);
   assert.equal(manager.getExecutionSnapshot().state.voice.paxConversation.at(-1).answer, 'Da drüben rechts fliegt einer!');
-  runtime.detachSimulator();
-});
-
-test('intercom Variante B: free question gets data pools and the pax glance, the AI-chosen watch action switches the lookout on', async t => {
-  const bundle = aptBundle();
-  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
-  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
-  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
-  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
-  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
-  const manager = committedManager(t, bundle);
-  const logs = [], requests = [];
-  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
-    playBoardingVoice: request => { requests.push(request.effect.payload);
-      const free = request.effect.payload.action === 'pax_free_question';
-      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: request.effect.payload.kind || 'boarding',
-        text: free ? 'Klar, ich schau mit.' : 'Ok.', status: 'ok', playback: 'completed',
-        ...(free && (request.effect.payload.paxActions || []).includes('watch_airspace') ? { paxActions: ['watch_airspace'] } : {}) } }; } });
-  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
-    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
-  let seq = 0;
-  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
-    const run = manager.getActiveRun();
-    const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `varb-${++seq}`, intent });
-    assert.equal(result.ok, true, JSON.stringify(result));
-    await new Promise(resolve => setImmediate(resolve));
-  }
-  const epoch = Date.now();
-  const right = { id: 'D-EABC', lat: 48.2 + Math.cos(Math.PI / 3) / 60, lon: 8.3 + Math.sin(Math.PI / 3) / (60 * Math.cos(48.2 * Math.PI / 180)), alt: 3500, gnd: false };
-  const tick = async (offset, contacts) => {
-    runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, hdg: 0, onGround: false, altFt: 3000, gsKts: 90, aglFt: 2000,
-      gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 0, paxTraffic: { contacts, alerting: [] } });
-    for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
-  };
-  // Pax ist gerade beschaeftigt (eigene Meldung gesperrt), damit nur der Blick auf Frage zaehlt.
-  await tick(100000, []); await tick(101000, [right]);
-  for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.allowedActions.includes('pax_weather'); i++) await new Promise(resolve => setImmediate(resolve));
-  const run = manager.getActiveRun();
-  const result = await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: 'free-watch',
-    intent: 'pax_free_question', payload: { text: 'Behalt mal den Verkehr im Auge' } });
-  assert.equal(result.ok, true, JSON.stringify(result));
-  await new Promise(resolve => setImmediate(resolve));
-  const cue = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
-  assert.deepEqual(cue.payload.paxActions, ['watch_airspace', 'look_outside', 'remember', 'task', 'check_mission_status'], 'no cargo besides the pax: no manifest look');
-  assert.ok(cue.payload.prompt, 'prompt built');
-  {
-    assert.match(cue.payload.prompt, /ZUSATZDATEN[\s\S]*Befinden( bisher)?:/);
-    assert.match(cue.payload.prompt, /Verkehr: Du hast gerade hinausgeschaut und siehst ein Flugzeug auf 2 Uhr, hoeher als ihr, ziemlich nah/);
-    assert.match(cue.payload.prompt, /\[AKTION: watch_airspace\]/);
-    assert.doesNotMatch(cue.payload.prompt, /vorne und rechts/, 'the field of view stays internal');
-  }
-  assert.ok(logs.some(line => /PAX_TRAFFIC glance=looked seen=2h\/higher/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
-  for (let i = 0; i < 20 && !logs.some(line => /PAX_TRAFFIC watch=on minutes=10 by=free/.test(line)); i++) await tick(102000 + i * 1000, []);
-  assert.ok(logs.some(line => /PAX_TRAFFIC watch=on minutes=10 by=free/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
-  assert.deepEqual(manager.getExecutionSnapshot().state.voice.paxConversation.at(-1).actions, ['watch_airspace']);
-  assert.equal(logs.filter(line => /watch=on minutes=10 by=free/.test(line)).length, 1, 'applied once');
-  runtime.detachSimulator();
-});
-
-test('look_outside (v690): a newer question drops the pending answer', async t => {
-  const bundle = aptBundle();
-  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
-  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
-  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
-  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
-  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
-  const manager = committedManager(t, bundle);
-  const logs = [];
-  let lookups = 0;
-  const decisions = [];
-  const runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
-    landscapeLookup: async () => { lookups++; return { status: 'ok', features: [] }; },
-    playBoardingVoice: request => { const payload = request.effect.payload;
-      const look = (payload.paxActions || []).includes('look_outside') && /Kirche/.test(payload.question || '');
-      // Die stumme Entscheidung kommt erst an, wenn der Test sie freigibt.
-      if (look) decisions.push(() => runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: ['look_outside'] }));
-      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
-        text: look ? '' : 'Ok.', status: 'ok', playback: look ? 'skipped' : 'completed', ...(look ? { paxActions: ['look_outside'] } : {}) } }; } });
-  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
-    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
-  let seq = 0;
-  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
-    const run = manager.getActiveRun();
-    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `look-${++seq}`, intent })).ok, true);
-    await new Promise(resolve => setImmediate(resolve));
-  }
-  const epoch = Date.now();
-  const tick = offset => runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, hdg: 0, onGround: false, altFt: 3000, gsKts: 90, aglFt: 2000,
-    gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 30 });
-  tick(100000);
-  const ask = async (id, text) => { for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.paxFreeQuestion; i++) await new Promise(resolve => setImmediate(resolve));
-    const run = manager.getActiveRun(); return runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: id, intent: 'pax_free_question', payload: { text } }); };
-  assert.equal((await ask('look-q1', 'Was ist das für eine Kirche da vorne?')).ok, true);
-  for (let i = 0; i < 20 && !decisions.length; i++) await new Promise(resolve => setImmediate(resolve));
-  assert.equal(decisions.length, 1);
-  // Bevor die Entscheidung ankommt, fragt der Pilot schon etwas anderes.
-  assert.equal((await ask('look-q2', 'Wie geht es dir?')).ok, true);
-  decisions[0]();
-  for (let i = 0; i < 10; i++) { tick(101000 + i * 1000); await new Promise(resolve => setImmediate(resolve)); }
-  assert.ok(logs.some(line => /PAX_LANDSCAPE by=ai status=dropped reason=newer_question/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
-  assert.equal(manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').length, 2, 'no second answer');
-  assert.ok(!logs.some(line => /PAX_LANDSCAPE by=ai dir=/.test(line)));
-  assert.ok(!logs.some(line => /Kirche|Wie geht/.test(line)), 'pilot words never in the log');
-  runtime.detachSimulator();
-});
-
-test('look_outside (v702): the decision (filler only) is followed by exactly one spoken answer, played after the filler', async t => {
-  const bundle = aptBundle();
-  bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
-  bundle.missionState.routeWaypoints = [{ lat: 48.1, lng: 8.2 }, { lat: 48.3, lng: 8.5 }];
-  bundle.executionEffectPlan.effects['voice.approach'] = { context: { supported: true, mode: 'passenger', passenger: {}, baseContext: 'Passenger', departure: { lat: 48.1, lng: 8.2 } } };
-  bundle.executionReplay = executionCore.createExecutionBundle(bundle);
-  bundle.execution = executionCore.createReplayShadowEnvelope(bundle.executionReplay, { sourceRevision: 1, legacyBundle: bundle });
-  const manager = committedManager(t, bundle);
-  const logs = [], played = [];
-  let runtime = null, updates = 0, lookups = 0;
-  runtime = createTrackerMissionExecutionRuntime({ authorityManager: manager, enabled: true, random: () => 0, log: line => logs.push(String(line)),
-    surroundings: { update: () => { updates++; return Promise.resolve(true); },
-      lookup: async () => { lookups++; return { status: 'partial', features: [{ kind: 'water', label: 'Fluss', name: 'Dreisam', distanceNm: 0.2, side: 'unter uns' }] }; } },
-    playBoardingVoice: async request => { const payload = request.effect.payload;
-      const look = (payload.paxActions || []).includes('look_outside');
-      if (payload.action === 'pax_free_question') played.push({ id: request.effect.effectId, decision: look, after: payload.afterEffectId || null });
-      // Stimme: stumme Entscheidung sofort an die Mission, nichts abgespielt, kein Text (wie tracker-mission-boarding-voice).
-      if (look) runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: ['look_outside'] });
-      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
-        text: look ? '' : 'Das muesste die Dreisam sein.', status: 'ok', playback: look ? 'skipped' : 'completed', ...(look ? { paxActions: ['look_outside'] } : {}) } }; } });
-  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
-    syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
-  let seq = 0;
-  for (const intent of ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission']) {
-    const run = manager.getActiveRun();
-    assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: `early-${++seq}`, intent })).ok, true);
-    await new Promise(resolve => setImmediate(resolve));
-  }
-  const epoch = Date.now();
-  const tick = offset => runtime.observeTelemetry({ observedAt: epoch + offset, lat: 48.2, lon: 8.3, hdg: 0, onGround: false, altFt: 3000, gsKts: 90, aglFt: 2000,
-    gForce: 1, bankDeg: 0, vsFpm: 0, windKts: 30 });
-  tick(100000);
-  for (let i = 0; i < 20 && !manager.getPublicSnapshot().execution.paxFreeQuestion; i++) await new Promise(resolve => setImmediate(resolve));
-  const run = manager.getActiveRun();
-  assert.equal((await runtime.executeIntent({ missionId: run.missionId, runId: run.runId, expectedRevision: run.revision, commandId: 'early-q',
-    intent: 'pax_free_question', payload: { text: 'Was ist das für ein Fluss unter uns?', spoken: true } })).ok, true);
-  // Ohne Telemetrie-Takt: die Antwort laeuft direkt nach der Entscheidung.
-  for (let i = 0; i < 40 && played.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 2));
-  assert.equal(played.length, 2, JSON.stringify(played) + logs.filter(l => /PAX_/.test(l)).join('\n'));
-  assert.deepEqual(played.map(p => p.decision), [true, false]);
-  assert.equal(played[1].after, played[0].id, 'the answer plays right after the filler of the decision');
-  assert.ok(logs.some(line => /PAX_LANDSCAPE by=ai from=decision .*status=partial hits=1/.test(line)), logs.filter(l => /PAX_/.test(l)).join('\n'));
-  assert.ok(updates >= 1, 'store kept up to date while the pax is aboard');
-  assert.equal(lookups, 1, 'one prefetch, reused for the answer');
-  for (let i = 0; i < 10; i++) { tick(101000 + i * 1000); await new Promise(resolve => setTimeout(resolve, 2)); }
-  assert.equal(played.length, 2, 'exactly one spoken answer');
-  const talk = manager.getExecutionSnapshot().state.voice.paxConversation;
-  assert.deepEqual(talk.map(row => row.answer), ['Das muesste die Dreisam sein.'], 'the silent decision leaves no row in the conversation');
-  const answer = manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
-  if (answer.payload.prompt) assert.match(answer.payload.prompt, /Dreisam/, 'partial store answer still names the hit');
-  if (answer.payload.prompt) assert.match(answer.payload.prompt, /Gesprochen und per Spracherkennung/, 'spoken question keeps its hint');
-  assert.ok(!logs.some(line => /Fluss unter uns/.test(line)), 'pilot words never in the log');
   runtime.detachSimulator();
 });
 
@@ -2556,7 +2370,7 @@ test('a rejected AIRBORNE decision is named in the log instead of staying silent
   assert.match(mismatch[0], /phase=active .*flagOnGround=1 .*lastReject=mission_execution_transition_blocked .*unseenMs=30000/);
 });
 
-test('intercom: pax remembers notes with context and reads the cargo manifest on request (v698)', async t => {
+test('intercom: pax remembers notes with context (v698)', async t => {
   const bundle = aptBundle();
   bundle.runtime.cargoManifest.items = [
     { id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 },
@@ -2573,12 +2387,10 @@ test('intercom: pax remembers notes with context and reads the cargo manifest on
   const options = { authorityManager: manager, enabled: true, log: line => logs.push(line), playBoardingVoice: request => {
     const payload = request.effect.payload;
     const free = payload.action === 'pax_free_question';
-    const remember = free && /Merk dir/.test(payload.question || '') && (payload.paxActions || []).includes('remember');
-    const manifest = free && /Messprotokolle/.test(payload.question || '') && (payload.paxActions || []).includes('check_manifest');
-    if (manifest) runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: ['check_manifest'] });
+    const remember = free && /Merk dir/.test(payload.question || '');
     return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
-      text: manifest ? '' : remember ? 'Freiburg, 118,255, notiert.' : 'Gern.', status: 'ok', playback: manifest ? 'skipped' : 'completed',
-      ...(remember ? { paxActions: ['remember'] } : manifest ? { paxActions: ['check_manifest'] } : {}) } };
+      text: remember ? 'Freiburg, 118,255, notiert.' : 'Gern.', status: 'ok', playback: 'completed',
+      ...(remember ? { paxActions: ['remember'] } : {}) } };
   } };
   runtime = createTrackerMissionExecutionRuntime(options);
   runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.1, lon: 8.2 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
@@ -2602,20 +2414,11 @@ test('intercom: pax remembers notes with context and reads the cargo manifest on
   };
   const lastFree = () => manager.getExecutionSnapshot().state.effects.filter(e => e.payload.action === 'pax_free_question').at(-1);
   assert.equal((await ask('note-1', 'Merk dir bitte die Frequenz von Freiburg: 118.255')).ok, true);
-  assert.deepEqual(lastFree().payload.paxActions.filter(id => ['remember', 'check_manifest'].includes(id)), ['remember', 'check_manifest']);
   tick(101000); await new Promise(resolve => setImmediate(resolve));
   assert.ok(logs.some(line => /^PAX_NOTES add ok=1 count=1$/.test(line)), logs.filter(l => /PAX_NOTES/.test(l)).join('|'));
   assert.ok(!logs.some(line => /PAX_NOTES/.test(line) && /118/.test(line)), 'note content never in the log');
   assert.equal((await ask('note-2', 'Was war nochmal die Frequenz von Freiburg?')).ok, true);
   assert.match(lastFree().payload.prompt, /DEINE NOTIZEN[^\n]*\n- Er: „Merk dir bitte die Frequenz von Freiburg: 118\.255“ \/ du: „Freiburg, 118,255, notiert\.“/);
-  // Blick aufs Manifest: stumme Entscheidung, danach Antwort mit der ganzen Liste samt Bordausruestung.
-  assert.equal((await ask('manifest-1', 'Haben wir die Messprotokolle dabei?')).ok, true);
-  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
-  const answer = lastFree();
-  assert.match(answer.payload.prompt, /LADUNGSMANIFEST \(du hast eben draufgeschaut\):\nLadungsmanifest \(2 Eintraege\): Messprotokolle, optional, nicht geladen; Feuerloescher, Bordausruestung, geladen, unversehrt\.\nGewichte laut Manifest \(nur, wenn er nach dem Gewicht fragt\): Messprotokolle 2 kg; Feuerloescher 2 kg\./);
-  assert.match(answer.payload.prompt, /Du hast eben aufs Ladungsmanifest geschaut/);
-  assert.equal(answer.payload.paxActions, undefined, 'the follow-up offers no further actions');
-  assert.ok(logs.some(line => /^PAX_LOOKUP id=check_manifest ok=1 chars=\d+$/.test(line)), logs.filter(l => /PAX_LOOKUP/.test(l)).join("|"));
 });
 
 test('pax tasks (docs/Pax Tasks.md): task from the answer turn -> fixed sentence; due in sim time; a frequency is only offered; nothing of the pilot in the log', async t => {
@@ -2706,7 +2509,7 @@ test('pax notes are deleted once the mission run ends, not at tracker start', as
   assert.equal(cleared.length, 1, 'cleared once after the run ended');
 });
 
-test('intercom v699: route line from the EFB route, radio list and mission status as targeted looks', async t => {
+test('intercom v699: route line from the EFB route', async t => {
   const bundle = aptBundle();
   bundle.runtime.cargoManifest.items = [{ id: 'pax', itemType: 'passenger', status: 'pending', required: true, passengerCount: 1 }];
   bundle.missionState.routeWaypoints = [{ lat: 48.0, lng: 8.0, name: 'EDTF' }, { lat: 48.2, lng: 8.2, name: 'Titisee' }, { lat: 48.4, lng: 8.4, name: 'EDTD' }];
@@ -2722,20 +2525,10 @@ test('intercom v699: route line from the EFB route, radio list and mission statu
     waypoints: [{ lat: 48.2, lon: 8.2, name: 'Titisee', frequency: { label: 'FIS', value: '128.950' } }],
     nearest: { at: Date.now() + 200000, airports: [{ icao: 'EDTF', name: 'Freiburg', kind: 'Flugplatz', lat: 48.02, lon: 7.83,
       runways: [{ designator: '16/34', meters: 1680, surface: 'Asphalt' }], frequency: { label: 'FREIBURG RADIO', value: '118.255' } }] } }, Date.now() + 200000);
-  let runtime;
-  const decide = { radio: /Frequenz/, status: /Auftrag/, nearest: /naechste Flugplatz/ };
   const options = { authorityManager: manager, enabled: true, log: line => logs.push(line), getPaxRadioList: () => radio,
-    playBoardingVoice: request => {
-      const payload = request.effect.payload;
-      const free = payload.action === 'pax_free_question' && Array.isArray(payload.paxActions);
-      const id = free && decide.nearest.test(payload.question || '') && payload.paxActions.includes('check_nearest') ? 'check_nearest'
-        : free && decide.radio.test(payload.question || '') && payload.paxActions.includes('check_radio') ? 'check_radio'
-        : free && decide.status.test(payload.question || '') && payload.paxActions.includes('check_mission_status') ? 'check_mission_status' : '';
-      if (id) runtime.paxTextReady({ missionId: request.missionId, runId: request.runId, effectId: request.effect.effectId, text: '', actions: [id] });
-      return { ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', kind: payload.kind || 'boarding',
-        text: id ? '' : 'Gern.', status: 'ok', playback: id ? 'skipped' : 'completed', ...(id ? { paxActions: [id] } : {}) } };
-    } };
-  runtime = createTrackerMissionExecutionRuntime(options);
+    playBoardingVoice: request => ({ ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1',
+      kind: request.effect.payload.kind || 'boarding', text: 'Gern.', status: 'ok', playback: 'completed' } }) };
+  const runtime = createTrackerMissionExecutionRuntime(options);
   runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.0, lon: 8.0 }), dispatchCommand: () => ({ ok: true, status: 'completed' }),
     syncPayloadBeforeStart: () => ({ ok: true, status: 'completed' }), syncPayloadManifestState: () => ({ ok: true, status: 'completed' }) });
   let seq = 0;
@@ -2760,16 +2553,6 @@ test('intercom v699: route line from the EFB route, radio list and mission statu
   const plain = lastFree().payload;
   assert.match(plain.prompt, /Route \(laut Navigation im Cockpit\): Naechster Wegpunkt: Titisee in [\d,]+ NM \(etwa \d+ Minuten\), danach EDTD\. Entlang der Route noch \d+ NM\./);
   assert.ok(!/128,950/.test(plain.prompt), 'radio only after a look');
-  assert.ok(plain.paxActions.includes('check_radio') && plain.paxActions.includes('check_mission_status'));
-  assert.ok(!plain.paxActions.includes('check_manifest'), 'only the pax on the manifest');
-  assert.equal((await ask('radio-q', 'Welche Frequenz hat Freiburg Turm?')).ok, true);
-  assert.match(lastFree().payload.prompt, /FUNK-LISTE \(du hast eben draufgeschaut\):\nFunk-Liste \(Radio-Menue\):\n- Jetzt zustaendig \(eure Position\): LANGEN INFORMATION 128,950 \(FIS LANGEN\)\n- Am naechsten Wegpunkt \(Titisee\): FIS 128,950\n- Start: EDTF Freiburg: TWR 118,255/);
-  assert.equal((await ask('status-q', 'Wie weit sind wir mit dem Auftrag?')).ok, true);
-  assert.match(lastFree().payload.prompt, /MISSIONSSTATUS \(du hast eben draufgeschaut\):\nMissionsstatus \(Missionsmenue\):/);
-  assert.equal((await ask('nearest-q', 'Wo ist der naechste Flugplatz?')).ok, true);
-  assert.match(lastFree().payload.prompt, /NAECHSTE PLAETZE \(du hast eben draufgeschaut\):\nNaechste Plaetze \(Karte, von eurer Position aus, der naechste zuerst\):\n- EDTF Freiburg \(Flugplatz\): [\d,]+ NM, [a-z ]+ \(etwa \d+ Uhr\), Piste 16\/34 1680 m Asphalt/);
-  assert.ok(logs.some(line => /^PAX_LOOKUP id=check_radio ok=1/.test(line)) && logs.some(line => /^PAX_LOOKUP id=check_mission_status ok=1/.test(line))
-    && logs.some(line => /^PAX_LOOKUP id=check_nearest ok=1/.test(line)));
   // Match the radio/airport content itself: a bare /118/ also hit random digits in
   // state hashes and timings and failed the test now and then.
   const leaked = logs.filter(line => /118[.,]255|128[.,]950|Freiburg|LANGEN/i.test(line));

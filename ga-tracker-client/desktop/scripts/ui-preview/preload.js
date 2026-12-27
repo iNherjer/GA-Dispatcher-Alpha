@@ -13,7 +13,7 @@ const off = { process: 'stopped', relay: 'waiting', relayCloudflare: 'waiting', 
 const live = { process: 'running', relay: 'connected', relayCloudflare: 'connected', relayRender: 'connected', simulator: 'connected', telemetry: 'live', detail: 'Live-Daten werden übertragen.', logs: [{ at: Date.now(), line: 'SimConnect verbunden' }, { at: Date.now(), line: 'Relay verbunden' }] };
 const state = {
   appVersion: '1.7.16', trackerVersion: 'v686',
-  settings: { pilotId: fresh ? '' : 'Foxtrot-Mike-764', hasPin: !fresh, voiceProvider: 'gemini', hasVoiceApiKey: !fresh, runtimeChannel: 'stable', desktopUpdatePolicy: 'ask', updatePolicy: 'ask', homebaseUpdatePolicy: 'ask', efbUpdatePolicy: 'ask', bridgeUpdatePolicy: 'ask',
+  settings: { pilotId: fresh ? '' : 'Foxtrot-Mike-764', hasPin: !fresh, voiceProvider: 'gemini', hasVoiceApiKey: !fresh && scenario !== 'openai', retiredVoiceKey: scenario === 'openai', runtimeChannel: 'stable', desktopUpdatePolicy: 'ask', updatePolicy: 'ask', homebaseUpdatePolicy: 'ask', efbUpdatePolicy: 'ask', bridgeUpdatePolicy: 'ask',
     autoStartTracker: true, startMinimized: false, autoStartBridge: false, stopBridgeWithTracker: true, uiLanguage: 'de', windowView: fresh || scenario === 'compact' ? 'compact' : 'full', onboarding: fresh ? '' : 'done',
     mediaDuck: { enabled: true, factor: 0.2 }, audioOutputDeviceId: '',
     radioHold: { enabled: false, bindings: [], resumeSeconds: 10, shortPressResumes: true, voiceMode: 'pause', voiceDimPercent: 20, musicMode: 'dim', musicDimPercent: 20, detection: { enabled: false, programs: [] } },
@@ -83,8 +83,8 @@ contextBridge.exposeInMainWorld('trackerDesktop', {
     if (pin === '0000') return { ok: false, message: 'Der PIN für diese Pilot-ID ist falsch.' };
     Object.assign(state.settings, { pilotId, hasPin: true }); push(); return { ok: true, pilotId };
   },
-  saveVoiceCredentials: async (provider, apiKey) => { await wait(400); if (!apiKey) return { ok: false, message: 'API-Key fehlt oder ist zu lang.' }; return set({ voiceProvider: provider, hasVoiceApiKey: true }); },
-  clearVoiceCredentials: () => set({ hasVoiceApiKey: false }),
+  saveVoiceCredentials: async (provider, apiKey) => { await wait(400); if (!apiKey) return { ok: false, message: 'API-Key fehlt oder ist zu lang.' }; return set({ voiceProvider: provider, hasVoiceApiKey: true, retiredVoiceKey: false }); },
+  clearVoiceCredentials: () => set({ hasVoiceApiKey: false, retiredVoiceKey: false }),
   setGeminiPlan: async (plan) => { await set({ geminiPlan: plan }); return { ok: true, plan, live: true }; },
   setRuntimeChannel: (runtimeChannel) => set({ runtimeChannel }), setUpdatePolicy: (updatePolicy) => set({ updatePolicy }),
   setModuleUpdatePolicy: (module, policy) => set({ [`${module}UpdatePolicy`]: policy }), setStartupPreferences: (value) => set(value), setOpenAtLogin: (enabled) => { state.loginItem = { ...state.loginItem, enabled: enabled === true }; push(); return { ok: true, message: '', loginItem: structuredClone(state.loginItem) }; }, setUiLanguage: (uiLanguage) => set({ uiLanguage }),

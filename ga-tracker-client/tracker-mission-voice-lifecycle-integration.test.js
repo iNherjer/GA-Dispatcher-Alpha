@@ -14,9 +14,9 @@ const { createTrackerVoiceService } = require('./tracker-voice-service.js');
 const { createMissionVoiceScopeGuard } = require('./tracker-mission-voice-scope.js');
 const complete = () => ({ ok: true, status: 'completed' });
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const response = async url => url.includes('chat/completions')
-  ? { ok: true, json: async () => ({ choices: [{ message: { content: 'Gespräch zum Reiseziel.' } }] }) }
-  : { ok: true, arrayBuffer: async () => Buffer.from('test-audio') };
+const isText = url => !/tts/.test(url);
+const response = async url => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [isText(url)
+  ? { text: 'Gespräch zum Reiseziel.' } : { inlineData: { data: 'AQIDBA==', mimeType: 'audio/L16;rate=24000' } }] } }] }) });
 
 async function harness(t, runtimeOptions = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-voice-lifetime-'));
@@ -63,7 +63,7 @@ async function harness(t, runtimeOptions = {}) {
       if (manager.getExecutionSnapshot().view.allowedActions.includes(action)) await intent(action);
     assert.equal(manager.getExecutionSnapshot().state.flags.active, true);
   }
-  const serviceOptions = { provider: 'openai', apiKey: 'test', audioCueDirectory: false,
+  const serviceOptions = { provider: 'gemini', apiKey: 'test', audioCueDirectory: false,
     storageFile: path.join(directory, 'voice.json'), fetchRemote: response,
     isMissionPlaybackAllowed: createMissionVoiceScopeGuard(manager) };
   const request = type => ({ missionId, runId: manager.getActiveRun().runId, commandId: 'speech-' + type,
@@ -78,7 +78,7 @@ for (const type of ['voice.flight', 'voice.boarding', 'voice.farewell', 'voice.c
     const blocked = new Promise(resolve => { release = resolve; });
     const providerStarted = new Promise(resolve => { started = resolve; });
     const service = createTrackerVoiceService({ ...h.serviceOptions, fetchRemote: async url => {
-      if (!url.includes('chat/completions')) { started(); await blocked; }
+      if (!isText(url)) { started(); await blocked; }
       return response(url);
     } });
     const options = { authorityManager: h.manager, voiceService: service, getAudioPlaybackCandidates: () => 1 };

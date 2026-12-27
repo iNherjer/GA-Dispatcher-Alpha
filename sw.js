@@ -1,5 +1,5 @@
 // VFR Multitool – Service Worker
-const CACHE = 'ga-dispatcher-v2762';
+const CACHE = 'ga-dispatcher-v2764';
 
 const STATIC = [
     './',
@@ -352,7 +352,6 @@ const NETWORK_ONLY = [
     'corsproxy.io',
     'api.allorigins.win',
     'api.open-meteo.com',
-    'api.openai.com',
     'generativelanguage.googleapis.com',
     'overpass-api.de',
     'overpass.private.coffee',

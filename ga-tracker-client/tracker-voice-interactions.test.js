@@ -17,7 +17,7 @@ function setup({ plan = 'paid', answer = () => 'Alles gut hier.', provider = 'ge
   const modelRouter = createGeminiModelRouter({ plan, log, ...limits });
   const service = createTrackerVoiceService({ provider, apiKey: 'k', audioCueDirectory: false, log, modelRouter,
     fetchRemote: async (url, init) => {
-      const model = url.match(/models\/([^:]+):/)?.[1] || 'openai', result = answer(model);
+      const model = url.match(/models\/([^:]+):/)?.[1] || '', result = answer(model);
       calls.push({ model, config: JSON.parse(init.body).generationConfig });
       if (result === 'hang') return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
       if (typeof result === 'number') return { ok: false, status: result, json: async () => ({}) };
@@ -88,8 +88,8 @@ test('fixed text needs no text model, and prepared menu answers keep the plan or
 
 test('queue: preparations on stock wait behind whatever is to be spoken now; a requested one moves up', async () => {
   const order = [], open = [];
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'k', audioCueDirectory: false, maxProviderConcurrency: 1,
-    fetchRemote: async (_url, init) => { order.push(JSON.parse(init.body).input); await new Promise(resolve => open.push(resolve)); return { ok: true, arrayBuffer: async () => Buffer.from('audio') }; } });
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', audioCueDirectory: false, maxProviderConcurrency: 1,
+    fetchRemote: async (_url, init) => { order.push(['running', 'now-1', 'now-2', 'stock-1', 'stock-2'].find(text => init.body.includes(text))); await new Promise(resolve => open.push(resolve)); return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { data: 'AAA=', mimeType: 'audio/L16;rate=24000' } }] } }] }) }; } });
   const ask = (text, extra) => service.request({ effectId: text, text, ...extra }), stock = { deferPlayback: true, prewarm: true };
   ask('running'); ask('stock-1', stock); ask('stock-2', stock); ask('now-1'); service.activatePlayback('stock-2'); ask('now-2');
   for (let i = 0; i < 5; i++) { for (let n = 0; n < 200 && open.length <= i; n++) await new Promise(resolve => setImmediate(resolve)); open[i](); }

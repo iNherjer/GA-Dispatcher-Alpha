@@ -61,6 +61,11 @@
         }).slice(0, Math.max(1, Number(maxEntries) || 6));
     }
 
+    function normalizeTextModels(value) {
+        if (boardingVoiceCore && boardingVoiceCore.normalizeTextModels) return boardingVoiceCore.normalizeTextModels(value);
+        return { gemini: normalizeModelList(object(value).gemini, [], 8) };
+    }
+
     function stringList(value, maxEntries, maxLength) {
         return (Array.isArray(value) ? value : []).map(function (entry) {
             return text(entry, maxLength || 180);
@@ -146,10 +151,7 @@
             cueId: source.playCue === true && mode === 'passenger' ? normalizeCueId(source.cueId || 'deboarding_pax') : 'none',
             taskDomain: text(source.taskDomain || object(source.speaker).taskDomain, 120).toLowerCase(),
             speaker: normalizeSpeaker(source.speaker),
-            textModels: {
-                gemini: normalizeModelList(object(source.textModels).gemini, boardingVoiceCore && boardingVoiceCore.GEMINI_TEXT_MODELS, 8),
-                openai: normalizeModelList(object(source.textModels).openai, boardingVoiceCore && boardingVoiceCore.OPENAI_TEXT_MODELS, 8)
-            },
+            textModels: normalizeTextModels(source.textModels),
             ttsModels: normalizeModelList(source.ttsModels, boardingVoiceCore && boardingVoiceCore.GEMINI_TTS_MODELS, 4),
             ttsHedgeEnabled: source.ttsHedgeEnabled !== false,
             ttsHedgeDelayMs: Math.max(1000, Math.min(10000, Math.round(Number(source.ttsHedgeDelayMs) || 3000))),
@@ -444,10 +446,7 @@
             fallbackText: fallbackText,
             taskDomain: text(source.taskDomain || object(source.speaker).taskDomain, 120).toLowerCase(),
             speaker: normalizeSpeaker(source.speaker),
-            textModels: {
-                gemini: normalizeModelList(object(source.textModels).gemini, defaults.GEMINI_TEXT_MODELS, 8),
-                openai: normalizeModelList(object(source.textModels).openai, defaults.OPENAI_TEXT_MODELS, 8)
-            },
+            textModels: normalizeTextModels(source.textModels),
             ttsModels: normalizeModelList(source.ttsModels, defaults.GEMINI_TTS_MODELS, 4),
             ttsHedgeEnabled: source.ttsHedgeEnabled !== false,
             ttsHedgeDelayMs: Math.max(1000, Math.min(10000, Math.round(Number(source.ttsHedgeDelayMs) || 3000)))

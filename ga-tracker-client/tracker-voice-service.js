@@ -15,7 +15,12 @@ const outputLanguage = require('../mission-output-language.js');
 const distressVoiceCore = require('./tracker-mission-distress-voice-core.js');
 const prematureTaxiCore = require('./tracker-mission-premature-taxi-core.js');
 
-const VOICE_PROVIDERS = new Set(['gemini', 'openai']);
+const VOICE_PROVIDER = 'gemini';
+// Textaktionen aus Auftraegen frueherer Versionen (Umbauplan §26.19). Sie loesen nichts mehr aus, zaehlen aber weiter
+// zum Fingerabdruck und zur Reserve, damit offene Auftraege nach einem Update passen.
+const LEGACY_PAX_ACTIONS = new Set(['watch_airspace', 'remember', 'check_manifest', 'check_fuel', 'check_mission_status', 'check_nearest', 'check_radio', 'task', 'look_outside']);
+// Stand frueher als zweite Modellliste in jedem Auftrag. Bleibt fuer denselben Fingerabdruck, wird nie abgefragt.
+const LEGACY_TEXT_MODELS = Object.freeze(['gpt-5.4', 'gpt-5.4-mini']);
 const EFFECT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
 const DEFAULT_MAX_ENTRIES = 64;
 const DEFAULT_MAX_AUDIO_BYTES = 48 * 1024 * 1024;
@@ -31,7 +36,7 @@ const DEFAULT_MAX_PROVIDER_CONCURRENCY = 2;
 // Testerbefund 06.12.2026 (Tracker v681): ein TTS-Abruf ohne Antwort hielt einen der zwei
 // Erzeugungsplaetze fuer den Rest der Sitzung, danach blieb jede Passagierstimme stumm.
 // Jeder TTS-Versuch hat darum ein Zeitlimit, und kein Auftrag haelt einen Platz laenger als
-// DEFAULT_JOB_SLOT_MAX_MS (Sicherheitsnetz auch fuer OpenAI, Uebersetzung und statische Clips).
+// DEFAULT_JOB_SLOT_MAX_MS (Sicherheitsnetz auch fuer Uebersetzung und statische Clips).
 const TTS_ATTEMPT_MS = 40000;
 // Intercom-Antworten (Feldtest 11.12.2026, v706): ein TTS-Abruf hing still >75 s, die Antwort fiel weg. Normal sind
 // 3-14 s. Darum kurzer Versuch und zuerst ein zweiter Versuch mit demselben Modell (Bibliotheksstimme bleibt).
@@ -56,9 +61,9 @@ function voiceError(code, statusCode, message) {
   return error;
 }
 
+// Leer heisst Gemini. Ein fremder Anbieter (frueher OpenAI) bleibt erkennbar, damit sein Schluessel nie zu Gemini geht.
 function normalizeVoiceProvider(value) {
-  const normalized = String(value || '').trim().toLowerCase();
-  return VOICE_PROVIDERS.has(normalized) ? normalized : 'gemini';
+  return String(value || '').trim().toLowerCase().slice(0, 40) || VOICE_PROVIDER;
 }
 
 function normalizeEffectId(value) {
@@ -89,7 +94,7 @@ function normalizeVoiceRequest(value = {}) {
     : {};
   const paxMenuRequest = value.paxMenuRequest === true;
   const paxActions = (Array.isArray(value.paxActions) ? value.paxActions : [])
-    .map(id => String(id || '').trim()).filter(id => paxIntentCore.PAX_ACTIONS[id]).slice(0, 12);
+    .map(id => String(id || '').trim()).filter(id => LEGACY_PAX_ACTIONS.has(id)).slice(0, 12);
   const requestedKind = String(value.kind || '').trim().toLowerCase();
   const kind = ['poi', 'boarding', 'farewell', 'approach', 'cargo', 'comfort', 'wrong_start', 'off_destination', 'landing_roll', 'cargo_event', 'route_story', 'bush_story', 'weather_preset', 'time_shift', 'pax_distress', 'cargo_distress', 'premature_taxi'].includes(requestedKind) ? requestedKind : 'direct';
   const taskDomain = String(value.taskDomain || normalizedSpeaker.taskDomain || '').trim().toLowerCase().slice(0, 120);
@@ -161,7 +166,8 @@ function normalizeVoiceRequest(value = {}) {
       gemini: paxMenuRequest
         ? boardingVoiceCore.paxMenuModels(normalizeModels(textModelSource.gemini, boardingVoiceCore.GEMINI_TEXT_MODELS), 'text')
         : normalizeModels(textModelSource.gemini, boardingVoiceCore.GEMINI_TEXT_MODELS),
-      openai: normalizeModels(textModelSource.openai, boardingVoiceCore.OPENAI_TEXT_MODELS)
+      // Nie abgefragt, nur fuer den Fingerabdruck (siehe LEGACY_TEXT_MODELS).
+      openai: normalizeModels(textModelSource.openai, LEGACY_TEXT_MODELS)
     },
     ttsModels: paxMenuRequest
       ? boardingVoiceCore.paxMenuModels(normalizeModels(value.ttsModels, boardingVoiceCore.GEMINI_TTS_MODELS, 4), 'tts')
@@ -256,32 +262,6 @@ function voicePrompt(request, model = '') {
   return request.language === 'en' ? prompt + outputLanguage.DIRECTIVE : prompt;
 }
 
-async function generateOpenAiText({ apiKey, request, fetchRemote, json = false }) {
-  for (const model of request.textModels.openai) {
-    try {
-      const response = await fetchRemote('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          ...(json ? { response_format: { type:'json_object' } } : {}),
-          messages: [
-            { role: 'system', content: json ? 'Analysiere die Gesprächsdaten. Antworte nur mit einem JSON-Objekt.' : request.language === 'en'
-              ? 'Write short, natural English passenger voice lines. No Markdown formatting.'
-              : 'Schreibe kurze, natuerliche deutsche Passenger-Voice-Zeilen. Keine Markdown-Formatierung.' },
-            { role: 'user', content: voicePrompt(request, model) }
-          ]
-        })
-      });
-      if (!response?.ok) continue;
-      const data = await response.json();
-      const generatedText = String(data?.choices?.[0]?.message?.content || '').trim();
-      if (generatedText) return { generatedText, textModel: model };
-    } catch (_) {}
-  }
-  return { generatedText: '', textModel: '' };
-}
-
 const ENVIRONMENT_VOICE_KINDS = new Set(['weather_preset', 'time_shift']);
 const ENVIRONMENT_MAX_CHARS = 1200;
 const ENVIRONMENT_MAX_SENTENCES = 4;
@@ -366,7 +346,6 @@ async function detectPaxTaskGemini({ apiKey, prompt, fetchRemote, now = Date.now
 }
 // Pax-Gespraech E4: Spracherkennung fuers Intercom (docs/Pax Conversation Plan.md).
 // Nur Transkription, keine Deutung; die Zuordnung macht mission-pax-speech-core.js.
-const OPENAI_TRANSCRIBE_MODELS = Object.freeze(['gpt-4o-mini-transcribe', 'whisper-1']);
 // Eigene Reihenfolge fuer die Erkennung (Testerbefund 06.12.2026: mit Gratis-Schluessel brauchte
 // 3.8 Flash 90-135 s, der Desktop gibt nach 25 s auf). Woertliches Abschreiben braucht kein
 // Nachdenken: 3 Flash Preview ohne Denken, dann Flash-Lite, 3.8 Flash nur noch als Rueckfall.
@@ -438,42 +417,6 @@ async function timedAttempt(timeoutMs, run) {
 function attemptBudget(startedAt, now, limits = {}) {
   return Math.min(limits.attemptMs || TRANSCRIBE_ATTEMPT_MS, (limits.budgetMs || TRANSCRIBE_BUDGET_MS) - (now() - startedAt));
 }
-async function transcribeOpenAi({ apiKey, audio, language, hints = '', fetchRemote, log = () => {}, now = Date.now, limits }) {
-  const startedAt = now();
-  const statuses = [];
-  for (const model of OPENAI_TRANSCRIBE_MODELS) {
-    const budget = attemptBudget(startedAt, now, limits);
-    if (budget < Math.min(500, limits?.attemptMs || 500)) { log(`PAX_STT model=${model} status=skipped_budget`); break; }
-    const attemptAt = now();
-    let status = 'error';
-    try {
-      const result = await timedAttempt(budget, async signal => {
-        const form = new FormData();
-        form.append('file', new Blob([audio], { type: 'audio/wav' }), 'pax-question.wav');
-        form.append('model', model);
-        form.append('language', language === 'en' ? 'en' : 'de');
-        form.append('response_format', 'json');
-        // Whisper/gpt-4o-transcribe: Prompt als Schreibhilfe fuer Namen und Begriffe.
-        if (String(hints || '').trim()) form.append('prompt', String(hints).trim().slice(0, 600));
-        const response = await fetchRemote('https://api.openai.com/v1/audio/transcriptions', {
-          method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal });
-        status = String(response?.status || (response?.ok ? 200 : 'error'));
-        if (!response?.ok) return null;
-        const data = await response.json();
-        return { text: cleanTranscript(data?.text), model };
-      });
-      if (result?.timedOut) status = 'timeout';
-      if (result && !result.timedOut && !plausibleTranscript(result.text, audio)) {
-        log(`PAX_STT model=${model} status=implausible chars=${result.text.length} audioMs=${Math.round(wavSeconds(audio) * 1000)} ms=${now() - attemptAt}`);
-        continue;
-      }
-      log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`);
-      if (result && !result.timedOut) return result;
-      statuses.push(status);
-    } catch (_) { log(`PAX_STT model=${model} status=${status} ms=${now() - attemptAt}`); statuses.push(status); }
-  }
-  return { text: '', model: '', statuses };
-}
 async function transcribeGemini({ apiKey, audio, language, hints = '', models = GEMINI_TRANSCRIBE_MODELS, fetchRemote, log = () => {}, now = Date.now, limits, router = null }) {
   const startedAt = now();
   const ordered = router ? router.order(models, 'stt', entry => entry.model) : models;
@@ -532,33 +475,31 @@ function transcriptionFailureReason(statuses = []) {
 
 // English mission: a fixed German line (text, or the fallback when no prompt or the prompt failed)
 // is translated right before it is spoken. Without an answer the German line stays.
-async function translateFixedLine({ provider, apiKey, request, fetchRemote, line, router = null }) {
+async function translateFixedLine({ apiKey, request, fetchRemote, line, router = null }) {
   if (request.language !== 'en' || !line) return null;
   const translation = { ...request, language: 'de', prompt: 'Translate this spoken passenger or crew line into natural, idiomatic English. '
     + 'Keep names, place and airfield names, ICAO codes, numbers and units. Answer with the line only, no quotes.\n\n' + line };
   try {
-    const generated = provider === 'openai'
-      ? await generateOpenAiText({ apiKey, request: translation, fetchRemote })
-      // Fester Satz: Modellwahl wie bisher, nicht die der Ansageart.
-      : await generateGeminiText({ apiKey, request: translation, fetchRemote, router, purpose: request.paxMenuRequest === true ? 'pax' : 'other' });
+    // Fester Satz: Modellwahl wie bisher, nicht die der Ansageart.
+    const generated = await generateGeminiText({ apiKey, request: translation, fetchRemote, router, purpose: request.paxMenuRequest === true ? 'pax' : 'other' });
     const text = boardingVoiceCore.normalizeSpokenText(generated.generatedText);
     return text ? { text, textModel: generated.textModel } : null;
   } catch (_) { return null; }
 }
 
-async function resolveRequestText({ provider, apiKey, request, fetchRemote, router = null }) {
+async function resolveRequestText({ apiKey, request, fetchRemote, router = null }) {
   if (request.text) {
-    return await translateFixedLine({ provider, apiKey, request, fetchRemote, line: request.text, router })
+    return await translateFixedLine({ apiKey, request, fetchRemote, line: request.text, router })
       || { text: request.text, textModel: '' };
   }
   let generated = { generatedText: '', textModel: '' };
   // Missions-Intercom v2 (Umbauplan §26): Antwortzug mit Werkzeugen. Liefert er nichts, gilt die Reserve.
-  if (typeof request.paxTurn === 'function' && provider === 'gemini') {
+  if (typeof request.paxTurn === 'function') {
     let turned = null;
     try { turned = await request.paxTurn({ apiKey, fetchRemote, language: request.language, signal: request.paxTurnSignal }); } catch (_) {}
     const actions = Array.isArray(turned?.actions) && turned.actions.length ? turned.actions.slice() : [];
     // Auch hier nie eine Steuerzeile vorlesen.
-    const turnText = boardingVoiceCore.normalizeSpokenText(paxIntentCore.splitPaxActions(String(turned?.text || ''), []).text);
+    const turnText = boardingVoiceCore.normalizeSpokenText(paxIntentCore.stripPaxActions(turned?.text));
     if (turnText) return { text: turnText, textModel: turned.model || '', ...(actions.length ? { paxActions: actions } : {}) };
     // Mission vorbei oder Auftrag abgebrochen: kein weiterer Abruf und nichts mehr sprechen.
     if (turned?.stopped === true || request.paxTurnSignal?.aborted) throw voiceError('voice_cancelled', 409, 'Antwort verworfen.');
@@ -566,36 +507,20 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
   // Reserve (Umbauplan §26.18): Mit Gemini handelt nur der Antwortzug. Scheitert er, oder stammt der Auftrag noch aus
   // der Zeit der Textaktionen, gilt der feste Satz. Ein freier Text sagte hier Dinge zu („ist im Standby“), die
   // niemand tut, auch mit ausdruecklicher Regel (Live-Kontrolle 27.12.2026).
-  if (provider === 'gemini' && request.fallbackText && (typeof request.paxTurn === 'function' || request.paxActions.length > 0)) {
+  if (request.fallbackText && (typeof request.paxTurn === 'function' || request.paxActions.length > 0)) {
     const { RESERVE_ANSWER } = paxIntentCore;
     const line = request.language === 'en' && request.fallbackText === RESERVE_ANSWER.de ? RESERVE_ANSWER.en : '';
     return line ? { text: line, textModel: '' }
-      : await translateFixedLine({ provider, apiKey, request, fetchRemote, line: request.fallbackText, router }) || { text: request.fallbackText, textModel: '' };
+      : await translateFixedLine({ apiKey, request, fetchRemote, line: request.fallbackText, router }) || { text: request.fallbackText, textModel: '' };
   }
-  const allowedActions = provider === 'openai' ? request.paxActions : [];
   if (request.prompt) {
     try {
-      generated = provider === 'openai'
-        ? await generateOpenAiText({ apiKey, request, fetchRemote })
-        : await generateGeminiText({ apiKey, request, fetchRemote, router });
+      generated = await generateGeminiText({ apiKey, request, fetchRemote, router });
     } catch (_) {}
   }
-  // Intercom Variante B: Aktionszeile [AKTION: …] abtrennen, bevor gesprochen wird. Immer entfernen,
-  // auch ohne erlaubte Aktion, damit nie eine Steuerzeile vorgelesen wird.
-  let paxActions = [];
+  // Eine Steuerzeile [AKTION: …] wird nie vorgelesen, auch nicht aus einem Prompt frueherer Versionen.
   if (generated.generatedText && /\[\s*(?:AKTION|ACTION)\s*:/i.test(generated.generatedText)) {
-    const split = paxIntentCore.splitPaxActions(generated.generatedText, allowedActions);
-    generated = { ...generated, generatedText: split.text };
-    paxActions = split.actions;
-  }
-  // Such-Aktion (v690, User 07.12.2026): Mit look_outside ist der Text nur die Entscheidung der KI. Er wird nie
-  // gesprochen (kein Fuellsatz mehr); die Mission erzeugt sofort die eigentliche Antwort mit den Kartentreffern.
-  // Nur wenn jemand die Entscheidung abnimmt (onTextReady), sonst gilt der Text wie bisher.
-  // Gleiches gilt fuer alle gezielten Blicke aus dem Katalog (PAX_LOOKUPS, v698/v699).
-  // Geplante Aufgaben (docs/Pax Tasks.md): auch `task` ist nur die Entscheidung; die Mission plant und antwortet.
-  if (paxActions.some(paxIntentCore.isSilentAction) && typeof request.onTextReady === 'function') {
-    return { text: '', textModel: generated.textModel, paxActions, decisionOnly: true,
-      discardedText: boardingVoiceCore.normalizeSpokenText(generated.generatedText) || '' };
+    generated = { ...generated, generatedText: paxIntentCore.stripPaxActions(generated.generatedText) };
   }
   const text = request.kind === 'boarding'
     ? boardingVoiceCore.finalizeBoardingText({
@@ -607,38 +532,12 @@ async function resolveRequestText({ provider, apiKey, request, fetchRemote, rout
   if (!text) throw voiceError('voice_text_generation_empty', 502, 'Voice-Textgenerierung lieferte keinen verwendbaren Text.');
   // Text that is not the generated line is a German fallback.
   if (request.language === 'en' && text !== boardingVoiceCore.normalizeSpokenText(generated.generatedText)) {
-    const translated = await translateFixedLine({ provider, apiKey, request, fetchRemote, line: text, router });
+    const translated = await translateFixedLine({ apiKey, request, fetchRemote, line: text, router });
     if (translated) return translated;
   }
-  return { text, textModel: generated.textModel, ...(paxActions.length ? { paxActions } : {}),
+  return { text, textModel: generated.textModel,
     ...(generated.finishReason ? { finishReason: generated.finishReason } : {}),
     ...(generated.trimmedFromChars ? { trimmedFromChars: generated.trimmedFromChars } : {}) };
-}
-
-async function synthesizeOpenAi({ apiKey, request, fetchRemote, attemptMs = TTS_ATTEMPT_MS }) {
-  const model = 'gpt-4o-mini-tts';
-  let lastStatus = 0;
-  let timedOut = false;
-  for (const voiceName of boardingVoiceCore.voiceCandidates('openai', request.speaker, request.voiceName)) {
-    try {
-      const result = await timedAttempt(attemptMs, async signal => {
-        const response = await fetchRemote('https://api.openai.com/v1/audio/speech', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model, voice: voiceName, input: request.text, ...(boardingVoiceCore.conversationalTtsStyle(request.speaker, request.ttsStyle, request.language) ? { instructions: boardingVoiceCore.conversationalTtsStyle(request.speaker, request.ttsStyle, request.language) } : {}), response_format: 'mp3' }),
-          ...(signal ? { signal } : {})
-        });
-        lastStatus = Number(response?.status) || 0;
-        if (!response?.ok) return null;
-        const audio = Buffer.from(await response.arrayBuffer());
-        return audio.length ? { audio, contentType: 'audio/mpeg', model, voiceName } : null;
-      });
-      if (result?.timedOut) { timedOut = true; continue; }
-      if (result) return result;
-    } catch (error) { if (error?.code === 'voice_generation_disabled') throw error; }
-  }
-  if (timedOut && !lastStatus) throw voiceError('voice_provider_timeout', 504, 'OpenAI TTS antwortete nicht rechtzeitig.');
-  throw voiceError('voice_provider_error', 502, `OpenAI TTS antwortete ohne Audio${lastStatus ? ` (HTTP ${lastStatus})` : ''}.`);
 }
 
 const LIBRARY_RETRY_DELAY_MS = 2500;
@@ -788,7 +687,7 @@ async function synthesizeGemini({ apiKey, request, fetchRemote, attemptMs = TTS_
 function createTrackerVoiceService(options = {}) {
   const audioControl = options.audioControl || null;
   const provider = normalizeVoiceProvider(options.provider);
-  const apiKey = String(options.apiKey || '').trim();
+  const apiKey = provider === VOICE_PROVIDER ? String(options.apiKey || '').trim() : '';
   const canGenerateVoice = () => {
     if (!audioControl) return true;
     const settings = audioControl.snapshot().settings;
@@ -957,8 +856,6 @@ function createTrackerVoiceService(options = {}) {
       voiceName: record.voiceName || '',
       text: record.text || '',
       ...(Array.isArray(record.paxActions) && record.paxActions.length ? { paxActions: [...record.paxActions] } : {}),
-      ...(record.decisionOnly === true ? { decisionOnly: true } : {}),
-      ...(record.filler === true ? { filler: true } : {}),
       ...(record.reply === true ? { reply: true } : {}),
       ...(record.streamed === true ? { streamed: true } : {}),
       speaker: { ...record.speaker },
@@ -1353,17 +1250,13 @@ function createTrackerVoiceService(options = {}) {
   const fillerDirectory = options.fillerDirectory || (storageFile ? storageFile + '.fillers' : '');
   const FILLER_MAX_FILES = 300;
   // Laenger wartet niemand auf einen neuen Fuellsatz; er wird dann fuers naechste Mal fertig erzeugt.
-  const fillerFirstWaitMs = Number(options.fillerFirstWaitMs) > 0 ? Number(options.fillerFirstWaitMs) : 4000;
   const fillerRandom = typeof options.random === 'function' ? options.random : Math.random;
-  function fillerTools(request, set = '') {
+  function fillerTools(request, set) {
     const language = request.language === 'en' ? 'en' : 'de';
-    const fixed = set && paxIntentCore.PAX_FIXED_PHRASES[set] ? paxIntentCore.PAX_FIXED_PHRASES[set][language] : null;
-    const phrases = fixed || paxIntentCore.PAX_LOOKUP_FILLERS[language];
-    const text = fixed ? fixed[Math.min(fixed.length - 1, Math.floor(Math.max(0, Number(fillerRandom()) || 0) * fixed.length))]
-      : paxIntentCore.lookupFiller(language, fillerRandom);
-    const firstModel = provider === 'openai' ? '' : (request.ttsModels.length ? request.ttsModels[0] : boardingVoiceCore.GEMINI_TTS_MODELS[0]);
-    const voice = provider === 'openai' ? String(request.voiceName || request.speaker?.voice || '')
-      : String(boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName, { model: firstModel, language })[0] || '');
+    const phrases = paxIntentCore.PAX_FIXED_PHRASES[set][language];
+    const text = phrases[Math.min(phrases.length - 1, Math.floor(Math.max(0, Number(fillerRandom()) || 0) * phrases.length))];
+    const firstModel = request.ttsModels.length ? request.ttsModels[0] : boardingVoiceCore.GEMINI_TTS_MODELS[0];
+    const voice = String(boardingVoiceCore.voiceCandidates('gemini', request.speaker, request.voiceName, { model: firstModel, language })[0] || '');
     const keyOf = phrase => crypto.createHash('sha256').update(JSON.stringify([provider, voice, language, phrase, firstModel])).digest('hex');
     const startedAt = now();
     const readStored = phrase => {
@@ -1377,9 +1270,7 @@ function createTrackerVoiceService(options = {}) {
     };
     const synthesize = async phrase => {
       const fillerRequest = { ...request, text: phrase, ttsHedgeEnabled: false };
-      const result = provider === 'openai'
-        ? await synthesizeOpenAi({ apiKey, request: fillerRequest, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs })
-        : await synthesizeGemini({ apiKey, request: fillerRequest, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs });
+      const result = await synthesizeGemini({ apiKey, request: fillerRequest, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs });
       // Nur in der gewuenschten Stimme speichern: eine Ersatzstimme (Ausfall) klaenge sonst bei jedem Blick fremd.
       const sameVoice = !voice || String(result.voiceName || '') === voice;
       if (fillerDirectory && result.audio.length && sameVoice) {
@@ -1403,59 +1294,24 @@ function createTrackerVoiceService(options = {}) {
     };
     return { language, phrases, text, voice, startedAt, readStored, synthesize };
   }
-  // Beim Einsteigen (User 10.12.2026): Hat die Stimme noch keinen gespeicherten Fuellsatz, entsteht einer im
-  // Hintergrund, damit schon der erste Blick ohne Wartezeit klingt.
+  // Beim Einsteigen (User 10.12.2026): Hat die Stimme noch keinen gespeicherten „nicht verstanden“-Satz, entsteht einer
+  // im Hintergrund, damit er spaeter sofort kommt.
   const fillerPreparing = new Map();
   const fillerKnown = new Set();
   function prepareFiller(request) {
     if (!fillerDirectory || request.synthesizeAudio === false || !canGenerateVoice()) return;
-    // Den „ich schau kurz nach“-Satz braucht nur noch OpenAI (stumme Entscheidung); mit Gemini entsteht hier allein der
-    // „nicht verstanden“-Satz (Umbauplan §26.18).
-    const lookups = provider === 'openai';
     let tools;
-    try { tools = fillerTools(request, lookups ? '' : 'not_understood'); } catch (_) { return; }
+    try { tools = fillerTools(request, 'not_understood'); } catch (_) { return; }
     const { language, phrases, text, voice, readStored, synthesize } = tools;
     const id = `${voice}|${language}`;
     if (fillerKnown.has(id) || fillerPreparing.has(id)) return;
-    // Mit dem Fuellsatz auch den „nicht verstanden“-Satz dieser Stimme anlegen (er soll sofort kommen).
-    const sorry = fillerTools(request, 'not_understood');
-    const sorryJob = !lookups || sorry.phrases.some(phrase => sorry.readStored(phrase)) ? null : () => sorry.synthesize(sorry.text).catch(error => log(`VOICE_FILLER_ERROR prepare=1 set=not_understood code=${error?.code || error?.message || error}`));
-    if (phrases.some(phrase => readStored(phrase))) { fillerKnown.add(id); if (sorryJob) sorryJob(); return; }
+    if (phrases.some(phrase => readStored(phrase))) { fillerKnown.add(id); return; }
     const startedAt = now();
     const job = synthesize(text)
-      .then(result => { if (sorryJob) sorryJob(); return result; })
       .then(result => { fillerKnown.add(id); log(`VOICE_FILLER_PREPARED voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} bytes=${result.audio.length}`); })
       .catch(error => log(`VOICE_FILLER_ERROR prepare=1 code=${error?.code || error?.message || error}`))
       .finally(() => fillerPreparing.delete(id));
     fillerPreparing.set(id, job);
-  }
-  async function fillerAudio(request) {
-    const { language, phrases, text, voice, startedAt, readStored, synthesize } = fillerTools(request);
-    const chosen = readStored(text);
-    if (chosen) { log(`VOICE_FILLER hit=1 voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt}`); return chosen; }
-    // Ausgeloster Satz fehlt noch: einen schon gespeicherten derselben Stimme nehmen und den neuen still nachholen.
-    const stored = phrases.filter(phrase => phrase !== text).map(readStored).find(Boolean);
-    if (stored) {
-      log(`VOICE_FILLER hit=1 voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} prefetch=1`);
-      synthesize(text).catch(error => log(`VOICE_FILLER_ERROR prefetch=1 code=${error?.code || error?.message || error}`));
-      return stored;
-    }
-    // Erstes Mal fuer diese Stimme: hoechstens kurz warten, sonst ohne Fuellsatz (die Antwort soll nicht warten).
-    // Laeuft die Vorbereitung schon, auf sie warten statt denselben Satz doppelt zu erzeugen.
-    const preparing = fillerPreparing.get(`${voice}|${language}`);
-    const pending = preparing
-      ? preparing.then(() => phrases.map(readStored).find(Boolean) || Promise.reject(new Error('filler_prepare_failed')))
-      : synthesize(text);
-    let timer = null;
-    const result = await Promise.race([pending, new Promise(resolve => { timer = setTimeout(() => resolve(null), fillerFirstWaitMs); timer.unref?.(); })])
-      .finally(() => clearTimeout(timer));
-    if (!result) {
-      pending.catch(error => log(`VOICE_FILLER_ERROR late=1 code=${error?.code || error?.message || error}`));
-      log(`VOICE_FILLER hit=0 voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} late=1`);
-      return null;
-    }
-    log(`VOICE_FILLER hit=0 voice=${voice.slice(0, 40) || '-'} lang=${language} ms=${now() - startedAt} bytes=${result.audio.length}`);
-    return result;
   }
 
   // Fester Satz (nicht verstanden): gespeichert sofort, sonst einmal erzeugen und fuers naechste Mal ablegen.
@@ -1486,41 +1342,13 @@ function createTrackerVoiceService(options = {}) {
       let resolvedText = request.kind === 'poi' && record.textReady
         ? { text: record.text, textModel: record.textModel }
         : request.kind === 'cargo' ? { text: '', textModel: '' }
-        : await resolveRequestText({ provider, apiKey, request, fetchRemote, router: modelRouter });
+        : await resolveRequestText({ apiKey, request, fetchRemote, router: modelRouter });
       if (record.cancelled === true) return publicRecord(record);
       // Fester Schlusssatz (Rueckfrage zu einer faelligen Aufgabe, Umbauplan §26.17): steht wortgleich hinter dem Text.
-      if (typeof request.closing === 'function' && resolvedText.text && resolvedText.decisionOnly !== true) {
+      if (typeof request.closing === 'function' && resolvedText.text) {
         let closing = '';
         try { closing = String(request.closing(request.language) || '').trim(); } catch (_) {}
         if (closing) resolvedText = { ...resolvedText, text: `${resolvedText.text} ${closing}` };
-      }
-      if (resolvedText.decisionOnly === true) {
-        // Stumme Entscheidung: keine Sprachausgabe, kein Text fuer den Verlauf; die Mission uebernimmt.
-        record.text = '';
-        record.textModel = resolvedText.textModel;
-        record.paxActions = resolvedText.paxActions;
-        record.decisionOnly = true;
-        log(`VOICE_PAX_DECISION effectId=${record.effectId} actions=${resolvedText.paxActions.join(',')} discardedChars=${resolvedText.discardedText.length}${resolvedText.discardedText ? ` text="${resolvedText.discardedText.replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, 200)}"` : ''}`);
-        try { request.onTextReady({ text: '', actions: resolvedText.paxActions.slice() }); } catch (_) {}
-        // Fuellsatz (v702): erst nachdem die Mission die Antwort angestossen hat, damit nichts auf ihn wartet.
-        let filler = null;
-        // Bei geplanten Aufgaben kein „ich schau kurz nach“: die Zusage folgt nach ~1 s.
-        if (request.synthesizeAudio !== false && canGenerateVoice() && !resolvedText.paxActions.includes('task')) {
-          try { filler = await fillerAudio(request); } catch (error) { log(`VOICE_FILLER_ERROR effectId=${record.effectId} code=${error?.code || error?.message || error}`); }
-        }
-        if (record.cancelled === true) return publicRecord(record);
-        if (filler) {
-          record.text = filler.text; record.audio = filler.audio; record.contentType = filler.contentType;
-          record.model = filler.model; record.voiceName = filler.voiceName; record.filler = true;
-          record.synthesizeAudio = request.synthesizeAudio = true;
-          totalAudioBytes += filler.audio.length;
-        } else {
-          record.synthesizeAudio = request.synthesizeAudio = false;
-        }
-        record.status = 'ready';
-        record.updatedAt = now();
-        persist();
-        return publicRecord(record);
       }
       // Wetterwechsel/Zeitsprung: Das Modell lieferte 899 und 1675 Zeichen (Feldtests 05./11.12.2026, einmal das
       // Missionsthema statt des Wetters, ~65 s Intercom blockiert): hoechstens vier Saetze, ueber 1200 Zeichen Rueckfall.
@@ -1536,10 +1364,6 @@ function createTrackerVoiceService(options = {}) {
       // Spoken text in the log (shortened), so passenger remarks can be checked against
       // SIM_WEATHER lines of the same minute (diagnostics, 26.11.2026).
       if (record.text) log(`VOICE_TEXT effectId=${record.effectId} kind=${request.kind || '-'} chars=${String(record.text).length}${resolvedText.finishReason ? ` finish=${resolvedText.finishReason}` : ''}${resolvedText.trimmedFromChars ? ` trimmedFrom=${resolvedText.trimmedFromChars}` : ''} text="${logText(record.text)}"`);
-      // Aktionen ohne eigene Antwort (z. B. watch_airspace): Text steht, Sprachausgabe folgt.
-      if (typeof request.onTextReady === 'function' && record.text) {
-        try { request.onTextReady({ text: record.text, actions: Array.isArray(record.paxActions) ? record.paxActions.slice() : [] }); } catch (_) {}
-      }
       if (request.kind === 'poi' && typeof request.confirmTextReady === 'function') {
         // The mission owns this durable text checkpoint, before any audio work.
         // A failed commit retains the exact generated text for a later retry.
@@ -1585,9 +1409,7 @@ function createTrackerVoiceService(options = {}) {
         return publicRecord(record);
       }
       if (record.cancelled === true) return publicRecord(record);
-      const result = provider === 'openai'
-        ? await synthesizeOpenAi({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs })
-        : await synthesizeGemini({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs, log });
+      const result = await synthesizeGemini({ apiKey, request, fetchRemote: fetchSpeech, attemptMs: ttsAttemptMs, log });
       if (record.cancelled === true) return publicRecord(record);
       record.audio = result.audio;
       record.contentType = result.contentType;
@@ -1693,12 +1515,11 @@ function createTrackerVoiceService(options = {}) {
     };
     // Process-local authority hooks and already committed recovery text do not
     // alter the immutable prompt fingerprint. Only the POI dispatcher uses them.
-    if (typeof rawRequest.onTextReady === 'function') request.onTextReady = rawRequest.onTextReady;
     if (typeof rawRequest.paxTurn === 'function') request.paxTurn = rawRequest.paxTurn;
     if (typeof rawRequest.closing === 'function') request.closing = rawRequest.closing;
     // Alle Ansagen einer Mission streamen, wo der Weg am Stück dasselbe Modell nähme. Aufträge ohne Mission holen den
     // Ton teils selbst ab und bleiben ganz. Töne danach brauchen als eigener Schlussteil die zentrale Audiosteuerung.
-    request.streamAudio = (rawRequest.streamAudio ?? !!missionScope) === true && !!streamSpeech && provider === 'gemini'
+    request.streamAudio = (rawRequest.streamAudio ?? !!missionScope) === true && !!streamSpeech
       && (!request.cueSequence.after.length || !!audioControl)
       && (request.ttsModels.length ? request.ttsModels : boardingVoiceCore.GEMINI_TTS_MODELS)[0] === boardingVoiceCore.LIBRARY_TTS_MODEL;
     if (request.kind === 'poi' && typeof rawRequest.confirmTextReady === 'function') {
@@ -2173,15 +1994,7 @@ function createTrackerVoiceService(options = {}) {
   // is never approval. Only the private companion service calls this method.
   async function checkMemoryIntent(prompt) {
     if (!apiKey || !canGenerateVoice() || typeof prompt !== 'string' || !prompt || prompt.length>2000) return null;
-    if (provider==='gemini') return (await detectPaxTaskGemini({apiKey,prompt,fetchRemote,now})).task;
-    if (provider!=='openai') return null;
-    try {
-      const request=normalizeVoiceRequest({effectId:'companion:probe',kind:'direct',prompt,language:'de'});
-      const result=await timedAttempt(PAX_TASK_DETECT_MS,signal=>generateOpenAiText({apiKey,request,json:true,
-        fetchRemote:(url,options)=>fetchRemote(url,{...options,signal})}));
-      const verdict=JSON.parse(result.generatedText)?.task;
-      return typeof verdict==='boolean' ? verdict : null;
-    } catch { return null; }
+    return (await detectPaxTaskGemini({apiKey,prompt,fetchRemote,now})).task;
   }
 
   // Plain text for preparation work (Pax answer table), no TTS and no job record.
@@ -2190,10 +2003,8 @@ function createTrackerVoiceService(options = {}) {
     const request = normalizeVoiceRequest({ effectId: 'pax-answer-table', prompt: String(input.prompt || ''), kind: 'direct', paxMenuRequest: true, language: 'de' });
     if (!request.prompt) return { text: '', textModel: '' };
     const json = input.memoryDraft === true || !!input.responseSchema;
-    const generated = provider === 'openai'
-      ? await generateOpenAiText({ apiKey, request, fetchRemote, json })
-      // Antworttabelle: mehrere Antworten in einem Abruf, darum laengeres Zeitlimit je Versuch.
-      : await generateGeminiText({ apiKey, request, fetchRemote, json, responseSchema: input.responseSchema,
+    // Antworttabelle: mehrere Antworten in einem Abruf, darum laengeres Zeitlimit je Versuch.
+    const generated = await generateGeminiText({ apiKey, request, fetchRemote, json, responseSchema: input.responseSchema,
           router: modelRouter, now, purpose: 'pax', attemptTimeoutMs: ANSWER_TABLE_ATTEMPT_MS });
     return { text: String(generated.generatedText || '').trim(), textModel: generated.textModel || '' };
   }
@@ -2201,7 +2012,7 @@ function createTrackerVoiceService(options = {}) {
   // Private Gemini companion dialogue only. Use the user's Pax model order.
   // Reserve the second attempt for plain speech without any write permissions.
   async function companionAnswer({prompt,schema,plainPrompt,awaitingChoice,valid}) {
-    if(provider!=='gemini' || !apiKey || !canGenerateVoice() || !valid()) return null;
+    if(!apiKey || !canGenerateVoice() || !valid()) return null;
     const request=normalizeVoiceRequest({effectId:'companion-answer',prompt:plainPrompt,kind:'direct',paxMenuRequest:true,language:'de'});
     const [model,backup]=modelRouter.order(request.textModels.gemini,'pax');
     const budget=modelRouter.attemptTimeoutMs('pax');
@@ -2255,9 +2066,7 @@ function createTrackerVoiceService(options = {}) {
     if (audio.length > TRANSCRIBE_MAX_BYTES) return { ok: false, error: 'audio_too_large', text: '' };
     const language = input.language === 'en' ? 'en' : 'de';
     const hints = typeof input.hints === 'string' ? input.hints : '';
-    const result = provider === 'openai'
-      ? await transcribeOpenAi({ apiKey, audio, language, hints, fetchRemote, log, now, limits: transcribeLimits })
-      : await transcribeGemini({ apiKey, audio, language, hints, fetchRemote, log, now, limits: transcribeLimits, router: modelRouter });
+    const result = await transcribeGemini({ apiKey, audio, language, hints, fetchRemote, log, now, limits: transcribeLimits, router: modelRouter });
     if (!result.model) {
       const reason = transcriptionFailureReason(result.statuses);
       return { ok: false, error: 'transcription_failed', text: '', ...(reason ? { sttReason: reason } : {}) };

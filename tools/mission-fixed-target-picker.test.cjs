@@ -10,7 +10,7 @@ function sandbox(recent,found=[match]){
   window:{MissionCharterIdeasCore:charter,MissionGroundedEventsCore:grounded,MissionClubIdeasCore:club,
    MissionCharterEventsCore:{...events,search:async a=>{searchArgs=a;return {events:found,queries:1,cacheHit:false};}},
    MissionPrivateContextCore:{resolveBrowser:async()=>({places:[]}),distanceKm:(a,b)=>Math.hypot(a.lat-b.lat,(a.lon-b.lon)*0.67)*111}},
-  getMissionAircraftCapabilitySnapshot:()=>({passengerCapacity:4}),getSelectedAiProvider:()=>'gemini',getSelectedAiApiKey:()=>'k',
+  getMissionAircraftCapabilitySnapshot:()=>({passengerCapacity:4}),getSelectedAiApiKey:()=>'k',
   fetchGeminiJsonWithFallback:async prompt=>{frames=JSON.parse(prompt.slice(prompt.lastIndexOf('RAHMEN: ')+8).split('\n')[0]);throw Error('stop');}});
  vm.runInContext(fs.readFileSync('mission-charter-browser.js','utf8'),c);
  return {c,args:()=>searchArgs,frames:()=>frames};
@@ -44,7 +44,7 @@ test('Picker-Weiche: festes Ziel liefert dreimal denselben Platz an den Strang, 
 test('Privat: festes Ziel hebt die Event-Taktung auf, sonst bleibt sie',async()=>{
  const code=fs.readFileSync('app.js','utf8'),at=code.indexOf('async function findPrivateMissionEvent('),end=code.indexOf('\nasync function ',at+1);
  let searched=0;const outing={eventWindowFor:()=>({arrivalDate:'2026-11-21',throughDate:'2026-11-22'})};
- const c=vm.createContext({console:{warn(){}},localStorage:{},getSelectedAiProvider:()=>'gemini',getSelectedAiApiKey:()=>'k',missionProposalCompactTarget:a=>({n:a.n,icao:a.icao,lat:a.lat,lon:a.lon}),
+ const c=vm.createContext({console:{warn(){}},localStorage:{},getSelectedAiApiKey:()=>'k',missionProposalCompactTarget:a=>({n:a.n,icao:a.icao,lat:a.lat,lon:a.lon}),
   window:{MissionCharterEventsCore:{...events,search:async()=>{searched++;return {events:[match],queries:1};}},MissionGroundedEventsCore:grounded,MissionPrivateOutingCore:outing,MissionPrivateContextCore:{distanceKm:()=>2}}});
  vm.runInContext(code.slice(at,end),c);
  const recent=[{eventId:'x'}];
@@ -68,7 +68,7 @@ test('Zwei Events am festen Ziel: je eines auf zwei Vorschlägen, verschiedene A
 test('Privat: festes Ziel liefert zwei Ortsfakten für zwei Vorschläge',async()=>{
  const code=fs.readFileSync('app.js','utf8'),at=code.indexOf('async function findPrivateMissionEvent('),end=code.indexOf('\nasync function ',at+1);
  const outing={eventWindowFor:()=>({arrivalDate:'2026-11-21',throughDate:'2026-11-23'})};
- const c=vm.createContext({console:{warn(){}},localStorage:{},getSelectedAiProvider:()=>'gemini',getSelectedAiApiKey:()=>'k',missionProposalCompactTarget:a=>({n:a.n,icao:a.icao,lat:a.lat,lon:a.lon}),
+ const c=vm.createContext({console:{warn(){}},localStorage:{},getSelectedAiApiKey:()=>'k',missionProposalCompactTarget:a=>({n:a.n,icao:a.icao,lat:a.lat,lon:a.lon}),
   window:{MissionCharterEventsCore:{...events,search:async()=>({events:[concert,match],queries:1})},MissionGroundedEventsCore:grounded,MissionPrivateOutingCore:outing,MissionPrivateContextCore:{distanceKm:()=>2}}});
  vm.runInContext(code.slice(at,end),c);
  const facts=await c.findPrivateMissionEvent(dest,'2026-11-20',[{eventId:'x'}],{fixedTarget:true,count:2});

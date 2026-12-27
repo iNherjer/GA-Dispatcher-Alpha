@@ -26,8 +26,8 @@ const RESERVE = require('../mission-pax-intent-core.js').RESERVE_ANSWER;
 
 /** script: je Gemini-Schritt eine Liste Aufrufe oder eine Funktion(body, url, options) => Response. */
 function createIntercomV2({ script = [], language = 'de', plain = 'Rückfallantwort ohne Werkzeuge.', turnOptions = {}, serviceOptions = {}, boardingOptions = {} } = {}) {
-  const requests = [], logs = [], decisions = [], requestedPlain = [];
-  const v2 = { script, requests, logs, decisions, requestedPlain, tuned: [], runtime: null, handler: null, service: null, turn: null, call, say };
+  const requests = [], logs = [], requestedPlain = [];
+  const v2 = { script, requests, logs, requestedPlain, tuned: [], runtime: null, handler: null, service: null, turn: null, call, say };
   const json = parts => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts }, finishReason: 'STOP' }] }) });
   v2.json = json;
   const fetchRemote = async (url, options) => {
@@ -49,8 +49,7 @@ function createIntercomV2({ script = [], language = 'de', plain = 'Rückfallantw
     v2.service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', audioCueDirectory: false, fetchRemote, log: line => logs.push(line),
       isMissionPlaybackAllowed: createMissionVoiceScopeGuard(manager), missionLanguage: () => language, ...serviceOptions });
     v2.handler = createTrackerMissionBoardingVoice({ authorityManager: manager, voiceService: v2.service, paxTurn: v2.turn, paxAnswerTable: null,
-      getAudioSettings: () => ({ enabled: false, paxEnabled: false, effectsEnabled: false }), log: line => logs.push(line),
-      onPaxTextReady: info => { decisions.push(info); return v2.runtime.paxTextReady?.(info); }, ...boardingOptions });
+      getAudioSettings: () => ({ enabled: false, paxEnabled: false, effectsEnabled: false }), log: line => logs.push(line), ...boardingOptions });
     v2.turn.observe({ ...SAMPLE, observedAt: Date.now() });
     return v2;
   };

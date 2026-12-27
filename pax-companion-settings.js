@@ -7,7 +7,7 @@
     const t = key => i18n.t('companions.'+key);
     // Neuer Companion-Kern ist Standard (Umbauplan §23.2): Ortsgedächtnis, passende Erinnerungen und
     // VFR-Multitool-Wissen wirken dort nicht und sind ausgeblendet; ihre Werte bleiben im Profil für den
-    // alten Kern (OpenAI-Stimme, Notschalter). true zeigt sie und die alte Taktbeschreibung wieder.
+    // alten Kern (Notschalter). true zeigt sie und die alte Taktbeschreibung wieder.
     const legacyCore = false;
     const legacyOnly = ['placeMemory','contextualRecall','knowsMultitool'];
     i18n.apply(document.getElementById('companionSettingsEntry'));
@@ -156,7 +156,7 @@
             } catch { /* The profile prefix still identifies the file on older clients. */ }
         }
         const voiceRow=element('div',editor,undefined,'fc-voices fc-wide');
-        for (const key of ['gender','gemini','openai']) field(key,'select',0,voiceRow);
+        for (const key of ['gender','gemini']) field(key,'select',0,voiceRow);
         for (const key of ['female','male']) option(controls.gender,t(key),key);
         function voices(chosen={}) {
             for (const [provider,names] of Object.entries(core.voiceOptions(controls.gender.value))) {
@@ -282,7 +282,7 @@
             try {
                 next=core.update(draft,{
                     name:values.name,age:values.age===''?null:Number(values.age),gender:values.gender,
-                    voices:{gemini:values.gemini,openai:values.openai},relationship:values.relationship,
+                    voices:{gemini:values.gemini},relationship:values.relationship,
                     address:values.address,occupation:values.occupation,origin:values.origin,
                     personality:values.personality,description:values.description,personalStoryCue:values.personalStoryCue,
                     interests:values.interests===draft.interests.join(', ') ? draft.interests :

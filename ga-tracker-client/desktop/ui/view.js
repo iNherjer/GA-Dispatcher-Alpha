@@ -32,22 +32,22 @@
     { id: 'account', icon: 'user', group: ['Das Wichtigste', 'Essentials'], title: ['Anmeldung', 'Sign-in'], panels: ['pilotIdInput'],
       lead: ['Mit Pilot-ID und PIN weiß der Tracker, dass die Flugdaten zu dir gehören.', 'Your pilot ID and PIN tell the tracker that the flight data belongs to you.'],
       info: ['Pilot-ID und PIN sind dieselben wie in der Web-App (dort: Einstellungen → Pilot Identity & Sync). Der Tracker kann kein neues Konto anlegen. Wenn du noch keines hast, legst du es zuerst in der Web-App an.', 'Pilot ID and PIN are the same as in the web app (there: Settings → Pilot Identity & Sync). The tracker cannot create a new account. If you do not have one yet, create it in the web app first.'], link: ['webapp', 'Web-App öffnen', 'Open web app'] },
-    { id: 'aikey', icon: 'key', title: ['KI-Schlüssel', 'AI key'], panels: ['voiceProviderSelect'],
+    { id: 'aikey', icon: 'key', title: ['KI-Schlüssel', 'AI key'], panels: ['voiceApiKeyInput'],
       lead: ['Damit sprechen Passagiere und Dispatcher mit echten, frisch erzeugten Stimmen.', 'Lets passengers and dispatcher speak with freshly generated voices.'],
-      info: ['Der Schlüssel (API-Key) ist wie ein persönliches Passwort für den KI-Anbieter. Du bekommst ihn bei Google (Gemini) oder OpenAI. Er wird verschlüsselt auf diesem PC gespeichert. Ohne Schlüssel funktionieren Karte, Aufträge und Warnungen trotzdem, nur die KI-Stimmen fehlen. Der Schlüssel aus der Web-App wird nicht automatisch übernommen.', 'The key (API key) is like a personal password for the AI provider. You get it from Google (Gemini) or OpenAI. It is stored encrypted on this PC. Without it, map, missions and warnings still work, only the AI voices are missing. The key from the web app is not transferred automatically.'],
+      info: ['Der Schlüssel (API-Key) ist wie ein persönliches Passwort für den KI-Anbieter. Du bekommst ihn bei Google (Gemini). Er wird verschlüsselt auf diesem PC gespeichert. Ohne Schlüssel funktionieren Karte, Aufträge und Warnungen trotzdem, nur die KI-Stimmen fehlen. Der Schlüssel aus der Web-App wird nicht automatisch übernommen.', 'The key (API key) is like a personal password for the AI provider. You get it from Google (Gemini). It is stored encrypted on this PC. Without it, map, missions and warnings still work, only the AI voices are missing. The key from the web app is not transferred automatically.'],
       setup: 'key', warn: ['Beim Speichern startet ein laufender Tracker kurz neu. Am besten vor dem Flug erledigen.', 'Saving briefly restarts a running tracker. Best done before the flight.'] },
     { id: 'start', icon: 'play', title: ['Startverhalten', 'Start behaviour'], panels: ['trackerModuleSummary'],
       lead: ['Lege fest, was beim Öffnen dieses Programms passiert.', 'Choose what happens when you open this program.'] },
-    { id: 'audio', icon: 'sound', group: ['Ton', 'Sound'], title: ['Stimmen & Warnungen', 'Voices & warnings'], panels: ['voiceProviderSelect'],
+    { id: 'audio', icon: 'sound', group: ['Ton', 'Sound'], title: ['Stimmen & Warnungen', 'Voices & warnings'], panels: ['voiceApiKeyInput'],
       lead: ['Wo du Ansagen hörst, wie laut sie sind und welche du hören möchtest.', 'Where you hear announcements, how loud they are and which ones you want.'],
       info: ['Wähle als „PC-Ausgang“ das Gerät, das du beim Fliegen benutzt, zum Beispiel dein Headset. Die Einstellungen werden aktiv, sobald der Tracker läuft.', 'As “PC output”, choose the device you use while flying, for example your headset. The settings become active once the tracker is running.'] },
-    { id: 'intercom', icon: 'mic', title: ['Intercom', 'Intercom'], panels: ['voiceProviderSelect'],
+    { id: 'intercom', icon: 'mic', title: ['Intercom', 'Intercom'], panels: ['voiceApiKeyInput'],
       lead: ['Sprich mit deinem Passagier: Taste halten, fragen, loslassen.', 'Talk to your passenger: hold the key, ask, release.'],
       info: ['Braucht den KI-Schlüssel und den Alpha-Tracker ab v671. Wähle dein Headset-Mikrofon und mach einmal den Mikrofon-Test. Der Passagier antwortet auf Fragen wie „Wie lange noch?“, „Wie geht es dir?“ oder „Was ist das für ein See links?“.', 'Needs the AI key and the alpha tracker from v671. Choose your headset microphone and run the microphone test once. The passenger answers questions like “How long to go?”, “How are you?” or “What lake is that on the left?”.'] },
-    { id: 'music', icon: 'music', title: ['Musik', 'Music'], panels: ['voiceProviderSelect'],
+    { id: 'music', icon: 'music', title: ['Musik', 'Music'], panels: ['voiceApiKeyInput'],
       lead: ['Musik im Cockpit, die bei Ansagen von selbst leiser wird.', 'Music in the cockpit that gets quieter by itself during announcements.'],
       info: ['Es wird dein normaler Musikplayer gesteuert, zum Beispiel Spotify. Öffne ihn und starte die Musik, dann erscheint er hier in der Liste.', 'This controls your normal music player, for example Spotify. Open it and start the music, then it appears in this list.'] },
-    { id: 'radio', icon: 'radio', title: ['Funk-Pause', 'Radio hold'], panels: ['voiceProviderSelect'],
+    { id: 'radio', icon: 'radio', title: ['Funk-Pause', 'Radio hold'], panels: ['voiceApiKeyInput'],
       lead: ['Sprichst du im Funk, werden Stimmen und Musik für dich still.', 'When you talk on the radio, voices and music stay quiet for you.'],
       info: ['Nur nötig, wenn du mit Online-Funk fliegst (zum Beispiel VATSIM, IVAO oder Discord). Einschalten, deinen Sprech-Knopf anlernen, fertig.', 'Only needed if you fly with online radio (for example VATSIM, IVAO or Discord). Switch on, teach your talk button, done.'] },
     { id: 'efb', icon: 'tablet', group: ['Im Simulator', 'In the simulator'], title: ['Cockpit-Tablet (EFB)', 'Cockpit tablet (EFB)'], panels: ['efbModuleSummary'],
@@ -79,7 +79,6 @@
   const tips = {
     pilotIdInput: ['Genau dieselbe Schreibweise wie in der Web-App.', 'Exactly the same spelling as in the web app.'],
     pinInput: ['Die 4 bis 8 Ziffern, die du in der Web-App festgelegt hast. Das ist nicht der KI-Schlüssel.', 'The 4 to 8 digits you chose in the web app. This is not the AI key.'],
-    voiceProviderSelect: ['Der Anbieter, bei dem du den Schlüssel erstellt hast. Gemini = Google.', 'The provider where you created the key. Gemini = Google.'],
     voiceApiKeyInput: ['Eine lange Zeichenfolge. Am besten kopieren und hier einfügen (Strg + V).', 'A long string of characters. Best copied and pasted here (Ctrl + V).'],
     autostartRemoteCheckbox: ['Dann kannst du den Sim samt Kette in der Web-App unter Einstellungen → Cloud & Mission starten. Programme „als Admin“ brauchen trotzdem eine Bestätigung am PC.', 'Then you can start the sim and the chain in the web app under Settings → Cloud & Mission. Programs “as admin” still need a confirmation at the PC.'],
     openAtLoginCheckbox: ['Praktisch, wenn du oft fliegst: Das Programm ist nach dem Hochfahren schon da. Abschalten geht hier oder im Task-Manager unter „Autostart-Apps“.', 'Handy if you fly often: the program is already there after start-up. Switch it off here or in Task Manager under “Startup apps”.'],
@@ -151,7 +150,7 @@
   function pageStatus(id) {
     const settings = state?.settings || {};
     if (id === 'account') return settings.pilotId && settings.hasPin ? 'ok' : 'todo';
-    if (id === 'aikey') return settings.hasVoiceApiKey ? 'ok' : 'open';
+    if (id === 'aikey') return settings.hasVoiceApiKey ? 'ok' : settings.retiredVoiceKey === true ? 'todo' : 'open';
     if (id === 'efb') return packageStatus(state?.efbPackage);
     if (id === 'homebase') return packageStatus(state?.homebaseAssets);
     if (id === 'bridge') return state?.bridge?.installed ? (state.bridge.updateAvailable ? 'todo' : 'ok') : '';
@@ -252,7 +251,8 @@
       const page = pages.find((entry) => entry.id === id);
       const row = button('', `checklist-row status-${status}`, () => show(id));
       const text = el('span', 'checklist-text');
-      text.append(el('strong', '', L(...page.title)), el('small', '', L(...page.lead)));
+      const lead = id === 'aikey' && status === 'todo' ? ['OpenAI wird nicht mehr unterstützt. Trage für die KI-Stimmen einen Gemini-Schlüssel ein.', 'OpenAI is no longer supported. Enter a Gemini key for the AI voices.'] : page.lead;
+      text.append(el('strong', '', L(...page.title)), el('small', '', L(...lead)));
       row.append(el('span', 'checklist-mark', status === 'ok' ? '✓' : status === 'todo' ? '!' : ''), text,
         el('span', 'checklist-state', status === 'open' ? L('Optional', 'Optional') : statusLabel(status)));
       list.append(row);

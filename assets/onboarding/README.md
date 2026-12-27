@@ -7,10 +7,10 @@ Bereiche anschließend ausgeschnitten. Keine Zugangsdaten eingetragen, kein
 Profil angelegt, keine Provider-Anfrage und keine Installation ausgeführt.
 
 - `pilot.png`: Web-App → Einstellungen → Pilot Identity & Sync; leer, offline.
-- `ki.png`: Web-App → Einstellungen → KI-Dispatcher, Gemini ausgewählt, kein Key.
+- `ki.png`: Web-App → Einstellungen → KI-Dispatcher, kein Key (neu am 27.12.2026).
 - `crew.png`: Web-App → Einstellungen → Crew Board; leer, nicht angemeldet.
 - `konto.png`: Tracker → Konto mit leeren Feldern; sichtbarer Pilotname ist der originale Platzhalter.
-- `voice.png`: Tracker → Audio, Ausgabe, Provider und leeres Voice-Key-Feld.
+- `voice.png`: Tracker → Audio, Ausgabe und leeres Gemini-Key-Feld (neu am 27.12.2026, UI-Vorschau, kompakte Ansicht).
 - `autostart.png`: Tracker → Autostart; deaktiviert, keine Windows-Anbindung.
 - `funk.png`: Tracker → Audio → Funk-Pause; deaktiviert.
 
@@ -34,8 +34,6 @@ HTML-Dateien zusammen weitergeben. App- und Rechtslinks führen zur Origin-/Alph
 
 Quellen zur API-Key-Einrichtung, am 22.10.2026 geöffnet und geprüft:
 - https://ai.google.dev/gemini-api/docs/api-key
-- https://developers.openai.com/api/docs/quickstart
-- https://developers.openai.com/api/docs/pricing
 
 App-Klickpfade und Verhalten wurden zusätzlich gegen `index.html`,
 `sync.js` (triggerLoginFlow), `ga-tracker-client/desktop/ui/index.html`,

@@ -11,7 +11,7 @@ const idea = () => ({ groundPlan:{factId:null,intent:'Foto nachstellen',transfer
 const written = { title: 'Dasselbe Bild, dreißig Jahre später', story: 'Tarek will mit dir ein altes Familienfoto nachstellen. Die Kamera liegt bereit, und nach dem Flug über die Alb sucht ihr das Motiv. Für den Rest des Tages habt ihr noch Zeit für einen Spaziergang.', greeting: {speaker:'companion',addressee:'pilot',text:'Das alte Bild habe ich eingepackt. Mal sehen, ob wir die Perspektive wiederfinden.'} };
 function context(responses) {
   const prompts = [];
-  const c = { window: { MissionPrivateOutingCore: core }, localStorage: store(), getSelectedAiApiKey: () => 'test', getSelectedAiProvider: () => 'gemini', fetchGeminiJsonWithFallback: async p => { prompts.push(p); return { parsed: responses.shift(), source: 'Gemini Test' }; }, console };
+  const c = { window: { MissionPrivateOutingCore: core }, localStorage: store(), getSelectedAiApiKey: () => 'test', fetchGeminiJsonWithFallback: async p => { prompts.push(p); return { parsed: responses.shift(), source: 'Gemini Test' }; }, console };
   vm.createContext(c);
   for (const name of ['fetchPrivateOutingStory','_sanitizePrivateOutingNarrative','applyMissionTaskProfileToMission','missionMatchesTaskProfile','compactMissionObjectForQuotaStorage']) {
     const start = source.indexOf((name === 'fetchPrivateOutingStory' ? 'async ' : '') + 'function ' + name + '(');

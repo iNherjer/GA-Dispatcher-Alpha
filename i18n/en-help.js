@@ -35,14 +35,34 @@
         'schliessen': ['Close', 'Closes the map table and returns to the main view.']
     });
 
+    section('map-voice', {
+        kicker: 'Audio',
+        title: 'Audio menu',
+        intro: 'Here you control warning calls, sound effects and passenger audio for the map table.'
+    }, {
+        'lautstaerke': ['Volume', 'Sets how loud warning calls and audio effects are played.'],
+        'frequenz-ansagen': ['Announce frequencies', 'Reads out matching radio frequencies when the app recognises them for the flight.'],
+        'terrain-warning': ['Terrain warning', 'Warns you of notable terrain along or near the route.'],
+        'luftraum-warning': ['Airspace warning', 'Warns you of relevant airspaces you should watch.'],
+        'wegpunkt-ansage': ['Waypoint call', 'Gives hints when you approach an important point of the route.'],
+        'warning-stimme': ['Warning voice', 'Selects the voice for the short warning and hint calls.'],
+        'stimme': ['Voice', 'Turns the spoken passenger voice on or off. The text stays visible either way.'],
+        'audioeffekte': ['Audio effects', 'Turns short mission sounds such as camera clicks, boarding and cargo noises on or off.'],
+        'modus': ['Mode', 'Relaxed is more tolerant. Strict judges the mission and your flying a little more closely.'],
+        'humor': ['Humour', 'Sets how casual or cheeky the passenger voice may be.'],
+        'tts': ['TTS', 'Auto speaks with Gemini 3.8 Flash TTS first. If that fails, Gemini 3.1 and then 2.5 follow. You can also choose 3.1 or 2.5 only.'],
+        'fast-mode': ['Fast mode', 'In auto mode, additionally starts Gemini 3.1 if 3.8 is not done after about 3 seconds. This can save waiting time but increase AI usage.'],
+        'pax-audio': ['Pax audio', 'Selects the sound of the passenger voice: clear, intercom, or intercom with radio noise.']
+    });
+
     section('dispatcher', {
         kicker: 'Jobs',
         title: 'AI Dispatcher',
-        intro: 'Choose whether missions come from the local database or whether Gemini or OpenAI may create new jobs.'
+        intro: 'Choose whether missions come from the local database or whether Gemini may create new jobs.'
     }, {
         'schalter': ['Switch', 'Turns AI missions on or off. Off means the app uses fixed local jobs.'],
-        'api-key': ['API key', 'Optional provider keys for Gemini and OpenAI. The active provider decides which key is used for text and voice.'],
-        'provider-profil': ['Provider / Profile', 'Auto is normal operation. Fast & economical lets Gemini think less. Quality uses Gemini 3.8 Flash first and takes a little longer. The passenger voice stays fast either way.'],
+        'api-key': ['API key', 'Optional key for Google Gemini. It is used for text and voice.'],
+        'profil': ['Profile', 'Auto is normal operation. Fast & economical lets Gemini think less. Quality uses Gemini 3.8 Flash first and takes a little longer. The passenger voice stays fast either way.'],
         'kosten-grob': ['Rough cost', null],
         'status': ['Status', 'Shows whether the key was checked successfully last time.'],
         'sicherheit': ['Security', 'The key is only stored in this browser and is not written to your profile. Browser extensions or a compromised device can still read local data.']

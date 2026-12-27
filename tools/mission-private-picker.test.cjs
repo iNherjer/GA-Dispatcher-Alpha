@@ -15,7 +15,7 @@ function sandbox(){
  const localStorage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
  const c={window:{MissionPrivateEpisodeV6:core,MissionPrivateOutingCore:v5,MissionPrivateContextCore:{...geo,resolveBrowser:async target=>{
   regions.push(target);return {airport:target,radiusKm:50,places:[{name:'Wald '+target.name,lat:target.lat,lon:target.lon,source:'fixture',type:'natural=wood',description:'Wald',distanceKm:0}],stats:{fixture:true}};
- }}},localStorage,currentStartICAO:'START',getSelectedAiApiKey:()=> 'test',getSelectedAiProvider:()=> 'gemini',
+ }}},localStorage,currentStartICAO:'START',getSelectedAiApiKey:()=> 'test',
  normalizeAirportIdent:x=>x,normalizeMissionText:x=>String(x).toLowerCase(),
  missionProposalCompactTarget:t=>({...t}),missionProposalAirportLocationLabel:t=>t.n,
  missionProposalFormatRoute:()=>({label:'32 NM',nav:{dist:32}}),getMissionTaskProfile:()=>({}),

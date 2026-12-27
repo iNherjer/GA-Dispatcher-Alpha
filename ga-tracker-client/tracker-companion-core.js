@@ -5,7 +5,7 @@
 // Werkzeuge vor, der Dialogzustand entscheidet. Keine Wortmuster, keine Regex-Zuteilung.
 // Werkzeugkasten (Etappe 3) kommt von außen (tracker-companion-toolbox.js), ebenso seine Ereignisse für
 // Eigeninitiative (fällige Erinnerung, gesichteter Verkehr). Gedächtnis (Etappe 4) kommt als recall
-// (tracker-companion-recall.js). Noch nicht enthalten: Ortswissen (5), Zielgestaltung (6). Der Kern ist nur für Gemini; OpenAI bleibt beim alten Weg.
+// (tracker-companion-recall.js). Noch nicht enthalten: Ortswissen (5), Zielgestaltung (6).
 
 const {randomUUID} = require('node:crypto');
 const profiles = require('../pax-companion-profile-core');

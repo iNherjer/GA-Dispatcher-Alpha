@@ -6,7 +6,7 @@ const { app, BrowserWindow, ipcMain, Menu, screen, shell } = require('electron')
 const { helpLink } = require('../../lib/help-links');
 const { applyWindowView, windowViewSize } = require('../../lib/window-view');
 
-const scenarios = [['new', 'Neuer Pilot (Einrichtung startet)'], ['ready', 'Alles eingerichtet, Tracker aus'], ['flying', 'Im Flug'], ['updates', 'Updates verfügbar'], ['error', 'Tracker-Fehler'], ['compact', 'Bestandsnutzer, kompakte Ansicht']];
+const scenarios = [['new', 'Neuer Pilot (Einrichtung startet)'], ['ready', 'Alles eingerichtet, Tracker aus'], ['flying', 'Im Flug'], ['updates', 'Updates verfügbar'], ['error', 'Tracker-Fehler'], ['compact', 'Bestandsnutzer, kompakte Ansicht'], ['openai', 'Früherer OpenAI-Schlüssel']];
 let scenario = scenarios.some(([id]) => id === process.env.UI_PREVIEW_SCENARIO) ? process.env.UI_PREVIEW_SCENARIO : 'new';
 let window = null;
 app.setName('Tracker UI-Vorschau');

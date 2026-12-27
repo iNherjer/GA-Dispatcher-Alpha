@@ -113,7 +113,7 @@ test('pax speech handles one recording at a time and reports rejected intents',a
  assert.equal(result.ok,false);assert.equal(result.error,'mission_intent_not_allowed');assert.equal(result.transcript,'Wie geht es dir?');
 });
 
-test('voice service transcribes with Gemini inline audio and OpenAI transcription, never without a key',async()=>{
+test('voice service transcribes with Gemini inline audio, never without a key',async()=>{
  const calls=[];
  const gemini=createTrackerVoiceService({provider:'gemini',apiKey:'k',audioCueDirectory:false,fetchRemote:async(url,init)=>{calls.push({url,body:JSON.parse(init.body)});
   return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:' „Wie lange noch?“ '}]}}]})};}});
@@ -122,13 +122,8 @@ test('voice service transcribes with Gemini inline audio and OpenAI transcriptio
  const part=calls[0].body.contents[0].parts[1].inline_data;
  assert.equal(part.mime_type,'audio/wav');assert.ok(part.data.length>1000);
  assert.match(calls[0].body.contents[0].parts[0].text,/woertlich auf Deutsch/);
- const openaiCalls=[];
- const openai=createTrackerVoiceService({provider:'openai',apiKey:'k',audioCueDirectory:false,fetchRemote:async(url,init)=>{openaiCalls.push({url,init});
-  return openaiCalls.length===1?{ok:false,status:404}:{ok:true,json:async()=>({text:'How long?'})};}});
- const o=await openai.transcribe({audio:wav(1000),language:'en'});
- assert.equal(o.text,'How long?');assert.equal(o.model,'whisper-1');
- assert.match(openaiCalls[0].url,/audio\/transcriptions$/);
- assert.equal(openaiCalls[0].init.body.get('language'),'en');
+ const foreign=createTrackerVoiceService({provider:'openai',apiKey:'k',audioCueDirectory:false,fetchRemote:async()=>{throw new Error('no');}});
+ assert.equal((await foreign.transcribe({audio:wav(1000)})).error,'voice_key_missing');
  const off=createTrackerVoiceService({provider:'gemini',apiKey:'',audioCueDirectory:false,fetchRemote:async()=>{throw new Error('no');}});
  assert.equal((await off.transcribe({audio:wav(1000)})).error,'voice_key_missing');
  assert.equal((await gemini.transcribe({audio:Buffer.alloc(10)})).error,'audio_empty');
@@ -306,11 +301,6 @@ test('voice service puts the hints into the Flash-Lite and OpenAI prompt, never 
  assert.match(calls[1].contents[0].parts[0].text,/SCHREIBHILFE[^]*Passagier: Sophie\n/);
  await gemini.transcribe({audio:wav(1000),language:'de'});
  assert.doesNotMatch(calls.at(-1).contents[0].parts[0].text,/SCHREIBHILFE/);
- const forms=[];
- const openai=createTrackerVoiceService({provider:'openai',apiKey:'k',audioCueDirectory:false,fetchRemote:async(url,init)=>{forms.push(init.body);
-  return {ok:true,json:async()=>({text:'Hi'})};}});
- await openai.transcribe({audio:wav(1000),language:'en',hints:'Passenger: Sophie'});
- assert.equal(forms[0].get('prompt'),'Passenger: Sophie');
 });
 test('the log shows how the recording looked: length, lead-in, level, microphone wait, never the words (07.12.2026)',async()=>{
  const logs=[];

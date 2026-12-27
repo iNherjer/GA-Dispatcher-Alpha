@@ -140,10 +140,10 @@ body:not(.theme-win95) .settings-shell.settings-toolroll .settings-section-title
 body:not(.theme-win95) .settings-toolroll .settings-section-head .settings-help-btn { position: absolute; right: 0; top: 0; }
 body:not(.theme-win95) .settings-toolroll .settings-section-status { justify-content: center; flex-wrap: wrap; }
 body:not(.theme-win95) .settings-toolroll #loginIndicator { justify-content: center; margin: 8px 0 0 !important; }
-body:not(.theme-win95) .settings-toolroll .ai-provider-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 58px; gap: 8px; align-items: end; }
+body:not(.theme-win95) .settings-toolroll .ai-provider-grid { display: grid; grid-template-columns: minmax(0, 1fr) 58px; gap: 8px; align-items: end; }
 body:not(.theme-win95) .settings-toolroll .ai-enable-field { display: flex; flex-direction: column; align-items: center; font-size: 10px; color: var(--roll-muted); gap: 6px; }
 body:not(.theme-win95) .settings-toolroll .ai-enable-field .switch { transform: scale(.65) !important; height: 34px; }
-body:not(.theme-win95) .settings-toolroll .ai-provider-key[hidden], body:not(.theme-win95) .settings-toolroll #aircraftPresetSlot[hidden] { display: none !important; }
+body:not(.theme-win95) .settings-toolroll #aircraftPresetSlot[hidden] { display: none !important; }
 body:not(.theme-win95) .settings-toolroll .settings-mission-status { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 12px; padding: 12px; background: #20170ed9; border: 1px solid #b28a5c; border-radius: 6px; }
 body:not(.theme-win95) .settings-toolroll .settings-mission-status-lines { display: flex; flex-direction: column; gap: 6px; }
 body:not(.theme-win95) .settings-toolroll #missionRuntimeStatus { color: #fff3d5 !important; font-size: 12px !important; font-weight: bold; }
@@ -159,8 +159,8 @@ body:not(.theme-win95) .settings-toolroll .settings-preset-editor-body > .settin
 body:not(.theme-win95) .settings-toolroll .settings-toggle-label.settings-roll-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 body:not(.theme-win95) .settings-toolroll .settings-toggle-chevron { left: 75%; top: 46%; }
 body:not(.theme-win95) .settings-shell.settings-toolroll .settings-section-title { font: 700 20px/1.25 'Courier New', Courier, monospace !important; }
-body:not(.theme-win95) .settings-toolroll .ai-provider-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 6px; }
-body:not(.theme-win95) .settings-toolroll #aiProviderSelect, body:not(.theme-win95) .settings-toolroll #aiModelProfileSelect { font-size: 12px !important; padding: 8px 3px !important; }
+body:not(.theme-win95) .settings-toolroll .ai-provider-grid { grid-template-columns: minmax(0, 1fr) 48px; gap: 6px; }
+body:not(.theme-win95) .settings-toolroll #aiModelProfileSelect { font-size: 12px !important; padding: 8px 3px !important; }
 
 /* The Win95 settings surface is a window, not the leather disclosure. */
 body.theme-win95 .settings-roll-head { display:none; }
@@ -182,10 +182,9 @@ body.theme-win95 .settings-mission-status-lines { display:flex; flex-direction:c
 body.theme-win95 #missionRuntimeStatus,
 body.theme-win95 #missionRuntimeDetail,
 body.theme-win95 #missionRuntimeNextStep { color:#202020 !important; max-width:100% !important; }
-body.theme-win95 .ai-provider-key[hidden],
 body.theme-win95 #aircraftPresetSlot[hidden] { display:none !important; }
 
-body.theme-win95 .settings-shell .ai-provider-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 62px; align-items:end; }
+body.theme-win95 .settings-shell .ai-provider-grid { grid-template-columns:minmax(0,1fr) 62px; align-items:end; }
 body.theme-win95 .settings-shell .ai-enable-field { display:flex; flex-direction:column; align-items:center; gap:5px; font-size:11px; }
 body.theme-win95 .settings-shell .switch { display:inline-flex; width:18px; height:18px; min-width:18px; margin:0; transform:none; }
 body.theme-win95 .settings-shell .switch input { position:static; opacity:1; width:16px; height:16px; min-height:0; padding:0; margin:0; cursor:pointer; }

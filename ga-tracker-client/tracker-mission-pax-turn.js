@@ -90,7 +90,7 @@ const SENTENCES = {
     en: {remember: 'All right, I will remember that.', watch_airspace: 'Will do, I will keep my eyes open and let you know.'}
 };
 
-/** Mit Gemini gibt es seit M4 nur noch v2; alles andere ('legacy') gilt für OpenAI und ohne Schlüssel. */
+/** Mit Gemini gibt es seit M4 nur noch v2; 'legacy' heißt: ohne Schlüssel, also ohne KI-Antwort. */
 function missionIntercomCore({provider, apiKey, directory, env = process.env, io = fs, log = () => {}} = {}) {
     let source = '';
     try {

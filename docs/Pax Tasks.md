@@ -22,8 +22,7 @@ Ja/Nein-Abruf und Planer entfallen. Regeln und Prüfstand: `Freiflug-Passagier U
 - Scheitert der Antwortzug, wird nichts angelegt, und der Pax bittet mit einem festen Satz um Wiederholung
   (Umbauplan §26.18).
 
-**Ohne Antwortzug:** OpenAI kann nur die Textaktion `task` wählen. Einen Planer gab es dort nie, der Pax bittet um
-Wiederholung (`PAX_TASK plan ok=0 error=planner_unavailable`). Ohne Schlüssel und mit KI aus entstehen keine Aufgaben.
+**Ohne Antwortzug:** Ohne Schlüssel und mit KI aus entstehen keine Aufgaben.
 
 ## Prüfen und Fälligkeit
 

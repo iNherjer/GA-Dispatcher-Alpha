@@ -110,7 +110,7 @@ geprueft. Die PIN wird mit Electrons `safeStorage`/Windows DPAPI geschuetzt in
 LocalAppData gespeichert und nur ueber eine lokale Prozess-Pipe an die Engine
 uebergeben. Sie steht weder im Dokumente-Ordner noch in der Prozessumgebung.
 
-Der optionale Gemini- oder OpenAI-Key fuer die zentrale Sprachausgabe verwendet
+Der optionale Gemini-Key fuer die zentrale Sprachausgabe verwendet
 denselben Windows-benutzergebundenen Schutz. Die Desktop-App speichert nur den
 von `safeStorage` erzeugten Ciphertext. Beim Trackerstart werden Provider und Key
 einmal ueber dieselbe lokale Prozess-Pipe in den Arbeitsspeicher der Engine

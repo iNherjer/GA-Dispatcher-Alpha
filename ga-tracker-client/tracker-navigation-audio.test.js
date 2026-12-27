@@ -39,8 +39,8 @@ function audio() {
 }
 test('warning sequence is local, queued, interrupted by passenger voice, and then resumed', async t => {
   const control = createAudioControl(), fake = audio(), calls = [];
-  const service = createTrackerVoiceService({ audioControl: control, provider: 'openai', apiKey: 'test',
-    fetchRemote: async () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'audio/mpeg' } }) });
+  const service = createTrackerVoiceService({ audioControl: control, provider: 'gemini', apiKey: 'test',
+    fetchRemote: async () => Response.json({ candidates: [{ content: { parts: [{ inlineData: { data: 'AAA=', mimeType: 'audio/L16;rate=24000' } }] } }] }) });
   service.enqueueWarning({ effectId: 'warning-1', kind: 'airspace', text: 'CTR', clips: ['aw-achtung','aw-ctr','aw-in'] });
   const player = createPlayer({ deviceId: 'pc', clientId: 'pc-tab', AudioContext: fake.Context,
     request: async command => { calls.push(command); return handleVoiceRelay(service, command, control); },

@@ -190,22 +190,9 @@ test('reapplying unchanged profile keeps the session, disabling rejects a late r
     assert.equal(plays.length,0);
 });
 
-test('OpenAI text and audio path keeps the configured voice and never forwards service logs',async()=>{
-    const {library,maren}=setup();
-    library.save(core.update(maren,{voices:{openai:'coral'}}),{enabled:true});
-    const requests=[],logs=[];
-    const rt=createCompanionRuntime({pilotId:'pilot',missionActive:()=>false,now:()=>1000,
-        voice:{provider:'openai',apiKey:'mock',log:line=>logs.push(line),fetchRemote:async(url,options)=>{
-            requests.push(JSON.parse(options.body));
-            if (url.endsWith('chat/completions')) return {ok:true,json:async()=>({choices:[{message:{content:'Hallo!'}}]})};
-            return {ok:true,status:200,arrayBuffer:async()=>Buffer.from('mock')};
-        }},play:async audio=>audio.body.toString()==='mock'});
-    rt.configure('pilot',library.selection());
-    rt.observe({observedAt:1000,lat:50,lon:9,onGround:true,inMenuOrMap:false,simPaused:false});
-    assert.deepEqual(await rt.ask(rt.state().sessionId,'Hallo Maren'),{ok:true});
-    assert.equal(requests.length,2);
-    assert.equal(requests[1].voice,'coral');
-    assert.deepEqual(logs,[]);
+test('a foreign provider never starts the companion and its key never leaves the tracker',()=>{
+    assert.throws(()=>createCompanionRuntime({pilotId:'pilot',missionActive:()=>false,play:async()=>true,
+        voice:{provider:'openai',apiKey:'mock',fetchRemote:async()=>{throw Error('no request');}}}),/Invalid companion/);
 });
 
 test('C17 baseline: the same session routes a plan question and an unverified overflight to missing',async()=>{

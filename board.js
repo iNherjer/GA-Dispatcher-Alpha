@@ -17,7 +17,7 @@ const tutorialNotes = [
     { id: 105, text: "🗺️ DIRECT TO\n\nFrei fliegen ohne Auftrag: im Kartentisch Direct To an, Ziel wählen.", x: 79, y: 6, rot: -2 },
     { id: 106, text: "🛩️ PRESETS\n\nBis zu 10 Flugzeuge. Langdruck oder Rechtsklick auf einen Schnellwahl-Knopf weist zu.", x: 3, y: 46, rot: 1 },
     { id: 107, text: "🎨 DESIGN\n\nAnalog/NavCom: Schraube oben rechts wechselt den Skin. Glareshield seitlich wischen!", x: 22, y: 50, rot: -3 },
-    { id: 108, text: "🤖 KI-DISPATCHER\n\nGemini- oder ChatGPT-Key in den Einstellungen für eigene Storys & Passagiere.", x: 41, y: 44, rot: 2 },
+    { id: 108, text: "🤖 KI-DISPATCHER\n\nGemini-Key in den Einstellungen für eigene Storys & Passagiere.", x: 41, y: 44, rot: 2 },
     { id: 109, text: "📕 FLUGBUCH\n\nMissionen trägt der Tracker selbst ein, mit Flugweg. Freie Flüge sind ausblendbar.", x: 60, y: 49, rot: -2 },
     { id: 110, text: "👥 CREW\n\nCrew-Code in den Einstellungen: Flüge teilen und Homebases der Crew besuchen.", x: 79, y: 45, rot: 3 }
 ].map(note => ({ ...note, tipVersion: TUTORIAL_TIP_VERSION }));
@@ -1220,7 +1220,7 @@ function createNoteDOM(note, isGroup) {
     } else {
         // Tip notes are stored in German; the shown text follows the UI language (by tip id).
         const shownText = isTutorialTipNote(note)
-            ? _boardUiText(`pinboard.tip.${note.id}`, null, String(note.text || ''))
+            ? _boardUiText(`pinboard.tip.${note.id}`, null, String(tutorialNotes.find(tip => tip.id === Number(note.id))?.text || note.text || ''))
             : String(note.text || '');
         const noteText = pinboardCreateElement('span', '', shownText);
         noteText.style.whiteSpace = 'pre-wrap';

@@ -77,6 +77,8 @@ function fixture(t, options = {}) {
     apply, restart() { manager = createMissionAuthorityManager(managerOptions); connect(); } };
 }
 
+const SPEECH = { candidates: [{ content: { parts: [{ inlineData: { data: 'AQIDBA==', mimeType: 'audio/L16;rate=24000' } }] } }] };
+
 test('EFB-only reset discards active POI work and survives restart as a planned original order', async t => {
   const f = fixture(t);
   const runtime = createTrackerMissionExecutionRuntime({ authorityManager: f.manager, enabled: true });
@@ -625,7 +627,7 @@ function voiceContext(overrides = {}) {
     inspectionMeta: null, infraOutcome: null, professionalMeta: null,
     targetFacts: ['Die Vegetation zeigt besondere regionale Merkmale.'], wikiText: '',
     landmarkPolicy: null, visualLandmarks: [], targetGeoContext: {},
-    speaker: { name: 'Mara', gender: 'female' }, textModels: { openai: ['gpt-4o-mini'] },
+    speaker: { name: 'Mara', gender: 'female' }, textModels: { gemini: ['gemini-3.6-flash'] },
     ttsModels: [], ...overrides };
 }
 function speechFixture(t, options = {}) {
@@ -741,10 +743,9 @@ test('ready POI job and exclusive playback lease survive restart without provide
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'poi-voice-service-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   let providerCalls = 0;
-  const options = { provider: 'openai', apiKey: 'test-key', storageFile: path.join(directory, 'voice.json'),
+  const options = { provider: 'gemini', apiKey: 'test-key', storageFile: path.join(directory, 'voice.json'),
     fetchRemote: async url => { providerCalls++; return { ok: true, status: 200,
-      json: async () => ({ choices: [{ message: { content: 'Das Ziel liegt vor uns.' } }] }),
-      arrayBuffer: async () => Buffer.from('test-audio') }; } };
+      json: async () => (/tts/.test(url) ? SPEECH : { candidates: [{ content: { parts: [{ text: 'Das Ziel liegt vor uns.' }] } }] }) }; } };
   let service = createTrackerVoiceService(options);
   const effect = f.manager.getExecutionSnapshot().state.effects.find(e => e.type === 'voice.poi');
   let handler = createTrackerMissionBoardingVoice({ authorityManager: f.manager, voiceService: service });
@@ -771,11 +772,11 @@ test('POI commits text before slow TTS and later triggers use that memory', asyn
   const effect = f.manager.getExecutionSnapshot().state.effects.find(e => e.type === 'voice.poi');
   let finishAudio, audioStarted = false;
   const text = 'Die Vegetation zeigt besondere regionale Merkmale.';
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test-key', fetchRemote: async url => {
-    if (!url.includes('/audio/speech')) return { ok: true, json: async () => ({ choices: [{ message: { content: text } }] }) };
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', fetchRemote: async url => {
+    if (!/tts/.test(url)) return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: text }] } }] }) };
     assert.equal(f.manager.getExecutionSnapshot().state.voice.poiMemory.pre, text.slice(0, -1));
     audioStarted = true;
-    return new Promise(resolve => { finishAudio = () => resolve({ ok: true, arrayBuffer: async () => Buffer.from('audio') }); });
+    return new Promise(resolve => { finishAudio = () => resolve({ ok: true, json: async () => SPEECH }); });
   } });
   const handler = createTrackerMissionBoardingVoice({ authorityManager: f.manager, voiceService: service });
   const pending = handler.dispatch(speechRequest(f, effect));
@@ -795,9 +796,9 @@ test('POI commits text before slow TTS and later triggers use that memory', asyn
 test('POI keeps generated text and memory when all TTS attempts fail', async t => {
   const f = speechFixture(t, { voice: { audioEnabled: true } });
   const text = 'Die Vegetation zeigt besondere regionale Merkmale.';
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test-key', fetchRemote: async url =>
-    url.includes('/audio/speech') ? { ok: false, status: 503 }
-      : { ok: true, json: async () => ({ choices: [{ message: { content: text } }] }) } });
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', fetchRemote: async url =>
+    /tts/.test(url) ? { ok: false, status: 503 }
+      : { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: text }] } }] }) } });
   const handler = createTrackerMissionBoardingVoice({ authorityManager: f.manager, voiceService: service });
   const runner = createTrackerMissionEffectRunner({ authorityManager: f.manager,
     handlers: { 'voice.poi': request => handler.dispatch(request) } });
@@ -819,9 +820,9 @@ test('POI text write failure prevents TTS and retries without another text reque
     if (fail) throw new Error('disk full'); return fs.writeFileSync(...args);
   } } });
   const effect = f.manager.getExecutionSnapshot().state.effects.find(e => e.type === 'voice.poi');
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test-key', fetchRemote: async url => {
-    if (url.includes('/audio/speech')) { audioCalls++; return { ok: true, arrayBuffer: async () => Buffer.from('audio') }; }
-    textCalls++; return { ok: true, json: async () => ({ choices: [{ message: { content: 'Dort liegt die Eisenbahn.' } }] }) };
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', fetchRemote: async url => {
+    if (/tts/.test(url)) { audioCalls++; return { ok: true, json: async () => SPEECH }; }
+    textCalls++; return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Dort liegt die Eisenbahn.' }] } }] }) };
   } });
   const handler = createTrackerMissionBoardingVoice({ authorityManager: f.manager, voiceService: service });
   fail = true;
@@ -841,10 +842,10 @@ test('POI restarts between text and audio using the authority text and original 
   const effect = f.manager.getExecutionSnapshot().state.effects.find(e => e.type === 'voice.poi');
   let finishOldAudio, audioStarted = false, textCalls = 0;
   const text = 'Der Fluss verläuft neben der Bahnlinie.';
-  const oldService = createTrackerVoiceService({ provider: 'openai', apiKey: 'test-key', fetchRemote: async url => {
-    if (!url.includes('/audio/speech')) { textCalls++; return { ok: true, json: async () => ({ choices: [{ message: { content: text } }] }) }; }
+  const oldService = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', fetchRemote: async url => {
+    if (!/tts/.test(url)) { textCalls++; return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: text }] } }] }) }; }
     audioStarted = true;
-    return new Promise(resolve => { finishOldAudio = () => resolve({ ok: true, arrayBuffer: async () => Buffer.from('old-audio') }); });
+    return new Promise(resolve => { finishOldAudio = () => resolve({ ok: true, json: async () => SPEECH }); });
   } });
   const oldHandler = createTrackerMissionBoardingVoice({ authorityManager: f.manager, voiceService: oldService });
   const pending = oldHandler.dispatch(speechRequest(f, effect));
@@ -853,10 +854,10 @@ test('POI restarts between text and audio using the authority text and original 
   f.restart();
   const restored = f.manager.getExecutionSnapshot().state.effects.find(e => e.effectId === effect.effectId);
   assert.equal(restored.payload.resolvedText, text);
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test-key', fetchRemote: async (url, options) => {
-    assert.ok(url.includes('/audio/speech'), 'confirmed text must not be regenerated');
-    assert.equal(JSON.parse(options.body).input, text);
-    return { ok: true, arrayBuffer: async () => Buffer.from('new-audio') };
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', fetchRemote: async (url, options) => {
+    assert.ok(/tts/.test(url), 'confirmed text must not be regenerated');
+    assert.ok(options.body.includes(text));
+    return { ok: true, json: async () => SPEECH };
   } });
   const handler = createTrackerMissionBoardingVoice({ authorityManager: f.manager, voiceService: service });
   assert.equal((await handler.dispatch(speechRequest(f, restored))).ok, true);
@@ -869,11 +870,11 @@ test('late POI text after abort cannot commit memory or start TTS', async t => {
   const f = speechFixture(t, { voice: { audioEnabled: true } });
   const effect = f.manager.getExecutionSnapshot().state.effects.find(e => e.type === 'voice.poi');
   let finishText, textStarted = false, audioCalls = 0;
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test-key', fetchRemote: async url => {
-    if (url.includes('/audio/speech')) { audioCalls++; return { ok: false, status: 503 }; }
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', fetchRemote: async url => {
+    if (/tts/.test(url)) { audioCalls++; return { ok: false, status: 503 }; }
     textStarted = true;
     return new Promise(resolve => { finishText = () => resolve({ ok: true,
-      json: async () => ({ choices: [{ message: { content: 'Verspäteter Text.' } }] }) }); });
+      json: async () => ({ candidates: [{ content: { parts: [{ text: 'Verspäteter Text.' }] } }] }) }); });
   } });
   const handler = createTrackerMissionBoardingVoice({ authorityManager: f.manager, voiceService: service });
   const pending = handler.dispatch(speechRequest(f, effect));
@@ -890,9 +891,9 @@ test('late POI text after abort cannot commit memory or start TTS', async t => {
 test('muted POI speech commits text without an audio request', async t => {
   const f = speechFixture(t);
   const effect = f.manager.getExecutionSnapshot().state.effects.find(e => e.type === 'voice.poi');
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test-key', fetchRemote: async url => {
-    assert.equal(url.includes('/audio/speech'), false);
-    return { ok: true, json: async () => ({ choices: [{ message: { content: 'Das Ziel liegt voraus.' } }] }) };
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', fetchRemote: async url => {
+    assert.equal(/tts/.test(url), false);
+    return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Das Ziel liegt voraus.' }] } }] }) };
   } });
   const handler = createTrackerMissionBoardingVoice({ authorityManager: f.manager, voiceService: service });
   const result = await handler.dispatch(speechRequest(f, effect));

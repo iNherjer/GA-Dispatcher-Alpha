@@ -22,7 +22,7 @@ const elements = {
   saveCredentialsButton: document.getElementById('saveCredentialsButton'),
   formMessage: document.getElementById('formMessage'),
   voiceCredentialsForm: document.getElementById('voiceCredentialsForm'),
-  voiceProviderSelect: document.getElementById('voiceProviderSelect'),
+  retiredVoiceHint: document.getElementById('retiredVoiceHint'),
   geminiPlanSettings: document.getElementById('geminiPlanSettings'),
   geminiPlanSelect: document.getElementById('geminiPlanSelect'),
   geminiPlanMessage: document.getElementById('geminiPlanMessage'),
@@ -974,11 +974,10 @@ function render(state) {
 
   if (document.activeElement !== elements.pilotIdInput) elements.pilotIdInput.value = settings.pilotId || '';
   elements.pinInput.placeholder = _dT(settings.hasPin ? 'gespeichert' : '••••');
-  if (document.activeElement !== elements.voiceProviderSelect) elements.voiceProviderSelect.value = settings.voiceProvider === 'openai' ? 'openai' : 'gemini';
+  if (elements.retiredVoiceHint) elements.retiredVoiceHint.hidden = settings.retiredVoiceKey !== true;
   elements.voiceApiKeyInput.placeholder = _dT(settings.hasVoiceApiKey ? 'geschützt gespeichert' : 'API-Key eingeben');
-  if (elements.geminiPlanSettings) elements.geminiPlanSettings.hidden = settings.voiceProvider === 'openai';
   if (elements.geminiPlanSelect && document.activeElement !== elements.geminiPlanSelect) elements.geminiPlanSelect.value = settings.geminiPlan === 'paid' ? 'paid' : 'free';
-  elements.clearVoiceCredentialsButton.disabled = !settings.hasVoiceApiKey;
+  elements.clearVoiceCredentialsButton.disabled = !settings.hasVoiceApiKey && settings.retiredVoiceKey !== true;
   if (document.activeElement !== elements.runtimeChannelSelect && !channelChangePending) elements.runtimeChannelSelect.value = runtimeChannel;
   if (!channelChangePending) {
     elements.runtimeChannelMessage.className = 'channel-message subtle';
@@ -1046,12 +1045,11 @@ elements.credentialsForm.addEventListener('submit', async (event) => {
 
 elements.voiceCredentialsForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const provider = elements.voiceProviderSelect.value;
   const apiKey = elements.voiceApiKeyInput.value.trim();
   elements.saveVoiceCredentialsButton.disabled = true;
   elements.voiceFormMessage.className = 'form-message';
   elements.voiceFormMessage.textContent = _dT('API-Key wird mit dem Windows-Konto geschützt …');
-  const result = await window.trackerDesktop.saveVoiceCredentials(provider, apiKey);
+  const result = await window.trackerDesktop.saveVoiceCredentials('gemini', apiKey);
   elements.saveVoiceCredentialsButton.disabled = false;
   if (!result?.ok) {
     elements.voiceFormMessage.className = 'form-message error';

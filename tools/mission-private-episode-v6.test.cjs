@@ -11,7 +11,7 @@ const idea=()=>({targetName:'Testplatz',occasion:'Du und Ada wollt gemeinsam fli
 const memory=()=>({schema:'episode-memory.v1',summary:'Zwei freie Menschen teilen ihre Flugfreude.',activity:'Fliegen',motivation:'freie gemeinsame Zeit',flightRole:'Erlebnis',relationshipDynamic:'direkte Vertrautheit',opening:'Dialog über gemeinsame Zeit',rhythm:'kurz dann länger',ending:'offene Frage',distinctivePhrase:'„Und jetzt?“'});
 const prose=()=>({title:'Ein freier Vormittag',story:'„Und jetzt?“ Ada klappt ihren Kalender zu. Ihr habt den ganzen Vormittag zum Fliegen.',greeting:{speaker:'companion',addressee:'pilot',text:'Endlich haben wir beide frei.'},memory:memory()});
 function context(responses,store=storage()) {
- const prompts=[];const c={window:{MissionPrivateOutingCore:v5,MissionPrivateEpisodeV6:v6},localStorage:store,getSelectedAiApiKey:()=> 'test',getSelectedAiProvider:()=> 'gemini',fetchGeminiJsonWithFallback:async p=>{prompts.push(p);return {parsed:responses.shift(),source:'stub'}}};
+ const prompts=[];const c={window:{MissionPrivateOutingCore:v5,MissionPrivateEpisodeV6:v6},localStorage:store,getSelectedAiApiKey:()=> 'test',fetchGeminiJsonWithFallback:async p=>{prompts.push(p);return {parsed:responses.shift(),source:'stub'}}};
  vm.createContext(c);const src=fs.readFileSync(require.resolve('../app.js'),'utf8');
  for(const name of ['fetchPrivateOutingStory','compactMissionObjectForQuotaStorage','_sanitizePrivateOutingNarrative']){const start=src.indexOf((name==='fetchPrivateOutingStory'?'async ':'')+'function '+name+'(');vm.runInContext(src.slice(start,src.indexOf('\n}',start)+2),c)}
  return {c,prompts,store};
