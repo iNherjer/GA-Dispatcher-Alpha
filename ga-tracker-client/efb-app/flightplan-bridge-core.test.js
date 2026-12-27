@@ -167,3 +167,24 @@ test('fetchRoute reads the chosen source only and never writes to the simulator'
   const noAvionics = importCore.create({ getManager: async () => ({ getEfbRoute: manager.getEfbRoute }), resolveFacility });
   assert.equal((await noAvionics.fetchRoute({ jobId: 'n', source: 'avionics' })).error, 'flightplan_avionics_unavailable');
 });
+
+test('ATC readback: missing or different departure/destination is reported, an empty planned destination is not required',async()=>{
+  const icao=ident=>({__Type:'JS_ICAO',type:ident?'A':'',region:'',airport:'',ident});
+  const run=async(change,extra={})=>{
+    const f=fixture({timeoutMs:8000,resolveAirport:async ident=>icao(ident)});let filed;
+    f.manager.fileRouteWithAtc=async route=>{filed=route;};f.manager.getAtcRoute=async()=>({...filed,...change});
+    return f.bridge.execute({jobId:'air',target:'atc',plan:{...plan,...extra}});
+  };
+  const [same,noDestination,noDeparture,other,open,round]=await Promise.all([run({}),run({destinationAirport:icao('')}),run({departureAirport:undefined}),
+    run({destinationAirport:icao('EDDS')}),run({},{destinationIcao:''}),run({},{destinationIcao:'EDTW'})]);
+  assert.equal(same.atc,'confirmed');assert.equal(open.atc,'confirmed');assert.equal(round.atc,'confirmed');
+  for(const result of [noDestination,noDeparture,other]){assert.equal(result.ok,false);assert.equal(result.error,'flightplan_atc_airports_mismatch');assert.equal(result.atc,'unconfirmed');}
+  assert.deepEqual(noDestination.atcAirports,{missing:['destination'],departure:'EDTW',destination:'EDTO'});
+  assert.deepEqual(noDeparture.atcAirports.missing,['departure']);assert.equal(other.atcReadback.got.dest,'EDDS');
+});
+test('ATC readback: an airport that arrives a little later still confirms',async()=>{
+  const f=fixture({timeoutMs:8000,resolveAirport:async ident=>({__Type:'JS_ICAO',type:'A',region:'',airport:'',ident})});let filed,reads=0;
+  f.manager.fileRouteWithAtc=async route=>{filed=route;};
+  f.manager.getAtcRoute=async()=>++reads<3?{...filed,destinationAirport:null}:filed;
+  assert.equal((await f.bridge.execute({...job,target:'atc'})).atc,'confirmed');assert.equal(reads,3);
+});

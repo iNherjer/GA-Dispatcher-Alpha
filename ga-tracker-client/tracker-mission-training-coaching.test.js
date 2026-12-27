@@ -604,3 +604,24 @@ test('custom larger stall reserve is preserved in the normalized recipe and guid
   assert.equal(h.recipe.trainingRecipe.readyMinAglFt,3250);
   h.observe({aglFt:3000});assert.match(h.row('altitude').label,/3250 ft AGL.*750 ft Startreserve/);
 });
+
+// Bis v761: Der Hinweis zum Boden wurde nur vorgemerkt und erst nach dem Abheben gesagt, bei einem Hüpfer zweimal.
+test('a reason that is already over is not announced after take-off, also after a bounce', () => {
+  const h = harness();
+  const ground = at => runtime.ground(h.recipe, h.state, {observedAt:at, lat:48, lon:8, altFt:2000, aglFt:0, hdg:90, bankDeg:0, vsFpm:0, gsKts:50, onGround:true});
+  ground(10500);
+  const said = [h.spoken(h.observe())];
+  assert.doesNotMatch(h.state.guidance.notice || '', /am Boden/, 'the banner drops the reason as well');
+  ground(11500); said.push(h.spoken(h.observe()));
+  runtime.pause(h.recipe, h.state, 12500, undefined, {simPaused:true}); said.push(h.spoken(h.observe()));
+  runtime.pause(h.recipe, h.state, 13500, undefined, {inMenuOrMap:true}); said.push(h.spoken(h.observe()));
+  assert.doesNotMatch(said.join(' '), /erst im Flug|pausiert|Menü|Kehre/);
+});
+test('an attempt interrupted by a pause is still announced once afterwards', () => {
+  const h = harness([{id:'turn', type:'turn_180', targetBankDeg:30}]);
+  h.observe({altFt:3120}); h.observe({altFt:3120}, 3100); h.action('training_ready'); assert.ok(h.raw().active);
+  const paused = at => runtime.pause(h.recipe, h.state, at, undefined, {simPaused:true});
+  paused(14500); paused(14600); assert.equal(h.raw().active, null);
+  assert.match(h.spoken(h.observe({altFt:3120})), /Diesen Versuch setzen wir neu an/);
+  assert.equal(h.spoken(h.observe({altFt:3120})), '');
+});

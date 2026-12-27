@@ -75,6 +75,14 @@
         : !!(other.fixIcao && other.fixIcao.ident === leg.fixIcao.ident);
     });
   }
+  // Which planned airports the ATC route lacks or replaced. An airport that was not sent
+  // (route ends at a POI) is not required.
+  function missingAtcAirports(expected, actual) {
+    return ['departure', 'destination'].filter(function(role) {
+      var ident = identOf(expected[role + 'Airport']);
+      return !!ident && identOf(actual && actual[role + 'Airport']) !== ident;
+    });
+  }
   var POINT_TOLERANCE_DEG = 0.0005;
   var ATC_READ_TIMEOUT_MS = 15000;
   var ATC_READ_ATTEMPTS = 20; // 250 ms apart: up to about 5 s for longer routes
@@ -222,11 +230,16 @@
             for (var attempt = 0; attempt < ATC_READ_ATTEMPTS; attempt++) {
               if (cancelled || options.isActive && !options.isActive() || options.isCurrent && !options.isCurrent(job)) throw new Error('flightplan_host_closed');
               lastAtcRoute = await manager.getAtcRoute();
-              if (matchesAtc(atcRoute, lastAtcRoute)) return;
+              if (matchesAtc(atcRoute, lastAtcRoute) && !missingAtcAirports(atcRoute, lastAtcRoute).length) return;
               if (attempt < ATC_READ_ATTEMPTS - 1) await new Promise(function(resolve) { setTimeout(resolve, 250); });
             }
             // What the simulator made of the route, so the next field report shows the change.
             result.atcReadback = { expectedCount: atcRoute.enroute.length, sent: describeRoute(atcRoute), got: describeRoute(lastAtcRoute) };
+            if (matchesAtc(atcRoute, lastAtcRoute)) {
+              result.atcAirports = { missing: missingAtcAirports(atcRoute, lastAtcRoute),
+                departure: identOf(atcRoute.departureAirport), destination: identOf(atcRoute.destinationAirport) };
+              throw new Error('flightplan_atc_airports_mismatch');
+            }
             throw new Error('flightplan_atc_readback_mismatch');
           }, ATC_READ_TIMEOUT_MS); result.atc = 'confirmed';
         }

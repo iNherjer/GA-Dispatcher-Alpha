@@ -229,8 +229,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v761';
-const TRACKER_VERSION_CODE = 761;
+const TRACKER_VERSION = 'v762';
+const TRACKER_VERSION_CODE = 762;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -7180,6 +7180,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     const ws = new WebSocket(state.config.resolvedUrl, { handshakeTimeout: 10000 });
     state.socket = ws;
     let opened = false;
+    let openedAt = 0;
     let relayRejectMessage = '';
     let awaitingPong = false;
     let pingInterval = null;
@@ -7246,6 +7247,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
 
     ws.on('open', () => {
       opened = true;
+      openedAt = Date.now();
       state.attempt = 0;
       refreshRelayConnectionState();
       clearWsTimers();
@@ -7306,11 +7308,12 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
       debugLog(`TRACKER_RELAY_ERROR relay=${state.config.key} opened=${opened ? 'yes' : 'no'} error=${err?.message || err}`);
     });
 
-    ws.on('close', () => {
+    ws.on('close', (code, reason) => {
       clearWsTimers();
       if (state.socket === ws) state.socket = null;
       refreshRelayConnectionState();
-      debugLog(`TRACKER_RELAY_CLOSE relay=${state.config.key}`);
+      const openedForSec = openedAt ? Math.round((Date.now() - openedAt) / 1000) : 0;
+      debugLog(`TRACKER_RELAY_CLOSE relay=${state.config.key} code=${code ?? '-'} reason=${String(reason || '').replace(/\s+/g, ' ').slice(0, 80) || '-'} openSec=${openedForSec} otherOpen=${_relayConnected ? 'yes' : 'no'}`);
       if (/falscher pin/i.test(relayRejectMessage)) {
         scheduleRelayReconnect(state, `${relayRejectMessage} Bitte Pilot-ID und PIN im Tracker prüfen. Neuer Versuch in 30 Sekunden...`, 30000);
       } else if (relayRejectMessage) {

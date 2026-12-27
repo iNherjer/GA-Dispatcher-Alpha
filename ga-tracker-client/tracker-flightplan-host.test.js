@@ -152,6 +152,15 @@ test('a route changed by the simulator ATC says so and recommends the avionics s
   assert.match(h.nodes.gaFlightPlanStatus.textContent,/Avionik senden/);
   assert.equal(h.context.atcRouteChangedRun,'r');
 });
+test('an airport the simulator ATC did not take over is named and the send stays available',()=>{
+  const h=harness();h.capability({atcReady:true});
+  h.context.flightPlanJobs.j1={timer:0,routeHash:'hash',missionId:'m',runId:'r',navigationRevision:0,trigger:'manual',planningKey:'k'};
+  h.listeners.message({source:h.parent,data:{type:'ga-flightplan-result',channel:'channel',result:{jobId:'j1',routeHash:'hash',msfs:'confirmed',atc:'unconfirmed',avionics:'not_requested',
+    error:'flightplan_atc_airports_mismatch',atcAirports:{missing:['destination'],departure:'EDTW',destination:'EDTO'},ok:false}}});
+  assert.match(h.nodes.gaFlightPlanStatus.textContent,/Zielflugplatz EDTO/);
+  assert.doesNotMatch(h.nodes.gaFlightPlanStatus.textContent,/Startplatz/);
+  assert.notEqual(h.context.planningTransferredKey,'k');assert.equal(h.context.atcRouteChangedRun,'r');
+});
 test('own aircraft icon: mission manifest aircraft first, otherwise the main-menu preset',()=>{
   const h=harness();
   h.context.aircraftIconData={presets:{'PA-24':{name:'Comanche',icon:{custom:true,kind:'single'}},R44:{name:'Heli',icon:{custom:true,kind:'heli'}}},selected:'R44'};

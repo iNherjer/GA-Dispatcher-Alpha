@@ -247,3 +247,27 @@ test('a switched weather button is saved at once and survives the view being kil
   clicks.forEach(fn => fn()); await settle(); // the 2 s check never runs
   assert.deepEqual(control.snapshot().ui.storage, { ga_weather_source: 'dwd', ga_weather_render_mode: 'kontur' });
 });
+
+test('a view that connects late does not write its old values over a newer choice of another view', async () => {
+  const host = require('node:fs').readFileSync(require.resolve('./tracker-efb-kartentisch-host.js'), 'utf8');
+  const code = host.slice(host.indexOf('  function queueUiPreference('), host.indexOf('  function retryDisplaySettings()'));
+  const flush = host.slice(host.indexOf('  function flushUiPreferences()'), host.indexOf('  function queueUiPreference('));
+  let config = {}, offline = true, retry = null;
+  const control = createDisplaySettingsControl({ readConfig: () => structuredClone(config), writeConfig: next => { config = next; return true; } });
+  control.update({ ui: { storage: { ga_weather_render_mode: 'classic', ga_show_isobars: 'true' } } });
+  const store = { ga_weather_render_mode: 'classic', ga_show_isobars: 'true' };
+  const window = { GADisplayClock: { settings: () => ({ source: 'device', zone: 'utc' }) }, isMapHintEnabled: () => true,
+    setInterval: () => 1, setTimeout: fn => { retry = fn; return 1; } };
+  const request = async command => { if (offline) throw Error('offline'); const result = control.update(command); if (!result.ok) throw Error(result.error); return result.display; };
+  new Function('window', 'localStorage', 'document', 'displaySettingsRequest', `
+    var pollingClosed=false,uiPending={},uiSaving=false,uiLoading=false,uiPreferenceKeys=['telemetry'],hostSurface='toolbar',displayMode='2d';
+    var preferences={profileVisible:true,toolbarCollapsed:false};
+    function applyUiPreferences(){} function retryUiPreferences(){}
+    ${flush}${code} loadUiPreferences();`)(window, { getItem: key => store[key] ?? null }, { addEventListener: () => {} }, request);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  control.update({ ui: { storage: { ga_weather_render_mode: 'kontur' } } }); // the other view
+  store.ga_show_isobars = 'false'; // this view, while the tracker did not answer
+  offline = false; retry(); await settle(); await settle();
+  assert.deepEqual(control.snapshot().ui.storage, { ga_weather_render_mode: 'kontur', ga_show_isobars: 'false' });
+});

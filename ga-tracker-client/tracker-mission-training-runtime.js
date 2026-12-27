@@ -86,6 +86,8 @@ function interruptionNotice(sample) {
     if (sample?.onGround === true) return 'Flugzeug am Boden. Das Training wird erst im Flug freigegeben.';
     return 'Flugdaten unterbrochen oder unvollständig. Auf gültige Simulatordaten warten.';
 }
+// Nach Pause, Menü oder Boden bleibt nur zu sagen, dass ein laufender Versuch neu beginnt.
+const RESTART_NOTICE = 'Durchgang unterbrochen. Ausgangslage neu stabilisieren.';
 const ended = state => state.checkpoint.procedureState.activeState.ended === true;
 function pause(recipe, state, now, reason, sample = null) {
     // Beendetes Training: nichts mehr zu unterbrechen, also auch keine Ansage.
@@ -95,12 +97,18 @@ function pause(recipe, state, now, reason, sample = null) {
         c.suspended = true; c.pendingNotice = ''; state.lastSampleAt = null; state.guidance = coaching.project(recipe, state);
         return state;
     }
+    // Boden, Menü und Pause sind vorbei, sobald wieder gesprochen wird; ein Datenausfall wird weiter gemeldet.
+    const passing = !reason && (sample?.simPaused === true || sample?.inMenuOrMap === true || sample?.onGround === true);
     reason = reason || interruptionNotice(sample);
     if (sample) captureSample(recipe, state, sample);
     const c = coaching.init(state);
-    if (!c.suspended || c.notice !== reason) { c.notice = reason; c.pendingNotice = reason; coaching.record(state, reason, now); }
-    c.suspended = true;
     const raw = state.checkpoint.procedureState.activeState;
+    if (!c.suspended || c.notice !== reason) {
+        c.notice = reason; coaching.record(state, reason, now);
+        if (!passing) c.pendingNotice = reason;
+    }
+    if (passing) { c.interruption = reason; if (raw.active) c.pendingNotice = RESTART_NOTICE; }
+    c.suspended = true;
     if (raw.active) state.checkpoint = adapter.action(spec(recipe), state.checkpoint, {type:'abort', reason:'interrupted'}, now).state;
     recorder.track(recipe, state); history.track(recipe, state);
     const next = state.checkpoint.procedureState.activeState;
@@ -127,6 +135,7 @@ function observe(recipe, state, sample) {
         return {state,satisfied:state.progress.requiredComplete,voices};
     }
     c.suspended=false;
+    if (c.interruption) { if (c.notice === c.interruption) c.notice = ''; c.interruption = ''; }
     const cues = flight.observe(context(recipe), state.flight, { ...sample, mslFt: sample.altFt }, state.progress, sample.observedAt);
     state.flight = cues.state;
     const result = adapter.observe(spec(recipe), state.checkpoint, observedSample);

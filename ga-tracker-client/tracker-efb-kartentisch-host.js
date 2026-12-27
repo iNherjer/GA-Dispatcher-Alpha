@@ -226,6 +226,10 @@
           flightPlanStatus('Die Flugsicherung des Simulators hat die Route verändert; die Route auf der Weltkarte kann abweichen. '
             + 'Im Cockpit beim Missionsstart „Flugplan an den MSFS und Avionik senden“ wählen, dann lädt das GPS die richtige Route.', result); return;
         }
+        if (result.error === 'flightplan_atc_airports_mismatch') {
+          atcRouteChangedRun = pending.runId; renderMissionActionBanner(missionSnapshot);
+          flightPlanStatus(atcAirportsText(result) + ' Mission wurde nicht begonnen.', result); return;
+        }
         flightPlanStatus('Übernahme in die Simulator-Flugplanung nicht bestätigt. Mission wurde nicht begonnen.', result); return;
       }
       // The "Speicherstand geladen" confirmation is done once the plan is in the avionics.
@@ -510,11 +514,20 @@
       return false;
     }).then(function (value) { flightPlanImportPending = false; requestSideDrawerRefresh(); return value; });
   }
+  // The ATC took the route but not every airport (EFB package 0.4.29+ compares both).
+  function atcAirportsText(result) {
+    var airports = result.atcAirports || {}, missing = airports.missing || [];
+    var departure = missing.indexOf('departure') >= 0, destination = missing.indexOf('destination') >= 0;
+    var names = [departure ? 'Startplatz ' + (airports.departure || '') : '', destination ? 'Zielflugplatz ' + (airports.destination || '') : '']
+      .filter(Boolean).join(' und ').replace(/ +/g, ' ').trim();
+    return 'Die Flugsicherung des Simulators hat nicht alle Flugplätze übernommen. Auf der Weltkarte bitte prüfen: ' + (names || 'Start und Ziel') + '.';
+  }
   function freeFlightPlanResultText(pending, result) {
     var nav = freeNavigationRoute();
     if (nav && nav.revision !== pending.navigationRevision) return 'Die Route wurde inzwischen geändert. Aktuellen Flugplan bitte erneut übertragen.';
     if (result.atc === 'confirmed') return 'Flugplan an die Flugsicherung übertragen und zurückgelesen.';
     if (result.error === 'flightplan_atc_readback_mismatch') return 'Die Flugsicherung des Simulators hat die Route verändert. Für das GPS „Flugplan an MSFS und Avionik senden“ verwenden.';
+    if (result.error === 'flightplan_atc_airports_mismatch') return atcAirportsText(result);
     if (result.atc && result.atc !== 'not_requested') return 'Übernahme in die Simulator-Flugplanung nicht bestätigt.';
     if (result.ok) return result.avionics === 'sent' ? 'Flugplan an MSFS übertragen und an Avionik gesendet.' : 'Flugplan an MSFS übertragen.';
     if (['flightplan_timeout', 'flightplan_readback_mismatch'].indexOf(result.error) >= 0) return 'Flugplanübertragung nicht bestätigt.';
@@ -884,7 +897,7 @@
     'ga_map_hint_weather','ga_map_hint_windBarbs','ga_map_hint_cloudFields','ga_map_hint_vfrIndex','ga_map_hint_metarAll',
     'ga_radar_active','ga_satellite_clouds_enabled','ga_satellite_clouds_mode','ga_map_weather_sat_radar_linked',
     'ga_map_weather_source','ga_vfr_index_model'];
-  var uiStorageSeen = null, uiStorageTimer = null;
+  var uiStorageSeen = null, uiStorageTimer = null, uiStorageAtLoad = null;
   function readUiStorage() {
     var result = {};
     uiStorageKeys.forEach(function(key) {
@@ -907,6 +920,7 @@
   function loadUiPreferences() {
     var seed = {profileVisible: preferences.profileVisible, toolbarCollapsed: preferences.toolbarCollapsed, profileMode: window.gaProfileModePreference || 'AUTO'};
     var storageSeed = readUiStorage();
+    if (!uiStorageAtLoad) uiStorageAtLoad = storageSeed;
     if (Object.keys(storageSeed).length) seed.storage = storageSeed;
     uiPreferenceKeys.forEach(function(key) { seed[key] = window.isMapHintEnabled(key); });
     var clockSettings = window.GADisplayClock.settings();
@@ -920,7 +934,9 @@
     displaySettingsRequest({initializeUi: seed}).then(function(display) {
       applyUiPreferences(display); uiLoading = false; flushUiPreferences();
       if (uiStorageTimer === null && !pollingClosed) {
-        uiStorageSeen = (display && display.ui && display.ui.storage) || {};
+        // Only what changed in this view since loading is sent. Comparing with the tracker instead would
+        // write this page's old values over a newer choice made in another view (tablet, toolbar).
+        uiStorageSeen = uiStorageAtLoad;
         watchUiStorage();
         uiStorageTimer = window.setInterval(watchUiStorage, 2000);
         // Save a switched button at once: the simulator may end the view before the next check.
