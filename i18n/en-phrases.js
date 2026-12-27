@@ -127,6 +127,7 @@
         "Bei diesem Wetter kann ein Vergaser vereisen. Hat dein Flugzeug eine Vergaservorwärmung? Dann denk daran, solange du mit wenig Leistung sinkst.": "A carburettor can ice up in this weather. Does your aircraft have carburettor heat? If so, remember it while you descend at low power.",
         "Bei diesem Wetter kann der Vergaser vereisen. Denk an die Vergaservorwärmung, bevor du in den Sinkflug gehst.": "The carburettor can ice up in this weather. Remember the carburettor heat before you start the descent.",
         "Bei diesem Wetter kann ein Vergaser vereisen. Hat dein Flugzeug eine Vergaservorwärmung? Dann denk daran, bevor du in den Sinkflug gehst.": "A carburettor can ice up in this weather. Does your aircraft have carburettor heat? If so, remember it before you start the descent.",
+        "Die Übung ist schon als Nächstes dran.": "That exercise is already up next.",
         "In Ordnung, dann diese Übung.": "All right, that exercise then.",
         "Diese Übung hast du heute schon geflogen.": "You have already flown this exercise today.",
         "Diese Übung gehört heute nicht zum Training.": "This exercise is not part of today's training.",

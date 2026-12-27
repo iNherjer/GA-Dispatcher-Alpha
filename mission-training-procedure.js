@@ -452,11 +452,11 @@
         return best;
     }
 
-    // Offene Uebungen, die der Pilot statt der angesetzten waehlen kann.
+    // Uebungen, die der Pilot statt der angesetzten waehlen kann; bei einer angesetzten Wiederholung auch andere geflogene.
     function selectableExercises(state) {
         if (state.ended || state.active || !Array.isArray(state.exercises)) return [];
-        const linedUp = !state.repeat && (!state.requiredComplete || state.optionalRequested) ? Number(state.activeIndex || 0) : -1;
-        return state.exercises.filter((rec, index) => index !== linedUp && !isFlown(rec));
+        const linedUp = state.repeat || !state.requiredComplete || state.optionalRequested ? Number(state.activeIndex || 0) : -1;
+        return state.exercises.filter((rec, index) => index !== linedUp && (state.repeat || !isFlown(rec)));
     }
 
     function snapshotState(state = activeState) {
@@ -1636,10 +1636,16 @@
         if (state.active) return fail('active');
         const rec = state.exercises.find(item => item.id === String(exerciseId));
         if (!rec) return fail('unknown');
-        if (isFlown(rec)) return fail('flown');
-        endRepeat(state);
-        state.activeIndex = state.exercises.indexOf(rec);
+        const index = state.exercises.indexOf(rec);
+        if (state.repeat && index === state.activeIndex) return fail('lined');
+        if (isFlown(rec)) {
+            if (!state.repeat) return fail('flown');
+            // Statt der angesetzten Wiederholung diese; zurueck geht es danach an dieselbe Stelle im Plan.
+            endRepeat(state);
+            state.repeat = { index: Number(state.activeIndex || 0), optionalRequested: !!state.optionalRequested };
+        } else endRepeat(state);
         state.optionalRequested = !!state.requiredComplete;
+        state.activeIndex = index;
         state.optionalActive = false;
         resetExerciseStartGate(state);
         state.updatedAt = Date.now();

@@ -310,7 +310,7 @@ function reply(intent,result) {
 // Antwort auf eine gewählte Übung; die Ansage der Übung folgt gleich danach.
 function chosen(result) {
   if(result.ok)return 'In Ordnung, dann diese Übung.';
-  return {ended:ENDED,active:'Du fliegst gerade noch eine Übung.',flown:'Diese Übung hast du heute schon geflogen.'}[result.reason]||'Diese Übung gehört heute nicht zum Training.';
+  return {ended:ENDED,active:'Du fliegst gerade noch eine Übung.',lined:'Die Übung ist schon als Nächstes dran.',flown:'Diese Übung hast du heute schon geflogen.'}[result.reason]||'Diese Übung gehört heute nicht zum Training.';
 }
 function again(result) {
   if(result.ok)return 'Gut, die Übung noch einmal. Der beste Versuch zählt.';

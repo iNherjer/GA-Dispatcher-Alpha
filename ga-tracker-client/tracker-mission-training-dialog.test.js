@@ -221,3 +221,34 @@ test('the pilot can name another exercise; it is lined up, not started', async t
   assert.equal(state.exercises[state.activeIndex].id, 'climb'); assert.equal(active(f), null);
   assert.equal(f.intents.at(-1).payload.exerciseId, 'climb');
 });
+
+test('with a repeat lined up, another flown exercise replaces it and only the lined up one is reported as next', async t => {
+  const list = ['one', 'two', 'three'].map(id => ({id, type: 'turn_180', targetBankDeg: 30, stableSec: 1}));
+  const f = await lesson(t, {exercises: list, required: 3});
+  await f.leg(0, 0.4); await f.turn(0.4); await f.step(12, {hdg: 180}); await f.turn(0.4, {}, true); await f.step(12);
+  const state = () => f.training().checkpoint.procedureState.activeState, next = () => state().exercises[state().activeIndex].id;
+  assert.equal(next(), 'three');
+  await f.ask('Die erste noch einmal.', [call('uebung_wiederholen', {nummer: 1})]);
+  assert.equal(next(), 'one');
+  assert.equal(await f.ask('Ich will die erste.', [call('uebung_waehlen', {nummer: 1})]), 'Die Übung ist schon als Nächstes dran.');
+  assert.equal(next(), 'one');
+  assert.equal(await f.ask('Lieber die zweite.', [call('uebung_waehlen', {nummer: 2})]), 'In Ordnung, dann diese Übung.');
+  assert.equal(next(), 'two');
+  await f.ask('Doch die erste noch einmal.', [call('uebung_wiederholen', {nummer: 1})]);
+  assert.equal(next(), 'one');
+  assert.equal(state().exercises[state().repeat.index].id, 'three', 'the plan continues where it was');
+  await f.ask('Dann eben die dritte.', [call('uebung_waehlen', {nummer: 3})]);
+  assert.equal(next(), 'three'); assert.equal(state().repeat, null);
+});
+
+test('after the required exercises a redirected repeat can be started', async t => {
+  const list = ['one', 'two', 'three'].map(id => ({id, type: 'turn_180', targetBankDeg: 30, stableSec: 1}));
+  const f = await lesson(t, {exercises: list, required: 2});
+  await f.leg(0, 0.4); await f.turn(0.4); await f.step(12, {hdg: 180}); await f.turn(0.4, {}, true); await f.step(12);
+  await f.ask('Die erste noch einmal.', [call('uebung_wiederholen', {nummer: 1})]);
+  await f.ask('Lieber die zweite.', [call('uebung_waehlen', {nummer: 2})]);
+  await f.step(14);
+  assert.match(await f.ask('Los geht es.', [call('uebung_starten')]), /^Gut, beginne jetzt/);
+  assert.ok(active(f));
+  assert.equal(f.training().checkpoint.procedureState.activeState.exercises[1].attempts, 2);
+});

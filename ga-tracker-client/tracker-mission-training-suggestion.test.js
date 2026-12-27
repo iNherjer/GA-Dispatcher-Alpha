@@ -113,7 +113,7 @@ test('all new sentences are translated', () => {
       const state = {coaching: {suggestion: plan}, checkpoint: {procedureState: {activeState: {exercises: list, activeIndex: list.findIndex(ex => ex.id === plan.ids[0])}}}};
       lines.push(speech.suggestion({trainingRecipe: {exercises: list}}, state));
     }
-  for (const result of [{ok: true}, {ok: false, reason: 'flown'}, {ok: false, reason: 'unknown'}, {ok: false, reason: 'active'}]) lines.push(speech.chosen(result));
+  for (const result of [{ok: true}, {ok: false, reason: 'flown'}, {ok: false, reason: 'unknown'}, {ok: false, reason: 'active'}, {ok: false, reason: 'lined'}]) lines.push(speech.chosen(result));
   const source = fs.readFileSync(path.join(__dirname, 'tracker-mission-training-speech.js'), 'utf8');
   for (const when of ['bevor du die Leistung zurücknimmst', 'solange du mit wenig Leistung sinkst', 'bevor du in den Sinkflug gehst']) {
     assert.ok(source.includes(when));

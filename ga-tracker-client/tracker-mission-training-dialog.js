@@ -223,15 +223,17 @@ async function perform(name, args, {read, submit, language = 'de', isCurrent = (
         if (!wanted) return refuse('unknown', words.unknown);
         // Schon geflogen: Wählen heißt dann noch einmal fliegen.
         if (t.repeatable.some(item => item.id === wanted.id)) name = 'uebung_wiederholen';
-        else if (!t.selectable.some(item => item.id === wanted.id)) return refuse('lined', words.lined);
+        else if (!t.selectable.some(item => item.id === wanted.id)) return wanted.id === t.ex?.id ? refuse('lined', words.lined) : refuse('failed', words.failed);
         else payload.exerciseId = wanted.id;
     }
-    const intent = COMMANDS[name];
     if (name === 'uebung_wiederholen' && Number(args?.nummer) > 0) {
         const wanted = t?.exercises[Number(args.nummer) - 1];
-        if (!wanted || !t.repeatable.some(item => item.id === wanted.id)) { const block = refusal(t, name); return block ? refuse(block.key, phrase(block)) : refuse('unflown', words.unflown); }
+        // Eine andere Wiederholung ist angesetzt: auf die gewünschte Übung umstellen.
+        if (wanted && t.s.repeat && !t.active && t.selectable.some(item => item.id === wanted.id) && t.grades.find(item => item.id === wanted.id)?.status === 'complete') name = 'uebung_waehlen';
+        else if (!wanted || !t.repeatable.some(item => item.id === wanted.id)) { const block = refusal(t, name); return block ? refuse(block.key, phrase(block)) : refuse('unflown', words.unflown); }
         payload.exerciseId = wanted.id;
     }
+    const intent = COMMANDS[name];
     let result = null;
     for (let attempt = 0; attempt < ATTEMPTS;) {
         if (!isCurrent()) return {ok: false, response: {fehler: 'Mission beendet'}};
