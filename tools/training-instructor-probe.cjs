@@ -12,7 +12,8 @@ const OUT = process.env.PROBE_OUT || path.join(root, 'analysis/training-instruct
 fs.mkdirSync(OUT, {recursive: true});
 const apiKey = fs.readFileSync(path.join(process.env.GA_ROOT || root, 'key.env.local'), 'utf8').match(/^GEMINI_API_KEY\s*=\s*["']?([^"'\s]+)/m)?.[1];
 let used = fs.existsSync(COUNT) ? Number(fs.readFileSync(COUNT, 'utf8')) : 0;
-const fetchRemote = (url, options) => { if (used >= LIMIT) throw Error('budget'); fs.writeFileSync(COUNT, String(++used)); return fetch(url, options); };
+const lookups = [];
+const fetchRemote = (url, options) => { try { lookups.push(...(JSON.parse(options.body).contents || []).slice(-2).flatMap(row => row.parts || []).filter(part => part.functionCall?.name === 'fachwissen_nachschlagen').map(part => part.functionCall.args)); } catch {} if (used >= LIMIT) throw Error('budget'); fs.writeFileSync(COUNT, String(++used)); return fetch(url, options); };
 const STEP = [{id: 'step1', type: 'altitude_step_hold', direction: 'climb', altitudeStepFt: 500, holdSec: 5, maxAltitudeDeltaFt: 100},
   {id: 'turn1', type: 'turn_180', targetBankDeg: 30}, {id: 'turn2', type: 'constant_bank_360', targetBankDeg: 30}];
 
@@ -30,16 +31,17 @@ async function lesson(t, options = {}) {
   const step = (seconds, patch = {}) => f.h.run(seconds, {...LEVEL, ...at(0.4), ...patch});
   return {...f, step, intents, progress: () => f.training().progress, active: () => f.training().checkpoint.procedureState.activeState.active,
     async ask(text, check) {
-      const before = used, t0 = Date.now(), count = intents.length, logs = v2.logs.length;
+      const before = used, t0 = Date.now(), count = intents.length, logs = v2.logs.length, searchedBefore = lookups.length;
       v2.turn.observe({...LEVEL, lat: 48.1, lon: 8.2, traffic: () => ({contacts: [], alerting: []}), observedAt: clock()});
       await f.h.intent('pax_free_question', {text, spoken: true, capturedAt: clock()});
       for (let i = 0; i < 60 && v2.effects().some(effect => effect.status === 'requested'); i++) await v2.settled(20).then(() => new Promise(resolve => setTimeout(resolve, 300)));
       const answer = v2.answers().at(-1)?.answer || '', sent = intents.slice(count);
       const sections = v2.logs.slice(logs).flatMap(line => /^INSTRUCTOR_HANDBOOK sections=(\S+)/.exec(line)?.[1].split(',') || []);
+      const searched = lookups.slice(searchedBefore);
       let ok = false; try { ok = !!check({answer, sent, sections}); } catch {}
       const tools = v2.logs.slice(logs).filter(line => /PAX_TOOL call/.test(line)).map(line => /name=(\S+)/.exec(line)?.[1]);
-      fs.appendFileSync(path.join(OUT, 'lauf.jsonl'), JSON.stringify({test: t.name, text, ok, answer, tools, sections, sent, ms: Date.now() - t0, requests: used - before}) + '\n');
-      console.log(`${ok ? 'OK  ' : 'NEIN'} ${t.name} ${Date.now() - t0}ms abrufe=${used - before} [${tools}] ${sections} befehle=${sent}\n     P: ${text}\n     A: ${answer}`);
+      fs.appendFileSync(path.join(OUT, 'lauf.jsonl'), JSON.stringify({test: t.name, text, ok, answer, tools, searched, sections, sent, ms: Date.now() - t0, requests: used - before}) + '\n');
+      console.log(`${ok ? 'OK  ' : 'NEIN'} ${t.name} ${Date.now() - t0}ms abrufe=${used - before} [${tools}] ${JSON.stringify(searched)} ${sections} befehle=${sent}\n     P: ${text}\n     A: ${answer}`);
       t.diagnostic(`${ok} ${text}`);
       if (!ok) process.exitCode = 1;
       return ok;

@@ -84,8 +84,9 @@ function createHandbook({file = FILE, log = () => {}} = {}) {
         const pairs = raw.slice(1).map((word, at) => `${raw[at]} ${word}`);
         const together = section => {
             if (!pairs.length) return 1;
-            const text = `${section.title} ${section.text}`.toLowerCase().replace(/[-\n]/g, ' ');
-            return 1 + PHRASE * pairs.filter(pair => text.includes(pair)).length / pairs.length;
+            const flat = value => value.toLowerCase().replace(/[-\n]/g, ' '), title = flat(section.title), text = `${title} ${flat(section.text)}`;
+            // Steht ein Begriffspaar in der Überschrift, handelt der Abschnitt davon und erwähnt es nicht nur.
+            return 1 + PHRASE * pairs.filter(pair => text.includes(pair)).length / pairs.length + (pairs.some(pair => title.includes(pair)) ? PHRASE : 0);
         };
         const inChapter = section => section.id.startsWith(`${chapter}.`);
         return [...scores].map(([at, score]) => ({section: sections[at], score: score * (chapter && inChapter(sections[at]) ? CHAPTER_BOOST : 1)}))
@@ -112,8 +113,8 @@ function createHandbook({file = FILE, log = () => {}} = {}) {
         if (found.length && texts[0].text.length + found[0].text.length <= TOTAL_CHARS) texts.push(found.shift());
         try { log(`INSTRUCTOR_HANDBOOK sections=${texts.map(section => section.id).join(',')}`); } catch { /* nur Diagnose */ }
         return {response: {treffer: texts.map(entry), weitere_abschnitte: found.slice(0, MORE).map(section => ({abschnitt: section.id, titel: section.title})),
-            hinweis: `Antworte kurz auf ${language === 'en' ? 'Englisch' : 'Deutsch'} in eigenen Worten und nenne dabei das Handbuch, die Seite nur auf Nachfrage.${texts.some(section => US_CHAPTERS.has(chapterOf(section)))
-                ? ' Regeln, Lufträume, Funk und Wetterdienste sind hier die der USA: Sag dazu, dass in Europa anderes gelten kann.' : ''}`}};
+            hinweis: `Antworte kurz auf ${language === 'en' ? 'Englisch' : 'Deutsch'} in eigenen Worten und sag dabei, dass du es aus dem Handbuch hast; die Seite nur auf Nachfrage. Zahlen nennst du nur, wenn sie hier im Text stehen.${texts.some(section => US_CHAPTERS.has(chapterOf(section)))
+                ? ' Regeln, Lufträume, Funk und Wetterdienste sind hier die der USA. In Europa gelten eigene, die du nicht nachsehen kannst: Sag das dazu und behaupte nicht, es sei dort gleich.' : ''}`}};
     }
     return Object.freeze({run, search, available: () => !failed && (!!data || !!loading || fs.existsSync(file))});
 }
