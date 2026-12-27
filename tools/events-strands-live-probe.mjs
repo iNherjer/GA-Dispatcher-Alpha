@@ -23,7 +23,7 @@ const near=(start,min,max,n)=>Object.keys(A).filter(id=>id!==start.icao&&Number.
 const geoStub={...geo,resolveBrowser:async t=>({airport:{name:t.name,lat:t.lat,lon:t.lon},radiusKm:50,places:[],stats:{probe:true}})};
 function sandbox(localStorage){
  const c={console,Date,Math,JSON,AbortSignal,window:{MissionPrivateEpisodeV6:v6,MissionPrivateOutingCore:v5,MissionPrivateContextCore:geoStub,MissionCharterEventsCore:charterEvents,MissionGroundedEventsCore:grounded,MissionClubEventsCore:clubEvents,MissionClubIdeasCore:club},
-  localStorage,currentStartICAO:globalThis.PROBE_START||'',getSelectedAiApiKey:()=>apiKey,getSelectedAiProvider:()=>'gemini',normalizeAirportIdent:x=>x,normalizeMissionText:x=>String(x).toLowerCase(),
+  localStorage,currentStartICAO:globalThis.PROBE_START||'',getSelectedAiApiKey:()=>apiKey,normalizeAirportIdent:x=>x,normalizeMissionText:x=>String(x).toLowerCase(),
   missionProposalCompactTarget:t=>({...t,n:t.n||t.name}),missionProposalAirportLocationLabel:t=>t.n,missionProposalFormatRoute:(s,a)=>({label:(s.icao||'')+' → '+a.icao,nav:{dist:Math.round(geo.distanceKm(s,a)/1.852)}}),
   normalizeMissionProposalChoice:x=>x,getMissionTaskProfile:()=>({}),fetchGeminiJsonWithFallback:gemini};
  vm.createContext(c);

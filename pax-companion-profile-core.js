@@ -17,6 +17,7 @@
             directness: 5, initiative: 5, adventure: 5}
     };
     const voices = {
+        // openai: wird nicht mehr gesprochen, bleibt aber Pflichtfeld gespeicherter Profile (Cloud, ältere Tracker).
         female: {gemini: ['Kore', 'Leda', 'Aoede'], openai: ['nova', 'shimmer', 'coral']},
         male: {gemini: ['Charon', 'Puck'], openai: ['onyx', 'echo', 'ash']}
     };
@@ -114,7 +115,7 @@
 
     function voiceOptions(gender) {
         if (typeof gender !== 'string' || !Object.hasOwn(voices, gender)) throw new TypeError('Invalid gender');
-        return {gemini:[...voices[gender].gemini], openai:[...voices[gender].openai]};
+        return {gemini:[...voices[gender].gemini]};
     }
 
     function create(input) {
@@ -227,7 +228,7 @@
     // Supply only TTS identity. The tracker voice service reads voiceName beside speaker.
     function speechFields(profile, provider) {
         const p = restore(profile);
-        if (provider !== 'gemini' && provider !== 'openai') throw new TypeError('Unknown voice provider');
+        if (provider !== 'gemini') throw new TypeError('Unknown voice provider');
         return {speaker:speakerFor(p), voiceName:p.voices[provider]};
     }
 

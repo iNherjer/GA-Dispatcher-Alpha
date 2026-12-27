@@ -107,7 +107,6 @@
         'companions.female': "Weiblich",
         'companions.male': "Männlich",
         'companions.gemini': "Gemini-Stimme",
-        'companions.openai': "OpenAI-Stimme",
         'companions.traits': "Verhalten",
         'companions.talkativeness': "Antwortstil · knapp bis gesellig",
         'companions.humor': "Humor",

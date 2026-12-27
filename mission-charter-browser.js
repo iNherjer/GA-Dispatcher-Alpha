@@ -8,12 +8,11 @@ async function frame(start,dest,occasion,event=null){const route={start:target(s
  const anchors=root.MissionClubIdeasCore.frame(route,[],null,'',places).geoAnchors;
  return {...core().frame(route,capacity(),core().history(localStorage),anchors,occasion||core().pickOccasions(core().history(localStorage),1)[0],event),requireReturnPlan:true};}
 function today(){return new Date().toLocaleDateString('en-CA');}
-// Veranstaltungssuche am Zielort: nur mit Gemini, Fehler oder kein Treffer blockieren den Picker nicht.
+// Veranstaltungssuche am Zielort: Fehler oder kein Treffer blockieren den Picker nicht.
 // Ohne Reiseart (fester Zielplatz) liefert die Suche bis zu count Treffer aller Arten als Liste.
 async function findEvent(airport,occasion,recent,count=1){
  const api=root.MissionCharterEventsCore,t=target(airport),any=!occasion,mode=any?'fixed-target':'occasion';root.gaCharterEventSearch={status:'searching',mode,airport:t.icao,occasion:occasion?.id||null};
  try{
-  if(getSelectedAiProvider()!=='gemini')throw Error('Eventsuche benötigt derzeit Gemini');
   const place={name:api.placeName(airport)||t.name,lat:t.lat,lon:t.lon};
   const result=await api.search({place,date:today(),kinds:any?api.KINDS:api.FITS[occasion.id],apiKey:getSelectedAiApiKey(),storage:localStorage});
   const list=any?api.pickKindsTop(result.events,t,api.KINDS,root.MissionPrivateContextCore.distanceKm,recent,count):[api.pick(result.events,t,occasion.id,root.MissionPrivateContextCore.distanceKm,recent)].filter(Boolean),m=list[0]||null;

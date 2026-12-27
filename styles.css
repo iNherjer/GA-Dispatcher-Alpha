@@ -2893,6 +2893,33 @@ body.theme-retro .api-settings input {
     margin-bottom: 8px;
 }
 
+.ai-retired-notice {
+    margin: 8px 0;
+    border: 1px solid #f2c12e;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.ai-retired-notice[hidden] {
+    display: none;
+}
+
+.ai-retired-notice p {
+    margin: 0;
+}
+
+.ai-retired-notice .btn-preset,
+.ai-retired-notice [data-retired-openai-key],
+.ai-retired-notice [data-retired-openai-deleted] {
+    margin-top: 8px;
+}
+
+.ai-retired-notice [data-retired-openai-deleted]:focus {
+    outline: none;
+}
+
 .ai-provider-field,
 .ai-key-field {
     display: block;

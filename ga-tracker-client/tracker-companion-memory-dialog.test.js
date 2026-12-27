@@ -20,7 +20,7 @@ async function settled(library) {
   assert.fail('background plan did not finish');
 }
 
-function setup(t,provider='gemini',temporaryOnly=false) {
+function setup(t,temporaryOnly=false) {
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'ga-dialog-'));
   t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const state={now:10000,mission:false,probe:true,play:true,draft:{action:'remember',key:'Lieblingsgetränk',text:fact}};
@@ -30,11 +30,10 @@ function setup(t,provider='gemini',temporaryOnly=false) {
   const fetchRemote=async(url,options)=>{
     const body=JSON.parse(options.body);
     const parts=body.contents?.[0].parts;
-    const prompt=parts?.[0].text || body.messages?.[1].content || body.input || '';
-    const stage=body.generationConfig?.speechConfig || body.input?'tts':parts?.some(p=>p.inline_data)?'stt':
+    const prompt=parts?.[0].text || '';
+    const stage=body.generationConfig?.speechConfig?'tts':parts?.some(p=>p.inline_data)?'stt':
       prompt.startsWith('Schreibe den persönlichen Teil')?'story':/^(Fordert|Ist die Aussage)/.test(prompt)?'probe':/^(Analysiere|Extrahiere einen direkten)/.test(prompt)?'extract':'talk';
-    calls.push({stage,prompt,json:body.response_format?.type==='json_object' ||
-      (body.generationConfig?.response_mime_type || body.generationConfig?.responseMimeType)==='application/json'});
+    calls.push({stage,prompt,json:(body.generationConfig?.response_mime_type || body.generationConfig?.responseMimeType)==='application/json'});
     if (stage==='probe' && state.hold) await state.hold;
     if (stage===state.delayStage) await state.delay;
     if (stage==='tts') spoken.push(prompt);
@@ -55,10 +54,9 @@ function setup(t,provider='gemini',temporaryOnly=false) {
     const candidateSource=prompt.match(/und source "([a-f0-9-]+)"/)?.[1];
     const candidate=candidateSource && state.candidateAnswer && JSON.stringify(state.candidateAnswer(candidateSource));
     const part=stage==='tts'?{inlineData:{data:'AQIDBA==',mimeType:'audio/L16;rate=24000'}}:{text:candidate || structured || text};
-    return {ok:true,status:200,arrayBuffer:async()=>Buffer.from('voice'),json:async()=>provider==='openai'?
-      {choices:[{message:{content:text}}]}:{candidates:[{finishReason:stage==='talk' && state.blocked?'SAFETY':'STOP',content:{parts:[part]}}]}};
+    return {ok:true,status:200,arrayBuffer:async()=>Buffer.from('voice'),json:async()=>({candidates:[{finishReason:stage==='talk' && state.blocked?'SAFETY':'STOP',content:{parts:[part]}}]})};
   };
-  const voice={provider,fetchRemote,apiKey:'mock',audioControl:{snapshot:()=>({
+  const voice={provider:'gemini',fetchRemote,apiKey:'mock',audioControl:{snapshot:()=>({
     settings:{enabled:true,paxEnabled:true},target:{deviceId:state.device || 'pc'}
   })}};
   const ideas=require('./tracker-companion-ideas').createIdeaStore({pilotId:'a',directory:path.join(directory,'ideas'),now});
@@ -76,12 +74,12 @@ function setup(t,provider='gemini',temporaryOnly=false) {
   return {rt,state,ask,sample,calls,spoken,select,profile,voice,memory,ideas,files:()=>fs.readdirSync(directory).map(f=>path.join(directory,f))};
 }
 
-for (const provider of ['gemini','openai']) test(provider+' proposal, readback, consent, targeted recall and deletion',async t=>{
-  const {ask,spoken,calls,files,state}=setup(t,provider);
-  await ask(request,undefined,provider==='gemini');
+test('proposal, readback, consent, targeted recall and deletion',async t=>{
+  const {ask,spoken,calls,files,state}=setup(t);
+  await ask(request,undefined,true);
   assert.match(spoken.at(-1),/Soll ich.*künftige Flüge.*Tee/);
   assert.deepEqual(files(),[]);
-  await ask('Ja, bitte.',undefined,provider==='gemini');
+  await ask('Ja, bitte.',undefined,true);
   assert.match(spoken.at(-1),/gespeichert/);
   assert.equal(files().length,1);
   await ask('Schöner Tag!');
@@ -166,7 +164,7 @@ test('no verdict, disagreement or invented data never reach the preview',async t
 });
 
 test('production RAM mode refuses permanent requests, requires PC for notes and forgets on mission start',async t=>{
-  const {ask,state,sample,calls,files,spoken}=setup(t,'gemini',true);
+  const {ask,state,sample,calls,files,spoken}=setup(t,true);
   await ask(request);
   assert.match(spoken.at(-1),/nur etwas für dieses Gespräch/);
   assert.equal(calls.filter(c=>c.stage==='probe').length,0);
@@ -199,7 +197,7 @@ test('expiry and a second recording begun before preview completion cannot autho
 });
 
 test('desktop WAV through the router only arms confirmation after actual playback release',async t=>{
-  const {voice,state,memory,profile,spoken}=setup(t,'gemini',true);
+  const {voice,state,memory,profile,spoken}=setup(t,true);
   const audioControl=require('./tracker-audio-control-core').createAudioControl();
   const output=require('./tracker-voice-service').createTrackerVoiceService({audioControl});
   const router=require('./tracker-companion-intercom').createCompanionIntercom({
@@ -238,8 +236,8 @@ test('desktop WAV through the router only arms confirmation after actual playbac
 const autoList='Was hast du dir automatisch gemerkt?';
 const tea='Ich trinke gerne Tee.';
 const getDrink='Was weißt du über mein Getränk?';
-for (const provider of ['gemini','openai']) test(provider+' automatic memories require consent, keep dialogue and support forgetting',async t=>{
-  const {state,ask,spoken,calls,select,profile,files}=setup(t,provider,true);
+test('automatic memories require consent, keep dialogue and support forgetting',async t=>{
+  const {state,ask,spoken,calls,select,profile,files}=setup(t,true);
   await ask(tea);
   assert.deepEqual(calls.map(c=>c.stage),['talk','tts']);
   select(profiles.update(profile,{personalPreferences:true}));
@@ -259,7 +257,7 @@ for (const provider of ['gemini','openai']) test(provider+' automatic memories r
 });
 
 test('only relevant context after delay, cooldown and hard isolation on companion and mission changes',async t=>{
-  const {state,ask,sample,calls,spoken,select,profile}=setup(t,'gemini',true);
+  const {state,ask,sample,calls,spoken,select,profile}=setup(t,true);
   const p=profiles.update(profile,{flightPreferences:true,contextualRecall:true});
   select(p);
   const last=()=>calls.filter(c=>c.stage==='talk').at(-1).prompt;
@@ -284,7 +282,7 @@ test('only relevant context after delay, cooldown and hard isolation on companio
 });
 
 test('veto, ambiguous and transient remarks, failed playback and corrections',async t=>{
-  const {state,ask,spoken,select,profile,calls}=setup(t,'gemini',true);
+  const {state,ask,spoken,select,profile,calls}=setup(t,true);
   select(profiles.update(profile,{personalPreferences:true}));
   for (const s of ['Ich mag heute Tee.','Ich mag Tee und Kaffee.','Ich mag Tee?','Ich fliege gerne abends.','Ich mag Tee, bitte nicht speichern.']) await ask(s);
   assert.equal(calls.filter(c=>c.stage==='probe').length,0);
@@ -304,7 +302,7 @@ test('veto, ambiguous and transient remarks, failed playback and corrections',as
 });
 
 test('only a completed landing inside this session counts as a shared flight',async t=>{
-  const {state,ask,sample,spoken,select,profile}=setup(t,'gemini',true);
+  const {state,ask,sample,spoken,select,profile}=setup(t,true);
   select(profiles.update(profile,{sharedFlights:true}));
   sample();
   const entry={kind:'free',startTs:state.now,endTs:state.now+1000,distanceNm:12.9,endReason:'landed'};
@@ -318,7 +316,7 @@ test('only a completed landing inside this session counts as a shared flight',as
 });
 
 test('late checks cannot delay speech or populate memory, and remote audio cannot start a check',async t=>{
-  const {state,ask,spoken,calls,select,profile}=setup(t,'gemini',true);
+  const {state,ask,spoken,calls,select,profile}=setup(t,true);
   select(profiles.update(profile,{personalPreferences:true}));
   state.device='phone';
   await ask(tea);
@@ -336,7 +334,7 @@ test('late checks cannot delay speech or populate memory, and remote audio canno
 });
 
 test('automatic verification has a per-session limit and default recall stays private',async t=>{
-  const {state,ask,sample,calls,select,profile}=setup(t,'openai',true);
+  const {state,ask,sample,calls,select,profile}=setup(t,true);
   select(profiles.update(profile,{personalPreferences:true}));
   await ask(tea);
   for (let i=0;i<16;i++){state.now+=4000;sample();}
@@ -380,7 +378,7 @@ test('automatic file survives mission, obeys category opt-out and never injects 
 });
 
 test('live fixtures distinguish indirect preferences from private and negative statements',async t=>{
-  const {ask,select,profile,calls}=setup(t,'gemini',true);
+  const {ask,select,profile,calls}=setup(t,true);
   select(profiles.update(profile,{personalPreferences:true,flightPreferences:true}));
   for (const phrase of ['Ich mag Tee, aber das bleibt unter uns.', 'Ich fotografiere gern, behalt das für dich.',
     'Für mich geht nichts über einen Flug entlang der Küste, bitte nicht speichern.',
@@ -397,7 +395,7 @@ test('live fixtures distinguish indirect preferences from private and negative s
 });
 
 test('live recall pairs use pilot preferences only for relevant questions',async t=>{
-  const {ask,sample,select,profile,state,calls}=setup(t,'gemini',true);
+  const {ask,sample,select,profile,state,calls}=setup(t,true);
   for (const [seed,question,expected] of [
     ['Ich fliege am liebsten morgens.','Welche Tageszeit passt zu mir für einen Ausflug?',true],
     [tea,'Welches Getränk würdest du mir nach der Landung mitbringen?',true],
@@ -539,8 +537,8 @@ test('memory previews, confirmations and quoted or ambiguous questions are not c
 
 const ideaText='Maren, plane uns einen Freiflug von EDTL nach EDNY zum Bodensee.';
 const trip={action:'draft',from:'EDTL',to:'EDNY',reason:'zum Bodensee'};
-for (const provider of ['gemini','openai']) test(provider+' flight idea is read back privately before consent, isolated and deduplicated',async t=>{
-  const {state,ask,calls,spoken,profile,ideas,select}=setup(t,provider);
+test('flight idea is read back privately before consent, isolated and deduplicated',async t=>{
+  const {state,ask,calls,spoken,profile,ideas,select}=setup(t);
   state.draft=trip;
   const list=()=>ideas.open(profile.id).list();
   await ask('Ich mag den Bodensee.');
@@ -845,8 +843,8 @@ test('personal background is scoped to the matching question and route status sk
   assert.ok(calls.every(c=>!['probe','extract'].includes(c.stage)));
 });
 
-for(const provider of ['gemini','openai']) test(provider+' indirect speech uses one reply unless the model requests verification',async t=>{
-  const {ask,state,calls,spoken,ideas,profile}=setup(t,provider);
+test('indirect speech uses one reply unless the model requests verification',async t=>{
+  const {ask,state,calls,spoken,ideas,profile}=setup(t);
   const quote='Meine Freundin sagte: Nach Bremen könnten wir mal fliegen. Ich erzähle dir das nur.';
   state.reply='Bremen klingt interessant. Wollen wir nach Bremen fliegen?';
   state.draft={action:'draft',from:'',to:'Bremen',reason:''};
@@ -1018,8 +1016,8 @@ test('topic is lost at playback, time, turn and session boundaries',async t=>{
   }
 });
 
-for(const provider of ['gemini','openai']) test(provider+' replacing a suggested outing activity needs new planning and save consent',async t=>{
-  const {ask,state,calls,spoken,ideas,profile}=setup(t,provider);
+test('replacing a suggested outing activity needs new planning and save consent',async t=>{
+  const {ask,state,calls,spoken,ideas,profile}=setup(t);
   const items=()=>ideas.open(profile.id).list();
   state.wants=true; state.namedTarget='Friedrichshafen';
   state.activity='für einen Kaffee am See';
@@ -1102,8 +1100,8 @@ test('first consent with a change of destination cannot carry the old activity o
   }
 });
 
-for(const provider of ['gemini','openai']) test(provider+' only a confirmed new trip gets a bounded personal card, using the final activity',async t=>{
-  const {ask,state,calls,spoken,ideas,profile,select}=setup(t,provider);
+test('only a confirmed new trip gets a bounded personal card, using the final activity',async t=>{
+  const {ask,state,calls,spoken,ideas,profile,select}=setup(t);
   const own=profiles.update(profile,{personalStoryCue:'PRIVATE_STORY',occupation:'PRIVATE_JOB',origin:'PRIVATE_CITY'});
   select(own);
   const story='Ich freue mich auf den Sprung ins Wasser. Packst du die Badesachen ein?';
@@ -1218,8 +1216,8 @@ test('verb correction during invitation and at route readback needs renewed cons
   await settled(ideas.open(profile.id));
 });
 
-for(const provider of ['gemini','openai']) test(provider+' only the final confirmed activity reaches a future private recollection',async t=>{
-  const {rt,state,select,profile,sample,ask,calls,ideas,files}=setup(t,provider);
+test('only the final confirmed activity reaches a future private recollection',async t=>{
+  const {rt,state,select,profile,sample,ask,calls,ideas,files}=setup(t);
   const p=profiles.update(profile,{placeMemory:true,sharedFlights:true,contextualRecall:true});
   select(p);
   const index=await require('./tracker-companion-destinations').catalog();
@@ -1266,8 +1264,8 @@ for(const provider of ['gemini','openai']) test(provider+' only the final confir
   await settled(store);
 });
 
-for (const provider of ['gemini','openai']) test('C18 '+provider+' remembers the pilot on PC, masks address and excludes failed turns',async t=>{
-  const {state,ask,select,profile,calls,files}=setup(t,provider);
+test('C18 remembers the pilot on PC, masks address and excludes failed turns',async t=>{
+  const {state,ask,select,profile,calls,files}=setup(t);
   select(profiles.update(profile,{contextualRecall:true,address:'Jochen'}));
   const last=()=>calls.filter(c=>c.stage==='talk').at(-1).prompt;
   state.reply='Gute Idee, Jochen!';

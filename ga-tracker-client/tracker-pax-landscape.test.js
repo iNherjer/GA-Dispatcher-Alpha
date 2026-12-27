@@ -52,18 +52,6 @@ test('describe: map facts vs. audible guess',()=>{
  assert.match(core.describe(req,[],'failed').text,/Abfrage fehlgeschlagen/);
 });
 
-test('free question prompt: map hit is named, no hit asks for a hesitant guess',()=>{
- const ctx={hasPassenger:true,baseContext:'Rolle: Monteurin.'};
- const hit=intentCore.renderFreeQuestion('Was ist das für eine Autobahn links?',ctx,{landscape:{ok:true,text:'UMGEBUNG laut Karte (links gefragt):\n- links, ca. 1,6 NM: Autobahn A 5 (Strasse)'},landscapeFeatures:[{name:'Autobahn A 5'}]},'enroute');
- assert.match(hit.prompt,/Autobahn A 5/);
- assert.match(hit.prompt,/kein Lexikon/);
- assert.doesNotMatch(hit.prompt,/Erfinde keine Fakten ueber Ort/);
- assert.match(hit.fallbackText,/Ich glaube, das ist Autobahn A 5.*nagel mich nicht fest/);
- const guess=intentCore.renderFreeQuestion('Was ist das für eine Autobahn links?',ctx,{landscape:{ok:false,text:'UMGEBUNG: Die Karte lieferte fuer links nichts Brauchbares.'}},'enroute');
- assert.match(guess.prompt,/hoerbar unsicher/);
- assert.match(guess.fallbackText,/nicht sicher/);
-});
-
 test('lookup falls back across endpoints and reports failure without throwing',async()=>{
  const calls=[];
  const result=await core.lookup(pos,{direction:'left',kinds:['road']},{timeoutMs:2000,fetchRemote:async url=>{calls.push(url);

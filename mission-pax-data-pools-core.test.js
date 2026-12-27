@@ -26,27 +26,24 @@ test('data pools: wellbeing, cargo, felt weather and the pax glance; empty pools
   for (const line of lines) assert.doesNotMatch(line, /vorne und rechts|Sichtfeld/, 'the field of view stays internal');
 });
 
-test('free question: pools and the action line go into the prompt, insults get neither', () => {
+test('free question: pools go into the prompt, insults get none', () => {
   const context = { hasPassenger: true, baseContext: 'ROLLE: Sophie' };
   const cue = intent.renderFreeQuestion('Behalt mal den Verkehr im Auge', context,
-    { pools: ['Ladung: Rucksack.', ''], paxActions: ['watch_airspace', 'poi_report_found'] }, 'enroute');
-  assert.deepEqual(cue.paxActions, ['watch_airspace']);
+    { pools: ['Ladung: Rucksack.', ''] }, 'enroute');
+  assert.equal(cue.paxActions, undefined);
   assert.match(cue.prompt, /ZUSATZDATEN \(Hintergrund aus dem Flug; nutze daraus nur, was zur Aeusserung des Piloten passt[^\n]*\n- Ladung: Rucksack\.\n\nDer Pilot sagt/);
-  assert.match(cue.prompt, /genau so: \[AKTION: watch_airspace\]\. Sonst keine solche Zeile\./);
+  assert.doesNotMatch(cue.prompt, /AKTION/);
   assert.match(cue.prompt, /oft reicht ein Satz, hoechstens 2\)\. Geh zuerst auf das ein, was der Pilot sagt/);
   const plain = intent.renderFreeQuestion('Warst du schon mal hier?', context, {}, 'enroute');
-  assert.equal(plain.paxActions, undefined);
   assert.doesNotMatch(plain.prompt, /ZUSATZDATEN|AKTION/);
-  const rude = intent.renderFreeQuestion('Du Idiot', context, { guard: 'insult', pools: ['Ladung: Rucksack.'], paxActions: ['watch_airspace'] }, 'enroute');
-  assert.equal(rude.paxActions, undefined);
+  const rude = intent.renderFreeQuestion('Du Idiot', context, { guard: 'insult', pools: ['Ladung: Rucksack.'] }, 'enroute');
   assert.doesNotMatch(rude.prompt, /ZUSATZDATEN|AKTION/);
 });
 
-test('action line: split off, only permitted ids, never spoken', () => {
-  assert.deepEqual(intent.splitPaxActions('Klar, mach ich.\n[AKTION: watch_airspace]', ['watch_airspace']), { text: 'Klar, mach ich.', actions: ['watch_airspace'] });
-  assert.deepEqual(intent.splitPaxActions('Klar. [action: Watch_Airspace] [AKTION: watch_airspace]', ['watch_airspace']), { text: 'Klar.', actions: ['watch_airspace'] });
-  assert.deepEqual(intent.splitPaxActions('Gefunden! [AKTION: poi_report_found]', ['poi_report_found', 'watch_airspace']), { text: 'Gefunden!', actions: [] }, 'mission commands are never actions');
-  assert.deepEqual(intent.splitPaxActions('Klar.', ['watch_airspace']), { text: 'Klar.', actions: [] });
+test('stray action line: removed, never spoken', () => {
+  assert.equal(intent.stripPaxActions('Klar, mach ich.\n[AKTION: watch_airspace]'), 'Klar, mach ich.');
+  assert.equal(intent.stripPaxActions('Klar. [action: Watch_Airspace] [AKTION: poi_report_found]'), 'Klar.');
+  assert.equal(intent.stripPaxActions('Klar.'), 'Klar.');
 });
 
 test('before takeoff (field test 10.12.2026): no flight review, weather as an outlook, cargo and manifest without weight in the lines', () => {

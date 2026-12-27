@@ -32,13 +32,13 @@ test('Bush Recon fallback no longer injects a storm; ordinary infrastructure def
  const ordinary=c._missionPipelineV4NarrativeDefaults({},semantics,{}, {missionType:'poi'});assert.match(ordinary.trigger,/Stoerungs-, Sturm- oder Schadensmeldung/);
 });
 
-test('production Bush V5 writer receives a bounded 45-second timeout for both providers, other families unchanged',async()=>{
- const {declaration}=await import('./gemini-migration-harness.mjs');let captured,provider='gemini';
- const c=vm.createContext({window:{},document:{getElementById:()=>({checked:true})},getSelectedAiApiKey:()=> 'fixture-key',getSelectedAiProvider:()=>provider,buildMissionWriterV5Prompt:()=> 'fixture',fetchGeminiJsonWithFallback:async(p,k,o)=>{captured=o;return {parsed:{story:'A complete fictional story.'}};},_missionWriterRequestDiagnostics:()=>({}),sanitizeMissionWriterV5Payload:()=>({})});
+test('production Bush V5 writer receives a bounded 45-second timeout, other families unchanged',async()=>{
+ const {declaration}=await import('./gemini-migration-harness.mjs');let captured;
+ const c=vm.createContext({window:{},document:{getElementById:()=>({checked:true})},getSelectedAiApiKey:()=> 'fixture-key',buildMissionWriterV5Prompt:()=> 'fixture',fetchGeminiJsonWithFallback:async(p,k,o)=>{captured=o;return {parsed:{story:'A complete fictional story.'}};},_missionWriterRequestDiagnostics:()=>({}),sanitizeMissionWriterV5Payload:()=>({})});
  vm.runInContext(declaration(fs.readFileSync(require.resolve('../app.js'),'utf8'),'fetchMissionWriterV5'),c);
  const base={missionContractV4:{status:'ready',profile:{id:'bush_pickup_strip',taskDomain:'bush_pickup_return'}}};
  await c.fetchMissionWriterV5({...base,missionType:'bush'});assert.equal(captured.timeoutMs,45000);
- await c.fetchMissionWriterV5({...base,missionType:'apt'});assert.equal(captured.timeoutMs,16000);provider='openai';await c.fetchMissionWriterV5({...base,missionType:'bush'});assert.equal(captured.timeoutMs,45000);
+ await c.fetchMissionWriterV5({...base,missionType:'apt'});assert.equal(captured.timeoutMs,16000);
 });
 test('Recon briefing keeps complete prose, handbook sources and restore rendering separate from landing guidance',()=>{
  const c=context();c.handbookContext=airport.context({name:'Testmast',lat:48,lon:8,elevation:1200});

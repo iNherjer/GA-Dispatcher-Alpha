@@ -31,8 +31,7 @@ const TURNS = [
 ];
 const MENU = ['pax_wellbeing', 'pax_cargo', 'pax_weather', 'pax_watch_airspace', 'pax_task', 'pax_view', 'pax_smalltalk', 'pax_not_understood'];
 const MODES = {
-  openai: { provider: 'openai', key: true }, openai_en: { provider: 'openai', key: true, language: 'en' }, openai_ki_aus: { provider: 'openai', key: true, off: true },
-  gemini_ohne_schluessel: { provider: 'gemini' }, openai_ohne_schluessel: { provider: 'openai' }, v2: { provider: 'gemini', key: true }, v2_ki_aus: { provider: 'gemini', key: true, off: true }
+  gemini_ohne_schluessel: { provider: 'gemini' }, v2: { provider: 'gemini', key: true }, v2_ki_aus: { provider: 'gemini', key: true, off: true }
 };
 const seen = new Map();
 const clean = value => JSON.parse(JSON.stringify(value === undefined ? null : value, (k, v) => (['startedAt', 'updatedAt', 'createdAt', 'ms'].includes(k) ? undefined
@@ -45,8 +44,7 @@ async function mission(name) {
     const hit = [...TURNS].reverse().find(([q]) => { const p = JSON.stringify(body); const at = p.lastIndexOf('Der Pilot sagt zu dir: '); return at >= 0 && p.slice(at).includes(q); }) || answer(body);
     const text = hit ? hit[1] : 'Schön hier oben.';
     if (text === null) return { ok: false, status: 400, json: async () => ({}) };
-    return mode.provider === 'openai' ? { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: text } }] }) }
-      : { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }) };
+    return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }) };
   };
   const audioControl = mode.off ? { snapshot: () => ({ settings: { enabled: false, paxEnabled: false, effectsEnabled: false } }) } : null;
   const c = createIntercomV2({ language: mode.language || 'de', plain, serviceOptions: { provider: mode.provider, apiKey: mode.key ? 'test-key' : '', audioControl }, boardingOptions: v2 ? {} : { paxTurn: null } });
@@ -73,25 +71,8 @@ async function mission(name) {
   after.reverse().forEach(fn => fn());
   return clean(out);
 }
-// Sprachdienst allein, mit Ton: Textaktionen, Füllsatz, Entscheidung.
-async function voice(provider, key) {
-  const sent = [], logs = [], dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-compare-v-')), out = [];
-  const texts = { look: '[AKTION: look_outside]', task: 'Mach ich. [AKTION: task]', note: 'Notiert. [AKTION: remember]', fremd: 'Hallo. [AKTION: check_fuel]', ohne: 'Einfach so.' };
-  const service = createTrackerVoiceService({ provider, apiKey: key ? 'test-key' : '', audioCueDirectory: false, fillerDirectory: dir, random: () => 0, log: l => logs.push(l), missionLanguage: () => 'de',
-    fetchRemote: async (url, o) => { sent.push({ url: String(url), body: JSON.parse(o.body) }); if (/speech/.test(url)) return { ok: true, status: 200, headers: { get: () => 'audio/mpeg' }, arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer };
-      const id = Object.keys(texts).find(k => o.body.includes(`Fall ${k}`)); return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: texts[id] || 'x' } }] }) }; } });
-  for (const id of Object.keys(texts)) {
-    const got = []; let job;
-    try { service.request({ effectId: `v:${id}`, kind: 'pax_query', paxMenuRequest: true, prompt: `Fall ${id}`, fallbackText: 'Rückfall.', paxActions: ['look_outside', 'task', 'remember'], taskProbe: 'Probe', speaker: { name: 'Mara' }, onTextReady: x => got.push(x) });
-      for (let i = 0; i < 100; i++) { job = service.get(`v:${id}`); if (job && job.status !== 'pending') break; await new Promise(r => setTimeout(r, 5)); } } catch (error) { job = { fehler: error.code || error.message }; }
-    out.push({ id, got, job });
-  }
-  fs.rmSync(dir, { recursive: true, force: true });
-  return clean({ sent, out, logs: logs.filter(l => /VOICE|PAX/.test(l)) });
-}
 (async () => {
   const result = {};
   for (const name of Object.keys(MODES)) if (!only || only === name) result[name] = await mission(name);
-  if (!only) { result.sprachdienst_openai = await voice('openai', true); result.sprachdienst_openai_ohne = await voice('openai', false); }
   process.stdout.write(JSON.stringify(result, null, 1) + '\n', () => process.exit(0));
 })().catch(error => { console.error(error); process.exit(1); });

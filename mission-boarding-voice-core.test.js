@@ -56,12 +56,9 @@ test('training output validator uses the exact App fallback rules', () => {
 test('speaker voice rotation matches the App pools deterministically', () => {
   const speaker = { name: 'Mara', role: 'Fotografin', gender: 'female', roleProfile: 'reporter', taskDomain: 'reporter' };
   const gemini = core.voiceCandidates('gemini', speaker);
-  const openai = core.voiceCandidates('openai', speaker);
   assert.ok(core.isLibraryVoice(gemini[0]));
   assert.deepEqual(new Set(gemini.slice(1)), new Set(['Kore', 'Leda', 'Aoede']));
-  assert.deepEqual(new Set(openai), new Set(['nova', 'shimmer', 'coral']));
   assert.deepEqual(core.voiceCandidates('gemini', speaker), gemini);
-  assert.equal(core.voiceCandidates('openai', speaker, 'alloy')[0], 'alloy');
 });
 
 test('boarding cue selection uses the App candidate order and exact mission seed recipe', () => {
@@ -101,6 +98,11 @@ test('voice recipe round-trips without public credentials', () => {
   assert.doesNotMatch(JSON.stringify(recipe), /api.?key/i);
 });
 
+test('text models: new recipes name Gemini only; a list stored by an earlier version stays as it was (job fingerprint)', () => {
+  assert.deepEqual(Object.keys(core.normalizeTextModels({})), ['gemini']);
+  assert.deepEqual(core.normalizeTextModels({ gemini: ['a'], openai: ['gpt-5.4-nano'] }), { gemini: ['a'], openai: ['gpt-5.4-nano'] });
+});
+
 test('library voice: fixed per person, only for 3.8 Flash TTS, spread over the whole pool', () => {
   const speaker = { name: 'Mara', role: 'Fotografin', gender: 'female', roleProfile: 'reporter', taskDomain: 'reporter' };
   const first = core.libraryVoice(speaker);
@@ -113,7 +115,6 @@ test('library voice: fixed per person, only for 3.8 Flash TTS, spread over the w
   const old = core.voiceCandidates('gemini', speaker, first, { model: 'gemini-3.1-flash-tts-preview' });
   assert.ok(old.length && old.every(v => !core.isLibraryVoice(v)));
   assert.equal(core.voiceCandidates('gemini', speaker, '', { model: core.LIBRARY_TTS_MODEL })[0], first);
-  assert.ok(core.voiceCandidates('openai', speaker).every(v => !core.isLibraryVoice(v)));
   // Geschlecht und Sprache passen.
   const maleEn = core.libraryVoice({ name: 'Tom', gender: 'male' }, 'en');
   assert.ok(core.VOICE_LIBRARY.en.includes(`${maleEn}|m|${core.VOICE_LIBRARY.en.find(e => e.startsWith(maleEn + '|')).split('|')[2]}`));

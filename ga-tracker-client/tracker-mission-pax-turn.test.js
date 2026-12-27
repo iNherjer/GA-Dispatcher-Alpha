@@ -71,26 +71,28 @@ test('mission without passenger: no free question, no model request', async t =>
   assert.equal(v2.requests.length + v2.requestedPlain.length, 0);
 });
 
-test('without Gemini (OpenAI, no key) the effect keeps its actions and the voice never enters the answer turn', async t => {
-  const v2 = createIntercomV2({ serviceOptions: { provider: 'openai' }, plain: () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Noch ein Stück.' } }] }) }) });
-  const h = await aptMission(t, { runtimeOptions: { playBoardingVoice: v2.options.playBoardingVoice } });
-  v2.attach(h);
-  assert.equal((await h.intent('pax_free_question', { text: 'Wie weit noch?' })).ok, true);
-  await v2.settled();
-  const effect = v2.effects().at(-1);
-  assert.equal(effect.payload.paxTurn, undefined);
-  assert.ok(effect.payload.paxActions.includes('remember'));
-  assert.equal(v2.requests.length, 0);
-  assert.equal(v2.answers().at(-1).answer, 'Noch ein Stück.');
+test('without a key (also with an earlier OpenAI setting) the effect stores no actions and nothing is requested', async t => {
+  for (const serviceOptions of [{ apiKey: '' }, { provider: 'openai' }]) {
+    const v2 = createIntercomV2({ serviceOptions, plain: () => { throw new Error('no request'); } });
+    const h = await aptMission(t, { runtimeOptions: { playBoardingVoice: v2.options.playBoardingVoice } });
+    v2.attach(h);
+    assert.equal((await h.intent('pax_free_question', { text: 'Wie weit noch?' })).ok, true);
+    await v2.settled();
+    const effect = v2.effects().at(-1);
+    for (const key of ['paxTurn', 'paxActions', 'taskProbe']) assert.equal(effect.payload[key], undefined, key);
+    assert.equal(v2.requests.length + v2.requestedPlain.length, 0);
+    assert.equal(v2.answers().at(-1).answer, RESERVE.de);
+  }
 });
 
 test('an open order saved by an older tracker (text actions, no turn mark) is answered by the reserve without doing anything', async t => {
   const v2 = createIntercomV2({ plain: 'Notiert.\n[AKTION: remember]' });
-  const h = await aptMission(t, { runtimeOptions: { playBoardingVoice: v2.options.playBoardingVoice } });
+  // So stand die Frage bis v757 ohne Gemini im gespeicherten Auftrag.
+  const old = { paxActions: ['watch_airspace', 'remember', 'task'], taskProbe: 'alt' };
+  const h = await aptMission(t, { runtimeOptions: { playBoardingVoice: request => { Object.assign(request.effect.payload, old); return v2.options.playBoardingVoice(request); } } });
   v2.attach(h);
   await h.intent('pax_free_question', { text: 'Merk dir Freiburg 118,255' }); await v2.settled(); await h.sample();
   const effect = v2.effects().at(-1);
-  assert.ok(effect.payload.paxActions.includes('remember') && effect.payload.prompt.includes('ZUERST ENTSCHEIDEN'));
   assert.equal(v2.answers().at(-1).answer, effect.payload.fallbackText);
   assert.ok(!h.logs.some(line => /PAX_NOTES add/.test(line)));
   assert.equal(v2.requestedPlain.length, 0);
@@ -190,7 +192,7 @@ test('turn answer and reserve are both marked as reply, so the radio pause keeps
   const voiceService = { ...v2.service, request: value => { seen.push(value.reply); return v2.service.request(value); } };
   const { createTrackerMissionBoardingVoice } = require('./tracker-mission-boarding-voice.js');
   v2.handler = createTrackerMissionBoardingVoice({ authorityManager: m.h.manager, voiceService, paxTurn: v2.turn, paxAnswerTable: null,
-    getAudioSettings: () => ({ enabled: false, paxEnabled: false, effectsEnabled: false }), onPaxTextReady: info => v2.runtime.paxTextReady?.(info) });
+    getAudioSettings: () => ({ enabled: false, paxEnabled: false, effectsEnabled: false }) });
   v2.script.push([say('Bald.')]); await ask('Wie weit noch?'); await v2.settled();
   v2.script.push(down, down); await ask('Wie weit noch?'); await v2.settled(1000);
   assert.equal(v2.answers().at(-1).answer, RESERVE.de);
@@ -304,15 +306,18 @@ test('English mission: directive on every step although the tool data is German'
   assert.match(JSON.stringify(v2.requests[1]), /Messprotokolle/);
 });
 
-test('OpenAI never enters the turn; the hook does not change the voice fingerprint', async () => {
+test('an earlier OpenAI key is never used; the hook does not change the voice fingerprint', async () => {
   const { createTrackerVoiceService } = require('./tracker-voice-service.js');
   let turns = 0;
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'k', audioCueDirectory: false, fetchRemote: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Antwort.' } }] }) }) });
+  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'k', audioCueDirectory: false, fetchRemote: async () => { throw new Error('no request'); } });
   const request = { effectId: 'same', kind: 'direct', paxMenuRequest: true, prompt: 'Frage', synthesizeAudio: false };
-  service.request({ ...request, paxTurn: async () => { turns++; return { text: 'nie' }; } });
-  assert.equal((await service.wait('same')).text, 'Antwort.');
+  const withTurn = { ...request, paxTurn: async () => { turns++; return { text: 'Antwort.' }; } };
+  assert.throws(() => service.request(withTurn), error => error?.code === 'voice_not_configured');
   assert.equal(turns, 0);
-  assert.doesNotThrow(() => service.request(request));
+  const gemini = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', audioCueDirectory: false, fetchRemote: async () => { throw new Error('no request'); } });
+  gemini.request(withTurn);
+  assert.equal((await gemini.wait('same')).text, 'Antwort.');
+  assert.doesNotThrow(() => gemini.request(request));
 });
 
 test('a broken telemetry value never throws into the telemetry loop', () => {

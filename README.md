@@ -59,14 +59,13 @@ Neu erstellte Entwürfe und akzeptierte Aufträge werden bei aktivem Auto-Sync g
 
 Die optionale KI ergänzt Aufträge um individuelle Briefings, Passagiere, Fracht und Hintergründe. Ohne KI bleiben Kartenplanung und lokal erzeugte Aufträge verfügbar.
 
-- **Provider:** Gemini oder ChatGPT (OpenAI). Der Schlüssel muss zum gewählten Anbieter gehören.
-- **API-Key:** im angezeigten Feld für Gemini beziehungsweise OpenAI eintragen und die Statusmeldung prüfen.
+- **API-Key:** im Feld für Google Gemini eintragen und die Statusmeldung prüfen.
 - **KI an/aus:** bestimmt, ob die KI genutzt wird.
 - **Profil:** Auto, Sparsam, Qualität oder High Quality. Für den Einstieg eignet sich Auto; Sparsam ist für häufiges Ausprobieren gedacht.
 
-Gemini-Schlüssel erstellst du in [Google AI Studio](https://aistudio.google.com/apikey), OpenAI-Schlüssel auf der [OpenAI-Plattform](https://platform.openai.com/api-keys). Offizielle Hilfen: [Gemini API-Keys](https://ai.google.dev/gemini-api/docs/api-key) und [OpenAI API-Einstieg](https://developers.openai.com/api/docs/quickstart).
+Gemini-Schlüssel erstellst du in [Google AI Studio](https://aistudio.google.com/apikey). Offizielle Hilfe: [Gemini API-Keys](https://ai.google.dev/gemini-api/docs/api-key).
 
-Die Anbieter regeln Kontingente und Abrechnung. KI-Briefings und KI-Stimmen können getrennten Verbrauch verursachen. Prüfe die Nutzung beim Anbieter; ein Chat-Login allein ersetzt keinen API-Key.
+Google regelt Kontingente und Abrechnung. KI-Briefings und KI-Stimmen können getrennten Verbrauch verursachen. Prüfe die Nutzung in AI Studio; ein Chat-Login allein ersetzt keinen API-Key.
 
 ### Warum Schlüssel und Anmeldung im Tracker erneut eintragen?
 
@@ -354,7 +353,7 @@ Unter **Anzeige → Zeit** wählst du Uhransicht, Zeitquelle **Simulator / Gerä
 
 Warnungen, Frequenz- und Wegpunktansagen sowie Passagier-/Story-Stimmen können getrennt eingestellt werden. Texte bleiben nutzbar, wenn Stimmen ausgeschaltet sind. Stimme, Klang und angebotene KI-Optionen wählst du nach Bedarf.
 
-Für die zentrale Spracherzeugung im Tracker unter **Provider / API-Key** einen passenden Gemini- oder OpenAI-Key eintragen und **Sicher speichern** wählen. Ein laufender Tracker wird dabei neu gestartet: Änderungen vor dem Flug durchführen.
+Für die zentrale Spracherzeugung im Tracker unter **Gemini API-Key** einen passenden Schlüssel eintragen und **Sicher speichern** wählen. Ein laufender Tracker wird dabei neu gestartet: Änderungen vor dem Flug durchführen.
 
 ### PC-Ausgang und Musiksteuerung
 

@@ -29,8 +29,9 @@
     const read = (key) => { try { return localStorage.getItem(key) || ''; } catch (_) { return ''; } };
     const write = (key, value) => { try { localStorage.setItem(key, value); } catch (_) {} };
     const signedIn = () => (read('ga_saved_id') && read('ga_saved_pin') ? read('ga_saved_id') : '');
-    const keyName = (provider) => (provider === 'openai' ? 'ga_openai_key' : 'ga_gemini_key');
-    const hasKey = () => Boolean(read(keyName(read('ga_ai_provider') === 'openai' ? 'openai' : 'gemini')));
+    // Earlier OpenAI setting: runs as without a key until the pilot enters a Gemini key (see app.js getSelectedAiApiKey).
+    const retiredOpenAi = () => read('ga_ai_provider') === 'openai';
+    const hasKey = () => !retiredOpenAi() && Boolean(read('ga_gemini_key'));
     const seen = () => read(SETUP_SEEN_KEY) === '1' || read(TUTORIAL_SEEN_KEY) === '1';
 
     function el(tag, className, text) {
@@ -125,31 +126,29 @@
     }
 
     async function saveKey() {
-        const provider = choice.provider;
         const key = String(draft.key || '').trim();
         if (!key) return { ok: false, text: L('Bitte füge zuerst deinen Schlüssel ein.', 'Please paste your key first.') };
-        const result = await window.gaSetupApiKey(provider, key);
+        const result = await window.gaSetupApiKey(key);
         if (result && result.ok === true) {
-            savedKey = { provider, key };
+            savedKey = key;
             draft.key = '';
             return { ok: true, text: L('Geprüft und gespeichert. Ab jetzt schreibt die KI deine Aufträge.', 'Checked and saved. From now on the AI writes your missions.') };
         }
-        if (result && [400, 401, 403].includes(result.status)) return { ok: false, text: L('Der Anbieter nimmt diesen Schlüssel nicht an. Ist er vollständig kopiert und passt er zum gewählten Anbieter?', 'The provider does not accept this key. Is it copied completely and does it match the chosen provider?') };
-        savedKey = { provider, key };
+        if (result && [400, 401, 403].includes(result.status)) return { ok: false, text: L('Der Anbieter nimmt diesen Schlüssel nicht an. Ist er vollständig kopiert und stammt er aus Google AI Studio?', 'The provider does not accept this key. Is it copied completely and does it come from Google AI Studio?') };
+        savedKey = key;
         draft.key = '';
         return { ok: true, text: L('Gespeichert. Der Anbieter konnte gerade nicht gefragt werden, ob der Schlüssel stimmt. Das holen wir später nach.', 'Saved. The provider could not be asked right now whether the key is right. We will check later.') };
     }
 
     // The file is made in the browser only; nothing is sent anywhere.
     function downloadKey() {
-        const label = savedKey.provider === 'openai' ? 'OpenAI' : 'Gemini';
-        const text = `${L('VFR Multitool – API-Key für', 'VFR Multitool – API key for')} ${label}\r\n\r\n${savedKey.key}\r\n\r\n`
+        const text = `${L('VFR Multitool – API-Key für', 'VFR Multitool – API key for')} Gemini\r\n\r\n${savedKey}\r\n\r\n`
             + L('Wie ein Passwort behandeln: nicht weitergeben und diese Datei löschen, sobald du den Schlüssel auf deinen Geräten eingetragen hast.',
                 'Treat it like a password: do not share it and delete this file once you have entered the key on your devices.') + '\r\n';
         const url = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/plain;charset=utf-8' }));
         const anchor = el('a');
         anchor.href = url;
-        anchor.download = `VFR-Multitool-${label}-API-Key.txt`;
+        anchor.download = `VFR-Multitool-Gemini-API-Key.txt`;
         dialog.append(anchor);
         anchor.click();
         anchor.remove();
@@ -159,7 +158,7 @@
         const box = el('details', 'sg-box sg-take');
         const links = el('div', 'sg-links');
         const copy = button(L('Schlüssel kopieren', 'Copy key'), 'sg-button', async () => {
-            try { await navigator.clipboard.writeText(savedKey.key); copy.textContent = L('✓ Kopiert', '✓ Copied'); }
+            try { await navigator.clipboard.writeText(savedKey); copy.textContent = L('✓ Kopiert', '✓ Copied'); }
             catch (_) { copy.textContent = L('Kopieren nicht möglich', 'Cannot copy'); }
         });
         links.append(copy, button(L('Als Textdatei speichern', 'Save as text file'), 'sg-button', downloadKey));
@@ -220,8 +219,9 @@
             return nodes;
         },
         key() {
-            const nodes = [para(L('Mit einem KI-Schlüssel (API-Key) schreibt eine künstliche Intelligenz deine Aufträge: mit Personen, Anlass und einer eigenen Geschichte zu jedem Flug. Der Schlüssel ist wie ein persönliches Passwort, mit dem die App den KI-Dienst von Google oder OpenAI nutzen darf.', 'With an AI key (API key), an artificial intelligence writes your missions: with people, an occasion and a story of its own for each flight. The key is like a personal password that lets the app use the AI service of Google or OpenAI.'), 'sg-lead')];
+            const nodes = [para(L('Mit einem KI-Schlüssel (API-Key) schreibt eine künstliche Intelligenz deine Aufträge: mit Personen, Anlass und einer eigenen Geschichte zu jedem Flug. Der Schlüssel ist wie ein persönliches Passwort, mit dem die App den KI-Dienst von Google nutzen darf.', 'With an AI key (API key), an artificial intelligence writes your missions: with people, an occasion and a story of its own for each flight. The key is like a personal password that lets the app use the AI service of Google.'), 'sg-lead')];
             nodes.push(para(L('Gut zu wissen: Aus Sicherheitsgründen wird der Schlüssel nicht mit deinem Konto übertragen. Du trägst ihn auf jedem Gerät einmal ein, auch im Windows-Tracker.', 'Good to know: for security, the key is not transferred with your account. You enter it once on every device, also in the Windows tracker.'), 'sg-box'));
+            if (retiredOpenAi()) nodes.push(para(L('OpenAI wird nicht mehr unterstützt. Trage hier bitte einen Gemini-Schlüssel ein.', 'OpenAI is no longer supported. Please enter a Gemini key here.'), 'sg-box'));
             if (hasKey()) nodes.push(para(L('✓ Auf diesem Gerät ist bereits ein Schlüssel gespeichert. Du kannst einfach weitergehen.', '✓ A key is already saved on this device. You can simply continue.'), 'sg-ok'));
             nodes.push(choices([
                 ['new', L('Ich habe noch keinen', 'I do not have one yet'), L('Wir zeigen dir, woher du ihn bekommst', 'We show you where to get it')],
@@ -230,39 +230,24 @@
             ], choice.key, (value) => { choice.key = value; }));
             if (choice.key === 'none') nodes.push(para(L('Auch gut! Du bekommst dann Aufträge aus unserer eingebauten Sammlung. Alles andere funktioniert genauso. Nachholen kannst du den Schlüssel jederzeit in den Einstellungen unter „KI-Dispatcher“.', 'Fine too! You then get missions from our built-in collection. Everything else works just the same. You can add the key any time in the settings under “AI dispatcher”.'), 'sg-box'));
             if (choice.key !== 'new' && choice.key !== 'have') return nodes;
-            nodes.push(para(L('Welcher Anbieter?', 'Which provider?'), 'sg-question'), choices([
-                ['gemini', 'Google Gemini', L('Mit einem Google-Konto', 'With a Google account')],
-                ['openai', 'OpenAI', L('Die Firma hinter ChatGPT', 'The company behind ChatGPT')]
-            ], choice.provider, (value) => { choice.provider = value; draft.key = ''; }));
-            const gemini = choice.provider === 'gemini';
             const box = el('div', 'sg-box');
             if (choice.key === 'have') {
-                box.append(el('strong', '', L('So findest du deinen Schlüssel wieder', 'How to find your key again')), list(gemini ? [
+                box.append(el('strong', '', L('So findest du deinen Schlüssel wieder', 'How to find your key again')), list([
                     L('Schau zuerst in deinem Passwortmanager nach oder in der Textdatei, falls du ihn so gesichert hast.', 'Check your password manager first, or the text file, in case you saved it that way.'),
                     L('Sonst öffne Google AI Studio mit demselben Google-Konto wie damals.', 'Otherwise open Google AI Studio with the same Google account as before.'),
                     L('Klicke deinen Schlüssel in der Liste an, kopiere ihn und füge ihn hier unten ein.', 'Click your key in the list, copy it and paste it below.')
-                ] : [
-                    L('Schau in deinem Passwortmanager nach oder in der Textdatei, falls du ihn so gesichert hast.', 'Check your password manager, or the text file, in case you saved it that way.'),
-                    L('OpenAI zeigt einen Schlüssel nur ein einziges Mal. Findest du ihn nicht mehr, erstelle einfach einen neuen. Der alte bleibt auf deinen anderen Geräten gültig.', 'OpenAI shows a key only once. If you cannot find it, simply create a new one. The old one stays valid on your other devices.'),
-                    L('Kopiere ihn und füge ihn hier unten ein.', 'Copy it and paste it below.')
                 ]));
             } else {
-                box.append(el('strong', '', L('So bekommst du einen Schlüssel', 'How to get a key')), list(gemini ? [
+                box.append(el('strong', '', L('So bekommst du einen Schlüssel', 'How to get a key')), list([
                     L('Öffne Google AI Studio und melde dich mit deinem Google-Konto an.', 'Open Google AI Studio and sign in with your Google account.'),
                     L('Wähle „Create API key“ (API-Schlüssel erstellen). Fragt Google nach einem Projekt, nimm das angebotene oder lege ein neues an.', 'Choose “Create API key”. If Google asks for a project, take the one offered or create a new one.'),
                     L('Kopiere den Schlüssel und füge ihn hier unten ein.', 'Copy the key and paste it below.')
-                ] : [
-                    L('Öffne OpenAI und melde dich an oder lege dort ein Konto an.', 'Open OpenAI and sign in or create an account there.'),
-                    L('Wähle „Create new secret key“ und kopiere den Schlüssel sofort. Er wird nur dieses eine Mal gezeigt.', 'Choose “Create new secret key” and copy the key right away. It is shown only this once.'),
-                    L('Prüfe unter „Billing“, ob du Guthaben hast. Ein ChatGPT-Abo reicht dafür nicht.', 'Check under “Billing” that you have credit. A ChatGPT subscription is not enough.'),
-                    L('Füge den Schlüssel hier unten ein.', 'Paste the key below.')
                 ]));
             }
             const links = el('div', 'sg-links');
-            if (gemini) links.append(link('https://aistudio.google.com/apikey', L('Google AI Studio öffnen', 'Open Google AI Studio')));
-            else links.append(link('https://platform.openai.com/api-keys', L('OpenAI öffnen', 'Open OpenAI')), link('https://platform.openai.com/settings/organization/billing/overview', L('Guthaben prüfen', 'Check credit')));
+            links.append(link('https://aistudio.google.com/apikey', L('Google AI Studio öffnen', 'Open Google AI Studio')));
             box.append(links);
-            nodes.push(box, form([field(gemini ? 'Gemini API-Key' : 'OpenAI API-Key', 'key', { type: 'password', maxlength: '1024', autocomplete: 'off', spellcheck: 'false', placeholder: L('Schlüssel hier einfügen', 'Paste key here') }, true)],
+            nodes.push(box, form([field('Gemini API-Key', 'key', { type: 'password', maxlength: '1024', autocomplete: 'off', spellcheck: 'false', placeholder: L('Schlüssel hier einfügen', 'Paste key here') }, true)],
                 L('Prüfen & speichern', 'Check & save'), saveKey),
             ...(savedKey ? [takeAlong()] : []),
             para(L('Je nach Anbieter und Nutzung können Kosten entstehen. Der Schlüssel wird nur in diesem Browser gespeichert, dort unverschlüsselt. Auf fremden Computern solltest du ihn nicht eintragen. Gib ihn nicht weiter und zeige ihn nicht auf Screenshots. Für die Aufträge gehen die nötigen Angaben an den Anbieter.', 'Depending on provider and use, costs may arise. The key is stored in this browser only, unencrypted. Do not enter it on computers that are not yours. Do not share it or show it in screenshots. For the missions, the necessary details are sent to the provider.'), 'sg-note'));
@@ -399,7 +384,7 @@
             document.body.append(dialog);
         }
         step = options && steps.includes(options.step) ? options.step : 'welcome';
-        choice = { account: '', key: '', sim: '', provider: read('ga_ai_provider') === 'openai' ? 'openai' : 'gemini' };
+        choice = { account: '', key: '', sim: '' };
         draft = {};
         notice = null;
         dialog.showModal();

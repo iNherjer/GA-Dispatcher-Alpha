@@ -66,7 +66,7 @@
   Abbruch) wird er sofort entfernt (v646); sonst verfaellt er nach 2 Tagen.
 - `tracker-mission-charter-recap.js` prueft alle 5 s (v644: 15 s) und schreibt hoechstens einen Eintrag mit
   `draftPrompt`/`validateDraft` aus `mission-charter-continuation-core.js` (dieselben wie
-  in der App, eine Strukturkorrektur) ueber den Voice-Schluessel (Gemini oder OpenAI).
+  in der App, eine Strukturkorrektur) ueber den Voice-Schluessel (Gemini).
   Ohne Voice-Schluessel bleibt er aus. Fehlschlaege: Pause 2/4 min, nach 3 Versuchen
   oder abgelaufenem Angebot verworfen.
 - Erfolg legt `recap:<requestId>` mit derselben Anfrage und gespeicherter `experience`
@@ -2106,7 +2106,7 @@ Neue Erfolgsregeln gibt es dabei nicht:
   committete Effekte gelten nach einer Wiederaufnahme als erledigt.
 - Die Texte erzeugt das Textmodell aus `baseContext` (Pax-Persönlichkeit). Der Pax-Prompt unterscheidet Pilot- und
   Wetterursache. Pax-Meldungen tragen `ttsStyle` (gequält bzw. elend). `tracker-voice-service.js` reicht es als
-  Gemini-`speech_metadata.style` bzw. OpenAI-`instructions` weiter (`conversationalTtsStyle(speaker, override)`).
+  Gemini-`speech_metadata.style` weiter (`conversationalTtsStyle(speaker, override)`).
 - Ohne Pax: keine Stimme. `publicExecutionSnapshot.cargoLive` liefert den Live-Zustand, das EFB zeigt dann
   „Ladung beschädigt“ (warn) bzw. „Ladung kaputt“ (danger) und nimmt den Live-Wert in Ladungs- und Pflichtzustand auf.
 - Log: `MISSION_DISTRESS_VOICE data={kind,stage,comfortScore,cargoPct,accepted}`.

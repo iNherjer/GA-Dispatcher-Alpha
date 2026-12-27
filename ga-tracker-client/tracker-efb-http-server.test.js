@@ -436,11 +436,11 @@ test('loopback voice API deduplicates synthesis, streams audio and leases playba
   const hello = createTrackerEfbHttpHello({ trackerVersion: 'v363', trackerVersionCode: 363 });
   let providerCalls = 0;
   const voiceService = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'server-test-secret',
     fetchRemote: async () => {
       providerCalls += 1;
-      return { ok: true, status: 200, arrayBuffer: async () => Buffer.from('shared-mp3') };
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { data: Buffer.from('shared-pcm').toString('base64'), mimeType: 'audio/L16;rate=24000' } }] } }] }) };
     }
   });
   const server = createTrackerEfbHttpServer({ host: '127.0.0.1', port: 0, hello, voiceService });
@@ -489,8 +489,8 @@ test('loopback voice API deduplicates synthesis, streams audio and leases playba
   assert.equal(nextBeforeClaim.job.effectId, 'mission-1:boarding');
   const audio = await request(address, '/api/v1/voice/jobs/mission-1%3Aboarding/audio');
   assert.equal(audio.statusCode, 200);
-  assert.equal(audio.headers['content-type'], 'audio/mpeg');
-  assert.equal(audio.rawBody.toString(), 'shared-mp3');
+  assert.equal(audio.headers['content-type'], 'audio/wav');
+  assert.equal(audio.rawBody.subarray(-10).toString(), 'shared-pcm');
   const cue = await request(address, '/api/v1/voice/jobs/mission-1%3Aboarding/cue');
   assert.equal(cue.statusCode, 200);
   assert.equal(cue.headers['content-type'], 'audio/mpeg');

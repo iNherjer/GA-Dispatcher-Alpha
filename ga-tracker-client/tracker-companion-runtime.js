@@ -33,7 +33,7 @@ function recordingError(audio) {
 function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, currentPlan, play, memory, ideas, plannerProcess, preview, lookout, desktop, random, report}) {
     if (typeof pilotId !== 'string' || !pilotId.trim() || typeof missionActive !== 'function'
         || typeof play !== 'function' || typeof voice?.fetchRemote !== 'function'
-        || !['gemini','openai'].includes(voice.provider)) throw new TypeError('Invalid companion dependencies');
+        || voice.provider!=='gemini') throw new TypeError('Invalid companion dependencies');
 
     if (memory && !memory.belongsTo(pilotId)) throw TypeError('Invalid memory owner');
     let suggestion,dialog = null, previousMiss, outings, ideaDialog, helpRevision, places, lastPlace, outing,departure;
@@ -645,7 +645,7 @@ function createCompanionRuntime({pilotId, missionActive, now = Date.now, voice, 
                 }
             }
             if (!current()) return fail('stale_turn');
-            const reply = intent.splitPaxActions(answer.text,[]).text;
+            const reply = intent.stripPaxActions(answer.text);
             if (!stillAvailable() || !unchanged(match?.id,history)) return fail('stale_turn');
             if (!reply || reply.length>500 || /\[\s*(AKTION|ACTION)\s*:/i.test(answer.text)) {
                 return fail('invalid_reply');

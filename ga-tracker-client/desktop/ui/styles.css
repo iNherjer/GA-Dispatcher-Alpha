@@ -430,10 +430,19 @@ summary {
 
 .voice-credentials-form {
   display: grid;
-  grid-template-columns: 116px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-items: end;
   margin-top: 12px;
+}
+
+.voice-retired-hint {
+  margin: 0;
+  border: 1px solid rgba(255, 196, 84, 0.45);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .voice-credentials-actions {

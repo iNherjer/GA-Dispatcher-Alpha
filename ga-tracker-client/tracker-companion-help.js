@@ -9,7 +9,7 @@ const answers={
   create:editor+' Wähle eine Vorlage oder „Eigenes Profil“, drück auf Anlegen, gib der Figur einen Namen und speichere sie.',
   select:editor+' Wähle die Figur, markiere „Als Standard auswählen“, aktiviere das Standardprofil für den Freiflug und speichere.',
   memory:editor+' Im Abschnitt Gedächtnis wählst du aus, was die Figur behalten soll. Für spätere Flüge schaltest du dort die Dateispeicherung ein und speicherst das Profil. Die Datei enthält Klartext auf dem Tracker-PC.',
-  voice:editor+' Wähle im Profil die Stimme für deinen KI-Dienst aus. Für Gemini und OpenAI gibt es getrennte Felder. Speichere danach das Profil.',
+  voice:editor+' Wähle im Profil die Stimme aus. Speichere danach das Profil.',
   fileOff:editor+' Entferne im Abschnitt Gedächtnis nur das Häkchen für die Dateispeicherung und speichere das Profil. Die vorhandene Datei bleibt auf dem Tracker-PC.',
   memoryOff:editor+' Entferne im Abschnitt Gedächtnis die Häkchen für die gewünschten Kategorien und die Dateispeicherung. Speichere das Profil. Eine vorhandene Datei bleibt auf dem Tracker-PC.',
   supportOff:editor+' Entferne bei der Figur das Häkchen „Kennt das VFR Multitool und erklärt Funktionen“ und speichere.',

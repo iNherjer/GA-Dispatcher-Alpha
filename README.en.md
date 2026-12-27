@@ -61,12 +61,11 @@ With auto-sync enabled, newly created drafts and accepted jobs are saved across 
 
 The optional AI adds individual briefings, passengers, cargo and backgrounds to jobs. Without AI, map planning and locally generated jobs remain available.
 
-- **Provider:** Gemini or ChatGPT (OpenAI). The key must belong to the chosen provider.
-- **API key:** enter it in the field shown for Gemini or OpenAI and check the status message.
+- **API key:** enter it in the field for Google Gemini and check the status message.
 - **AI on/off:** decides whether the AI is used.
 - **Profile:** Auto, economical, quality or high quality. Auto suits the start; the economical profile is meant for frequent trying out.
 
-You create Gemini keys in [Google AI Studio](https://aistudio.google.com/apikey), OpenAI keys on the [OpenAI platform](https://platform.openai.com/api-keys). Official help: [Gemini API keys](https://ai.google.dev/gemini-api/docs/api-key) and [OpenAI API quickstart](https://developers.openai.com/api/docs/quickstart).
+You create Gemini keys in [Google AI Studio](https://aistudio.google.com/apikey). Official help: [Gemini API keys](https://ai.google.dev/gemini-api/docs/api-key).
 
 The providers handle quotas and billing. AI briefings and AI voices can cause separate usage. Check the usage with the provider; a chat login alone does not replace an API key.
 
@@ -356,7 +355,7 @@ Via the clock tool you open the stopwatch or **A Watch**. Timer and time measure
 
 Warnings, frequency and waypoint announcements as well as passenger/story voices can be set separately. Texts remain usable when voices are switched off. You choose voice, sound and the offered AI options as needed.
 
-For the central speech generation in the tracker, enter a matching Gemini or OpenAI key under **Provider / API-Key** and choose **Sicher speichern** (save securely). A running tracker restarts in the process: make changes before the flight.
+For the central speech generation in the tracker, enter a matching key under **Gemini API-Key** and choose **Sicher speichern** (save securely). A running tracker restarts in the process: make changes before the flight.
 
 ### PC output and music control
 

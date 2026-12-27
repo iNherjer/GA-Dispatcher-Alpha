@@ -273,8 +273,7 @@ Fundanfragen verwenden bei Gemini zuerst `gemini-3.8-flash` mit
 `thinkingLevel: low` und danach `gemini-3.8-flash-tts`. Vorgegebene Texte
 (z. B. „Erzähl mal“) benötigen nur die neue TTS-Stufe. Die Kennzeichnung
 `paxMenuRequest: true` gilt pro Anfrage; automatische Meldungen, Boarding,
-Farewell und Briefing behalten ihre bisherigen Modelle. OpenAI bleibt
-unverändert. Missionsaktionen und ihre Freigabegates bleiben unverändert.
+Farewell und Briefing behalten ihre bisherigen Modelle. Missionsaktionen und ihre Freigabegates bleiben unverändert.
 
 App und Tracker teilen Textparameter und TTS-Part-Builder im bestehenden
 `mission-boarding-voice-core.js`. Bei 3.8 liegen Sprechstil-Anweisungen in

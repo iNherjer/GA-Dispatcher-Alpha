@@ -6,17 +6,8 @@ const engineCore = require('./mission-pax-task-engine.js');
 
 const clip = (value, max) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
 
-// Kleiner Ja/Nein-Abruf. Das Schema nutzt nur noch der alte Freiflug-Kern (checkMemoryIntent); detectPrompt steht nur
-// noch im Auftrag bei OpenAI und wird nicht mehr abgefragt (Umbauplan §26.18, geht mit OpenAI).
+// Schema des kleinen Ja/Nein-Abrufs. Nutzt nur noch der alte Freiflug-Kern (checkMemoryIntent).
 const DETECT_SCHEMA = Object.freeze({ type: 'object', properties: { task: { type: 'boolean' } }, required: ['task'] });
-function detectPrompt(input = {}) {
-  const list = Array.isArray(input.tasks) && input.tasks.length ? input.tasks.map(line => clip(line, 160)).join('; ') : 'keine';
-  return `Ein Pilot spricht im Kleinflugzeug ueber die Bordsprechanlage mit seinem Passagier. Der Passagier hat gerade diese Aufgaben uebernommen: ${list}.
-
-Der Pilot sagt: „${clip(input.question, 400)}“
-
-task = true, wenn der Pilot dem Passagier damit einen Auftrag gibt, den der Passagier spaeter, bei einem Ereignis oder laufend erledigen soll (erinnern, Bescheid sagen, auf etwas achten, dann etwas nachschauen), wenn er ihn bittet, etwas am Funkgeraet oder sonst im Cockpit zu bedienen, oder wenn er einen solchen Auftrag aendern oder streichen will. Fragt er nur etwas, auch was der Passagier sich vorgenommen hat, oder erzaehlt er nur: task = false.`;
-}
 
 // Fakten zur faelligen Aufgabe. tools: [{ tool, ok, text }] aus der Ausfuehrung im Tracker.
 function dueFacts(due = {}, input = {}) {
@@ -74,4 +65,4 @@ function dueFallback(due = {}, language = 'de') {
   return what ? `Kurze Erinnerung: ${what}.` : 'Kurze Erinnerung, wie besprochen.';
 }
 
-module.exports = { detectPrompt, DETECT_SCHEMA, duePrompt, dueFacts, dueFallback };
+module.exports = { DETECT_SCHEMA, duePrompt, dueFacts, dueFallback };

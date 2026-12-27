@@ -212,7 +212,7 @@ Das Quiz verlinkt auf das FAA-Handbuch PHAK, das Airplane Flying Handbook und Te
 
 ## 9. Ohne KI
 
-Mit ausgeschalteter KI, ohne Schlüssel oder mit OpenAI läuft alles über Banner und Knöpfe mit festen Sätzen, samt Grund, Auswahl und Beenden. Fällt ein Abruf aus, spricht der feste Satz. Die Messung hängt nie an der KI.
+Mit ausgeschalteter KI oder ohne Schlüssel läuft alles über Banner und Knöpfe mit festen Sätzen, samt Grund, Auswahl und Beenden. Fällt ein Abruf aus, spricht der feste Satz. Die Messung hängt nie an der KI.
 
 ## 10. Pakete, je ein eigener Chat
 

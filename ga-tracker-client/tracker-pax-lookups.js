@@ -1,5 +1,5 @@
 'use strict';
-// Daten fuer die gezielten Blicke des Pax (Katalog PAX_LOOKUPS in mission-pax-intent-core.js, v699).
+// Daten fuer die gezielten Blicke des Pax (v699).
 // Hier entstehen nur Datenzeilen aus dem, was der Pilot selbst sieht (Missionsmenue, Radio-Menue);
 // keine Anweisungen, keine Koordinaten, keine versteckten Missionsausgaenge.
 

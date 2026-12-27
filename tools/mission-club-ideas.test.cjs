@@ -234,7 +234,7 @@ test('Vereinsablauf: '+name,async()=>{
  let n=0;const idea=core.validate(raw,input);
  const api=require('../mission-private-episode-v6.js');
  const answer=extra=>({title:'Zu den Kollegen',story:prose.story+' '+extra,greeting:{speaker:'passenger',speakerName:'Ada',location:'onboard',text:prose.greeting},flightBriefing:'Ihr fliegt [[route.distance]] zum Ziel. Wetterangaben sind nicht verfügbar.'});
- const ctx={setTimeout,clearTimeout,window:{MissionClubIdeasCore:core,MissionPrivateEpisodeV6:api,MissionPrivateContextCore:{}},localStorage:storage(),Date,console,getSelectedAiProvider:()=>'openai',getSelectedAiApiKey:()=>'x',
+ const ctx={setTimeout,clearTimeout,window:{MissionClubIdeasCore:core,MissionPrivateEpisodeV6:api,MissionPrivateContextCore:{}},localStorage:storage(),Date,console,getSelectedAiApiKey:()=>'x',
   fetchGeminiJsonWithFallback:async()=>({parsed:answer(++n===1?(calls===1?'[[route.distance]]':'[[x.y]]'):second)})};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync('mission-club-browser.js','utf8'),ctx);
  const a={n:'A',icao:'',lat:48,lon:8},b={n:'B',icao:'',lat:49,lon:8};
@@ -245,7 +245,7 @@ test('Vereinsablauf: '+name,async()=>{
 test('Veranstaltungssuche: vorab gestartet nur einmal gesucht, langsame Suche hält die Mission nicht auf',async()=>{
  for(const late of [false,true]){
   let searches=0,recorded=0,release;const airport={n:'B',icao:'',lat:49,lon:8},event={id:'beleg',title:'Termin',startsOn:'2099-01-01',endsOn:'2099-01-02'};
-  const ctx={setTimeout:(fn,ms)=>setTimeout(fn,ms/400),clearTimeout,window:{recordAiUsageEvent:()=>recorded++,MissionClubIdeasCore:{...core,ideaPrompt:f=>{ctx.frames=f;throw Error('stop');}},MissionClubEventsCore:{search:async()=>{searches++;if(late)await new Promise(r=>{release=r;});return {events:[event]};},match:()=>({event,airport})},MissionPrivateContextCore:{resolveBrowser:async()=>({places:[]})}},localStorage:storage(),Date,console:{warn(){}},getSelectedAiProvider:()=>'gemini',getSelectedAiApiKey:()=>'x'};
+  const ctx={setTimeout:(fn,ms)=>setTimeout(fn,ms/400),clearTimeout,window:{recordAiUsageEvent:()=>recorded++,MissionClubIdeasCore:{...core,ideaPrompt:f=>{ctx.frames=f;throw Error('stop');}},MissionClubEventsCore:{search:async()=>{searches++;if(late)await new Promise(r=>{release=r;});return {events:[event]};},match:()=>({event,airport})},MissionPrivateContextCore:{resolveBrowser:async()=>({places:[]})}},localStorage:storage(),Date,console:{warn(){}},getSelectedAiApiKey:()=>'x'};
   vm.createContext(ctx);vm.runInContext(fs.readFileSync('mission-club-browser.js','utf8'),ctx);
   ctx.window.MissionClubBrowser.prefetchEvents(airport);
   await assert.rejects(ctx.window.MissionClubBrowser.story({start:{n:'A',lat:48,lon:8},dest:airport}),/stop/);

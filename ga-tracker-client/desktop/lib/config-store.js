@@ -11,7 +11,9 @@ const {
 } = require('./pilot-pin-policy');
 
 const UPDATE_POLICIES = new Set(['ask', 'automatic']);
-const VOICE_PROVIDERS = new Set(['gemini', 'openai']);
+// Der einzige KI-Anbieter. Ein frueher gespeicherter OpenAI-Schluessel (voice.provider 'openai') bleibt verschluesselt
+// liegen, zaehlt aber nicht als Schluessel und geht nie an den Tracker (Umbauplan 26.19).
+const VOICE_PROVIDER = 'gemini';
 const MODULE_UPDATE_POLICY_KEYS = Object.freeze({
   desktop: 'desktopUpdatePolicy',
   homebase: 'homebaseUpdatePolicy',
@@ -49,9 +51,8 @@ function storedGeminiPlan(voice) {
   return settings.geminiPlanChoice === GEMINI_PLAN_CHOICE ? normalizeGeminiPlan(settings.geminiPlan) : DEFAULT_GEMINI_PLAN;
 }
 
-function normalizeVoiceProvider(value) {
-  const normalized = String(value || '').trim().toLowerCase();
-  return VOICE_PROVIDERS.has(normalized) ? normalized : 'gemini';
+function isRetiredVoice(voice) {
+  return String(safeObject(voice).provider || '').trim().toLowerCase() === 'openai';
 }
 
 function resolveTrackerDataDirectory(documentsDirectory) {
@@ -148,9 +149,10 @@ class TrackerConfigStore {
         enabled: desktop.mediaDuck?.enabled !== false,
         factor: [0.1, 0.2, 0.35, 0.5].includes(desktop.mediaDuck?.factor) ? desktop.mediaDuck.factor : 0.2
       },
-      voiceProvider: normalizeVoiceProvider(desktop.voice?.provider),
+      voiceProvider: VOICE_PROVIDER,
       geminiPlan: storedGeminiPlan(desktop.voice),
-      hasVoiceApiKey: Boolean(String(desktop.voice?.encryptedApiKey || '').trim()) && this.encryptionAvailable(),
+      hasVoiceApiKey: Boolean(String(desktop.voice?.encryptedApiKey || '').trim()) && !isRetiredVoice(desktop.voice) && this.encryptionAvailable(),
+      retiredVoiceKey: Boolean(String(desktop.voice?.encryptedApiKey || '').trim()) && isRetiredVoice(desktop.voice),
       runtimeChannel: normalizeRuntimeChannel(preferences.runtimeChannel),
       desktopUpdatePolicy: normalizeUpdatePolicy(preferences.desktopUpdatePolicy),
       updatePolicy: normalizeUpdatePolicy(preferences.updatePolicy),
@@ -190,12 +192,12 @@ class TrackerConfigStore {
     const desktop = this.readDesktop();
     const voice = safeObject(desktop.voice);
     const encryptedApiKey = String(voice.encryptedApiKey || '').trim();
-    if (!encryptedApiKey || !this.encryptionAvailable()) return null;
+    if (!encryptedApiKey || isRetiredVoice(voice) || !this.encryptionAvailable()) return null;
     try {
       const apiKey = String(this.secureStorage.decryptString(Buffer.from(encryptedApiKey, 'base64')) || '').trim();
       if (!apiKey || apiKey.length > 1024) return null;
       return {
-        provider: normalizeVoiceProvider(voice.provider),
+        provider: VOICE_PROVIDER,
         apiKey,
         geminiPlan: storedGeminiPlan(voice)
       };
@@ -205,7 +207,7 @@ class TrackerConfigStore {
   }
 
   saveVoiceCredentials(provider, apiKey) {
-    const normalizedProvider = normalizeVoiceProvider(provider);
+    if (provider !== VOICE_PROVIDER) throw new Error('Nur Gemini-Schlüssel werden unterstützt.');
     const normalizedApiKey = String(apiKey || '').trim();
     if (!normalizedApiKey || normalizedApiKey.length > 1024) throw new Error('API-Key fehlt oder ist zu lang.');
     if (!this.encryptionAvailable()) throw new Error('Der Windows-Schutz für Zugangsdaten ist derzeit nicht verfügbar.');
@@ -217,11 +219,11 @@ class TrackerConfigStore {
       schemaVersion: 2,
       voice: {
         ...safeObject(desktop.voice),
-        provider: normalizedProvider,
+        provider: VOICE_PROVIDER,
         encryptedApiKey
       }
     });
-    return { provider: normalizedProvider, hasVoiceApiKey: true };
+    return { provider: VOICE_PROVIDER, hasVoiceApiKey: true };
   }
 
   clearVoiceCredentials() {
@@ -229,7 +231,7 @@ class TrackerConfigStore {
     const voice = safeObject(desktop.voice);
     const nextVoice = {
       ...voice,
-      provider: normalizeVoiceProvider(voice.provider)
+      provider: VOICE_PROVIDER
     };
     delete nextVoice.encryptedApiKey;
     this.writeDesktop({
@@ -450,6 +452,5 @@ module.exports = {
   TrackerConfigStore,
   normalizeBoolean,
   normalizeUpdatePolicy,
-  normalizeVoiceProvider,
   resolveTrackerDataDirectory
 };

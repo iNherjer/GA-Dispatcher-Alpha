@@ -9,16 +9,20 @@ const boardingVoiceCore = require('../mission-boarding-voice-core.js');
 const { createTrackerVoiceService } = require('./tracker-voice-service');
 const { createAudioControl } = require('./tracker-audio-control-core');
 
-test('OpenAI voice jobs deduplicate by effect ID and never expose the API key', async () => {
+// Gemini-Antworten: Text und fertige WAV-Daten.
+const spoken = text => ({ candidates: [{ content: { parts: [{ text }] } }] });
+const speech = data => ({ candidates: [{ content: { parts: [{ inlineData: { data: data.toString('base64'), mimeType: 'audio/wav' } }] } }] });
+
+test('voice jobs deduplicate by effect ID and never expose the API key', async () => {
   let calls = 0;
   let requestOptions = null;
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'sk-super-secret',
     fetchRemote: async (_url, options) => {
       calls += 1;
       requestOptions = options;
-      return { ok: true, status: 200, arrayBuffer: async () => Buffer.from('mp3-audio') };
+      return { ok: true, status: 200, json: async () => speech(Buffer.from('mp3-audio')) };
     }
   });
 
@@ -29,9 +33,9 @@ test('OpenAI voice jobs deduplicate by effect ID and never expose the API key', 
   const ready = await service.wait(first.effectId);
   assert.equal(calls, 1);
   assert.equal(ready.status, 'ready');
-  assert.equal(ready.contentType, 'audio/mpeg');
-  assert.equal(ready.voiceName, boardingVoiceCore.voiceCandidates('openai', { gender: 'female' })[0]);
-  assert.equal(requestOptions.headers.Authorization, 'Bearer sk-super-secret');
+  assert.equal(ready.contentType, 'audio/wav');
+  assert.equal(ready.voiceName, boardingVoiceCore.voiceCandidates('gemini', { gender: 'female' })[0]);
+  assert.equal(requestOptions.headers['x-goog-api-key'], 'sk-super-secret');
   assert.equal(JSON.stringify(ready).includes('sk-super-secret'), false);
   assert.equal(JSON.stringify(service.publicState()).includes('sk-super-secret'), false);
   assert.equal(service.getAudio(first.effectId).body.toString(), 'mp3-audio');
@@ -39,9 +43,9 @@ test('OpenAI voice jobs deduplicate by effect ID and never expose the API key', 
 
 test('same effect ID with different content is rejected instead of consuming twice', async () => {
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') })
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) })
   });
   service.request({ effectId: 'run-1:greeting', text: 'Hallo.' });
   assert.throws(
@@ -80,7 +84,7 @@ test('Gemini uses an API-key header and wraps raw PCM as browser-friendly WAV', 
   assert.equal(audio.body.subarray(8, 12).toString('ascii'), 'WAVE');
 });
 
-test('a per-request delivery style (sick passenger) reaches Gemini and OpenAI TTS', async () => {
+test('a per-request delivery style (sick passenger) reaches the TTS', async () => {
   const style = 'Sprich völlig fertig und elend.';
   const bodies = [];
   const gemini = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', ttsModels: ['gemini-3.8-flash-tts'],
@@ -89,17 +93,11 @@ test('a per-request delivery style (sick passenger) reaches Gemini and OpenAI TT
   gemini.request({ effectId: 'run-3:sick', kind: 'pax_distress', text: 'Tüte, bitte.', ttsStyle: style, ttsModels: ['gemini-3.8-flash-tts'], speaker: { gender: 'male' } });
   await gemini.wait('run-3:sick');
   assert.equal(bodies[0].contents[0].parts[0].speech_metadata.style, style);
-  const openAi = [];
-  const openai = createTrackerVoiceService({ provider: 'openai', apiKey: 'k',
-    fetchRemote: async (_url, options) => { openAi.push(JSON.parse(options.body)); return { ok: true, status: 200, arrayBuffer: async () => Buffer.from('audio') }; } });
-  openai.request({ effectId: 'run-3:sick-openai', kind: 'pax_distress', text: 'Tüte, bitte.', ttsStyle: style, speaker: { gender: 'male' } });
-  await openai.wait('run-3:sick-openai');
-  assert.equal(openAi[0].instructions, style);
 });
 
 test('a mission answer may play during the radio pause, other announcements wait (27.12.2026)', async () => {
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'secret',
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') }) });
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'secret',
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) }) });
   service.request({ effectId: 'run-9:story', text: 'Schau mal.' });
   await service.wait('run-9:story');
   assert.equal(service.getNextPlayback('pc', 'pc', true), null);
@@ -111,10 +109,10 @@ test('a mission answer may play during the radio pause, other announcements wait
 test('only one cockpit client owns playback until release or lease expiry', async () => {
   let clock = 1000;
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
     now: () => clock,
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') })
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) })
   });
   service.request({ effectId: 'run-3:event', text: 'Test.' });
   await service.wait('run-3:event');
@@ -138,11 +136,11 @@ test('only one cockpit client owns playback until release or lease expiry', asyn
 test('stale unplayed voice cannot block a newer mission job', async () => {
   let clock = 1000;
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
     now: () => clock,
     playbackJobTtlMs: 60000,
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') })
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) })
   });
   service.request({ effectId: 'old-run:boarding', text: 'Alt.' });
   await service.wait('old-run:boarding');
@@ -155,9 +153,9 @@ test('stale unplayed voice cannot block a newer mission job', async () => {
 
 test('deferred voice jobs stay hidden until their mission phase activates playback', async () => {
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') })
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) })
   });
   service.request({ effectId: 'run-landing:farewell', kind: 'farewell', text: 'Bis bald.', deferPlayback: true });
   const ready = await service.wait('run-landing:farewell');
@@ -184,13 +182,13 @@ test('bounded provider queue still accepts a duplicate without starting another 
   let releaseProvider;
   let calls = 0;
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
     maxPendingJobs: 1,
     fetchRemote: async () => {
       calls += 1;
       await new Promise((resolve) => { releaseProvider = resolve; });
-      return { ok: true, arrayBuffer: async () => Buffer.from('audio') };
+      return { ok: true, json: async () => speech(Buffer.from('audio')) };
     }
   });
   service.request({ effectId: 'run-5:first', text: 'Erster Auftrag.' });
@@ -247,10 +245,10 @@ test('boarding job exposes the deterministic App cue as a separate prelude strea
   const cueDirectory = path.join(__dirname, '..', 'audio-cues');
   const variantSeed = boardingVoiceCore.boardingCueVariantSeed('boarding_pax', 'boarding:mission-cue');
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
     audioCueDirectory: cueDirectory,
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('voice-audio') })
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('voice-audio')) })
   });
   service.request({
     effectId: 'run-cue:boarding',
@@ -314,8 +312,8 @@ test('terminal post-sequence cursor survives a playback handoff without becoming
 test('server next and claim retain a POI cue sequence when only effects are enabled', async () => {
   const audioControl = createAudioControl();
   audioControl.update({ expectedRevision: 0, settings: { paxEnabled: false, effectsEnabled: true } });
-  const service = createTrackerVoiceService({ audioControl, provider: 'openai', apiKey: 'test', audioCueDirectory: path.join(__dirname, '..', 'audio-cues'),
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('voice') }) });
+  const service = createTrackerVoiceService({ audioControl, provider: 'gemini', apiKey: 'test', audioCueDirectory: path.join(__dirname, '..', 'audio-cues'),
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('voice')) }) });
   service.request({ effectId: 'poi:effects', kind: 'poi', text: 'Befund.', cueSequence: { before: [{ id: 'boarding_pax' }], after: [{ id: 'cargo_load' }] } });
   await service.wait('poi:effects');
   const next = service.getNextPlayback('poi-client', 'pc');
@@ -326,12 +324,12 @@ test('server next and claim retain a POI cue sequence when only effects are enab
 
 test('farewell accepts the App prompt without inventing a fallback and preserves its cue kind', async () => {
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
     audioCueDirectory: path.join(__dirname, '..', 'audio-cues'),
     fetchRemote: async url => {
-      assert.match(url, /chat\/completions$/);
-      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Danke fuers Mitnehmen.' } }] }) };
+      assert.doesNotMatch(url, /tts/);
+      return { ok: true, status: 200, json: async () => (spoken('Danke fuers Mitnehmen.')) };
     }
   });
   service.request({
@@ -351,11 +349,11 @@ test('farewell accepts the App prompt without inventing a fallback and preserves
 test('cancelled Farewell jobs cannot surface as late playback after the mission-end lock', async () => {
   let releaseProvider;
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
     fetchRemote: async () => {
       await new Promise(resolve => { releaseProvider = resolve; });
-      return { ok: true, arrayBuffer: async () => Buffer.from('late-audio') };
+      return { ok: true, json: async () => speech(Buffer.from('late-audio')) };
     }
   });
   service.request({ effectId: 'run-late:farewell', kind: 'farewell', text: 'Zu spaet.' });
@@ -374,9 +372,9 @@ test('ready audio and completed playback survive a tracker restart without anoth
   let calls = 0;
   const fetchRemote = async () => {
     calls += 1;
-    return { ok: true, status: 200, arrayBuffer: async () => Buffer.from('audio') };
+    return { ok: true, status: 200, json: async () => speech(Buffer.from('audio')) };
   };
-  const first = createTrackerVoiceService({ provider: 'openai', apiKey: 'secret', storageFile, fetchRemote });
+  const first = createTrackerVoiceService({ provider: 'gemini', apiKey: 'secret', storageFile, fetchRemote });
   first.request({ effectId: 'run-7:boarding', text: 'Hallo.', speaker: { gender: 'female' } });
   await first.wait('run-7:boarding');
   first.claimPlayback({ effectId: 'run-7:boarding', clientId: 'efb-a' });
@@ -384,7 +382,7 @@ test('ready audio and completed playback survive a tracker restart without anoth
   assert.equal(calls, 1);
 
   assert.equal(await first.flushPersistence(), true);
-  const second = createTrackerVoiceService({ provider: 'openai', apiKey: 'secret', storageFile, fetchRemote });
+  const second = createTrackerVoiceService({ provider: 'gemini', apiKey: 'secret', storageFile, fetchRemote });
   const restored = second.request({ effectId: 'run-7:boarding', text: 'Hallo.', speaker: { gender: 'female' } });
   assert.equal(restored.status, 'ready');
   assert.equal(restored.playback.status, 'completed');
@@ -394,9 +392,9 @@ test('ready audio and completed playback survive a tracker restart without anoth
 
 test('playback waiter resolves on success and on a best-effort failed local playback', async () => {
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') })
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) })
   });
   service.request({ effectId: 'run-8:boarding', text: 'Hallo.' });
   await service.wait('run-8:boarding');
@@ -408,9 +406,9 @@ test('playback waiter resolves on success and on a best-effort failed local play
 
 test('playback claim waiter distinguishes an available job from an actually listening cockpit', async () => {
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') })
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) })
   });
   service.request({ effectId: 'run-claim:boarding', text: 'Hallo.' });
   await service.wait('run-claim:boarding');
@@ -424,9 +422,9 @@ test('playback claim waiter distinguishes an available job from an actually list
 
 test('a playback failure released before the mission waiter attaches is still observed immediately', async () => {
   const service = createTrackerVoiceService({
-    provider: 'openai',
+    provider: 'gemini',
     apiKey: 'secret',
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') })
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) })
   });
   service.request({ effectId: 'run-release-race:boarding', text: 'Hallo.' });
   await service.wait('run-release-race:boarding');
@@ -446,10 +444,10 @@ test('muted boarding still generates and persists the canonical text without a T
   let calls = 0;
   const fetchRemote = async (url) => {
     calls += 1;
-    assert.match(url, /chat\/completions$/);
-    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Wir sind bereit.' } }] }) };
+    assert.doesNotMatch(url, /tts/);
+    return { ok: true, status: 200, json: async () => (spoken('Wir sind bereit.')) };
   };
-  const first = createTrackerVoiceService({ provider: 'openai', apiKey: 'secret', storageFile, fetchRemote });
+  const first = createTrackerVoiceService({ provider: 'gemini', apiKey: 'secret', storageFile, fetchRemote });
   first.request({
     effectId: 'run-9:boarding',
     kind: 'boarding',
@@ -464,7 +462,7 @@ test('muted boarding still generates and persists the canonical text without a T
   assert.equal(calls, 1);
 
   assert.equal(await first.flushPersistence(), true);
-  const second = createTrackerVoiceService({ provider: 'openai', apiKey: 'secret', storageFile, fetchRemote });
+  const second = createTrackerVoiceService({ provider: 'gemini', apiKey: 'secret', storageFile, fetchRemote });
   assert.equal(second.request({
     effectId: 'run-9:boarding',
     kind: 'boarding',
@@ -476,8 +474,8 @@ test('muted boarding still generates and persists the canonical text without a T
 });
 
 test('failed playback is terminal for automatic selection and cannot starve the next clip', async () => {
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test',
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') }) });
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test',
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) }) });
   service.request({ effectId: 'first-failed', text: 'Erste Ansage' });
   service.request({ effectId: 'next-ready', text: 'Naechste Ansage' });
   await service.wait('first-failed'); await service.wait('next-ready');
@@ -532,8 +530,8 @@ test('different devices cannot play different jobs concurrently; late mission-en
 });
 
 test('a stalled EFB releases its lease for another device without replaying on the failed client', async () => {
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'secret',
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('audio') }) });
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'secret',
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('audio')) }) });
   service.request({ effectId: 'failover-boarding', text: 'Hallo.' });
   await service.wait('failover-boarding');
   assert.equal(service.claimPlayback({ effectId: 'failover-boarding', clientId: 'efb' }).claimed, true);
@@ -562,8 +560,8 @@ test('slow cache I/O never blocks playback completion; concurrent mutations are 
         return handle.writeFile(data);
       } };
     } } };
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test', storageFile, io,
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.alloc(1024 * 1024, 7) }) });
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test', storageFile, io,
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.alloc(1024 * 1024, 7)) }) });
   service.request({ effectId: 'async-audio', text: 'Hallo' });
   await service.wait('async-audio');
   await writing;
@@ -632,9 +630,9 @@ test('Survey static audio observes text checkpoint and audio setting', async t =
 });
 
 test('invalid static Survey requests cannot select a local path and fall back normally', async () => {
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test', staticSurveyCatalogPath: '/missing/catalog.json', fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('tts') }) });
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test', staticSurveyCatalogPath: '/missing/catalog.json', fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('tts')) }) });
   service.request({ effectId: 'survey:fallback', kind: 'poi', taskDomain: 'mapping_survey', staticClipKey: 'line_complete', fallbackText: 'Gut.' });
-  assert.equal((await service.wait('survey:fallback')).model, 'gpt-4o-mini-tts');
+  assert.match((await service.wait('survey:fallback')).model, /^gemini-.*tts/);
   assert.equal(service.supportsStaticSurvey({ kind: 'poi', taskDomain: 'media_photo', staticClipKey: 'line_complete' }), false);
   assert.equal(service.supportsStaticSurvey({ kind: 'poi', taskDomain: 'mapping_survey', staticClipKey: '../../secret' }), false);
 });
@@ -668,9 +666,9 @@ test('supported training domains use the packaged Gemini training clip and voice
 
 test('POI text checkpoint hooks cannot change the APT voice pipeline', async () => {
   let textCalls = 0;
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test-key', fetchRemote: async () => {
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', fetchRemote: async () => {
     textCalls++;
-    return { ok: true, json: async () => ({ choices: [{ message: { content: 'APT boarding text.' } }] }) };
+    return { ok: true, json: async () => (spoken('APT boarding text.')) };
   } });
   service.request({ effectId: 'apt-text-hook-isolation', kind: 'boarding', prompt: 'Boarding', synthesizeAudio: false,
     resolvedText: 'Unrelated POI recovery text.', confirmTextReady: () => assert.fail('APT must not invoke POI hooks') });
@@ -682,9 +680,9 @@ test('POI text checkpoint hooks cannot change the APT voice pipeline', async () 
 
 for (const outcome of ['committed', 'rejected', 'cancelled']) test(`POI voice waits for asynchronous text checkpoint: ${outcome}`, async () => {
   let confirm, requested = false, audioCalls = 0;
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test-key', fetchRemote: async url => {
-    if (url.includes('/audio/')) { audioCalls++; return { ok: true, arrayBuffer: async () => Buffer.from('audio') }; }
-    return { ok: true, json: async () => ({ choices: [{ message: { content: 'Der Text bleibt erhalten.' } }] }) };
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test-key', fetchRemote: async url => {
+    if (/tts/.test(url)) { audioCalls++; return { ok: true, json: async () => speech(Buffer.from('audio')) }; }
+    return { ok: true, json: async () => (spoken('Der Text bleibt erhalten.')) };
   } });
   service.request({ effectId: `poi-async-${outcome}`, kind: 'poi', prompt: 'Beschreibe das Ziel.', deferPlayback: true,
     confirmTextReady: () => { requested = true; return new Promise(resolve => { confirm = resolve; }); } });
@@ -708,8 +706,8 @@ test('playback metadata changes never rewrite immutable audio blobs', async t =>
     if (filename.endsWith('.audio.tmp')) { audioWrites++; audioBytes += data.length; }
     return fs.promises.writeFile(filename, data, options);
   } } };
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'test', storageFile, io,
-    fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.alloc(2 * 1024 * 1024, 7) }) });
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'test', storageFile, io,
+    fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.alloc(2 * 1024 * 1024, 7)) }) });
   service.request({ effectId: 'blob-audio', text: 'Hallo' }); await service.wait('blob-audio');
   await service.flushPersistence();
   service.claimPlayback({ effectId: 'blob-audio', clientId: 'phone' }); await service.flushPersistence();
@@ -752,7 +750,7 @@ test('prepared Bush, weather and time jobs preserve their kind across cache rest
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bush-voice-cache-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const options = { storageFile: path.join(directory, 'voices.json'),
-    provider: 'openai', apiKey: 'fixture-key', fetchRemote: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('fixture-audio') }) };
+    provider: 'gemini', apiKey: 'fixture-key', fetchRemote: async () => ({ ok: true, json: async () => speech(Buffer.from('fixture-audio')) }) };
   const service = createTrackerVoiceService(options);
   for (const kind of ['bush_story', 'weather_preset', 'time_shift']) {
     service.request({ effectId: 'prepared:' + kind, kind, text: 'Eine Testansage.', deferPlayback: true });
@@ -771,9 +769,9 @@ test('generation disabled preserves boarding text without requesting paid speech
   const audioControl = createAudioControl();
   audioControl.update({ expectedRevision: 0, settings: { paxEnabled: false } });
   const calls = [];
-  const service = createTrackerVoiceService({ audioControl, provider: 'openai', apiKey: 'test', fetchRemote: async url => {
-    calls.push(url); assert.match(url, /chat\/completions$/);
-    return { ok: true, json: async () => ({ choices: [{ message: { content: 'Wir sind bereit.' } }] }) };
+  const service = createTrackerVoiceService({ audioControl, provider: 'gemini', apiKey: 'test', fetchRemote: async url => {
+    calls.push(url); assert.doesNotMatch(url, /tts/);
+    return { ok: true, json: async () => (spoken('Wir sind bereit.')) };
   } });
   service.request({ effectId: 'gen-off:boarding', kind: 'boarding', prompt: 'Boarding', fallbackText: 'Bereit.' });
   const ready = await service.wait('gen-off:boarding');
@@ -786,8 +784,8 @@ test('generation disabled preserves boarding text without requesting paid speech
 test('queued synthesis checks generation again when the job starts', async () => {
   const { createAudioControl } = require('./tracker-audio-control-core');
   const audioControl = createAudioControl(); let release, calls = 0;
-  const service = createTrackerVoiceService({ audioControl, provider: 'openai', apiKey: 'test', maxProviderConcurrency: 1,
-    fetchRemote: async () => { calls++; await new Promise(resolve => { release = resolve; }); return { ok: true, arrayBuffer: async () => Buffer.from('audio') }; } });
+  const service = createTrackerVoiceService({ audioControl, provider: 'gemini', apiKey: 'test', maxProviderConcurrency: 1,
+    fetchRemote: async () => { calls++; await new Promise(resolve => { release = resolve; }); return { ok: true, json: async () => speech(Buffer.from('audio')) }; } });
   service.request({ effectId: 'gen-queue:first', kind: 'boarding', text: 'Erste Stimme.' });
   while (!release) await new Promise(resolve => setImmediate(resolve));
   service.request({ effectId: 'gen-queue:second', kind: 'boarding', text: 'Zweiter Text.' });
@@ -798,15 +796,15 @@ test('queued synthesis checks generation again when the job starts', async () =>
   assert.equal(second.audioAvailable, false); assert.equal(calls, 1); audioControl.close();
 });
 
-for (const provider of ['openai', 'gemini']) test(provider + ' fallback sends no new request after generation is disabled', async () => {
+test('fallback sends no new request after generation is disabled', async () => {
   const { createAudioControl } = require('./tracker-audio-control-core');
   const audioControl = createAudioControl(); let calls = 0;
-  const service = createTrackerVoiceService({ audioControl, provider, apiKey: 'test', fetchRemote: async () => {
+  const service = createTrackerVoiceService({ audioControl, provider: 'gemini', apiKey: 'test', fetchRemote: async () => {
     calls++; audioControl.update({ expectedRevision: 0, settings: { paxEnabled: false } });
     return { ok: false, status: 500 };
   } });
-  service.request({ effectId: 'gen-fallback:' + provider, kind: 'boarding', text: 'Text bleibt sichtbar.', ttsHedgeEnabled: false });
-  const ready = await service.wait('gen-fallback:' + provider);
+  service.request({ effectId: 'gen-fallback', kind: 'boarding', text: 'Text bleibt sichtbar.', ttsHedgeEnabled: false });
+  const ready = await service.wait('gen-fallback');
   assert.equal(ready.status, 'ready'); assert.equal(ready.audioAvailable, false);
   assert.equal(ready.text, 'Text bleibt sichtbar.'); assert.equal(calls, 1); audioControl.close();
 });
@@ -817,7 +815,7 @@ test('disabled existing voice flag persists through the existing text-only job f
  const audioControl=createAudioControl();
  try {
   audioControl.update({expectedRevision:0,settings:{paxEnabled:false}});
-  const options={storageFile,audioControl,provider:'openai',apiKey:'test',fetchRemote:async()=>assert.fail('No TTS request while voice disabled')};
+  const options={storageFile,audioControl,provider:'gemini',apiKey:'test',fetchRemote:async()=>assert.fail('No TTS request while voice disabled')};
   const service=createTrackerVoiceService(options);
   service.request({effectId:'disabled:cached',kind:'boarding',text:'Text bleibt.'});
   const job=await service.wait('disabled:cached');assert.equal(job.synthesizeAudio,false);
@@ -829,9 +827,9 @@ test('disabled existing voice flag persists through the existing text-only job f
 
 test('environment playback diagnostics identify client, selected device and completion without keys',async()=>{
  const rows=[];
- const service=createTrackerVoiceService({provider:'openai',apiKey:'secret-env-key',
+ const service=createTrackerVoiceService({provider:'gemini',apiKey:'secret-env-key',
    audioControl:createAudioControl(),log:x=>rows.push(x),
-   fetchRemote:async()=>({ok:true,arrayBuffer:async()=>Buffer.from('audio')})});
+   fetchRemote:async()=>({ok:true,json: async () => speech(Buffer.from('audio'))})});
  service.request({effectId:'env-weather',kind:'weather_preset',text:'Mir ist kalt.',speaker:{name:'Maren',gender:'female'}});
  await service.wait('env-weather');
  assert.equal(service.claimPlayback({effectId:'env-weather',clientId:'pc-audio',deviceId:'pc'}).claimed,true);
@@ -856,107 +854,49 @@ test('generateText returns plain text for preparation work and stays off without
   assert.deepEqual(await off.generateText({ prompt: 'x' }), { text: '', textModel: '' });
 });
 
-// Textaktionen und Füllsatz gibt es seit M4 (Umbauplan §26.18) nur noch mit OpenAI.
-const openAiSpeech = () => ({ ok: true, status: 200, arrayBuffer: async () => Buffer.from([1, 2]) });
-const openAiText = text => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: text } }] }) });
-
-test('intercom Variante B: the action line is never spoken and only permitted actions come back', async () => {
-  const spoken = [];
-  const service = createTrackerVoiceService({
-    provider: 'openai',
-    apiKey: 'k',
-    fetchRemote: async (url, options) => {
-      const body = JSON.parse(options.body);
-      if (/audio\/speech/.test(url)) {
-        spoken.push(body.input);
-        return openAiSpeech();
-      }
-      return openAiText('Klar, ich schau mit.\n[AKTION: watch_airspace]');
-    }
-  });
-  const early = [];
-  service.request({ effectId: 'run-9:free', kind: 'direct', paxMenuRequest: true, paxActions: ['watch_airspace', 'poi_report_found'],
-    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: info => early.push({ ...info, spokenSoFar: spoken.length }) });
-  const ready = await service.wait('run-9:free');
-  // Text und Aktionen gehen vor der Sprachausgabe an die Mission.
-  assert.deepEqual(early, [{ text: 'Klar, ich schau mit.', actions: ['watch_airspace'], spokenSoFar: 0 }]);
-  assert.equal(ready.text, 'Klar, ich schau mit.');
-  assert.deepEqual(ready.paxActions, ['watch_airspace']);
-  assert.ok(spoken.length && spoken.every(text => !/AKTION/.test(text)), spoken.join('|'));
-
+test('a stray action line is removed before speaking and never becomes an action', async () => {
+  const said = [];
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', fetchRemote: async (url, options) => {
+    if (/tts/.test(url)) { said.push(options.body); return { ok: true, status: 200, json: async () => speech(Buffer.from([1, 2])) }; }
+    return { ok: true, status: 200, json: async () => spoken('Klar, ich schau mit.\n[AKTION: watch_airspace]') };
+  } });
   service.request({ effectId: 'run-9:other', kind: 'direct', paxMenuRequest: true, prompt: 'Frage 2', speaker: { gender: 'female' } });
   const other = await service.wait('run-9:other');
-  assert.equal(other.text, 'Klar, ich schau mit.', 'a stray line is removed even without permitted actions');
+  assert.equal(other.text, 'Klar, ich schau mit.');
   assert.equal(other.paxActions, undefined);
+  assert.ok(said.length && said.every(body => !/AKTION/.test(body)));
+});
+
+// Umbauplan §26.19: OpenAI ist entfernt. Ein alter Schlüssel zählt nicht und geht an niemanden.
+test('an earlier OpenAI setting behaves like no key; the key is never sent', async () => {
+  const urls = [], logs = [];
+  const make = options => createTrackerVoiceService({ audioCueDirectory: false, log: line => logs.push(line),
+    fetchRemote: async url => { urls.push(url); throw new Error('no request'); }, ...options });
+  const old = make({ provider: 'openai', apiKey: 'sk-old-key' }), none = make({ provider: 'gemini', apiKey: '' });
+  assert.equal(old.publicState().configured, false);
+  for (const service of [old, none]) assert.throws(() => service.request({ effectId: 'x', text: 'Hallo.' }), error => error?.code === 'voice_not_configured');
+  assert.deepEqual(await old.generateText({ prompt: 'x' }), { text: '', textModel: '' });
+  assert.equal((await old.transcribe({ audio: Buffer.alloc(40000) })).error, 'voice_key_missing');
+  assert.deepEqual(urls, []);
+  assert.doesNotMatch(logs.join('\n') + JSON.stringify(old.publicState()), /sk-old-key/);
+});
+
+test('jobs of earlier versions keep their fingerprint, with or without the former OpenAI model list', async () => {
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', audioCueDirectory: false,
+    fetchRemote: async () => ({ ok: true, json: async () => spoken('Gern.') }) });
+  const ask = textModels => service.request({ effectId: 'old', kind: 'direct', prompt: 'Frage', synthesizeAudio: false, textModels });
+  const gemini = ['gemini-3.6-flash'];
+  ask({ gemini, openai: ['gpt-5.4', 'gpt-5.4-mini'] });
+  assert.equal((await service.wait('old')).text, 'Gern.');
+  assert.doesNotThrow(() => ask({ gemini }), 'a new recipe no longer names the list');
+  service.request({ effectId: 'older', kind: 'direct', prompt: 'Frage', synthesizeAudio: false, textModels: { gemini, openai: ['gpt-5.4-nano'] } });
+  assert.equal((await service.wait('older')).text, 'Gern.');
 });
 
 // Testerbefund 06.12.2026 (v681): eine TTS-Anfrage ohne Antwort hielt einen der zwei Plaetze
 // dauerhaft, danach blieb jede Passagierstimme stumm.
 const geminiAudioResponse = () => ({ ok: true, status: 200, json: async () => ({
   candidates: [{ content: { parts: [{ inlineData: { data: Buffer.from([1, 2]).toString('base64'), mimeType: 'audio/L16;rate=24000' } }] } }] }) });
-test('look_outside (v702): the decision speaks only a fixed filler, stored per voice on the PC; no AI text, no fallback', async () => {
-  const calls = [];
-  const logs = [];
-  const answers = ['Puh, keine Ahnung, ich schau mal.\n[AKTION: look_outside]', '[AKTION: look_outside]'];
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-'));
-  const options = {
-    provider: 'openai', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0,
-    storageFile: path.join(dir, 'voice-cache.json'),
-    fetchRemote: async (url, options) => {
-      calls.push(url);
-      if (/audio\/speech/.test(url)) return openAiSpeech();
-      return openAiText(answers.shift());
-    }
-  };
-  const service = createTrackerVoiceService(options);
-  const fillers = { de: 'Moment, ich schau kurz nach.', en: 'One moment, let me check.' };
-  for (const [id, language] of [['run-9:look-de', 'de'], ['run-9:look-en', 'en']]) {
-    const early = [];
-    const before = calls.length;
-    service.request({ effectId: id, kind: 'direct', paxMenuRequest: true, paxActions: ['look_outside'], language,
-      prompt: 'Frage', fallbackText: 'Entschuldige, da war ich gerade in Gedanken.', speaker: { gender: 'female' }, onTextReady: info => early.push(info) });
-    const ready = await service.wait(id);
-    assert.deepEqual(early, [{ text: '', actions: ['look_outside'] }]);
-    assert.equal(ready.status, 'ready');
-    assert.equal(ready.text, fillers[language], 'only the fixed filler, never the discarded AI text or the fallback');
-    assert.equal(ready.decisionOnly, true);
-    assert.equal(ready.filler, true);
-    assert.equal(ready.audioAvailable, true);
-    assert.deepEqual(ready.paxActions, ['look_outside']);
-    assert.equal(calls.length - before, 3, `one text call plus the filler TTS and the stored not-understood line (11.12.2026), no translation (${language})`);
-  }
-  assert.ok(logs.some(line => /VOICE_FILLER(_PREPARED| hit=0) .*lang=de/.test(line)), logs.join('\n'));
-  // Dieselbe Stimme spaeter (auch nach Neustart): Fuellsatz vom PC, kein TTS-Abruf.
-  const again = createTrackerVoiceService(options);
-  answers.push('[AKTION: look_outside]');
-  const before = calls.length;
-  again.request({ effectId: 'run-10:look-de', kind: 'direct', paxMenuRequest: true, paxActions: ['look_outside'], language: 'de',
-    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });
-  const cached = await again.wait('run-10:look-de');
-  assert.equal(cached.text, fillers.de);
-  assert.equal(cached.audioAvailable, true);
-  assert.equal(calls.length - before, 1, 'only the text call; the filler came from the PC');
-  assert.ok(logs.some(line => /VOICE_FILLER hit=1 .*lang=de/.test(line)), logs.join('\n'));
-  // Stimmen aus: weiterhin stumm, ohne Fuellsatz.
-  answers.push('[AKTION: look_outside]');
-  const mute = createTrackerVoiceService({ ...options, storageFile: path.join(dir, 'mute.json') });
-  mute.request({ effectId: 'run-11:look', kind: 'direct', paxMenuRequest: true, paxActions: ['look_outside'], synthesizeAudio: false,
-    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });
-  const silent = await mute.wait('run-11:look');
-  assert.equal(silent.text, '');
-  assert.equal(silent.audioAvailable, false);
-  fs.rmSync(dir, { recursive: true, force: true });
-  assert.ok(logs.some(line => /VOICE_PAX_DECISION effectId=run-9:look-de actions=look_outside discardedChars=\d+ text="Puh/.test(line)), logs.join('\n'));
-  assert.ok(logs.some(line => /VOICE_PAX_DECISION effectId=run-9:look-en actions=look_outside discardedChars=0$/.test(line)), logs.join('\n'));
-  // Ohne Abnehmer (kein onTextReady) bleibt es eine normale, gesprochene Antwort.
-  answers.push('Moment.\n[AKTION: look_outside]');
-  service.request({ effectId: 'run-9:look-plain', kind: 'direct', paxMenuRequest: true, paxActions: ['look_outside'], prompt: 'Frage', speaker: { gender: 'female' } });
-  const plain = await service.wait('run-9:look-plain');
-  assert.equal(plain.text, 'Moment.');
-  assert.equal(plain.decisionOnly, undefined);
-  assert.equal(plain.audioAvailable, true);
-});
-
 const neverAnswers = (options) => new Promise((_resolve, reject) => {
   options?.signal?.addEventListener?.('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
 });
@@ -992,11 +932,11 @@ test('the job deadline frees a slot even when the provider ignores the abort sig
   const logs = [];
   let calls = 0;
   const service = createTrackerVoiceService({
-    provider: 'openai', apiKey: 'k', audioCueDirectory: false, maxProviderConcurrency: 1,
+    provider: 'gemini', apiKey: 'k', audioCueDirectory: false, maxProviderConcurrency: 1,
     ttsAttemptMs: 100000, jobSlotMaxMs: 80, log: line => logs.push(line),
     fetchRemote: async () => {
       calls += 1;
-      return calls === 1 ? new Promise(() => {}) : { ok: true, status: 200, arrayBuffer: async () => Buffer.from('mp3') };
+      return calls === 1 ? new Promise(() => {}) : { ok: true, status: 200, json: async () => speech(Buffer.from('mp3')) };
     }
   });
   service.request({ effectId: 'run-d:stuck', text: 'Eins.' });
@@ -1012,11 +952,11 @@ test('a job cancelled while queued never starts its provider work', async () => 
   let release;
   const urls = [];
   const service = createTrackerVoiceService({
-    provider: 'openai', apiKey: 'k', audioCueDirectory: false, maxProviderConcurrency: 1,
+    provider: 'gemini', apiKey: 'k', audioCueDirectory: false, maxProviderConcurrency: 1,
     fetchRemote: async (_url, options) => {
-      urls.push(JSON.parse(options.body).input);
+      urls.push(/Erste\.|Spaete\./.exec(options.body)[0]);
       if (urls.length === 1) await new Promise(resolve => { release = resolve; });
-      return { ok: true, status: 200, arrayBuffer: async () => Buffer.from('mp3') };
+      return { ok: true, status: 200, json: async () => speech(Buffer.from('mp3')) };
     }
   });
   service.request({ effectId: 'run-c:first', text: 'Erste.' });
@@ -1133,102 +1073,38 @@ test('library voice stays: 3.8 retries once on 429 instead of switching voice, o
   assert.deepEqual(calls, [`gemini-3.8-flash-tts|${library}`, `gemini-3.8-flash-tts|${library}`]);
 });
 
-test('lookup filler (v702): a slow first TTS never holds the answer; it is stored for the next time', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-slow-'));
-  const logs = [];
-  let ttsDelay = 200;
-  const options = {
-    provider: 'openai', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0, fillerFirstWaitMs: 40,
-    storageFile: path.join(dir, 'voice-cache.json'),
-    fetchRemote: async url => {
-      if (/audio\/speech/.test(url)) { await new Promise(resolve => setTimeout(resolve, ttsDelay)); return openAiSpeech(); }
-      return openAiText('[AKTION: check_radio]');
-    }
-  };
-  const service = createTrackerVoiceService(options);
-  const ask = (svc, id) => { svc.request({ effectId: id, kind: 'direct', paxMenuRequest: true, paxActions: ['check_radio'], language: 'de',
-    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} }); return svc.wait(id); };
-  const first = await ask(service, 'run-1:slow');
-  assert.equal(first.filler, undefined, 'no filler when the first TTS is slow');
-  assert.equal(first.audioAvailable, false);
-  assert.ok(logs.some(line => /VOICE_FILLER hit=0 .*late=1/.test(line)), logs.join('\n'));
-  await new Promise(resolve => setTimeout(resolve, 300));
-  ttsDelay = 0;
-  const second = await ask(createTrackerVoiceService(options), 'run-2:fast');
-  assert.equal(second.filler, true);
-  assert.ok(logs.some(line => /VOICE_FILLER hit=1 /.test(line)), 'stored in the background for the next time');
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('lookup filler (v702): the boarding greeting prepares the first filler of that voice in the background', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-prep-'));
-  const logs = [], tts = [];
-  const service = createTrackerVoiceService({
-    provider: 'openai', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0,
-    storageFile: path.join(dir, 'voice-cache.json'),
-    fetchRemote: async (url, options) => {
-      if (/audio\/speech/.test(url)) { tts.push(JSON.stringify(JSON.parse(options.body).contents)); return openAiSpeech(); }
-      return openAiText('[AKTION: check_radio]');
-    }
-  });
-  service.request({ effectId: 'run-1:board', kind: 'boarding', language: 'de', text: 'Hallo, ich bin Mara.', speaker: { gender: 'female' } });
-  await service.wait('run-1:board');
-  for (let i = 0; i < 20 && !logs.some(line => /VOICE_FILLER_PREPARED/.test(line)); i++) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(logs.some(line => /VOICE_FILLER_PREPARED .*lang=de/.test(line)), logs.join('\n'));
-  assert.equal(tts.length, 3, 'greeting plus one filler plus the not-understood line (11.12.2026)');
-  // Zweite Begruessung derselben Stimme: nichts Neues.
-  service.request({ effectId: 'run-2:board', kind: 'boarding', language: 'de', text: 'Hallo nochmal.', speaker: { gender: 'female' } });
-  await service.wait('run-2:board');
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(tts.length, 4, 'only the greeting');
-  service.request({ effectId: 'run-2:look', kind: 'direct', paxMenuRequest: true, paxActions: ['check_radio'], language: 'de',
-    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });
-  const look = await service.wait('run-2:look');
-  assert.equal(look.filler, true);
-  assert.equal(tts.length, 4, 'the first look already finds its filler on the PC');
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
 // ---- Reserve mit Gemini (Umbauplan §26.18): ohne Aktionen, ohne Zusage --------------------------------------------
-const reserveAsk = async ({ answer, provider = 'gemini', ...request }) => {
-  const prompts = [], decisions = [], logs = [];
-  const service = createTrackerVoiceService({ provider, apiKey: 'k', log: line => logs.push(String(line)), fetchRemote: async (url, options) => {
+const reserveAsk = async ({ answer, ...request }) => {
+  const prompts = [], logs = [];
+  const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)), fetchRemote: async (url, options) => {
     const body = JSON.parse(options.body);
-    prompts.push(provider === 'openai' ? body.messages.at(-1).content : body.contents[0].parts[0].text);
-    return provider === 'openai' ? openAiText(answer) : { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: answer }] } }] }) };
+    prompts.push(body.contents[0].parts[0].text);
+    return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: answer }] } }] }) };
   } });
   service.request({ effectId: 'run-r:1', kind: 'direct', paxMenuRequest: true, synthesizeAudio: false, prompt: 'Frage', fallbackText: 'Sag das bitte gleich noch einmal.',
-    speaker: { gender: 'female' }, onTextReady: info => decisions.push(info), ...request });
-  return { ready: await service.wait('run-r:1'), prompts, decisions, logs };
+    speaker: { gender: 'female' }, ...request });
+  return { ready: await service.wait('run-r:1'), prompts, logs };
 };
 
 test('reserve with Gemini: a failed turn or an order from the time of the text actions gets the fixed sentence, no request, no action', async () => {
   const old = { paxActions: ['remember', 'task', 'look_outside', 'watch_airspace'], taskProbe: 'alt' };
   for (const extra of [{ paxTurn: async () => null }, { paxTurn: async () => { throw new Error('offline'); } }, old]) {
-    const { ready, prompts, decisions } = await reserveAsk({ ...extra, answer: 'Ist im Standby.\n[AKTION: task]' });
+    const { ready, prompts } = await reserveAsk({ ...extra, answer: 'Ist im Standby.\n[AKTION: task]' });
     assert.equal(prompts.length, 0);
     assert.equal(ready.text, 'Sag das bitte gleich noch einmal.');
     assert.equal(ready.paxActions, undefined);
-    assert.notEqual(ready.decisionOnly, true);
-    assert.ok(decisions.every(info => !info.actions?.length), JSON.stringify(decisions));
   }
   const { RESERVE_ANSWER } = require('../mission-pax-intent-core.js');
   const english = await reserveAsk({ paxTurn: async () => null, language: 'en', fallbackText: RESERVE_ANSWER.de, answer: 'x' });
   assert.deepEqual([english.ready.text, english.prompts.length], [RESERVE_ANSWER.en, 0]);
 });
 
-test('plain Gemini answers still ask the model; OpenAI keeps its actions and asks nothing extra', async () => {
+test('plain answers still ask the model', async () => {
   const plain = await reserveAsk({ answer: 'Schöner Flug.' });
   assert.deepEqual([plain.ready.text, plain.prompts.length], ['Schöner Flug.', 1]);
-  const openai = await reserveAsk({ provider: 'openai', paxActions: ['remember', 'task'], taskProbe: 'Ist das ein Auftrag?', answer: 'Notiert.\n[AKTION: remember]' });
-  assert.equal(openai.prompts.length, 1);
-  assert.equal(openai.ready.text, 'Notiert.');
-  assert.deepEqual(openai.ready.paxActions, ['remember']);
-  const task = await reserveAsk({ provider: 'openai', paxActions: ['remember', 'task'], answer: '[AKTION: task]' });
-  assert.deepEqual(task.decisions, [{ text: '', actions: ['task'] }]);
 });
 
-test('Gemini prepares only the not-understood line of a voice, no lookup filler', async () => {
+test('Gemini prepares only the not-understood line of a voice', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-gemini-'));
   const logs = [], tts = [];
   const service = createTrackerVoiceService({ provider: 'gemini', apiKey: 'k', log: line => logs.push(String(line)), random: () => 0, storageFile: path.join(dir, 'voice-cache.json'),
@@ -1239,26 +1115,7 @@ test('Gemini prepares only the not-understood line of a voice, no lookup filler'
   assert.equal(tts.length, 2, 'greeting plus the not-understood line');
   const intent = require('../mission-pax-intent-core.js');
   assert.ok(intent.PAX_FIXED_PHRASES.not_understood.de.some(phrase => tts[1].includes(phrase)), tts[1]);
-  assert.ok(!intent.PAX_LOOKUP_FILLERS.de.some(phrase => tts.join('').includes(phrase)));
   fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('pax tasks: a silent task decision plays no "let me check" filler', async () => {
-  const calls = [];
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ga-filler-task-'));
-  const service = createTrackerVoiceService({ provider: 'openai', apiKey: 'k', random: () => 0, storageFile: path.join(dir, 'voice-cache.json'),
-    fetchRemote: async url => {
-      calls.push(url);
-      if (/audio\/speech/.test(url)) return openAiSpeech();
-      return openAiText('[AKTION: task]');
-    } });
-  service.request({ effectId: 'run-11:task', kind: 'direct', paxMenuRequest: true, paxActions: ['task'], language: 'de',
-    prompt: 'Frage', speaker: { gender: 'female' }, onTextReady: () => {} });
-  const ready = await service.wait('run-11:task');
-  assert.equal(ready.decisionOnly, true);
-  assert.notEqual(ready.filler, true);
-  assert.equal(ready.text, '');
-  assert.equal(ready.audioAvailable, false, 'nothing is played; the filler may only be prepared in the background for later questions');
 });
 
 test('not understood (11.12.2026): a stored fixed line of the pax voice, synthesized once, then from the PC without any AI call', async () => {

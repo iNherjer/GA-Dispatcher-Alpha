@@ -2,7 +2,7 @@
 // Writes the stay retrospective of a charter/reporter return offer right after the outbound landing,
 // with the shared prompt and validation of the App. Without it, the App writes the same draft on accept.
 const core = require('../mission-charter-continuation-core.js');
-const { GEMINI_TEXT_MODELS, OPENAI_TEXT_MODELS } = require('../mission-boarding-voice-core.js');
+const { GEMINI_TEXT_MODELS } = require('../mission-boarding-voice-core.js');
 
 const REQUEST_TIMEOUT_MS = 60000;
 
@@ -21,22 +21,7 @@ async function withTimeout(fetchRemote, url, init) {
   finally { if (timer) clearTimeout(timer); }
 }
 
-async function requestJson({ provider, apiKey, fetchRemote, prompt }) {
-  if (provider === 'openai') {
-    for (const model of OPENAI_TEXT_MODELS) {
-      try {
-        const response = await withTimeout(fetchRemote, 'https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }] })
-        });
-        if (!response?.ok) continue;
-        const parsed = parseJson((await response.json())?.choices?.[0]?.message?.content);
-        if (parsed) return parsed;
-      } catch (_) {}
-    }
-    return null;
-  }
+async function requestJson({ apiKey, fetchRemote, prompt }) {
   for (const model of GEMINI_TEXT_MODELS) {
     try {
       const response = await withTimeout(fetchRemote, `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -52,15 +37,15 @@ async function requestJson({ provider, apiKey, fetchRemote, prompt }) {
   return null;
 }
 
-async function writeRecap({ request, provider, apiKey, fetchRemote }) {
+async function writeRecap({ request, apiKey, fetchRemote }) {
   const c = core.context(request);
   if (!c) return { ok: false, error: 'recap_no_context' };
   const prompt = core.draftPrompt(c);
-  let raw = await requestJson({ provider, apiKey, fetchRemote, prompt });
+  let raw = await requestJson({ apiKey, fetchRemote, prompt });
   let repaired = core.repairDraft(raw, c);
   if (!repaired.draft && raw) {
     // Same as the App: the model is told what was rejected and why.
-    raw = await requestJson({ provider, apiKey, fetchRemote, prompt: core.correctionPrompt(prompt, raw, repaired.issues) });
+    raw = await requestJson({ apiKey, fetchRemote, prompt: core.correctionPrompt(prompt, raw, repaired.issues) });
     repaired = core.repairDraft(raw, c);
   }
   const draft = repaired.draft;
@@ -68,7 +53,7 @@ async function writeRecap({ request, provider, apiKey, fetchRemote }) {
 }
 
 function createCharterRecapWorker({ authorityManager, pilotId, provider, apiKey, fetchRemote = globalThis.fetch, log = () => {} }) {
-  const configured = !!(authorityManager && pilotId && apiKey && ['gemini', 'openai'].includes(provider) && typeof fetchRemote === 'function');
+  const configured = !!(authorityManager && pilotId && apiKey && provider === 'gemini' && typeof fetchRemote === 'function');
   let busy = false;
   async function tick() {
     if (!configured || busy) return { status: configured ? 'busy' : 'unconfigured' };
@@ -79,7 +64,7 @@ function createCharterRecapWorker({ authorityManager, pilotId, provider, apiKey,
       await authorityManager.prepareFollowupRecap?.(pilotId);
       item = await authorityManager.nextFollowupRecap?.(pilotId);
       if (!item) return { status: 'idle' };
-      const result = await writeRecap({ request: item.request, provider, apiKey, fetchRemote });
+      const result = await writeRecap({ request: item.request, apiKey, fetchRemote });
       if (result.ok) {
         const saved = await authorityManager.completeFollowupRecap(item.id, pilotId, result.draft);
         log(`MISSION_FOLLOWUP_RECAP_WRITTEN id=${item.id} card=${result.draft.offerText ? 1 : 0} stage=${item.provisional ? 'deboarding' : 'after-close'} repaired=${result.issues?.length || 0} saved=${saved ? 1 : 0}`);

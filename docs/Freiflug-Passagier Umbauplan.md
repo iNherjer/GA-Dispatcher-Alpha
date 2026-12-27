@@ -1455,7 +1455,7 @@ Aktionen stehen als Textzeile `[AKTION: …]` in der Antwort. Für einen Blick a
 - **Eigene Meldungen:** Ankunft, Abschied, Rückblick, Landung, Übelkeit und Ladungsschaden laufen weiter über die Mission. Marens Bemerkungen und Flugangst kommen nicht dazu, sonst spräche der Pax doppelt. Ein Landungskommentar nach Rolle ist seit 23.12.2026 gewünscht (M6, §26.12).
 - **Gedächtnis:** nur innerhalb des Laufs. Marens Langzeitdatei bleibt unberührt.
 - Menüknöpfe samt vorbereiteter Antworten, Abwehr von Beleidigungen, „Anweisung wiederholen“, Schweigen ohne Passagier.
-- **Alter Weg dauerhaft** für OpenAI (überholt, §27.2), ohne Schlüssel und mit ausgeschalteter KI. Bei Gemini ist er seit M4 entfernt (§26.18).
+- **Alter Weg dauerhaft** ohne Schlüssel (für OpenAI entfernt, §26.19) und mit ausgeschalteter KI. Bei Gemini ist er seit M4 entfernt (§26.18).
 
 ### 26.5 Schalter
 
@@ -1933,7 +1933,7 @@ In den echten Aufzeichnungen fiel je ein doppelt gezähltes Abfangen weg (g-Kraf
 | Fluglehrer im Training | nur v2 | unberührt, Reserve wie oben |
 | Web-App | nutzt weder Textaktionen noch Planer | unberührt |
 
-**Liste für das Paket „OpenAI entfernen“**
+**Liste für das Paket „OpenAI entfernen“** (erledigt, §26.19)
 - `mission-pax-intent-core.js`: `PAX_ACTIONS`, `PAX_LOOKUPS`, Aktionsblock in `renderFreeQuestion`, `PAX_LOOKUP_FILLERS`. `splitPaxActions` nutzen v2 und der alte Freiflug-Kern noch, um Steuerzeilen zu entfernen.
 - `tracker-voice-service.js`: erlaubte Aktionen, `decisionOnly`, `fillerAudio`.
 - `tracker-mission-boarding-voice.js`: Weitergabe von `paxActions` und Behandlung stummer Entscheidungen.
@@ -1950,6 +1950,52 @@ In den echten Aufzeichnungen fiel je ein doppelt gezähltes Abfangen weg (g-Kraf
 
 **Nicht geprüft:** Sim-Flug, echte Spracherkennung und Wiedergabe, ein echter Ausfall von Gemini im Flug, OpenAI mit echtem Schlüssel.
 
+### 26.19 Ergebnis: OpenAI entfernt (27.12.2026)
+
+**Stand:** ausgeliefert mit Tracker v758 Alpha, Desktop 1.7.28 und Web v2763 (27.12.2026). Im Sim nicht geflogen. Betrifft Tracker, Desktop-App und Web-App. Das EFB bekommt nur neu erzeugte Kopien von `styles.css` und Übersetzungen.
+
+**Was sich ändert**
+- Gemini ist der einzige Anbieter. Die Anbieterwahl entfällt überall.
+- Wer OpenAI eingestellt hatte, läuft wie ohne Schlüssel und sieht einen Hinweis auf Gemini (deutsch und englisch): Web-Einstellungen, Schlüssel-Dialog beim Start, Einrichtung, Desktop-Übersicht und Seite „KI-Schlüssel“, eine Zeile im Tracker-Log.
+- Der gespeicherte OpenAI-Schlüssel bleibt liegen, wird nie benutzt und geht nie an Google. Web: `ga_openai_key` bleibt liegen, bis der Pilot im Hinweis „OpenAI-Schlüssel löschen“ drückt. Desktop: bleibt verschlüsselt, bis der Pilot „Entfernen“ drückt oder einen Gemini-Schlüssel speichert.
+- Liegt im Browser neben der alten OpenAI-Wahl schon ein Gemini-Schlüssel, wird er erst nach einem Klick benutzt („Gespeicherten Gemini-Schlüssel verwenden“). So entstehen keine unerwarteten Kosten.
+
+**Bestand**
+
+| Stelle | Ergebnis | Warum |
+| --- | --- | --- |
+| Text, Stimme und Spracherkennung über OpenAI im Tracker (`tracker-voice-service.js`) | weg | nur OpenAI |
+| Textaktionen im Missions-Prompt, `[AKTION: …]`, stumme Entscheidung, `taskProbe`, Füllsätze zum Nachschauen, Folgeantworten | weg | nur OpenAI. Ohne Schlüssel standen sie bloß im Auftrag und wurden nie gesendet |
+| `paxTasks.decide()`, `detectPrompt` | weg | nur OpenAI |
+| Missionserzeugung und Browser-Stimmen über OpenAI (`app.js`, `passenger-voice.js`, Charter- und Vereinsfenster) | weg | nur OpenAI |
+| Anbieterwahl in Web, Desktop, Einrichtung, Anleitungen | weg | nur noch ein Anbieter |
+| `splitPaxActions` | bleibt | entfernt Steuerzeilen auch bei v2 und im alten Freiflug-Kern |
+| `detectPaxTaskGemini`, `DETECT_SCHEMA`, `checkMemoryIntent` | bleibt | alter Freiflug-Kern |
+| direktes Stellen in `runTools`, `planner_failed` | bleibt | gespeicherte Aufgaben ohne Gemini |
+| `surroundings.update`, `GROUND_SPOT` ohne Schlüssel | bleibt | Verhalten ohne Schlüssel soll gleich bleiben |
+| `textModels.openai` in alten Aufträgen | wird durchgereicht, nie abgefragt | zählt zum Fingerabdruck offener Sprachaufträge |
+| `voices.openai` in Begleiter-Profilen, `openaiVoice` in alten Rückflügen | bleibt lesbar | Pflichtfeld für ältere Tracker und gespeicherte Daten |
+| Anzeige `_source „OpenAI …“`, `openaiTextCalls` | bleibt | alte Missionen im Flugbuch und im Bericht |
+| gespeicherte Sätze „nicht verstanden“ | bleibt | alle Wege |
+
+**Prüfung**
+- Web: `tools/web-ai-compare.mjs` lässt alte und neue App in Chrome mit nachgestellter KI laufen (fester Zufall, feste Uhr, kein Netz). Je acht Missionen, dazu Fehlerfälle und Stimme. Gemini Auto, Sparsam, Qualität, Englisch und ohne Anbieterfeld, ohne Schlüssel, KI aus: 0 Unterschiede bei Anfragen und Missionen. Mit alter OpenAI-Wahl geht keine Anfrage an OpenAI, die gespeicherten Schlüssel bleiben unverändert.
+- Missions-Intercom: `tools/mission-intercom-compare.cjs` für v2 und v2 mit KI aus gleich. Ohne Schlüssel fehlen nur `paxActions`, `taskProbe` und der Aktionsblock im gespeicherten, nie gesendeten Auftrag.
+- Zusammenspiel mit v666 und v757: Aufträge neuer und alter Web-App werden in beide Richtungen angenommen, der Fingerabdruck gespeicherter Aufträge bleibt gleich.
+- Tracker 3003 Tests: 3000 bestanden, 2 übersprungen, 1 Wackler (`tracker-voice-stream`, `ENOTEMPTY` beim Aufräumen, tritt auch auf dem Ausgangsstand auf). Übriger Teil: 1909 Tests, keine neuen Fehler gegenüber `af6c546bb`. Rot sind dort weiter alte Fehler, fehlende Pakete und ein Hangar-Test, der nur unter Last umfiel. Probeflug mit `--lang`: 45 von 45.
+- Einrichtungstest der Web-App (`tools/web-onboarding-selftest.mjs`) grün. Er fand einen Folgefehler des Umbaus beim Speichern des Schlüssels als Textdatei, behoben. Danach alle geänderten Dateien auf verwaiste Namen und IDs geprüft.
+- Angesehen: Web-Einstellungen (zwei Designs, deutsch und englisch), Schlüssel-Dialog, Einrichtung, Anleitungsseiten, Desktop-Vorschau (`UI_PREVIEW_SCENARIO=openai`).
+
+**Nicht geprüft:** Sim-Flug, echte Gemini-Abrufe, die gebaute Desktop-App unter Windows mit echtem verschlüsseltem OpenAI-Schlüssel.
+
+**Löschknopf im Web (User-Entscheidung 27.12.2026):**
+- „OpenAI-Schlüssel löschen“ steht in den Einstellungen und im Schlüssel-Dialog, nur solange `ga_openai_key` vorhanden ist. Danach folgt eine kurze Bestätigung. Weist der Browser das Löschen ab, bleibt der Knopf stehen und die Bestätigung aus.
+- Gelöscht werden nur `ga_openai_key` und sein Prüfstatus `ga_openai_key_validation`. Gemini-Schlüssel und Anbieterwahl bleiben unverändert.
+- Der Knopf bleibt in den Einstellungen auch nach dem Wechsel zu Gemini erreichbar, solange der alte Schlüssel noch da ist.
+- Kein Weg bringt den Schlüssel zurück: Cloud-Sync, Profil und Fehlerbericht enthielten ihn nie, und die neue App schreibt ihn nirgends. Nur ein noch offener Tab mit alter App-Version kann ihn wieder speichern, wenn man dort das OpenAI-Feld bearbeitet. Ein Eintrag im Passwortmanager des Browsers bleibt bestehen.
+- Hilfe zum Audio-Menü berichtigt: Auto spricht mit Gemini 3.8 Flash TTS, dann 3.1, dann 2.5. Fast Mode startet 3.1 zusätzlich, wenn 3.8 nach etwa 3 Sekunden fehlt. Die englische Fassung dieser Hilfe fehlte ganz und ist ergänzt.
+- Im Desktop reicht „Entfernen“.
+
 ## 27. Stand und nächste Schritte (27.12.2026)
 
 Live: Tracker v756 Alpha, Desktop 1.7.27, Web v2760, Stable-Tracker v666. M4 (§26.18) ist fertig und wartet auf das nächste Tracker-Release.
@@ -1958,7 +2004,7 @@ Live: Tracker v756 Alpha, Desktop 1.7.27, Web v2760, Stable-Tracker v666. M4 (§
 
 1. **Feldtest ab v738 auswerten.** Der User arbeitet die Punkte im Feldtest-Plan nach und nach ab. M2 ist abgenommen (27.12.2026), offen ist dort nur die Meldung beim Überflug im Sim. Danach Logs prüfen und kleine Funde aus §27.3 beheben.
 2. **M4 ist fertig (27.12.2026, §26.18):** mit nächstem Tracker-Release ausliefern, danach Feldtest.
-   **Danach ein eigenes Paket: OpenAI entfernen** (User 24.12.2026), im Tracker, in der Desktop-App, in der Web-App samt Missionserzeugung, in Einrichtung und Anleitungen. Wer OpenAI eingestellt hat, bekommt einen klaren Hinweis auf Gemini. Was im Tracker dafür noch steht, listet §26.18. Gespeicherte Profile und Einstellungen mit OpenAI-Feldern müssen lesbar bleiben.
+   **OpenAI entfernen: fertig (27.12.2026, §26.19)**, wartet auf Prüfung, Übernahme und Release.
 3. **Beziehung entwickelt sich (§25):** erst planen, setzt den Feldtest von Magen, Flugangst und Landung voraus.
 4. **Später:** Bordbibliothek (§24), Restflugzeit und Tankunterschied als Auslöser (§23.15), Etappe 8 (§7), englische Freiflug-Begleitung, Stable-Freigabe.
 

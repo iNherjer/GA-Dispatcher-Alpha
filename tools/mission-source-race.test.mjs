@@ -212,9 +212,9 @@ test('no program code asks for the models switched off on 01.12.2026', () => {
 });
 
 test('profiles: thinking per profile, saved High Quality becomes Quality, voice keeps its own fast models', () => {
-  const app = read('app.js'), c = vm.createContext({ getSelectedAiProvider: () => 'gemini', getSelectedAiModelProfile: () => 'auto', window: {} });
+  const app = read('app.js'), c = vm.createContext({ getSelectedAiModelProfile: () => 'auto', window: {} });
   vm.runInContext(app.slice(app.indexOf('const AI_TEXT_MODEL_PROFILES'), app.indexOf('const AI_COST_ESTIMATE_COPY')) + app.match(/const AI_LOW_THINKING_PROMPTS = .*/)[0]
-    + ['normalizeAiProvider', 'normalizeAiModelProfile', 'getAiTextModelCandidates', 'getAiVoiceTextModelCandidates', 'missionProfileThinkingLevel'].map(n => declaration(app, n)).join(';'), c);
+    + ['normalizeAiModelProfile', 'getAiTextModelCandidates', 'getAiVoiceTextModelCandidates', 'missionProfileThinkingLevel'].map(n => declaration(app, n)).join(';'), c);
   const level = c.missionProfileThinkingLevel, flash = 'gemini-3-flash-preview';
   assert.equal(level('auto', 'charter-v1', flash), '', 'Auto request stays unchanged');
   assert.equal(level('economy', 'charter-v1', flash), 'low');
@@ -223,10 +223,10 @@ test('profiles: thinking per profile, saved High Quality becomes Quality, voice 
   assert.equal(level('economy', 'charter-v1', 'gemini-3.6-flash'), '', 'fallback models keep their default');
   assert.equal(level('quality', 'x', 'gemini-3.8-flash'), 'medium');
   assert.equal(c.normalizeAiModelProfile('high_quality'), 'quality');
-  assert.equal(c.getAiTextModelCandidates('gemini', 'high_quality')[0][0], 'gemini-3.8-flash');
-  assert.equal(c.getAiVoiceTextModelCandidates('gemini', 'quality')[0][0], flash);
-  assert.equal(c.getAiVoiceTextModelCandidates('gemini', 'economy')[0][0], 'gemini-3.5-flash-lite');
-  assert.equal(JSON.stringify(c.getAiVoiceTextModelCandidates('gemini', 'auto')), JSON.stringify(c.getAiTextModelCandidates('gemini', 'auto')));
+  assert.equal(c.getAiTextModelCandidates('high_quality')[0][0], 'gemini-3.8-flash');
+  assert.equal(c.getAiVoiceTextModelCandidates('quality')[0][0], flash);
+  assert.equal(c.getAiVoiceTextModelCandidates('economy')[0][0], 'gemini-3.5-flash-lite');
+  assert.equal(JSON.stringify(c.getAiVoiceTextModelCandidates('auto')), JSON.stringify(c.getAiTextModelCandidates('auto')));
 });
 
 test('weather of the surroundings: rounded coordinates, nearest station wins (field test 01.12.2026)', async () => {

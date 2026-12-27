@@ -2648,8 +2648,8 @@ const SETTINGS_HELP_CONTENT = {
             { term: 'Audioeffekte', text: 'Schaltet kurze Missionssounds wie Foto-Klicks, Boarding- und Cargo-Geraeusche ein oder aus.' },
             { term: 'Modus', text: 'Entspannt ist toleranter. Streng bewertet die Mission und dein Flugverhalten etwas genauer.' },
             { term: 'Humor', text: 'Bestimmt, wie locker oder frech die Passagier-Stimme reagieren darf.' },
-            { term: 'TTS', text: 'Gemini nutzt im Auto-Modus 3.1 und 2.5 als Fallback. OpenAI nutzt den OpenAI-TTS-Standardpfad.' },
-            { term: 'Fast Mode', text: 'Startet nur bei Gemini im Auto-TTS-Modus frueher einen 2.5-Fallback. Das kann Wartezeit sparen, aber den KI-Verbrauch erhoehen.' },
+            { term: 'TTS', text: 'Auto spricht zuerst mit Gemini 3.8 Flash TTS. Klappt das nicht, folgen Gemini 3.1 und dann 2.5. Du kannst auch fest 3.1 oder 2.5 waehlen.' },
+            { term: 'Fast Mode', text: 'Startet im Auto-Modus zusaetzlich Gemini 3.1, wenn 3.8 nach etwa 3 Sekunden noch nicht fertig ist. Das kann Wartezeit sparen, aber den KI-Verbrauch erhoehen.' },
             { term: 'Pax Audio', text: 'Waehlt den Klang der Passagier-Stimme: klar, Intercom oder Intercom mit Funkrauschen.' }
         ]
     },
@@ -2669,11 +2669,11 @@ const SETTINGS_HELP_CONTENT = {
     dispatcher: {
         kicker: 'Aufträge',
         title: 'KI-Dispatcher',
-        intro: 'Hier stellst du ein, ob Missionen aus der lokalen Datenbank kommen oder ob Gemini oder OpenAI neue Auftraege erzeugen darf.',
+        intro: 'Hier stellst du ein, ob Missionen aus der lokalen Datenbank kommen oder ob Gemini neue Auftraege erzeugen darf.',
         items: [
             { term: 'Schalter', text: 'Schaltet die KI-Missionen ein oder aus. Aus bedeutet: Die App nutzt feste lokale Aufträge.' },
-            { term: 'API-Key', text: 'Optionale Provider-Schluessel fuer Gemini und OpenAI. Der aktive Provider bestimmt, welcher Key fuer Text und Voice genutzt wird.' },
-            { term: 'Provider / Profil', text: 'Auto ist der Normalbetrieb. Schnell & sparsam laesst Gemini weniger nachdenken. Qualitaet nutzt fuer Gemini zuerst Gemini 3.8 Flash und dauert etwas laenger. Die Passagierstimme bleibt davon unabhaengig schnell.' },
+            { term: 'API-Key', text: 'Optionaler Schluessel fuer Google Gemini. Er gilt fuer Texte und Stimmen.' },
+            { term: 'Profil', text: 'Auto ist der Normalbetrieb. Schnell & sparsam laesst Gemini weniger nachdenken. Qualitaet nutzt fuer Gemini zuerst Gemini 3.8 Flash und dauert etwas laenger. Die Passagierstimme bleibt davon unabhaengig schnell.' },
             { term: 'Kosten grob', text: () => getAiCostEstimateText() },
             { term: 'Status', text: 'Zeigt, ob der Key zuletzt erfolgreich geprueft wurde.' },
             { term: 'Sicherheit', text: 'Der Key wird nur in diesem Browser gespeichert und nicht in dein Profil geschrieben. Browser-Erweiterungen oder ein kompromittiertes Gerät können lokale Daten trotzdem auslesen.' }
@@ -7830,52 +7830,33 @@ if (document.readyState !== 'complete') {
 }
 window.addEventListener('load', bootAppOnce, { once: true });
 
-let _apiKeyValidationRunId = { gemini: 0, openai: 0 };
+let _apiKeyValidationRunId = 0;
 let _apiKeyValidationDebounceTimer = null;
 const API_KEY_VALIDATION_CACHE_KEY = 'ga_gemini_key_validation';
-const OPENAI_KEY_VALIDATION_CACHE_KEY = 'ga_openai_key_validation';
 const API_KEY_VALIDATION_TTL_MS = 24 * 60 * 60 * 1000;
+// 'openai' = Einstellung aus der Zeit vor dem Ausbau von OpenAI (Umbauplan 26.19). Bis der Pilot Gemini bestaetigt oder
+// einen Gemini-Schluessel eintraegt, laeuft die App wie ohne Schluessel; ga_openai_key bleibt unbenutzt liegen, bis der
+// Pilot ihn selbst loescht (deleteRetiredOpenAiKey).
 const AI_PROVIDER_STORAGE_KEY = 'ga_ai_provider';
+const GEMINI_API_KEY_STORAGE_KEY = 'ga_gemini_key';
 const AI_MODEL_PROFILE_STORAGE_KEY = 'ga_ai_model_profile';
-const OPENAI_API_KEY_STORAGE_KEY = 'ga_openai_key';
-
-const AI_PROVIDER_LABELS = {
-    gemini: 'Gemini',
-    openai: 'OpenAI'
-};
 
 const AI_TEXT_MODEL_PROFILES = {
-    gemini: {
-        auto: [
-            ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
-            ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash'],
-            ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'lite']
-        ],
-        // Schnell & sparsam: dasselbe Modell wie Auto, aber weniger Denken (missionProfileThinkingLevel).
-        economy: [
-            ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
-            ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']
-        ],
-        quality: [
-            ['gemini-3.8-flash', 'Gemini 3.8 Flash', 'flash'],
-            ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
-            ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']
-        ]
-    },
-    openai: {
-        auto: [
-            ['gpt-5.4', 'OpenAI GPT-5.4', 'openaiText'],
-            ['gpt-5.4-mini', 'OpenAI GPT-5.4 Mini', 'openaiText']
-        ],
-        economy: [
-            ['gpt-5.4-nano', 'OpenAI GPT-5.4 Nano', 'openaiText'],
-            ['gpt-5.4-mini', 'OpenAI GPT-5.4 Mini', 'openaiText']
-        ],
-        quality: [
-            ['gpt-5.5', 'OpenAI GPT-5.5', 'openaiText'],
-            ['gpt-5.4', 'OpenAI GPT-5.4', 'openaiText']
-        ]
-    }
+    auto: [
+        ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash'],
+        ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'lite']
+    ],
+    // Schnell & sparsam: dasselbe Modell wie Auto, aber weniger Denken (missionProfileThinkingLevel).
+    economy: [
+        ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']
+    ],
+    quality: [
+        ['gemini-3.8-flash', 'Gemini 3.8 Flash', 'flash'],
+        ['gemini-3-flash-preview', 'Gemini 3.0 Flash', 'flash'],
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']
+    ]
 };
 
 // Passagierstimme: eigene Auswahl, damit ein Textprofil die Gespraeche im Flug nicht langsamer oder teurer macht.
@@ -7891,16 +7872,9 @@ const AI_VOICE_TEXT_MODELS_GEMINI = {
 };
 
 const AI_COST_ESTIMATE_COPY = {
-    gemini: {
-        auto: 'Text grob $0.01-0.05 pro Mission. Voice mit 5-15 TTS-Saetzen: ca. $0.01-0.08 extra, je nach Audiolaenge.',
-        economy: 'Text grob $0.01-0.04 pro Mission. Voice bleibt meist der groessere Anteil, ca. $0.01-0.08 extra.',
-        quality: 'Text grob $0.03-0.12 pro Mission. Voice mit 3.1 TTS: ca. $0.01-0.08 extra bei 5-15 Saetzen.'
-    },
-    openai: {
-        auto: 'Text grob $0.04-0.12 pro Mission. Voice mit 5-15 TTS-Saetzen: ca. $0.01-0.05 extra, je nach Audiolaenge.',
-        economy: 'Text grob $0.005-0.02 pro Mission. Voice bleibt separat: ca. $0.01-0.05 extra bei 5-15 Saetzen.',
-        quality: 'Text grob $0.08-0.25 pro Mission. Voice zusaetzlich ca. $0.01-0.05 bei 5-15 Saetzen.'
-    }
+    auto: 'Text grob $0.01-0.05 pro Mission. Voice mit 5-15 TTS-Saetzen: ca. $0.01-0.08 extra, je nach Audiolaenge.',
+    economy: 'Text grob $0.01-0.04 pro Mission. Voice bleibt meist der groessere Anteil, ca. $0.01-0.08 extra.',
+    quality: 'Text grob $0.03-0.12 pro Mission. Voice mit 3.1 TTS: ca. $0.01-0.08 extra bei 5-15 Saetzen.'
 };
 
 const AI_USAGE_EVENT_LIMIT = 160;
@@ -7947,7 +7921,7 @@ function recordAiUsageEvent(event = {}) {
     const usage = normalizeAiUsageTokens(event.usage || null);
     const entry = {
         ts: Date.now(),
-        provider: normalizeAiProvider(event.provider || getSelectedAiProvider()),
+        provider: 'gemini',
         model: String(event.model || ''),
         source: String(event.source || ''),
         promptVersion: String(event.promptVersion || ''),
@@ -7978,7 +7952,6 @@ function summarizeAiUsageEvents(events = []) {
     if (!list.length) return null;
     const summary = {
         calls: list.length,
-        openaiTextCalls: list.filter(event => event.provider === 'openai').length,
         promptTokens: 0,
         completionTokens: 0,
         totalTokens: 0,
@@ -8012,14 +7985,10 @@ function summarizeAiUsageEvents(events = []) {
             usage
         });
     });
-    summary.note = 'OpenAI liefert echte Token-Usage, aber keinen Rechnungsbetrag pro Response; Kosten bitte mit aktueller Preistabelle oder Dashboard abgleichen.';
+    summary.note = 'Die KI liefert echte Token-Zahlen, aber keinen Rechnungsbetrag pro Antwort; Kosten bitte mit aktueller Preistabelle oder Dashboard abgleichen.';
     return summary;
 }
 window.summarizeAiUsageEvents = summarizeAiUsageEvents;
-
-function normalizeAiProvider(provider) {
-    return String(provider || '').toLowerCase() === 'openai' ? 'openai' : 'gemini';
-}
 
 function normalizeAiModelProfile(profile) {
     const value = String(profile || '').toLowerCase();
@@ -8028,11 +7997,9 @@ function normalizeAiModelProfile(profile) {
     return value === 'economy' || value === 'quality' ? value : 'auto';
 }
 
-function getSelectedAiProvider() {
-    const selectValue = document.getElementById('aiProviderSelect')?.value;
-    return normalizeAiProvider(selectValue || localStorage.getItem(AI_PROVIDER_STORAGE_KEY) || 'gemini');
+function isRetiredOpenAiSelected() {
+    try { return localStorage.getItem(AI_PROVIDER_STORAGE_KEY) === 'openai'; } catch (_) { return false; }
 }
-window.getSelectedAiProvider = getSelectedAiProvider;
 
 function getSelectedAiModelProfile() {
     const selectValue = document.getElementById('aiModelProfileSelect')?.value;
@@ -8040,64 +8007,55 @@ function getSelectedAiModelProfile() {
 }
 window.getSelectedAiModelProfile = getSelectedAiModelProfile;
 
-function getAiTextModelCandidates(provider = getSelectedAiProvider(), profile = getSelectedAiModelProfile()) {
-    const normalizedProvider = normalizeAiProvider(provider);
-    const normalizedProfile = normalizeAiModelProfile(profile);
-    return (AI_TEXT_MODEL_PROFILES[normalizedProvider]?.[normalizedProfile] || AI_TEXT_MODEL_PROFILES[normalizedProvider]?.auto || []).slice();
+function getAiTextModelCandidates(profile = getSelectedAiModelProfile()) {
+    return AI_TEXT_MODEL_PROFILES[normalizeAiModelProfile(profile)].slice();
 }
 window.getAiTextModelCandidates = getAiTextModelCandidates;
 
-function getAiVoiceTextModelCandidates(provider = getSelectedAiProvider(), profile = getSelectedAiModelProfile()) {
-    const voice = normalizeAiProvider(provider) === 'gemini' ? AI_VOICE_TEXT_MODELS_GEMINI[normalizeAiModelProfile(profile)] : null;
-    return voice ? voice.slice() : getAiTextModelCandidates(provider, profile);
+function getAiVoiceTextModelCandidates(profile = getSelectedAiModelProfile()) {
+    const voice = AI_VOICE_TEXT_MODELS_GEMINI[normalizeAiModelProfile(profile)];
+    return voice ? voice.slice() : getAiTextModelCandidates(profile);
 }
 window.getAiVoiceTextModelCandidates = getAiVoiceTextModelCandidates;
 
-function getAiTextModelCandidatesForPrompt(provider = getSelectedAiProvider(), profile = getSelectedAiModelProfile(), promptVersion = '') {
-    const normalizedProvider = normalizeAiProvider(provider);
-    const normalizedProfile = normalizeAiModelProfile(profile);
-    const prompt = String(promptVersion || '').toLowerCase();
-    if (normalizedProvider === 'openai' && /^planner-v[24]/.test(prompt)) {
-        if (normalizedProfile === 'economy') {
-            return (AI_TEXT_MODEL_PROFILES.openai.economy || []).slice();
-        }
-        return (AI_TEXT_MODEL_PROFILES.openai.auto || []).slice();
-    }
-    if (normalizedProvider === 'gemini' && /^planner-v4/.test(prompt)) {
-        const candidates = getAiTextModelCandidates(normalizedProvider, normalizedProfile)
+function getAiTextModelCandidatesForPrompt(profile = getSelectedAiModelProfile(), promptVersion = '') {
+    if (/^planner-v4/.test(String(promptVersion || '').toLowerCase())) {
+        const candidates = getAiTextModelCandidates(profile)
             .filter(([model]) => !/flash-lite/i.test(String(model || '')));
         if (candidates.length) return candidates;
         return [['gemini-3.6-flash', 'Gemini 3.6 Flash', 'flash']];
     }
-    return getAiTextModelCandidates(normalizedProvider, normalizedProfile);
+    return getAiTextModelCandidates(profile);
 }
 window.getAiTextModelCandidatesForPrompt = getAiTextModelCandidatesForPrompt;
 
-function getSelectedAiApiKey(provider = getSelectedAiProvider()) {
-    const normalized = normalizeAiProvider(provider);
-    if (normalized === 'openai') {
-        return String(document.getElementById('openAiApiKeyInput')?.value || localStorage.getItem(OPENAI_API_KEY_STORAGE_KEY) || '').trim();
-    }
-    return String(document.getElementById('apiKeyInput')?.value || localStorage.getItem('ga_gemini_key') || '').trim();
+function _storedGeminiApiKey() {
+    return String(document.getElementById('apiKeyInput')?.value || localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY) || '').trim();
+}
+
+function getSelectedAiApiKey() {
+    return isRetiredOpenAiSelected() ? '' : _storedGeminiApiKey();
 }
 window.getSelectedAiApiKey = getSelectedAiApiKey;
 
 let _dispatchApiKeyPrompt = null;
 function requestDispatchApiKey({ startup = false, invalid = false } = {}) {
     if (_dispatchApiKeyPrompt) return _dispatchApiKeyPrompt;
-    const provider = getSelectedAiProvider();
+    const retired = isRetiredOpenAiSelected();
     const dialog = document.getElementById('dispatchApiKeyDialog');
     const form = document.getElementById('dispatchApiKeyForm');
     const keyInput = document.getElementById('dispatchApiKeyPassword');
     if (!dialog || !form || !keyInput) return Promise.resolve('cancel');
     document.getElementById('dispatchApiKeyTitle').textContent = invalid ? _appUiPhrase('API-Key nicht gültig') : _appUiPhrase('API-Key fehlt');
-    document.getElementById('dispatchApiKeyProvider').textContent = AI_PROVIDER_LABELS[provider];
+    document.getElementById('dispatchApiKeyRetired').hidden = !retired;
+    updateRetiredAiNotice();
     document.getElementById('dispatchApiKeyDismissOption').hidden = !startup;
     document.getElementById('dispatchApiKeyDismiss').checked = false;
     document.getElementById('dispatchApiKeySubmit').textContent = startup ? _appUiPhrase('Key übernehmen') : _appUiPhrase('Mit KI fortfahren');
     document.getElementById('dispatchApiKeyCancel').textContent = startup ? _appUiPhrase('Schließen') : _appUiPhrase('Abbrechen');
-    document.getElementById('dispatchApiKeyUsername').value = `GA Dispatcher ${AI_PROVIDER_LABELS[provider]} API-Key`;
-    keyInput.value = '';
+    document.getElementById('dispatchApiKeyUsername').value = 'GA Dispatcher Gemini API-Key';
+    // Wer frueher OpenAI gewaehlt hat, bestaetigt hier einen schon gespeicherten Gemini-Schluessel.
+    keyInput.value = retired ? _storedGeminiApiKey() : '';
     keyInput.type = 'password';
     document.getElementById('dispatchApiKeyShow').checked = false;
     document.getElementById('dispatchApiKeyRemember').checked = true;
@@ -8126,18 +8084,19 @@ function requestDispatchApiKey({ startup = false, invalid = false } = {}) {
             event.preventDefault();
             const key = keyInput.value.trim();
             if (!key) { error.textContent = _appUiPhrase('Bitte einen API-Key eingeben.'); keyInput.focus(); return; }
-            const settingsInput = document.getElementById(provider === 'openai' ? 'openAiApiKeyInput' : 'apiKeyInput');
+            const settingsInput = document.getElementById('apiKeyInput');
             if (!settingsInput) { error.textContent = _appUiPhrase('Die API-Key-Einstellungen sind nicht verfügbar.'); return; }
             if (document.getElementById('dispatchApiKeyRemember').checked) {
                 try {
-                    localStorage.setItem(provider === 'openai' ? OPENAI_API_KEY_STORAGE_KEY : 'ga_gemini_key', key);
+                    localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, key);
                 } catch (_) {
                     error.textContent = _appUiPhrase('Lokales Speichern ist nicht möglich. Deaktiviere die Speicheroption, um für diese Sitzung fortzufahren.');
                     return;
                 }
             }
             settingsInput.value = key;
-            _clearApiKeyValidationCache(provider);
+            confirmGeminiProvider();
+            _clearApiKeyValidationCache();
             updateAiCostEstimate();
             if (document.getElementById('dispatchApiKeyManager').checked
                 && typeof window.PasswordCredential === 'function' && navigator.credentials?.store) {
@@ -8145,7 +8104,7 @@ function requestDispatchApiKey({ startup = false, invalid = false } = {}) {
                     const credential = new window.PasswordCredential({
                         id: document.getElementById('dispatchApiKeyUsername').value,
                         password: key,
-                        name: `${AI_PROVIDER_LABELS[provider]} API-Key`
+                        name: 'Gemini API-Key'
                     });
                     // A dismissed/unsupported password-manager offer must not block dispatch.
                     Promise.resolve(navigator.credentials.store(credential)).catch(() => {});
@@ -8172,12 +8131,10 @@ async function promptForStartupApiKey(validation) {
         // The setup guide greets new pilots and explains the key itself.
         if (window.gaSetupGuidePending?.()) return;
         if (localStorage.getItem('ga_ai_key_startup_dismissed') === 'true') return;
-        const provider = getSelectedAiProvider();
-        const keyBefore = getSelectedAiApiKey(provider);
+        const keyBefore = getSelectedAiApiKey();
         const result = await validation;
         // Do not reopen after another prompt or a settings edit while validation was running.
-        if (_dispatchApiKeyPrompt || getSelectedAiProvider() !== provider
-            || getSelectedAiApiKey(provider) !== keyBefore
+        if (_dispatchApiKeyPrompt || getSelectedAiApiKey() !== keyBefore
             || localStorage.getItem('ga_ai_key_startup_dismissed') === 'true') return;
         const invalid = result?.ok === false && [400, 401, 403].includes(result.status);
         if (keyBefore && !invalid) return; // Network errors/quota are not evidence of an invalid key.
@@ -8188,27 +8145,26 @@ async function promptForStartupApiKey(validation) {
         } else if (choice === 'ai') {
             document.getElementById('aiToggle').checked = true;
             saveAiToggle();
-            queueApiKeyValidation(getSelectedAiApiKey(provider), provider);
+            queueApiKeyValidation(getSelectedAiApiKey());
         }
     } catch (_) { /* Optional startup hint must not interrupt app initialization. */ }
 }
 
 
-// Setup guide (setup-guide.js): store provider and key, switch AI on and check the key.
-window.gaSetupApiKey = async function (provider, key) {
-    const normalized = normalizeAiProvider(provider);
-    const input = document.getElementById(normalized === 'openai' ? 'openAiApiKeyInput' : 'apiKeyInput');
+// Setup guide (setup-guide.js): store the key, switch AI on and check the key.
+window.gaSetupApiKey = async function (key) {
+    const input = document.getElementById('apiKeyInput');
     if (!input) return { ok: false, status: 0 };
     const previous = input.value;
-    const result = await queueApiKeyValidation(key, normalized);
+    const result = await queueApiKeyValidation(key);
     if (result?.ok === false && [400, 401, 403].includes(result.status)) {
         // Rejected: keep what was stored before.
-        if (previous !== key) _clearApiKeyValidationCache(normalized);
+        if (previous !== key) _clearApiKeyValidationCache();
         return result;
     }
     input.value = key;
-    localStorage.setItem(normalized === 'openai' ? OPENAI_API_KEY_STORAGE_KEY : 'ga_gemini_key', key);
-    saveAiProvider(normalized);
+    localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, key);
+    confirmGeminiProvider();
     document.getElementById('aiToggle').checked = true;
     saveAiToggle();
     return result;
@@ -8218,13 +8174,11 @@ window.gaSetupDisableAi = function () {
     saveAiToggle();
 };
 
-function getAiCostEstimateText(provider = getSelectedAiProvider(), profile = getSelectedAiModelProfile()) {
-    const normalizedProvider = normalizeAiProvider(provider);
+function getAiCostEstimateText(profile = getSelectedAiModelProfile()) {
     const normalizedProfile = normalizeAiModelProfile(profile);
-    const label = AI_PROVIDER_LABELS[normalizedProvider] || normalizedProvider;
-    const model = getAiTextModelCandidates(normalizedProvider, normalizedProfile)?.[0]?.[1] || 'Auto';
-    const estimate = AI_COST_ESTIMATE_COPY[normalizedProvider]?.[normalizedProfile] || '';
-    return `Aktuelle Auswahl: ${label} / ${model}. ${estimate} Schaetzung ohne Garantie; echte Kosten haengen von Promptlaenge, Antwortlaenge und Zahl der Voice-Zeilen ab.`;
+    const model = getAiTextModelCandidates(normalizedProfile)[0][1];
+    const estimate = AI_COST_ESTIMATE_COPY[normalizedProfile];
+    return `Aktuelle Auswahl: Gemini / ${model}. ${estimate} Schaetzung ohne Garantie; echte Kosten haengen von Promptlaenge, Antwortlaenge und Zahl der Voice-Zeilen ab.`;
 }
 window.getAiCostEstimateText = getAiCostEstimateText;
 
@@ -8235,23 +8189,43 @@ function updateAiCostEstimate() {
 }
 window.updateAiCostEstimate = updateAiCostEstimate;
 
-function updateAiProviderFields() {
-    const provider = getSelectedAiProvider();
-    const gemini = document.getElementById('aiKeyGemini');
-    const openai = document.getElementById('aiKeyOpenai');
-    if (gemini) gemini.hidden = provider !== 'gemini';
-    if (openai) openai.hidden = provider !== 'openai';
+function updateRetiredAiNotice() {
+    const notice = document.getElementById('aiRetiredNotice');
+    const button = document.getElementById('aiRetiredConfirm');
+    const text = document.getElementById('aiRetiredText');
+    const retired = isRetiredOpenAiSelected();
+    const keyStored = _hasRetiredOpenAiKey();
+    // Der alte Schluessel bleibt auch nach dem Wechsel zu Gemini loeschbar; dann entfaellt nur der Hinweistext.
+    if (notice) notice.hidden = !retired && !keyStored && !_retiredOpenAiKeyDeleted;
+    if (text) text.hidden = !retired;
+    if (button) button.hidden = !retired || !_storedGeminiApiKey();
+    document.querySelectorAll('[data-retired-openai-key]').forEach(el => { el.hidden = !keyStored; });
+    document.querySelectorAll('[data-retired-openai-deleted]').forEach(el => { el.hidden = keyStored || !_retiredOpenAiKeyDeleted; });
 }
 
-function saveAiProvider(provider) {
-    const normalized = normalizeAiProvider(provider);
-    localStorage.setItem(AI_PROVIDER_STORAGE_KEY, normalized);
-    const select = document.getElementById('aiProviderSelect');
-    if (select) select.value = normalized;
-    updateAiProviderFields();
-    updateAiCostEstimate();
+let _retiredOpenAiKeyDeleted = false;
+function _hasRetiredOpenAiKey() {
+    try { return Boolean(String(localStorage.getItem('ga_openai_key') || '').trim()); } catch (_) { return false; }
 }
-window.saveAiProvider = saveAiProvider;
+
+// Loescht nur den alten OpenAI-Schluessel und dessen Pruefstatus. Gemini-Schluessel und Anbieterwahl bleiben, wie sie sind.
+function deleteRetiredOpenAiKey(button) {
+    try {
+        localStorage.removeItem('ga_openai_key');
+        localStorage.removeItem('ga_openai_key_validation');
+    } catch (_) {}
+    _retiredOpenAiKeyDeleted = !_hasRetiredOpenAiKey();
+    updateRetiredAiNotice();
+    if (_retiredOpenAiKeyDeleted) button?.closest('.ai-retired-notice')?.querySelector('[data-retired-openai-deleted]')?.focus();
+}
+window.deleteRetiredOpenAiKey = deleteRetiredOpenAiKey;
+
+// Der Pilot hat Gemini bestaetigt oder einen Gemini-Schluessel eingetragen: Ab jetzt gilt dieser Schluessel.
+function confirmGeminiProvider() {
+    try { localStorage.setItem(AI_PROVIDER_STORAGE_KEY, 'gemini'); } catch (_) {}
+    updateRetiredAiNotice();
+}
+window.confirmGeminiProvider = confirmGeminiProvider;
 
 function saveAiModelProfile(profile) {
     const normalized = normalizeAiModelProfile(profile);
@@ -8270,15 +8244,9 @@ function _apiKeyValidationSignature(rawKey) {
     return `${prefix}|${suffix}|${key.length}`;
 }
 
-function _apiKeyValidationCacheKey(provider = 'gemini') {
-    return normalizeAiProvider(provider) === 'openai'
-        ? OPENAI_KEY_VALIDATION_CACHE_KEY
-        : API_KEY_VALIDATION_CACHE_KEY;
-}
-
-function _readApiKeyValidationCache(provider = 'gemini') {
+function _readApiKeyValidationCache() {
     try {
-        const raw = localStorage.getItem(_apiKeyValidationCacheKey(provider));
+        const raw = localStorage.getItem(API_KEY_VALIDATION_CACHE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== 'object') return null;
@@ -8288,14 +8256,14 @@ function _readApiKeyValidationCache(provider = 'gemini') {
     }
 }
 
-function _writeApiKeyValidationCache(payload, provider = 'gemini') {
+function _writeApiKeyValidationCache(payload) {
     try {
-        localStorage.setItem(_apiKeyValidationCacheKey(provider), JSON.stringify(payload));
+        localStorage.setItem(API_KEY_VALIDATION_CACHE_KEY, JSON.stringify(payload));
     } catch (_) {}
 }
 
-function _clearApiKeyValidationCache(provider = 'gemini') {
-    try { localStorage.removeItem(_apiKeyValidationCacheKey(provider)); } catch (_) {}
+function _clearApiKeyValidationCache() {
+    try { localStorage.removeItem(API_KEY_VALIDATION_CACHE_KEY); } catch (_) {}
 }
 
 // UI language (i18n-core.js). Without GAI18n, or with German selected, the German text is shown as is.
@@ -8405,8 +8373,8 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined' && window.G
     else _installAppStatusLineTranslation();
 }
 
-function setApiKeyValidationStatus(message, tone = 'neutral', provider = 'gemini') {
-    const statusEl = document.getElementById(normalizeAiProvider(provider) === 'openai' ? 'openAiApiKeyStatus' : 'apiKeyStatus');
+function setApiKeyValidationStatus(message, tone = 'neutral') {
+    const statusEl = document.getElementById('apiKeyStatus');
     if (!statusEl) return;
     const colorByTone = {
         neutral: '#888',
@@ -8418,61 +8386,51 @@ function setApiKeyValidationStatus(message, tone = 'neutral', provider = 'gemini
     statusEl.style.color = colorByTone[tone] || colorByTone.neutral;
 }
 
-function _restoreApiKeyValidationStatus(provider, key) {
-    const normalized = normalizeAiProvider(provider);
+function _restoreApiKeyValidationStatus(key) {
     if (!key) {
-        setApiKeyValidationStatus(_appUiText('settings.apiKey.missing', { provider: AI_PROVIDER_LABELS[normalized] }, '{provider} API-Key fehlt.'), 'neutral', normalized);
+        setApiKeyValidationStatus(_appUiText('settings.apiKey.missing', { provider: 'Gemini' }, '{provider} API-Key fehlt.'), 'neutral');
         return;
     }
-    const cache = _readApiKeyValidationCache(normalized);
+    const cache = _readApiKeyValidationCache();
     const sameKey = cache && cache.sig === _apiKeyValidationSignature(key);
     const ageMs = sameKey ? (Date.now() - Number(cache.ts || 0)) : Number.POSITIVE_INFINITY;
     if (sameKey && Number.isFinite(ageMs) && ageMs >= 0 && ageMs < API_KEY_VALIDATION_TTL_MS) {
         const minutesAgo = Math.max(1, Math.round(ageMs / 60000));
         if (cache.ok === true) {
-            setApiKeyValidationStatus(_appUiText('settings.apiKey.checkedAgo', { minutes: minutesAgo }, 'Zuletzt vor {minutes} min geprueft (ok).'), 'ok', normalized);
+            setApiKeyValidationStatus(_appUiText('settings.apiKey.checkedAgo', { minutes: minutesAgo }, 'Zuletzt vor {minutes} min geprueft (ok).'), 'ok');
         } else {
-            setApiKeyValidationStatus(_appUiText('settings.apiKey.failedAgo', { minutes: minutesAgo }, 'Letzte Pruefung vor {minutes} min fehlgeschlagen.'), 'error', normalized);
+            setApiKeyValidationStatus(_appUiText('settings.apiKey.failedAgo', { minutes: minutesAgo }, 'Letzte Pruefung vor {minutes} min fehlgeschlagen.'), 'error');
         }
         return { ok: cache.ok, status: cache.status };
     } else {
-        return queueApiKeyValidation(key, normalized);
+        return queueApiKeyValidation(key);
     }
 }
 
-async function queueApiKeyValidation(rawKey, provider = 'gemini') {
-    const normalizedProvider = normalizeAiProvider(provider);
+async function queueApiKeyValidation(rawKey) {
     const apiKey = String(rawKey || '').trim();
     const keySig = _apiKeyValidationSignature(apiKey);
-    const runId = Number(_apiKeyValidationRunId[normalizedProvider] || 0) + 1;
-    _apiKeyValidationRunId[normalizedProvider] = runId;
+    const runId = ++_apiKeyValidationRunId;
     if (!apiKey) {
-        _clearApiKeyValidationCache(normalizedProvider);
-        setApiKeyValidationStatus(_appUiText('settings.apiKey.missing', { provider: AI_PROVIDER_LABELS[normalizedProvider] }, '{provider} API-Key fehlt.'), 'neutral', normalizedProvider);
+        _clearApiKeyValidationCache();
+        setApiKeyValidationStatus(_appUiText('settings.apiKey.missing', { provider: 'Gemini' }, '{provider} API-Key fehlt.'), 'neutral');
         return { ok: null, reason: 'empty' };
     }
 
-    setApiKeyValidationStatus('Pruefe API-Key...', 'pending', normalizedProvider);
+    setApiKeyValidationStatus('Pruefe API-Key...', 'pending');
 
     const controller = new AbortController();
     const timeoutMs = 8000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-        const res = normalizedProvider === 'openai'
-            ? await fetch('https://api.openai.com/v1/models', {
-                method: 'GET',
-                cache: 'no-store',
-                headers: { 'Authorization': `Bearer ${apiKey}` },
-                signal: controller.signal
-            })
-            : await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=${encodeURIComponent(apiKey)}`, {
-                method: 'GET',
-                cache: 'no-store',
-                signal: controller.signal
-            });
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=${encodeURIComponent(apiKey)}`, {
+            method: 'GET',
+            cache: 'no-store',
+            signal: controller.signal
+        });
 
-        if (runId !== _apiKeyValidationRunId[normalizedProvider]) return { ok: null, reason: 'stale' };
+        if (runId !== _apiKeyValidationRunId) return { ok: null, reason: 'stale' };
 
         if (res.ok) {
             _writeApiKeyValidationCache({
@@ -8480,8 +8438,8 @@ async function queueApiKeyValidation(rawKey, provider = 'gemini') {
                 ts: Date.now(),
                 ok: true,
                 status: res.status
-            }, normalizedProvider);
-            setApiKeyValidationStatus('API-Key ist gueltig und einsatzbereit.', 'ok', normalizedProvider);
+            });
+            setApiKeyValidationStatus('API-Key ist gueltig und einsatzbereit.', 'ok');
             return { ok: true };
         }
 
@@ -8492,9 +8450,9 @@ async function queueApiKeyValidation(rawKey, provider = 'gemini') {
         } catch (_) {}
         const suffix = apiMessage ? ` (${apiMessage})` : '';
         if (res.status === 400 || res.status === 401 || res.status === 403) {
-            setApiKeyValidationStatus(_appUiText('settings.apiKey.invalid', { provider: AI_PROVIDER_LABELS[normalizedProvider], detail: suffix }, 'API-Key ungueltig oder ohne {provider}-Berechtigung{detail}'), 'error', normalizedProvider);
+            setApiKeyValidationStatus(_appUiText('settings.apiKey.invalid', { provider: 'Gemini', detail: suffix }, 'API-Key ungueltig oder ohne {provider}-Berechtigung{detail}'), 'error');
         } else {
-            setApiKeyValidationStatus(_appUiText('settings.apiKey.httpFailed', { status: res.status, detail: suffix }, 'API-Key Pruefung fehlgeschlagen (HTTP {status}){detail}'), 'error', normalizedProvider);
+            setApiKeyValidationStatus(_appUiText('settings.apiKey.httpFailed', { status: res.status, detail: suffix }, 'API-Key Pruefung fehlgeschlagen (HTTP {status}){detail}'), 'error');
         }
         _writeApiKeyValidationCache({
             sig: keySig,
@@ -8502,79 +8460,68 @@ async function queueApiKeyValidation(rawKey, provider = 'gemini') {
             ok: false,
             status: res.status,
             message: apiMessage
-        }, normalizedProvider);
+        });
         return { ok: false, status: res.status, message: apiMessage };
     } catch (err) {
-        if (runId !== _apiKeyValidationRunId[normalizedProvider]) return { ok: null, reason: 'stale' };
+        if (runId !== _apiKeyValidationRunId) return { ok: null, reason: 'stale' };
         const timedOut = err && err.name === 'AbortError';
-        setApiKeyValidationStatus(timedOut ? 'API-Key Pruefung Zeitlimit erreicht. Bitte erneut versuchen.' : 'API-Key Pruefung fehlgeschlagen (Netzwerk/CORS).', 'error', normalizedProvider);
+        setApiKeyValidationStatus(timedOut ? 'API-Key Pruefung Zeitlimit erreicht. Bitte erneut versuchen.' : 'API-Key Pruefung fehlgeschlagen (Netzwerk/CORS).', 'error');
         _writeApiKeyValidationCache({
             sig: keySig,
             ts: Date.now(),
             ok: false,
             status: 0,
             message: String(err?.message || err || '')
-        }, normalizedProvider);
+        });
         return { ok: false, status: 0, message: String(err?.message || err || '') };
     } finally {
         clearTimeout(timeoutId);
     }
 }
 
-function saveApiKey(shouldValidate = true, provider = 'gemini') {
-    const normalizedProvider = normalizeAiProvider(provider);
-    const input = document.getElementById(normalizedProvider === 'openai' ? 'openAiApiKeyInput' : 'apiKeyInput');
+function saveApiKey(shouldValidate = true) {
+    const input = document.getElementById('apiKeyInput');
     if (!input) return;
     const key = input.value.trim();
-    const storageKey = normalizedProvider === 'openai' ? OPENAI_API_KEY_STORAGE_KEY : 'ga_gemini_key';
-    const previousKey = String(localStorage.getItem(storageKey) || '').trim();
-    localStorage.setItem(storageKey, key);
+    const previousKey = String(localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY) || '').trim();
+    localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, key);
+    if (key && key !== previousKey) confirmGeminiProvider();
+    else updateRetiredAiNotice();
     if (key !== previousKey) {
-        _clearApiKeyValidationCache(normalizedProvider);
-        if (!key) setApiKeyValidationStatus(_appUiText('settings.apiKey.missing', { provider: AI_PROVIDER_LABELS[normalizedProvider] }, '{provider} API-Key fehlt.'), 'neutral', normalizedProvider);
-        else setApiKeyValidationStatus('API-Key geaendert. Warte auf Pruefung...', 'neutral', normalizedProvider);
+        _clearApiKeyValidationCache();
+        if (!key) setApiKeyValidationStatus(_appUiText('settings.apiKey.missing', { provider: 'Gemini' }, '{provider} API-Key fehlt.'), 'neutral');
+        else setApiKeyValidationStatus('API-Key geaendert. Warte auf Pruefung...', 'neutral');
     }
     updateAiCostEstimate();
-    if (shouldValidate) queueApiKeyValidation(key, normalizedProvider);
+    if (shouldValidate) queueApiKeyValidation(key);
 }
 window.saveApiKey = saveApiKey;
 
-function _bindAiKeyInput(provider, inputId) {
-    const input = document.getElementById(inputId);
+function _bindAiKeyInput() {
+    const input = document.getElementById('apiKeyInput');
     if (!input || input.dataset.validationBound) return;
     input.addEventListener('input', () => {
-        saveApiKey(false, provider);
+        saveApiKey(false);
         if (_apiKeyValidationDebounceTimer) clearTimeout(_apiKeyValidationDebounceTimer);
         _apiKeyValidationDebounceTimer = setTimeout(() => {
-            queueApiKeyValidation(input.value, provider);
+            queueApiKeyValidation(input.value);
         }, 700);
     });
     input.dataset.validationBound = '1';
 }
 
 function initAiProviderSettings() {
-    const provider = normalizeAiProvider(localStorage.getItem(AI_PROVIDER_STORAGE_KEY) || 'gemini');
-    const profile = normalizeAiModelProfile(localStorage.getItem(AI_MODEL_PROFILE_STORAGE_KEY) || 'auto');
-    const providerSelect = document.getElementById('aiProviderSelect');
     const profileSelect = document.getElementById('aiModelProfileSelect');
-    if (providerSelect) providerSelect.value = provider;
-    if (profileSelect) profileSelect.value = profile;
+    if (profileSelect) profileSelect.value = normalizeAiModelProfile(localStorage.getItem(AI_MODEL_PROFILE_STORAGE_KEY) || 'auto');
 
-    const geminiKey = String(localStorage.getItem('ga_gemini_key') || '').trim();
-    const openAiKey = String(localStorage.getItem(OPENAI_API_KEY_STORAGE_KEY) || '').trim();
+    const geminiKey = String(localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY) || '').trim();
     const geminiInput = document.getElementById('apiKeyInput');
-    const openAiInput = document.getElementById('openAiApiKeyInput');
     if (geminiInput) geminiInput.value = geminiKey;
-    if (openAiInput) openAiInput.value = openAiKey;
 
-    const validation = {
-        gemini: _restoreApiKeyValidationStatus('gemini', geminiKey),
-        openai: _restoreApiKeyValidationStatus('openai', openAiKey)
-    };
-    setTimeout(() => promptForStartupApiKey(validation[provider]), 0);
-    _bindAiKeyInput('gemini', 'apiKeyInput');
-    _bindAiKeyInput('openai', 'openAiApiKeyInput');
-    updateAiProviderFields();
+    const validation = _restoreApiKeyValidationStatus(geminiKey);
+    setTimeout(() => promptForStartupApiKey(validation), 0);
+    _bindAiKeyInput();
+    updateRetiredAiNotice();
     updateAiCostEstimate();
 }
 
@@ -28737,10 +28684,10 @@ async function composeMissionTargetSceneWithGemini({ missionData = null, mission
     const md = missionData || currentMissionData || {};
     const contract = missionContract || window.activeMissionContract || md.missionContract || {};
     const pax = passenger || window.activePassenger || {};
-    if (window.MissionSarBriefingCore?.owns(md) && md.sarScenario) return window.MissionSarBriefingBrowser.composeScene({missionData:md,missionContract:contract,passenger:pax,compose:composeMissionScenePlanV3WithGemini,terrain:fetchPoiTerrainElevationFt,apiKey:getSelectedAiProvider()==='gemini'?getSelectedAiApiKey():''});
+    if (window.MissionSarBriefingCore?.owns(md) && md.sarScenario) return window.MissionSarBriefingBrowser.composeScene({missionData:md,missionContract:contract,passenger:pax,compose:composeMissionScenePlanV3WithGemini,terrain:fetchPoiTerrainElevationFt,apiKey:getSelectedAiApiKey()});
     if (window.MissionFireBriefingCore?.owns(md) && md.fireScenario) {
         return window.MissionFireBriefingBrowser.composeScene({missionData:md,missionContract:contract,passenger:pax,
-            compose:composeMissionScenePlanV3WithGemini,terrain:fetchPoiTerrainElevationFt,apiKey:getSelectedAiProvider()==='gemini'?getSelectedAiApiKey():''});
+            compose:composeMissionScenePlanV3WithGemini,terrain:fetchPoiTerrainElevationFt,apiKey:getSelectedAiApiKey()});
     }
     window.MissionReporterSceneCore?.enroll(md, contract, pax);
     const reporter = window.MissionReporterSceneCore?.enabled(md, contract);
@@ -28781,7 +28728,7 @@ async function composeMissionTargetSceneWithGemini({ missionData = null, mission
         fallbackArrivalPlan: fallback.aptArrivalPlan || null,
         promptVersion: MISSION_SCENE_PLANNER_V3_VERSION
     };
-    if (!apiKey || getSelectedAiProvider() !== 'gemini') {
+    if (!apiKey) {
         return {
             targetScene: reporter ? {kind:'none',features:[],requirements:[],roles:[],density:'none'} : fallback.targetScene,
             aptArrivalPlan: fallback.aptArrivalPlan || null,
@@ -29653,52 +29600,6 @@ function _missionParseJsonTextDetailed(text = '') {
     return { parsed: null, mode: 'failed', error: lastError || 'json_parse_failed' };
 }
 
-function _openAiMessageText(content) {
-    if (typeof content === 'string') return content;
-    if (Array.isArray(content)) {
-        return content.map(part => {
-            if (typeof part === 'string') return part;
-            if (typeof part?.text === 'string') return part.text;
-            if (typeof part?.content === 'string') return part.content;
-            return '';
-        }).join('').trim();
-    }
-    return '';
-}
-
-async function _fetchOpenAiChatCompletionText(apiKey, model, prompt, { jsonMode = false, timeoutMs = 14000, system = '' } = {}) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        const messages = [];
-        if (system) messages.push({ role: 'system', content: system });
-        messages.push({ role: 'user', content: String(prompt || '') });
-        const payload = {
-            model,
-            messages,
-            ...(jsonMode ? { response_format: { type: 'json_object' } } : {})
-        };
-        const res = await fetch('https://api.openai.com/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
-            },
-            body: JSON.stringify(payload),
-            signal: controller.signal
-        });
-        if (!res.ok) {
-            const errText = await res.text().catch(() => '');
-            return { ok: false, status: res.status, text: '', error: `http_${res.status}_${model}:${errText.slice(0, 180)}` };
-        }
-        const data = await res.json();
-        const text = _openAiMessageText(data?.choices?.[0]?.message?.content).trim();
-        return { ok: true, status: res.status, text, usage: data?.usage || null };
-    } finally {
-        clearTimeout(timeoutId);
-    }
-}
-
 function geminiQuotaDetails(body) {
     const details = Array.isArray(body?.error?.details) ? body.error.details : [];
     const violations = details.flatMap(detail => Array.isArray(detail?.violations) ? detail.violations : []);
@@ -29731,85 +29632,19 @@ function missionProfileThinkingLevel(profile = 'auto', promptVersion = '', model
     return '';
 }
 
-async function fetchAiJsonWithFallback(prompt, { apiKey = '', provider = '', promptVersion = 'planner-v2', timeoutMs = 14000 } = {}) {
-    const selectedProvider = normalizeAiProvider(provider || getSelectedAiProvider());
-    const explicitKey = String(apiKey || '').trim();
-    const selectedKey = (selectedProvider === 'gemini' && explicitKey)
-        ? explicitKey
-        : String(getSelectedAiApiKey(selectedProvider) || explicitKey || '').trim();
-    if (!selectedKey) return { parsed: null, source: 'none', provider: selectedProvider, promptVersion, error: 'missing_api_key' };
-    const models = getAiTextModelCandidatesForPrompt(selectedProvider, getSelectedAiModelProfile(), promptVersion);
+async function fetchAiJsonWithFallback(prompt, { apiKey = '', promptVersion = 'planner-v2', timeoutMs = 14000 } = {}) {
+    const selectedKey = String(apiKey || getSelectedAiApiKey() || '').trim();
+    if (!selectedKey) return { parsed: null, source: 'none', provider: 'gemini', promptVersion, error: 'missing_api_key' };
+    const models = getAiTextModelCandidatesForPrompt(getSelectedAiModelProfile(), promptVersion);
     try { if (typeof startMissionAiStep === 'function') startMissionAiStep(prompt, promptVersion); } catch (_) {}
     let lastError = '';
     const attempts = [];
-    if (selectedProvider === 'openai') {
-        for (const [model, source, usageKey] of models) {
-            try {
-                const result = await _fetchOpenAiChatCompletionText(selectedKey, model, prompt, {
-                    jsonMode: true,
-                    timeoutMs,
-                    system: 'Antworte ausschliesslich mit einem gueltigen JSON-Objekt ohne Markdown.'
-                });
-                if (!result.ok) {
-                    lastError = result.error || `http_${result.status}_${model}`;
-                    attempts.push({ model, source, status: result.status ? `http_${result.status}` : 'http_error', error: lastError });
-                    recordAiUsageEvent({
-                        provider: selectedProvider,
-                        model,
-                        source,
-                        promptVersion,
-                        status: result.status ? `http_${result.status}` : 'http_error',
-                        error: lastError
-                    });
-                    continue;
-                }
-                const parsedResult = _missionParseJsonTextDetailed(result.text);
-                if (parsedResult?.parsed === null || parsedResult?.parsed === undefined) {
-                    lastError = `json_parse_${model}_${parsedResult?.mode || 'failed'}:${parsedResult?.error || 'unknown'}`;
-                    attempts.push({ model, source, status: 'json_parse_failed', error: lastError });
-                    recordAiUsageEvent({
-                        provider: selectedProvider,
-                        model,
-                        source,
-                        promptVersion,
-                        status: 'json_parse_failed',
-                        error: lastError,
-                        usage: result.usage || null
-                    });
-                    continue;
-                }
-                incrementApiUsage(usageKey);
-                recordAiUsageEvent({
-                    provider: selectedProvider,
-                    model,
-                    source,
-                    promptVersion,
-                    status: 'ok',
-                    usage: result.usage || null
-                });
-                attempts.push({ model, source, status: 'ok', error: '' });
-                return { parsed: parsedResult.parsed, source, provider: selectedProvider, model, promptVersion, parseMode: parsedResult.mode || 'direct', usage: result.usage || null, attempts };
-            } catch (err) {
-                lastError = err?.name === 'AbortError' ? `timeout_${model}` : (err?.message || String(err || 'unknown'));
-                attempts.push({ model, source, status: err?.name === 'AbortError' ? 'timeout' : 'error', error: lastError });
-                recordAiUsageEvent({
-                    provider: selectedProvider,
-                    model,
-                    source,
-                    promptVersion,
-                    status: err?.name === 'AbortError' ? 'timeout' : 'error',
-                    error: lastError
-                });
-            }
-        }
-        return { parsed: null, source: 'none', provider: selectedProvider, promptVersion, error: lastError || 'planner_failed', attempts };
-    }
     for (const [model, source, usageKey] of models) {
         // One bounded retry for transient server overload; never repeat quota/auth/model failures.
         for (let retry = 0; retry < 2; retry++) {
             const startedAt = Date.now();
             const record = (status, error = '', usage = null) => {
-                if (typeof recordAiUsageEvent === 'function') recordAiUsageEvent({ provider: selectedProvider, model, source, promptVersion, status, error, usage, durationMs: Date.now() - startedAt, thinking });
+                if (typeof recordAiUsageEvent === 'function') recordAiUsageEvent({ provider: 'gemini', model, source, promptVersion, status, error, usage, durationMs: Date.now() - startedAt, thinking });
             };
             let thinking = '';
             const controller = new AbortController();
@@ -29836,7 +29671,7 @@ async function fetchAiJsonWithFallback(prompt, { apiKey = '', provider = '', pro
                         await new Promise(resolve => setTimeout(resolve, 750));
                         continue;
                     }
-                    if ([401, 403].includes(res.status)) return { parsed: null, source: 'none', provider: selectedProvider, promptVersion, error: lastError, attempts };
+                    if ([401, 403].includes(res.status)) return { parsed: null, source: 'none', provider: 'gemini', promptVersion, error: lastError, attempts };
                     break;
                 }
                 const data = await res.json();
@@ -29851,7 +29686,7 @@ async function fetchAiJsonWithFallback(prompt, { apiKey = '', provider = '', pro
                 incrementApiUsage(usageKey);
                 attempts.push({ model, source, status: 'ok', error: '' });
                 record('ok', '', data?.usageMetadata);
-                return { parsed: parsedResult.parsed, source, provider: selectedProvider, model, promptVersion, parseMode: parsedResult.mode || 'direct', attempts };
+                return { parsed: parsedResult.parsed, source, provider: 'gemini', model, promptVersion, parseMode: parsedResult.mode || 'direct', attempts };
             } catch (err) {
                 lastError = err?.name === 'AbortError' ? `timeout_${model}` : (err?.message || String(err || 'unknown'));
                 attempts.push({ model, source, status: err?.name === 'AbortError' ? 'timeout' : 'error', error: lastError });
@@ -29862,7 +29697,7 @@ async function fetchAiJsonWithFallback(prompt, { apiKey = '', provider = '', pro
             }
         }
     }
-    return { parsed: null, source: 'none', provider: selectedProvider, promptVersion, error: lastError || 'planner_failed', attempts };
+    return { parsed: null, source: 'none', provider: 'gemini', promptVersion, error: lastError || 'planner_failed', attempts };
 }
 window.fetchAiJsonWithFallback = fetchAiJsonWithFallback;
 
@@ -30496,7 +30331,6 @@ function sanitizeMissionPlannerV3Result(raw = null, draft = null, resolvedNeeds 
 
 async function fetchMissionPlannerV3(context = {}) {
     if (!missionPipelineUsesToolPlanner()) return null;
-    if (getSelectedAiProvider() !== 'gemini') return null;
     const apiKey = getSelectedAiApiKey();
     if (!apiKey || !document.getElementById('aiToggle')?.checked) return null;
     const draft = buildMissionPlannerV2Draft(context);
@@ -34658,7 +34492,7 @@ function _missionPipelineV4CompactPromptValue(value, depth = 0) {
     return String(value || '').slice(0, 160);
 }
 
-function _missionPipelineV4CompactPlannerBundleForOpenAi(bundle = {}) {
+function _missionPipelineV4CompactPlannerBundle(bundle = {}) {
     const src = (bundle && typeof bundle === 'object') ? bundle : {};
     const semantics = (src.semanticsRules && typeof src.semanticsRules === 'object') ? src.semanticsRules : {};
     const selectedProfile = (src.profile?.selected && typeof src.profile.selected === 'object') ? src.profile.selected : {};
@@ -34703,7 +34537,7 @@ function _missionPipelineV4CompactPlannerBundleForOpenAi(bundle = {}) {
     });
 }
 
-function _missionPipelineV4CompactDraftForOpenAi(draft = {}) {
+function _missionPipelineV4CompactDraft(draft = {}) {
     return _missionPipelineV4CompactPromptValue({
         mode: draft?.mode || '',
         isPOI: !!draft?.isPOI,
@@ -34880,34 +34714,28 @@ ${JSON.stringify({ ...contextBundle, environmentContext: undefined })}
 
 async function fetchMissionPlannerV4(context = {}) {
     if (!isMissionPipelineV4Enabled()) return null;
-    const selectedProvider = getSelectedAiProvider();
-    const apiKey = getSelectedAiApiKey(selectedProvider);
+    const apiKey = getSelectedAiApiKey();
     if (!apiKey || !document.getElementById('aiToggle')?.checked) return null;
     const draft = buildMissionPlannerV2Draft(context);
     const { working, bundle } = await _missionPipelineV4ResolveContextBundle(context, draft);
-    const selectedProfile = getSelectedAiModelProfile();
-    const normalizedProvider = normalizeAiProvider(selectedProvider);
-    const useOpenAiCompactPlanner = normalizedProvider === 'openai';
-    const useGeminiHighQualityPlanner = normalizedProvider === 'gemini' && selectedProfile === 'quality';
-    const promptDraft = useOpenAiCompactPlanner ? _missionPipelineV4CompactDraftForOpenAi(draft) : draft;
-    const promptBundle = useOpenAiCompactPlanner ? _missionPipelineV4CompactPlannerBundleForOpenAi(bundle) : bundle;
-    const timeoutMs = context.missionType === 'bush' ? 45000 : (useOpenAiCompactPlanner ? 30000 : (useGeminiHighQualityPlanner ? 28000 : 20000));
+    const useGeminiHighQualityPlanner = getSelectedAiModelProfile() === 'quality';
+    const timeoutMs = context.missionType === 'bush' ? 45000 : (useGeminiHighQualityPlanner ? 28000 : 20000);
     const primaryResult = await fetchGeminiJsonWithFallback(
-        _missionPipelineV4Prompt(promptDraft, promptBundle, { compact: useOpenAiCompactPlanner }),
+        _missionPipelineV4Prompt(draft, bundle),
         apiKey,
-        { provider: selectedProvider, promptVersion: 'planner-v4-direct', timeoutMs }
+        { promptVersion: 'planner-v4-direct', timeoutMs }
     );
     let compactRetryResult = null;
     let result = primaryResult;
-    if (!primaryResult?.parsed && normalizedProvider === 'gemini') {
+    if (!primaryResult?.parsed) {
         compactRetryResult = await fetchGeminiJsonWithFallback(
             _missionPipelineV4Prompt(
-                _missionPipelineV4CompactDraftForOpenAi(draft),
-                _missionPipelineV4CompactPlannerBundleForOpenAi(bundle),
+                _missionPipelineV4CompactDraft(draft),
+                _missionPipelineV4CompactPlannerBundle(bundle),
                 { compact: true }
             ),
             apiKey,
-            { provider: selectedProvider, promptVersion: 'planner-v4-compact-retry', timeoutMs: context.missionType === 'bush' ? 45000 : (useGeminiHighQualityPlanner ? 26000 : 18000) }
+            { promptVersion: 'planner-v4-compact-retry', timeoutMs: context.missionType === 'bush' ? 45000 : (useGeminiHighQualityPlanner ? 26000 : 18000) }
         );
         if (compactRetryResult?.parsed) result = compactRetryResult;
     }
@@ -41891,7 +41719,7 @@ async function fetchPrivateReturnStory(context = {}) {
     if (context.aiModeEnabled) {
         context.onPrivateStoryPhase?.('writer', 'v6');
         const response = await fetchGeminiJsonWithFallback(_missionOutputPrompt(core.prompt(pipeline.privateReturn, contract) + (window.MissionAirportInformationCore?.pagesPrompt(contract) || '')), getSelectedAiApiKey(), {
-            promptVersion: 'mission-private-return-' + core.REVISION, timeoutMs: contract.airportInfoContext || contract.departureAirportInfoContext ? 40000 : (getSelectedAiProvider() === 'openai' ? 26000 : 20000)
+            promptVersion: 'mission-private-return-' + core.REVISION, timeoutMs: contract.airportInfoContext || contract.departureAirportInfoContext ? 40000 : 20000
         });
         const pageNarrative = window.MissionAirportInformationCore?.acceptPages(response?.parsed, contract) || response?.parsed;
         const validation = core.validateProse(pageNarrative, pipeline.privateReturn, contract);
@@ -41941,7 +41769,7 @@ async function fetchPrivateOutingStory(context = {}) {
         ? { ...contract, missionDate: new Date().toLocaleDateString('en-CA') } : contract, recent);
     const writerLabel = v6 ? 'Episode Writer V6 Privat' : 'Story Planner V5 Privat';
     const apiKey = getSelectedAiApiKey();
-    const options = { promptVersion: v6 ? 'mission-writer-private-v6-3-1' : 'mission-writer-private-v5-7', timeoutMs: contract.airportInfoContext || contract.departureAirportInfoContext ? 40000 : (getSelectedAiProvider() === 'openai' ? 26000 : 16000) };
+    const options = { promptVersion: v6 ? 'mission-writer-private-v6-3-1' : 'mission-writer-private-v5-7', timeoutMs: contract.airportInfoContext || contract.departureAirportInfoContext ? 40000 : 16000 };
     let ideaResult = null;
     if (!planned) {
         context.onPrivateStoryPhase?.('idea', v6 ? 'v6' : 'v5');
@@ -42206,13 +42034,12 @@ async function fetchMissionWriterV5(context = {}) {
     const bushIdea = context.missionType === 'bush' && window.MissionBushIdeasCore?.validIdea(context.bushIdea) ? context.bushIdea : null;
     const bushIdeaPrompt = bushIdea ? window.MissionBushIdeasCore.writerPrompt(bushIdea, contract) : '';
     const reconContractPrompt = contract.bushReconPlan ? '\nBINDENDER RECON-SPIELPLAN: '+JSON.stringify(contract.bushReconPlan)+' Beschreibe genau diese Beobachtungsdauer und diesen Ablauf; bei längerem Aufenthalt keinen einmaligen Überflug als ausreichend bezeichnen. Der heutige saisonale Anlass folgt dem gelieferten Datum. Diese Zahlen sind vertraglich, passenger.targetRadiusNm und targetDwellMin müssen ihnen entsprechen (Sekunden/60). Keine neue niedrigere Flugzielhöhe erfinden.' : '';
-    const selectedProvider = getSelectedAiProvider();
     // Bush writes in the UI language (phase 4); other V5 users stay German (translated later).
     const writerLanguage = context.missionType === 'bush' ? _missionOutputPrompt : (text => text);
     const result = await fetchGeminiJsonWithFallback(writerLanguage(
         buildMissionWriterV5Prompt(contract, context) + (window.MissionLegacyCharterNarrativeCore?.prompt(context) || '') + reconContractPrompt + bushIdeaPrompt + (window.MissionEnvironmentCore?.prompt(contract.environmentContext) || '') + (context.missionType === 'bush' ? '\n' + (window.MissionBushNarrativeCore?.writerInstructions || '') + (window.MissionBushNarrativeCore?.followupPrompt(context) || '') + (window.MissionBushNarrativeCore?.sourcePrompt({...context,airportInfoContext:contract.airportInfoContext,environmentContext:contract.environmentContext}) || '') + (contract.profile?.id === 'bush_supply_strip' ? '\n' + (window.MissionBushNarrativeCore?.supplyInstructions || '') : '') : '') + (context.missionType === 'bush' ? (window.MissionAirportInformationCore?.writerPrompt(contract.airportInfoContext,contract.departureAirportInfoContext)||'') : (window.MissionAirportInformationCore?.pagesPrompt(contract)||'')) + (window.MissionBushNarrativeCore?.reconWriterPrompt(reconContext, window.MissionPoiBriefingSharedCore, window.MissionAirportInformationCore) || '')),
         apiKey,
-        { promptVersion: 'mission-writer-v5', timeoutMs: context.missionType === 'bush' ? 45000 : (contract.airportInfoContext || contract.departureAirportInfoContext || contract.poiInformationContext ? 40000 : (selectedProvider === 'openai' ? 26000 : 16000)) }
+        { promptVersion: 'mission-writer-v5', timeoutMs: context.missionType === 'bush' ? 45000 : (contract.airportInfoContext || contract.departureAirportInfoContext || contract.poiInformationContext ? 40000 : 16000) }
     );
     const requestDiagnostics = _missionWriterRequestDiagnostics(result);
     if (context.missionType === 'bush' && !String(result?.parsed?.story || '').trim()) {
@@ -43281,11 +43108,9 @@ function getApiUsage() {
     let data = JSON.parse(localStorage.getItem('ga_api_fuel'));
 
     if (!data || data.date !== today || data.flash === undefined) {
-        data = { date: today, flash: 0, lite: 0, openaiText: 0, openaiTts: 0 };
+        data = { date: today, flash: 0, lite: 0 };
         localStorage.setItem('ga_api_fuel', JSON.stringify(data));
     }
-    data.openaiText = Number(data.openaiText || 0);
-    data.openaiTts = Number(data.openaiTts || 0);
     return data;
 }
 
@@ -43294,14 +43119,10 @@ function incrementApiUsage(modelType) {
     let data = getApiUsage();
     if (modelType === 'flash') data.flash++;
     else if (modelType === 'lite') data.lite++;
-    else if (modelType === 'openaiTts') data.openaiTts++;
-    else if (modelType === 'openaiText') data.openaiText++;
     localStorage.setItem('ga_api_fuel', JSON.stringify({
         date: today,
         flash: data.flash,
-        lite: data.lite,
-        openaiText: data.openaiText,
-        openaiTts: data.openaiTts
+        lite: data.lite
     }));
     updateApiFuelMeter();
 }
@@ -43310,7 +43131,7 @@ function updateApiFuelMeter() {
     const needle = document.getElementById('apiNeedle');
     if (!needle) return;
     const data = getApiUsage();
-    let used = data.flash + data.lite + data.openaiText + data.openaiTts;
+    let used = data.flash + data.lite;
     const maxCalls = 40;
 
     if (used > maxCalls) used = maxCalls;
@@ -44892,7 +44713,6 @@ async function findPrivateMissionEvent(airport, missionDate, recent, { fixedTarg
     const window_ = outing.eventWindowFor(missionDate);
     window.gaPrivateEventSearch = { status: 'searching', airport: target.icao };
     try {
-        if (getSelectedAiProvider() !== 'gemini') throw new Error('Eventsuche benötigt derzeit Gemini');
         const place = { name: api.placeName(airport) || target.n, lat: target.lat, lon: target.lon };
         const result = await api.search({ place, date: missionDate, period: { from: window_.arrivalDate, through: window_.throughDate },
             kinds: api.PRIVATE_KINDS, apiKey: getSelectedAiApiKey(), storage: localStorage });

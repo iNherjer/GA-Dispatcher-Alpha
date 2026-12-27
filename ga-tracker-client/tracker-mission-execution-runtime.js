@@ -50,7 +50,6 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       detachSimulator: () => false,
       flush: () => ({ ok: true, status: 'ignored', sideEffect: false }),
       observeTelemetry: () => ({ ok: false, status: 'blocked', error: 'mission_execution_runtime_disabled', sideEffect: false }),
-      paxTextReady: () => ({ ok: false, status: 'ignored' }),
       paxTaskApply: () => ({ ok: false, status: 'ignored' }),
       observeStartReadiness: () => null,
       publicState: () => ({ enabled: false, executionAuthority: 'web', simulatorAttached: false })
@@ -65,7 +64,6 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   }
   const adapter = createTrackerMissionExecutionAdapter({
     log,
-    ...(typeof options.landscapeLookup === 'function' ? { landscapeLookup: options.landscapeLookup } : {}),
     ...(options.surroundings ? { surroundings: options.surroundings } : {}),
     ...(options.missionIntercom === 'v2' ? { missionIntercom: 'v2' } : {}),
     ...(typeof options.getSceneObjects === 'function' ? { getSceneObjects: options.getSceneObjects } : {}),
@@ -399,10 +397,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const backgroundVoice = handler => request => {
     const id = request.effect.effectId;
     if (!voiceOperations.has(id)) {
-      // Antwort auf einen Blick (v702): eigene Spur, damit sie waehrend des Fuellsatzes entsteht; abgespielt wird sie
-      // erst danach (afterEffectId, Boarding-Voice). Spaetere Ansagen warten auf beide.
-      const parallel = Boolean(request.effect?.payload?.afterEffectId);
-      const operation = (parallel ? Promise.resolve() : voiceLane).then(() => {
+      const operation = voiceLane.then(() => {
         const run=authorityManager.getActiveRun();
         if(run?.runId!==request.runId||run?.missionId!==request.missionId)return {ok:true,status:'completed'};
         return handler(request);
@@ -410,8 +405,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
         ok: true, status: 'completed', voiceOutcome: { schema: 'ga.mission-voice-outcome.v1', status: 'warning',
           kind: request.effect.type.replace('voice.', ''), playback: 'failed', error: error?.message || 'voice_effect_failed' }
       }));
-      voiceLane = parallel ? Promise.all([voiceLane, operation]).then(() => undefined, () => undefined)
-        : operation.then(() => undefined, () => undefined);
+      voiceLane = operation.then(() => undefined, () => undefined);
       voiceOperations.set(id, operation);
       operation.then(async result => {
         const current = authorityManager.getExecutionSnapshot?.();
@@ -1347,7 +1341,6 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       const recorder = adapter.flushRuntimeContext();
       return !task.ok ? task : !recorder.ok ? recorder : task;
     },
-    paxTextReady: info => adapter.paxTextReady(info),
     paxTaskApply: info => adapter.paxTaskApply(info),
     observeMotionTelemetry: sample => {
       motionInputConnected = true;

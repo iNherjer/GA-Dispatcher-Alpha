@@ -61,10 +61,10 @@ export function voiceCore(source) {
 }
 export const speaker={name:'Mara',role:'Vereinskollegin',gender:'female',taskDomain:'club_utility'};
 export const voicePrompt='Du bist Mara, eine Vereinskollegin im Flugsimulator. Antworte auf Deutsch in höchstens zwei kurzen Sätzen auf die Wetterfrage. Es gibt keine aktuellen Wetterdaten am Ziel. Sage ausdrücklich, dass das Zielwetter unbekannt ist. Erfinde weder Sicht, Wind noch Wolken. Keine Markdown-Formatierung.';
-export function voiceHarness(source,core,fetch,key='test-key',{missingCore=false,provider='gemini'}={}) {
+export function voiceHarness(source,core,fetch,key='test-key',{missingCore=false}={}) {
   return load({window:{GAMissionBoardingVoiceCore:missingCore?undefined:core,activePassenger:speaker},
-    fetch,_getAiProvider:()=>provider,_getApiKey:()=>key,_getTrackerVoiceClient:()=>null,
-    _paxAiTextModels:()=>provider==='gemini'?core.GEMINI_TEXT_MODELS.map(m=>[m,m,'flash']):[['gpt-4.1-mini','OpenAI','openaiText']],
+    fetch,_getAiProvider:()=>'gemini',_getApiKey:()=>key,_getTrackerVoiceClient:()=>null,
+    _paxAiTextModels:()=>core.GEMINI_TEXT_MODELS.map(m=>[m,m,'flash']),
     _paxLog:()=>{},_normSpeakerGender:()=> 'female',_ttsVoiceCandidatesForSpeaker:()=>['Kore'],
     _lastSpokenSpeaker:null,_paxTtsModelPref:'auto',_paxTtsHedgeEnabled:()=>false,_paxCanGenerateVoice:()=>true},source,
     ['_generateSpokenText','_requestTTSAudioForModel','_requestTTSAudio']);

@@ -150,10 +150,6 @@ function runMissionWorker() {
       const result = await authority[name](...args);
       publish(); return result;
     },
-    paxTextReady(info) {
-      const result = runtime ? runtime.paxTextReady(info) : { ok: false, status: 'not_initialized' };
-      publish(); return result;
-    },
     paxTaskApply(info) {
       const result = runtime ? runtime.paxTaskApply(info) : { ok: false, status: 'not_initialized' };
       publish(); return result;

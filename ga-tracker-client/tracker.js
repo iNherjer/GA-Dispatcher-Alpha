@@ -228,8 +228,8 @@ const HOMEBASE_ENABLED = true;
 const CONFIG_BASENAME = 'tracker-config.json';
 const CONFIG_FILE = path.join(TRACKER_DATA_DIR, CONFIG_BASENAME);
 const LEGACY_CONFIG_FILE = path.resolve(process.cwd(), CONFIG_BASENAME);
-const TRACKER_VERSION = 'v757';
-const TRACKER_VERSION_CODE = 757;
+const TRACKER_VERSION = 'v758';
+const TRACKER_VERSION_CODE = 758;
 const TRACKER_DISPLAY_NAME = `GA Tracker ${TRACKER_VERSION} (build ${TRACKER_VERSION_CODE})`;
 const EFB_HTTP_PORT_CONFLICT_EXIT_CODE = 12;
 const TRACKER_RUNTIME_CHANNEL = process.env.VFR_MULTITOOL_TRACKER_CHANNEL === 'alpha' ? 'alpha' : 'stable';
@@ -5268,7 +5268,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
   let paxTaskRadio = null;
   const tunePaxRadio = payload => (paxTaskRadio ? paxTaskRadio(payload) : Promise.resolve({ ok: false, error: 'radio_unavailable' }));
   // Missions-Intercom v2 (Umbauplan §26): mit Gemini beantwortet der Missionspassagier freie Fragen im Antwortzug des
-  // Freiflug-Passagiers. OpenAI und der Betrieb ohne Schlüssel behalten den Weg mit Textaktionen (§26.18).
+  // Freiflug-Passagiers. Ohne Schlüssel gibt es keine KI-Antworten.
   const missionIntercom = require('./tracker-mission-pax-turn.js').missionIntercomCore({
     provider: voiceCredentials?.provider, apiKey: voiceCredentials?.apiKey, directory: TRACKER_DATA_DIR, log: debugLog });
   const playFarewellVoice = request => {
@@ -5418,8 +5418,6 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     getAudioSettings: () => trackerAudioControl?.snapshot().settings || null,
     getAudioPlaybackCandidates: (request = {}) => trackerAudioControl ? (trackerAudioControl.snapshot().settings.enabled && (trackerAudioControl.snapshot().settings.paxEnabled || (request.effects && trackerAudioControl.snapshot().settings.effectsEnabled)) ? 1 : 0) : Math.max(trackerCockpitControl?.publicState?.().audioPlaybackCandidates || 0,
       trackerVoiceService.publicState().audioPlaybackCandidates || 0),
-    // Such-Aktion (v690): die stumme KI-Entscheidung look_outside geht sofort an die Mission (auch im Missions-Worker).
-    onPaxTextReady: info => { try { missionExecutionRuntime?.paxTextReady?.(info); } catch (_) {} },
     log: debugLog
   });
   const missionFarewellVoice = createTrackerMissionFarewellVoice({
@@ -8764,7 +8762,8 @@ function main() {
       const pin = String(credentials?.pin || '').trim();
       const voiceProvider = String(credentials?.voice?.provider || '').trim().toLowerCase();
       const voiceApiKey = String(credentials?.voice?.apiKey || '').trim();
-      const voiceCredentials = voiceApiKey && ['gemini', 'openai'].includes(voiceProvider)
+      // Nur Gemini. Der Schlüssel eines anderen Anbieters (früher OpenAI) wird verworfen und nie an Google geschickt.
+      const voiceCredentials = voiceApiKey && voiceProvider === 'gemini'
         ? { provider: voiceProvider, apiKey: voiceApiKey, geminiPlan: String(credentials?.voice?.geminiPlan || '').trim().toLowerCase() }
         : null;
       if (!syncId || !isValidPilotPin(pin)) {
@@ -8775,6 +8774,7 @@ function main() {
       credentialsProvidedByDesktop = true;
       rl.close();
       trackerLog(`🔒 Zugangsdaten wurden über eine lokale Prozess-Pipe übernommen.`);
+      if (voiceApiKey && voiceProvider === 'openai') trackerLog(`ℹ️  OpenAI wird nicht mehr unterstützt. Der Tracker läuft ohne KI-Stimme weiter. Bitte im Desktop-Programm einen Gemini-Schlüssel eintragen.`);
       if (voiceCredentials) trackerLog(`🔒 Voice-Zugang für ${voiceProvider} wurde geschützt in den Tracker-Speicher übernommen.`);
       verifyAndStartTracker(syncId, pin, { promptOnFailure: false, voiceCredentials });
     });

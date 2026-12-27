@@ -103,7 +103,7 @@ function createAudioControl({ storageFile, cloud, now = Date.now, onChange = () 
   return { snapshot, update, restore, canPlay, flush: () => uploading,
     close() { stopped = true; if (retryTimer) clearTimeout(retryTimer); retryTimer = null; },
     // Provider slot reserved for a future local TTS implementation. No local engine enabled.
-    ttsProviders: ['gemini', 'openai'] };
+    ttsProviders: ['gemini'] };
 }
 function createAudioCloud({ pilotId, pin, fetchRemote = fetch }) {
   const url = `https://ga-proxy.einherjer.workers.dev/api/audio-settings/${encodeURIComponent(pilotId)}`;
