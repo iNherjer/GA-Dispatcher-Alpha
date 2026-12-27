@@ -133,3 +133,9 @@ assert.deepEqual(ui.buildViewModel(flown, ['training_repeat_exercise']).repeatab
 assert.deepEqual(ui.buildViewModel(flown, []).repeatable, []);
 assert.deepEqual(ui.buildViewModel(offered).repeatable, []);
 assert.equal(ui.buildViewModel(offered).canRepeat, true, 'legacy callers retain guidance flags');
+
+// Open exercises can be chosen, but only when the tracker offers the command.
+const open = { visible: true, selectable: [{ id: 'climb', label: 'Höhenwechsel' }] };
+assert.deepEqual(ui.buildViewModel(open, ['training_choose_exercise']).selectable, [{ id: 'climb', label: 'Höhenwechsel' }]);
+assert.deepEqual(ui.buildViewModel(open, ['training_ready']).selectable, []);
+assert.deepEqual(ui.buildViewModel(open).selectable, []);

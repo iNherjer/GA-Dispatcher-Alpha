@@ -78,10 +78,12 @@ function forExercise(ex) {
     return [];
 }
 /** Sätze für die geplanten und die gerade angesetzte Übung, ohne Doppelte; eine weitere freiwillige Übung zählt erst, wenn sie ansteht. */
-function forLesson(recipe, activeIndex = -1) {
+function forLesson(recipe, activeIndex = -1, ids = []) {
     const exercises = Array.isArray(recipe?.exercises) ? recipe.exercises : [], planned = Number(recipe?.requiredCount) || exercises.length;
-    const order = exercises.map((ex, index) => ({ex, index})).filter(({index}) => index < planned || index === activeIndex)
-        .sort((x, y) => Number(y.index === activeIndex) - Number(x.index === activeIndex) || x.index - y.index);
+    const rank = ex => { const place = ids.indexOf(ex.id); return place < 0 ? ids.length : place; };
+    const order = exercises.map((ex, index) => ({ex, index})).sort((x, y) => rank(x.ex) - rank(y.ex) || x.index - y.index)
+        .filter(({index}, place) => place < planned || index === activeIndex)
+        .sort((x, y) => Number(y.index === activeIndex) - Number(x.index === activeIndex));
     return [...new Set(order.flatMap(({ex}) => forExercise(ex)))];
 }
 

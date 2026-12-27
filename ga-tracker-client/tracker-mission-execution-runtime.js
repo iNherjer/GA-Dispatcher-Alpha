@@ -61,6 +61,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   const prematureTaxi = startReadiness && options.prematureTaxiWarning !== false ? prematureTaxiCore.createPrematureTaxiWatch() : null;
   if (typeof options.trainingAttemptsDirectory === 'string') {
     require('./tracker-mission-training-recorder.js').configure({ directory: options.trainingAttemptsDirectory, log });
+    require('./tracker-mission-training-history.js').configure({ directory: options.trainingAttemptsDirectory, log });
   }
   const adapter = createTrackerMissionExecutionAdapter({
     log,
@@ -582,7 +583,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     }
     reconcileCargoCheckpoint();
     const recipe = authorityManager.getActiveRun()?.executionRecipe;
-    const trainingIntent = ['training_ready', 'training_abort', 'training_extra', 'training_repeat_exercise', 'training_repeat_instruction', 'training_end']
+    const trainingIntent = ['training_ready', 'training_abort', 'training_extra', 'training_repeat_exercise', 'training_choose_exercise', 'training_repeat_instruction', 'training_end']
       .includes(String(request.intent || request.action || '').trim().toLowerCase());
     if (recipe === 'poi' || (recipe === 'apt' && trainingIntent)) {
       // Training clicks must capture the latest buffered preparation values.

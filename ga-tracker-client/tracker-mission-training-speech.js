@@ -4,6 +4,7 @@
 // This module reads detector values; it never changes exercise criteria or phases.
 const core = require('../mission-training-core.js').create({}, { now: () => 0 });
 const tendency = require('./tracker-mission-training-tendency.js');
+const history = require('./tracker-mission-training-history.js');
 const finite = Number.isFinite;
 const angle = (a,b) => Math.abs(((a-b+540)%360)-180);
 function context(recipe,state) {
@@ -29,6 +30,22 @@ function instruction(recipe,state,starting=false) {
     :ex.type==='stall_recovery'?'Gut, stabilisiere jetzt die Ausgangslage.'
       :`Gut, beginne jetzt mit ${maneuver}. Achte dabei auf deine Höhe.`;
   return `Als Nächstes beginnen wir mit ${maneuver}. Stabilisiere dich und sag mir Bescheid oder starte über das Banner, sobald du bereit bist.`;
+}
+// Vorschlag zu Beginn: einmal je Flug statt der ersten Ansage, mit Grund aus dem letzten Training und der Frage nach Wünschen.
+const NAMES={constant_bank_360:['beim','dem','den','Vollkreis'],constant_bank_360_steep:['beim','dem','den','Vollkreis mit 45 Grad'],turn_180:['bei der','der','die','Kursumkehr'],
+  altitude_step_hold:['beim','dem','den','Höhenwechsel'],stall_recovery:['bei der','der','die','Stallübung']};
+function suggestion(recipe,state) {
+  const plan=state.coaching?.suggestion,{raw}=context(recipe,state);
+  if(!plan||plan.spoken)return '';
+  plan.spoken=true;
+  const list=recipe.trainingRecipe.exercises,ids=[raw.exercises[raw.activeIndex]?.id,...plan.ids].filter((id,index,all)=>id&&all.indexOf(id)===index);
+  const names=ids.map(id=>NAMES[history.skill(list.find(ex=>ex.id===id))]).slice(0,3);
+  if(names.length<2)return '';
+  const [first,second,third]=names,last=plan.last[ids[0]],subject=SUBJECTS[last?.reason];
+  const why=!last||last.grade==='good'?'':subject?`${first[0][0].toUpperCase()}${first[0].slice(1)} ${first[3]} hat zuletzt ${subject} noch nicht gestimmt. `
+    :`${first[0][0].toUpperCase()}${first[0].slice(1)} ${first[3]} hat es zuletzt noch nicht geklappt. `;
+  return `${why}Ich schlage vor, wir beginnen ${why?'damit':`mit ${first[1]} ${first[3]}`}${third?` und fliegen danach ${second[2]} ${second[3]}`:''}. `
+    +`Möchtest du lieber ${(third||second)[2]} ${(third||second)[3]}, sag es mir. Sonst stabilisiere dich und gib Bescheid, sobald du bereit bist.`;
 }
 function phase(recipe,state) {
   const {ex,a}=context(recipe,state);
@@ -130,6 +147,32 @@ function warning(recipe,state,now) {
   tendency.remember(m,next.key,now);
   m.lastWarningAt=now;m.warnings=(m.warnings||0)+1;m.watch={kind:'warning',key:next.key,side:next.side};
   return next.text;
+}
+// Vergaservereisung: höchstens einmal je Flug, nie in einer Übung. Ob das Wetter danach ist, sagt sample.carbIcing
+// (tracker-carb-icing.js); hier zählt nur, ob jetzt wenig Leistung oder ein längerer Sinkflug ansteht.
+const CARB={sinkFpm:-300,sinkMs:15000,minAglFt:1000,landingMs:20000};
+const CARB_TEXTS={
+  low_power:'bevor du die Leistung zurücknimmst',descent:'solange du mit wenig Leistung sinkst',landing:'bevor du in den Sinkflug gehst'};
+function carbOccasion(recipe,state,sample,now) {
+  const {raw,ex}=context(recipe,state),c=state.coaching,watch=c.carb;
+  const flight=state.flight||{},homeward=!!(flight.landingBriefDone||flight.aptLandingBriefDone);
+  if(!homeward)watch.homeSince=null;else watch.homeSince??=now;
+  const sinking=finite(sample.vsFpm)&&sample.vsFpm<=CARB.sinkFpm&&finite(sample.aglFt)&&sample.aglFt>CARB.minAglFt;
+  if(!sinking)watch.sinkSince=null;else watch.sinkSince??=now;
+  if(sinking&&now-watch.sinkSince>=CARB.sinkMs)return 'descent';
+  if(homeward)return now-watch.homeSince>=CARB.landingMs&&finite(sample.aglFt)&&sample.aglFt>CARB.minAglFt?'landing':'';
+  const lowPower=ex&&(ex.type==='stall_recovery'||(ex.type==='altitude_step_hold'&&ex.direction==='descent'));
+  return lowPower&&raw.readyPrompted&&!raw.ready&&(!raw.requiredComplete||raw.optionalRequested)?'low_power':'';
+}
+function carbHeat(recipe,state,sample,now) {
+  const {raw}=context(recipe,state),c=state.coaching,watch=c.carb||={said:false,sinkSince:null,homeSince:null};
+  if(watch.said)return '';
+  if(raw.active){watch.sinkSince=null;return '';}
+  const when=carbOccasion(recipe,state,sample,now),risk=sample.carbIcing;
+  if(!when||!['heat','ask'].includes(risk?.heat)||since(memory(state).lastSpokenAt,now)<PAUSE.any)return '';
+  watch.said=true;watch.heat=risk.heat;watch.cause=risk.cause;
+  return risk.heat==='heat'?`Bei diesem Wetter kann der Vergaser vereisen. Denk an die Vergaservorwärmung, ${CARB_TEXTS[when]}.`
+    :`Bei diesem Wetter kann ein Vergaser vereisen. Hat dein Flugzeug eine Vergaservorwärmung? Dann denk daran, ${CARB_TEXTS[when]}.`;
 }
 // Diese Korrekturen dulden keinen Aufschub, auch nicht kurz vor dem nächsten Abschnitt.
 const URGENT_KEYS=new Set(['g','stall','vs','leveloff']);
@@ -264,9 +307,14 @@ function reply(intent,result) {
     return 'Übung abgebrochen. Geh zurück in eine ruhige Ausgangslage. Ich sage die Übung gleich noch einmal an; danach startest du sie erneut per Sprache oder Knopf.';
   return '';
 }
+// Antwort auf eine gewählte Übung; die Ansage der Übung folgt gleich danach.
+function chosen(result) {
+  if(result.ok)return 'In Ordnung, dann diese Übung.';
+  return {ended:ENDED,active:'Du fliegst gerade noch eine Übung.',flown:'Diese Übung hast du heute schon geflogen.'}[result.reason]||'Diese Übung gehört heute nicht zum Training.';
+}
 function again(result) {
   if(result.ok)return 'Gut, die Übung noch einmal. Der beste Versuch zählt.';
   return {active:'Du fliegst gerade noch eine Übung.',repeat_pending:'Eine Wiederholung ist schon angesetzt.',
     not_flown:'Diese Übung hast du heute noch nicht geflogen.'}[result.reason]||'Du hast heute noch keine Übung geflogen, die wir wiederholen können.';
 }
-module.exports={due,takeWatch,track,recommend,warning,comparison,compared,reply,again,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};
+module.exports={due,takeWatch,track,recommend,warning,comparison,compared,reply,again,chosen,suggestion,carbHeat,SUBJECTS,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};

@@ -105,9 +105,9 @@ function after(recipe,state,sample,events) {
   c.sample=pickSample(sample);
   return events;
 }
-// Geflogene Übungen bekommen im Banner je einen Knopf zum Wiederholen, solange keine läuft.
+// Geflogene Übungen bekommen im Banner je einen Knopf zum Wiederholen, offene einen zum Wählen, solange keine läuft.
 function project(recipe,state) {
-  const s=raw(state),view={...projectView(recipe,state),canEnd:!s.ended,grades:bannerStep.grades(s)},repeatable=state.progress?.repeatable||[];
+  const s=raw(state),view={...projectView(recipe,state),canEnd:!s.ended,grades:bannerStep.grades(s),selectable:state.progress?.selectable||[]},repeatable=state.progress?.repeatable||[];
   if(!repeatable.length) return view;
   // Zwischen den Übungen und danach bleibt das Banner dafür in der Luft sichtbar.
   if(!view.visible&&state.coaching.sample?.onGround===false) return {...view,visible:true,repeatable,

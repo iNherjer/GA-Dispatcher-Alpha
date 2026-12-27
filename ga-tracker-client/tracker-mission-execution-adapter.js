@@ -35,7 +35,7 @@ const sarSearchCore=require('../mission-sar-search-core.js');
 const fireWatchCore = require('../mission-fire-watch-core.js');
 const { createPaxTasksRuntime } = require('./tracker-pax-tasks-runtime.js');
 const { createPaxTasksStore } = require('./tracker-pax-tasks-store.js');
-const TRAINING_INTENTS = ['training_ready', 'training_abort', 'training_extra', 'training_repeat_exercise', 'training_repeat_instruction', 'training_end'];
+const TRAINING_INTENTS = ['training_ready', 'training_abort', 'training_extra', 'training_repeat_exercise', 'training_choose_exercise', 'training_repeat_instruction', 'training_end'];
 
 const AIRBORNE_EVIDENCE_MS = 2000;
 const GROUND_STILL_EVIDENCE_MS = 0;

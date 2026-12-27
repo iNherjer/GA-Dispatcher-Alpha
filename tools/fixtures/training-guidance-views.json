@@ -639,5 +639,80 @@
    "choose",
    "end"
   ]
+ },
+ "t7-choose": {
+  "position": "Übung 1 von 2",
+  "step": {
+   "id": "climb",
+   "action": "Höher steigen",
+   "values": [
+    {
+     "name": "Höhe über Grund",
+     "target": "mindestens 1200 ft",
+     "now": "900 ft",
+     "ok": false
+    }
+   ],
+   "rest": "",
+   "progress": 0.75
+  },
+  "visible": true,
+  "title": "Training freischalten",
+  "phaseLabel": "Freigabe",
+  "rows": [
+   {
+    "id": "distance",
+    "label": "Mindestens 5.0 NM vom Start entfernen",
+    "status": "complete",
+    "progress": 1,
+    "detail": "26.9 / 5.0 NM"
+   },
+   {
+    "id": "altitude",
+    "label": "Mindestens 1200 ft AGL erreichen",
+    "status": "error",
+    "progress": 0.75,
+    "detail": "900 / 1200 ft AGL"
+   }
+  ],
+  "history": [
+   {
+    "at": 1118000,
+    "text": "Für die nächste Übung brauchst du noch mehr Höhe."
+   },
+   {
+    "at": 1119000,
+    "text": "Als Nächstes beginnen wir mit dem Geradeausflug. Stabilisiere dich und sag mir Bescheid oder starte über das Banner, sobald du bereit bist."
+   }
+  ],
+  "notice": "",
+  "instruction": "Vor der Einweisung müssen Entfernung und Sicherheitshöhe passen.",
+  "currentInstruction": "Voraussetzungen für die Einweisung herstellen.",
+  "canRepeat": true,
+  "preparing": true,
+  "canAbort": false,
+  "canEnd": true,
+  "grades": [],
+  "needed": [
+   "collapse",
+   "start",
+   "repeat",
+   "choose",
+   "end"
+  ],
+  "selectable": [
+   {
+    "id": "full1",
+    "label": "Vollkreis nach links mit 45 Grad Querneigung"
+   },
+   {
+    "id": "alt1",
+    "label": "Geradeausflug mit 500-ft-Steigflug und Höhe halten"
+   },
+   {
+    "id": "stall1",
+    "label": "Strömungsabriss"
+   }
+  ]
  }
 }

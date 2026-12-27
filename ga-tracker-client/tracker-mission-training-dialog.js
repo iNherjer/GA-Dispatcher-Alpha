@@ -13,13 +13,15 @@ const {S} = require('./tracker-companion-tool-base');
 const finite = Number.isFinite;
 const ATTEMPTS = 6, WAIT_MS = 600, SETTLE_MS = 4500;
 const COMMANDS = {uebung_starten: 'training_ready', uebung_abbrechen: 'training_abort', uebung_neu_starten: 'training_abort',
-    uebung_wiederholen: 'training_repeat_exercise', zusatzuebung: 'training_extra', anweisung_wiederholen: 'training_repeat_instruction', training_beenden: 'training_end'};
+    uebung_wiederholen: 'training_repeat_exercise', uebung_waehlen: 'training_choose_exercise', zusatzuebung: 'training_extra', anweisung_wiederholen: 'training_repeat_instruction', training_beenden: 'training_end'};
 const TOOLS = [
     {name: 'uebung_starten', description: 'Startet die angesagte Übung. Einziger Weg dafür; nur wenn der Pilot sagt, dass es jetzt losgehen soll oder er bereit ist.'},
     {name: 'uebung_abbrechen', description: 'Bricht die laufende Übung oder die angesetzte Wiederholung ab. Das Training selbst geht weiter.'},
     {name: 'uebung_neu_starten', description: 'Verwirft den laufenden Versuch und setzt dieselbe Übung neu an.'},
     {name: 'uebung_wiederholen', description: 'Setzt eine schon geflogene Übung noch einmal an.',
         parameters: S({nummer: {type: 'integer', description: 'Nummer der Übung aus der Liste im Trainingsstand; ohne Angabe die zuletzt geflogene'}})},
+    {name: 'uebung_waehlen', description: 'Setzt als Nächstes die Übung an, die der Pilot sich aussucht, statt der bisher vorgesehenen. Einziger Weg dafür.',
+        parameters: S({nummer: {type: 'integer', description: 'Nummer der Übung aus der Liste im Trainingsstand'}}, ['nummer'])},
     {name: 'zusatzuebung', description: 'Setzt eine freiwillige zusätzliche Übung an, die noch nicht geflogen ist.'},
     {name: 'anweisung_wiederholen', description: 'Wiederholt deine letzte Anweisung zur Übung wortgetreu. Nur wenn er sie noch einmal hören will; Fragen dazu beantwortest du selbst.'},
     {name: 'training_beenden', description: 'Beendet das ganze Training für diesen Flug: danach keine Übungen und Ansagen mehr. Nur wenn der Pilot das Training beenden will; vom Rückflug oder einer Pause zu reden reicht nicht.'}
@@ -45,7 +47,7 @@ const SAY = {
         height: (need, now) => `Dafür brauchst du mehr Höhe: mindestens ${need} Fuß über Grund, jetzt sind es ${now}.`,
         bank: 'Nimm zuerst die Flügel waagerecht.', climb: 'Halte zuerst deine Höhe, du steigst oder sinkst noch.', steady: 'Halte die Lage noch ein paar Sekunden ruhig, dann kannst du starten.',
         unflown: 'Diese Übung hast du heute noch nicht geflogen.', none: 'Du hast heute noch keine Übung geflogen, die wir wiederholen können.',
-        planned: 'Eine Wiederholung ist schon angesetzt.', noExtra: 'Es gibt gerade keine Zusatzübung.', failed: 'Das hat gerade nicht geklappt. Nimm bitte den Knopf im Banner.'
+        planned: 'Eine Wiederholung ist schon angesetzt.', lined: 'Die Übung ist schon als Nächstes dran.', unknown: 'Diese Übung gehört heute nicht zum Training.', noExtra: 'Es gibt gerade keine Zusatzübung.', failed: 'Das hat gerade nicht geklappt. Nimm bitte den Knopf im Banner.'
     },
     en: {
         question: 'Shall I end the training for this flight?', label: 'end the training for this flight',
@@ -56,7 +58,7 @@ const SAY = {
         height: (need, now) => `You need more height for that: at least ${need} feet above ground, now it is ${now}.`,
         bank: 'Level the wings first.', climb: 'Hold your altitude first, you are still climbing or descending.', steady: 'Hold it steady for a few more seconds, then you can start.',
         unflown: 'You have not flown that exercise today.', none: 'You have not flown an exercise yet that we could repeat.',
-        planned: 'A repeat is already lined up.', noExtra: 'There is no extra exercise right now.', failed: 'That did not work just now. Please use the button in the banner.'
+        planned: 'A repeat is already lined up.', lined: 'That exercise is already up next.', unknown: 'That exercise is not part of today\'s training.', noExtra: 'There is no extra exercise right now.', failed: 'That did not work just now. Please use the button in the banner.'
     }
 };
 // Deutsch kommt der bestätigte Satz aus der Mission, Englisch von hier.
@@ -65,6 +67,7 @@ const DONE_EN = {
         : `Good, now begin the ${NAMES.en[ex?.type] || 'turn'}${ex?.direction === 'left' ? ' to the left' : ex?.direction === 'right' ? ' to the right' : ''}. Watch your altitude.`),
     training_abort: () => 'Exercise aborted. Go back to steady flight. I will brief it again in a moment.',
     training_repeat_exercise: () => 'All right, that exercise once more. The best attempt counts.',
+    training_choose_exercise: () => 'All right, we will do that one.',
     training_extra: () => 'All right, one more exercise. I will brief you in a moment.',
     training_repeat_instruction: ex => `Next up is the ${NAMES.en[ex?.type] || 'exercise'}. Settle into steady flight and tell me when you are ready, or start it from the banner.`,
     training_end: () => 'All right, we end the training.'
@@ -79,7 +82,7 @@ function read(state, plan = null) {
         if (!plan?.exercises?.length) return null;
         const exercises = plan.exercises.map(item => core.normalizeExercise(item));
         return {planned: true, s: {requiredCount: plan.requiredCount || exercises.length}, c: {}, ex: exercises[0], exercises, sample: {onGround: true}, grades: [],
-            repeatable: [], live: true, ended: false, active: null, ready: false, suspended: false};
+            repeatable: [], selectable: [], live: true, ended: false, active: null, ready: false, suspended: false};
     }
     const copy = JSON.parse(JSON.stringify({checkpoint: {procedureState: {activeState: raw}}, coaching: training.coaching || null}));
     const s = copy.checkpoint.procedureState.activeState, c = coaching.init(copy);
@@ -89,7 +92,7 @@ function read(state, plan = null) {
     const ex = s.ended || over ? null : exercises[s.activeIndex] || null;
     const sample = c.sample || {};
     return {s, c, ex, exercises, recipe, sample, copy, ended: s.ended === true, active: s.active || null, grades: training.progress?.exercises || s.exercises,
-        repeatable: training.progress?.repeatable || [], extra: training.progress?.optionalAvailable === true,
+        repeatable: training.progress?.repeatable || [], selectable: training.progress?.selectable || [], extra: training.progress?.optionalAvailable === true,
         announced: !!ex && (!!s.active || c.reference?.exerciseId === ex.id),
         suspended: c.suspended === true || (state.trainingTask ? state.trainingTask.suspended === true : (state.poiTask?.suspendedAt ?? null) !== null),
         ready: !!ex && !s.active && s.startAvailable === true && c.suspended !== true,
@@ -152,10 +155,16 @@ function situationLines(t, now = 0) {
     if (!t) return [];
     const {s, ex, active, sample, c} = t, lines = ['TRAININGSSTAND (gemessen, gilt jetzt und zusätzlich zur Lage; Zahlen daraus nennst du, wenn er danach fragt):'];
     const nameOf = item => NAMES.de[item.type] + (item.type === 'altitude_step_hold' ? (item.direction === 'descent' ? ' im Sinken' : ' im Steigen') : side(item.direction));
-    lines.push(`Übungen: ${t.exercises.map((item, index) => {
+    lines.push(`Übungen (${s.requiredCount === 1 ? 'eine ist' : `${s.requiredCount} sind`} für heute vorgesehen, welche, entscheidet der Pilot; alles darüber ist freiwillig): ${t.exercises.map((item, index) => {
         const row = t.grades[index] || {}, grade = GRADES[row.grade];
-        return `${index + 1}. ${nameOf(item)}: ${grade ? `geflogen, Note ${grade}` : row.status === 'complete' ? 'geflogen' : t.ended ? 'nicht geflogen' : index >= s.requiredCount ? 'freiwillig' : 'offen'}`;
+        return `${index + 1}. ${nameOf(item)}: ${grade ? `geflogen, Note ${grade}` : row.status === 'complete' ? 'geflogen' : t.ended ? 'nicht geflogen' : s.requiredComplete ? 'freiwillig' : 'offen'}`;
     }).join('; ')}.`);
+    if (!t.planned && !t.ended) {
+        const {SUBJECTS} = require('./tracker-mission-training-speech'), last = c.suggestion?.last || {};
+        const before = t.exercises.map((item, index) => (last[item.id] ? `${index + 1}. ${GRADES[last[item.id].grade] ? `Note ${GRADES[last[item.id].grade]}` : 'nicht geschafft'}${last[item.id].grade !== 'good' && SUBJECTS[last[item.id].reason] ? `, schwach war ${SUBJECTS[last[item.id].reason]}` : ''}` : '')).filter(Boolean);
+        if (before.length) lines.push(`Aus dem letzten Training davor: ${before.join('; ')}. Danach richtet sich dein Vorschlag, die schwächste zuerst.`);
+        lines.push('Wünscht er sich eine andere Übung aus der Liste, setzt nur uebung_waehlen sie an. Übungen, die nicht in der Liste stehen, kannst du heute nicht auswerten.');
+    }
     if (t.planned) lines.push('Das Training hat noch nicht begonnen. Übungen gibt es erst im Flug, wenn ihr weit genug vom Startplatz weg und hoch genug seid; dann sagst du die erste an.');
     else if (t.ended) lines.push('Der Pilot hat das Training für diesen Flug beendet. Es gibt keine Übungen mehr, auch keine Wiederholung; die Noten bleiben, der Auftrag gilt als erfüllt.');
     else if (!ex) lines.push(`Die geplanten Übungen sind geflogen, gerade läuft keine. Möglich: Rückflug${t.repeatable.length ? ', geflogene Übung wiederholen' : ''}${t.extra ? ', Zusatzübung' : ''}, Training beenden.`);
@@ -171,6 +180,8 @@ function situationLines(t, now = 0) {
         [sample.vsFpm, () => (Math.abs(sample.vsFpm) < 100 ? 'Höhe gleichbleibend' : `${sample.vsFpm > 0 ? 'steigt' : 'sinkt'} mit ${Math.abs(Math.round(sample.vsFpm / 10) * 10)} Fuß pro Minute`)],
         [sample.iasKts, () => `Fahrt ${Math.round(sample.iasKts)} Knoten`]].filter(([value]) => finite(value)).map(([, text]) => text());
     if (values.length) lines.push(`Aktuelle Werte${t.suspended ? ' (Messung unterbrochen, letzter Stand)' : ''}: ${values.join(', ')}.`);
+    if (c.carb?.said) lines.push(`Vergaservereisung: Du hast ihn daran erinnert, weil ${{precipitation: 'es regnet oder schneit', cloud: 'ihr in Wolken seid', humid: 'die Luft feucht ist'}[c.carb.cause] || 'das Wetter danach ist'} und die Temperatur dafür passt. ${c.carb.heat === 'heat'
+        ? 'Das Flugzeug hat eine Vergaservorwärmung.' : 'Ob das Flugzeug eine Vergaservorwärmung hat, weißt du nicht; das sagt er dir. Einspritzmotoren brauchen keine.'} Wann und wie lange er sie zieht, steht im Flughandbuch.`);
     const recent = (c.history || []).slice(-4).filter(item => item?.text);
     if (recent.length) lines.push(`Deine letzten Ansagen, neueste zuletzt: ${recent.map(item => {
         const age = Math.max(0, Math.round((now - item.at) / 1000));
@@ -191,6 +202,7 @@ function refusal(t, name) {
     if (name === 'uebung_abbrechen' || name === 'uebung_neu_starten') return t.active || t.s.repeat ? null : {key: 'nothing'};
     if (t.active) return {key: 'flying'};
     if (name === 'uebung_wiederholen') return t.s.repeat ? {key: 'planned'} : t.repeatable.length ? null : {key: 'none'};
+    if (name === 'uebung_waehlen') return t.selectable.length ? null : {key: 'noExtra'};
     if (name === 'zusatzuebung') return t.extra ? null : {key: 'noExtra'};
     return null;
 }
@@ -200,11 +212,21 @@ function refusal(t, name) {
  * liefert das Ergebnis der Mission samt training {ok, reason, text}. Antwort: {response, final, speak} für den Antwortzug.
  */
 async function perform(name, args, {read, submit, language = 'de', isCurrent = () => true, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), waitMs = WAIT_MS}) {
-    const words = say(language), intent = COMMANDS[name];
+    const words = say(language);
     const refuse = (key, text) => ({ok: false, response: {fehler: key}, final: true, speak: text, failSpeak: text});
     const phrase = item => (typeof words[item.key] === 'function' ? words[item.key](...item.args) : words[item.key]);
     const payload = {spoken: true, ...(name === 'uebung_neu_starten' ? {restart: true} : {})};
     let t = read(), settled = 0;
+    if (name === 'uebung_waehlen') {
+        const wanted = t?.exercises[Number(args?.nummer) - 1], block = refusal(t, t?.selectable.length ? name : 'uebung_wiederholen');
+        if (block && !['none', 'planned'].includes(block.key)) return refuse(block.key, phrase(block));
+        if (!wanted) return refuse('unknown', words.unknown);
+        // Schon geflogen: Wählen heißt dann noch einmal fliegen.
+        if (t.repeatable.some(item => item.id === wanted.id)) name = 'uebung_wiederholen';
+        else if (!t.selectable.some(item => item.id === wanted.id)) return refuse('lined', words.lined);
+        else payload.exerciseId = wanted.id;
+    }
+    const intent = COMMANDS[name];
     if (name === 'uebung_wiederholen' && Number(args?.nummer) > 0) {
         const wanted = t?.exercises[Number(args.nummer) - 1];
         if (!wanted || !t.repeatable.some(item => item.id === wanted.id)) { const block = refusal(t, name); return block ? refuse(block.key, phrase(block)) : refuse('unflown', words.unflown); }

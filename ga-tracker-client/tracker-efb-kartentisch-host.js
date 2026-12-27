@@ -4716,7 +4716,8 @@
       onAbort: function () { return submitMissionIntent('training_abort', {}); },
       onEnd: function () { return submitMissionIntent('training_end', {}); },
       onExtra: function () { return submitMissionIntent('training_extra', {}); },
-      onRepeatExercise: function (exerciseId) { return submitMissionIntent('training_repeat_exercise', { exerciseId: exerciseId }); }
+      onRepeatExercise: function (exerciseId) { return submitMissionIntent('training_repeat_exercise', { exerciseId: exerciseId }); },
+      onChooseExercise: function (exerciseId) { return submitMissionIntent('training_choose_exercise', { exerciseId: exerciseId }); }
     });
   }
 

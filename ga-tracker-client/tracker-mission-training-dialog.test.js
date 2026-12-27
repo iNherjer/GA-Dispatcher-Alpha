@@ -211,3 +211,13 @@ test('other missions get neither situation nor tools', () => {
   assert.equal(dialog.read({flags: {active: true}, poiTask: {}}), null);
   assert.deepEqual(dialog.situationLines(null), []);
 });
+
+test('the pilot can name another exercise; it is lined up, not started', async t => {
+  const f = await lesson(t, {exercises: [{id: 'turn', type: 'turn_180', targetBankDeg: 30, stableSec: 1}, {id: 'climb', type: 'altitude_step_hold', altitudeStepFt: 500, direction: 'climb'}], required: 2});
+  await f.leg(0, 0.4); await f.step(4);
+  const answer = await f.ask('Ich möchte lieber den Höhenwechsel fliegen.', [call('uebung_waehlen', {nummer: 2})]);
+  assert.equal(answer, 'In Ordnung, dann diese Übung.');
+  const state = f.training().checkpoint.procedureState.activeState;
+  assert.equal(state.exercises[state.activeIndex].id, 'climb'); assert.equal(active(f), null);
+  assert.equal(f.intents.at(-1).payload.exerciseId, 'climb');
+});

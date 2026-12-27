@@ -102,6 +102,9 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
       showEnd: source.canEnd === true,
       repeatable: allowed('training_repeat_exercise') && Array.isArray(source.repeatable)
         ? source.repeatable.filter(function (entry) { return entry && entry.id; }).map(function (entry) { return { id: String(entry.id), label: text(entry.label, 'Übung') }; }) : [],
+      // Trackers from v761 on name the exercises that are still open; older ones only offer "Neue Übung".
+      selectable: Array.isArray(allowedActions) && allowed('training_choose_exercise') && Array.isArray(source.selectable)
+        ? source.selectable.filter(function (entry) { return entry && entry.id; }).map(function (entry) { return { id: String(entry.id), label: text(entry.label, 'Übung') }; }) : [],
       rows: rows.map(function (row, index) {
         row = row && typeof row === 'object' ? row : {};
         var status = ['pending', 'active', 'complete', 'error'].indexOf(row.status) >= 0 ? row.status : 'pending';
@@ -321,7 +324,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
         ask(null);
       } else if (action === 'end' || action === 'restart' || action === 'abort' || action === 'choose') {
         if (!node._trainingBusy) ask(action);
-      } else if (action === 'yes' || action === 'again' || action === 'extra') {
+      } else if (action === 'yes' || action === 'again' || action === 'pick' || action === 'extra') {
         var question = node._trainingQuestion;
         // The card opens where the button was: the second half of a double click is no answer.
         if (!question || Date.now() - question.at < 400) return;
@@ -474,7 +477,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
 
   function questionAllowed(view, kind) {
     if (kind === 'end') return view.showEnd;
-    if (kind === 'choose') return view.repeatable.length > 0 || view.canExtra;
+    if (kind === 'choose') return view.repeatable.length > 0 || view.selectable.length > 0 || view.canExtra;
     return view.showAbort;
   }
 
@@ -490,7 +493,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     var actions = [], more = [], choices = [];
     if (view.preparing) actions.push({ action: 'start', label: 'Übung starten', disabled: busy || !view.canStart });
     if (view.showAbort) actions.push({ action: 'abort', label: 'Übung abbrechen', disabled: busy || !view.canAbort });
-    if (view.repeatable.length || view.canExtra) actions.push({ action: 'choose', label: 'Andere Übung', disabled: busy });
+    if (questionAllowed(view, 'choose')) actions.push({ action: 'choose', label: 'Andere Übung', disabled: busy });
     if (view.showRepeat) actions.push({ action: 'repeat', label: 'Anweisung wiederholen', disabled: busy || !view.canRepeat });
     if (view.showEnd) actions.push({ action: 'end', label: 'Training beenden', disabled: busy || !view.canEnd });
     if (view.showAbort) more.push({ action: 'restart', label: 'Übung neu starten', disabled: busy || !view.canAbort });
@@ -501,10 +504,13 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     if (kind) {
       setText(parts['question-text'], QUESTIONS[kind].text);
       if (kind === 'choose') {
+        view.selectable.forEach(function (exercise) {
+          choices.push({ key: 'pick:' + exercise.id, action: 'pick', exercise: exercise.id, label: 'Als Nächstes: ' + exercise.label, disabled: busy });
+        });
         view.repeatable.forEach(function (exercise) {
           choices.push({ key: 'again:' + exercise.id, action: 'again', exercise: exercise.id, label: 'Nochmal: ' + exercise.label, disabled: busy });
         });
-        if (view.canExtra) choices.push({ action: 'extra', label: 'Neue Übung', disabled: busy });
+        if (view.canExtra && !view.selectable.length) choices.push({ action: 'extra', label: 'Neue Übung', disabled: busy });
         choices.push({ action: 'no', label: 'Zurück' });
       } else {
         choices.push({ key: 'yes:' + kind, action: 'yes', label: QUESTIONS[kind].yes, disabled: busy || (kind === 'end' ? !view.canEnd : !view.canAbort) });
@@ -564,7 +570,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     if (view.visible && node._trainingPressed) { node._trainingPending = [guidance, options]; return node; }
     node._trainingPending = null;
     node._trainingActions = { start: options && options.onStart, restart: options && options.onRestart, abort: options && options.onAbort, end: options && options.onEnd,
-      again: options && options.onRepeatExercise, extra: options && options.onExtra, repeat: options && options.onRepeat };
+      again: options && options.onRepeatExercise, pick: options && options.onChooseExercise, extra: options && options.onExtra, repeat: options && options.onRepeat };
     show(node, view.visible);
     if (!view.visible) { node._trainingQuestion = null; node._trainingSignature = ''; return node; }
     var signature = JSON.stringify(view);

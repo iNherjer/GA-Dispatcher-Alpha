@@ -2,7 +2,7 @@
 // Weather diagnostics for the tracker log: what the simulator really reports, next to
 // the nearest real METAR, so wrong passenger remarks can be traced (26.11.2026: a
 // tester flew in fog, the simulator reported AMBIENT VISIBILITY 138.6 km, the passenger praised
-// the long view). Diagnostics only: nothing here feeds voice, missions or the UI.
+// the long view). Only metarNear() is used outside the log: humidity for the carburettor icing hint (tracker-carb-icing.js).
 //
 // SIM_WEATHER         every 60 s while a mission runs or the aircraft is airborne, and at
 //                     once (at most every 10 s) when visibility band, cloud or precipitation
@@ -86,7 +86,7 @@ function createWeatherDiagnostics(options = {}) {
   const intervalMs = Number(options.intervalMs) || INTERVAL_MS;
   const metarIntervalMs = Number(options.metarIntervalMs) || METAR_INTERVAL_MS;
   let lastLogAt = -Infinity, lastChangeLogAt = -Infinity, lastMetarAt = -Infinity;
-  let lastSignature = '', metarInFlight = false;
+  let lastSignature = '', metarInFlight = false, latest = null;
 
   async function fetchMetar(pos) {
     if (!fetchImpl || metarInFlight) return;
@@ -105,6 +105,8 @@ function createWeatherDiagnostics(options = {}) {
         } else rows = await response.json();
       }
       const best = nearestMetar(rows, pos);
+      if (best) latest = { lat: best.row.lat, lon: best.row.lon, tempC: finite(best.row.temp), dewpC: finite(best.row.dewp),
+        at: finite(best.row.obsTime) !== null ? best.row.obsTime * 1000 : now() };
       log(best ? `${metarLine(best)} src=${stored ? 'store' : 'direct'}` : 'SIM_WEATHER_METAR station=none');
     } catch (error) {
       log(`SIM_WEATHER_METAR error=${String(error?.message || error).slice(0, 80)}`);
@@ -149,7 +151,13 @@ function createWeatherDiagnostics(options = {}) {
     }
   }
 
-  return { observe };
+  /** Nächste METAR des letzten Abrufs mit ihrer Entfernung zur Position; null ohne Daten. */
+  function metarNear(pos) {
+    return latest && finite(pos?.lat) !== null && finite(pos?.lon) !== null
+      ? { tempC: latest.tempC, dewpC: latest.dewpC, at: latest.at, distNm: distanceNm(pos, latest) } : null;
+  }
+
+  return { observe, metarNear };
 }
 
 module.exports = { createWeatherDiagnostics, voiceVisibilityHint, nearestMetar, visBand, INTERVAL_MS, METAR_INTERVAL_MS };

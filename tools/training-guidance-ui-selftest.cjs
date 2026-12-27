@@ -7,7 +7,7 @@ const efb=require('../ga-tracker-client/tracker-efb-web-client');
 const root=path.resolve(__dirname,'..'),output=process.env.GA_UI_PROOF||'';if(output)fs.mkdirSync(output,{recursive:true});
 // Return flight: the altitude exercise is scheduled again, but the aircraft is below the minimum.
 const guidance=require('./fixtures/training-guidance-views.json');
-const ACTIONS=['training_repeat_instruction','training_ready','training_abort','training_repeat_exercise','training_extra','training_end'];
+const ACTIONS=['training_repeat_instruction','training_ready','training_abort','training_repeat_exercise','training_choose_exercise','training_extra','training_end'];
 const SIZES=[[1280,800],[820,1180],[440,894],[500,360],[360,560],[320,400]];
 const STORED=[null,{position:{left:'8px',top:'9999px'}},{position:{left:'8px',top:'520px'},height:640},{height:90},{height:1400}];
 const MODES=process.env.GA_UI_MODE?[process.env.GA_UI_MODE]:['web','efb'];
@@ -23,7 +23,7 @@ async function clicks(win) {
    if(view.step){view.step.rest='Noch '+(60-__n%50)+' s';if(view.step.values[0])view.step.values[0].now=(3900+__n)+' ft';}
    view.notice=__n%3?'':'Eine Meldung, die kommt und geht und die Knöpfe verschiebt.';view.history=view.history.concat({at:__n,text:'Ansage '+__n});
    function note(name){return function(v){__log.push(name+(v?':'+v:''));return new Promise(function(r){setTimeout(r,120);});};}
-   GATrainingGuidanceUi.render(view,{id:'trainingGuidanceBanner',allowedActions:${JSON.stringify(ACTIONS)},onStart:note('start'),onRepeat:note('repeat'),onAbort:note('abort'),onRestart:note('restart'),onEnd:note('end'),onExtra:note('extra'),onRepeatExercise:note('again')});};
+   GATrainingGuidanceUi.render(view,{id:'trainingGuidanceBanner',allowedActions:${JSON.stringify(ACTIONS)},onStart:note('start'),onRepeat:note('repeat'),onAbort:note('abort'),onRestart:note('restart'),onEnd:note('end'),onExtra:note('extra'),onRepeatExercise:note('again'),onChooseExercise:note('choose')});};
   __draw(${JSON.stringify(view)});window.__timer=setInterval(function(){__draw(__view);},25);})();0`);
  // A hidden window now and then gets its input late or never. Go on only when the page has seen the mouse:
  // a press and release that arrived without a click still counts as a lost click.
@@ -58,6 +58,8 @@ async function clicks(win) {
  await js(`__draw(${JSON.stringify(done)});0`);await wait(400);
  await press('choose');await wait(420);await press('again');await wait(140);assert.deepEqual(await take(),['again:'+done.repeatable[0].id]);
  await press('choose');await wait(420);await press('extra');await wait(140);assert.deepEqual(await take(),['extra']);
+ await js(`__draw(${JSON.stringify(guidance['t7-choose'])});0`);await wait(400);
+ await press('choose');await wait(420);await press('pick');await wait(140);assert.deepEqual(await take(),['choose:'+guidance['t7-choose'].selectable[0].id]);
  await js('clearInterval(__timer);0');console.log(mode,'clicks ok');
 }
 app.whenReady().then(async()=>{

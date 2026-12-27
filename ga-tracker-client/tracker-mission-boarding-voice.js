@@ -100,7 +100,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
     const snapshot = authorityManager.getExecutionSnapshot?.();
     const active = snapshot?.runId === run.runId ? trainingOf(snapshot.state)?.checkpoint?.procedureState?.activeState : null;
     try {
-      voiceService.prepareLines({ lines: trainingPhrases.forLesson(recipe.trainingRecipe, active?.activeIndex ?? -1).map(de => ({ de, en: trainingPhrases.english(de) })),
+      voiceService.prepareLines({ lines: trainingPhrases.forLesson(recipe.trainingRecipe, active?.activeIndex ?? -1, active?.order || []).map(de => ({ de, en: trainingPhrases.english(de) })),
         speaker: voice.trainingSpeaker || voice.speaker, ttsModels: voice.ttsModels, taskDomain: recipe.taskDomain,
         missionScope: { missionId: run.missionId, runId: run.runId, policy: 'run' },
         isActive: () => authorityManager.getActiveRun()?.runId === run.runId });

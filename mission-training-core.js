@@ -384,6 +384,8 @@ clock = clock && typeof clock.now === 'function' ? clock : { now: () => Date.now
             // Vom Piloten beendet: keine Uebung mehr offen, die Noten bleiben.
             ended: false,
             lastGateEventAt: {},
+            // Reihenfolge der Uebungen als ids; leer heisst Reihenfolge des Rezepts.
+            order: [],
             activeIndex: 0,
             active: null,
             exercises: (recipe?.exercises || []).map(ex => ({
@@ -419,6 +421,7 @@ clock = clock && typeof clock.now === 'function' ? clock : { now: () => Date.now
         state.optionalActive = !!saved.optionalActive;
         state.repeat = saved.repeat && typeof saved.repeat === 'object' ? { ...saved.repeat } : null;
         state.lastGateEventAt = saved.lastGateEventAt && typeof saved.lastGateEventAt === 'object' ? { ...saved.lastGateEventAt } : {};
+        state.order = Array.isArray(saved.order) ? saved.order.map(String) : [];
         state.ended = !!saved.ended;
         state.activeIndex = state.ended ? state.exercises.length
             : Math.max(0, Math.min(state.exercises.length - 1, Math.round(Number(saved.activeIndex || 0))));
@@ -446,6 +449,24 @@ clock = clock && typeof clock.now === 'function' ? clock : { now: () => Date.now
         return !!rec && (rec.status === 'complete' || GRADING.countingGrades.includes(rec.grade) || Number(rec.summary?.completedAt) > 0);
     }
 
+    // Naechste noch nicht geflogene Uebung in der geplanten Reihenfolge; ohne offene Uebung die Laenge der Liste.
+    function nextOpenIndex(state) {
+        const order = Array.isArray(state.order) ? state.order : [];
+        const rank = rec => { const at = order.indexOf(rec.id); return at < 0 ? order.length : at; };
+        let best = state.exercises.length;
+        state.exercises.forEach((rec, index) => {
+            if (!isFlown(rec) && (best === state.exercises.length || rank(rec) < rank(state.exercises[best]))) best = index;
+        });
+        return best;
+    }
+
+    // Offene Uebungen, die der Pilot statt der angesetzten waehlen kann.
+    function selectableExercises(state) {
+        if (state.ended || state.active || !Array.isArray(state.exercises)) return [];
+        const linedUp = !state.repeat && (!state.requiredComplete || state.optionalRequested) ? Number(state.activeIndex || 0) : -1;
+        return state.exercises.filter((rec, index) => index !== linedUp && !isFlown(rec));
+    }
+
     function snapshotState(state = activeState) {
         if (!state || typeof state !== 'object') return null;
         const activeExercise = state.exercises?.[state.activeIndex] || null;
@@ -465,7 +486,8 @@ clock = clock && typeof clock.now === 'function' ? clock : { now: () => Date.now
             ended: !!state.ended,
             repeatable: !state.ended && !state.active && !state.repeat && Array.isArray(state.exercises)
                 ? state.exercises.filter(isFlown).map(ex => ({ id: ex.id, label: ex.label })) : [],
-            optionalAvailable: !!(state.requiredComplete && Number(state.activeIndex || 0) < Number((state.exercises || []).length || 0)),
+            selectable: selectableExercises(state).map(ex => ({ id: ex.id, label: ex.label })),
+            optionalAvailable: !!(state.requiredComplete && !state.ended && (state.exercises || []).some(ex => !isFlown(ex))),
             activeIndex: Math.max(0, Number(state.activeIndex || 0)),
             completedCount: Array.isArray(state.exercises) ? state.exercises.filter(isFlown).length : 0,
             totalExercises: Array.isArray(state.exercises) ? state.exercises.length : 0,
@@ -995,17 +1017,18 @@ clock = clock && typeof clock.now === 'function' ? clock : { now: () => Date.now
             resetExerciseStartGate(state, sample.nowMs);
             return;
         }
-        state.activeIndex += 1;
+        state.activeIndex = nextOpenIndex(state);
         state.optionalActive = false;
+        const flownCount = state.exercises.filter(isFlown).length;
         const requiredCount = Math.max(1, Math.min(recipe.exercises.length, Math.round(Number(recipe.requiredCount || DEFAULTS.requiredExerciseCount))));
-        if (!state.requiredComplete && state.activeIndex >= requiredCount) {
+        if (!state.requiredComplete && flownCount >= requiredCount) {
             state.requiredComplete = true;
             state.satisfied = true;
             events.push({
                 type: 'training_required_complete',
-                completedCount: state.exercises.filter(isFlown).length,
+                completedCount: flownCount,
                 requiredCount,
-                remainingOptional: Math.max(0, recipe.exercises.length - state.activeIndex)
+                remainingOptional: Math.max(0, recipe.exercises.length - flownCount)
             });
             return;
         }
@@ -1585,14 +1608,50 @@ clock = clock && typeof clock.now === 'function' ? clock : { now: () => Date.now
         if (ctx.state.ended) return { ok: false, reason: 'ended', state: snapshotState(ctx.state), recipe: ctx.recipe };
         if (!ctx.state.requiredComplete) return { ok: false, reason: 'required_open', state: snapshotState(ctx.state), recipe: ctx.recipe };
         if (ctx.state.active) return { ok: false, reason: 'active', state: snapshotState(ctx.state), recipe: ctx.recipe };
-        if (Number(ctx.state.activeIndex || 0) >= ctx.recipe.exercises.length) {
+        if (!ctx.state.exercises.some(rec => !isFlown(rec))) {
             return { ok: false, reason: 'no_optional_left', state: snapshotState(ctx.state), recipe: ctx.recipe };
         }
+        if (!ctx.state.repeat && isFlown(ctx.state.exercises[ctx.state.activeIndex])) ctx.state.activeIndex = nextOpenIndex(ctx.state);
         ctx.state.optionalRequested = true;
         ctx.state.optionalActive = false;
         resetExerciseStartGate(ctx.state);
         ctx.state.updatedAt = clock.now();
         return { ok: true, state: snapshotState(ctx.state), recipe: ctx.recipe };
+    }
+
+    // Reihenfolge vor der ersten Uebung festlegen; danach entscheidet nur noch der Pilot.
+    function planOrder(missionData = null, passenger = null, ids = []) {
+        const ctx = ensureStateForControl(missionData, passenger);
+        if (!ctx) return { ok: false, reason: 'no_training' };
+        const state = ctx.state;
+        const started = state.ended || state.active || state.repeat || state.readyPrompted
+            || state.exercises.some(rec => rec.attempts > 0 || isFlown(rec));
+        if (started) return { ok: false, reason: 'started', state: snapshotState(state), recipe: ctx.recipe };
+        const known = state.exercises.map(rec => rec.id);
+        const wanted = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter(id => known.includes(id));
+        state.order = [...wanted, ...known.filter(id => !wanted.includes(id))];
+        state.activeIndex = nextOpenIndex(state);
+        return { ok: true, state: snapshotState(state), recipe: ctx.recipe };
+    }
+
+    // Der Pilot waehlt eine noch nicht geflogene Uebung; die uebrigen bleiben in ihrer Reihenfolge offen.
+    function chooseExercise(missionData = null, passenger = null, exerciseId = '') {
+        const ctx = ensureStateForControl(missionData, passenger);
+        if (!ctx) return { ok: false, reason: 'no_training' };
+        const state = ctx.state;
+        const fail = reason => ({ ok: false, reason, state: snapshotState(state), recipe: ctx.recipe });
+        if (state.ended) return fail('ended');
+        if (state.active) return fail('active');
+        const rec = state.exercises.find(item => item.id === String(exerciseId));
+        if (!rec) return fail('unknown');
+        if (isFlown(rec)) return fail('flown');
+        endRepeat(state);
+        state.activeIndex = state.exercises.indexOf(rec);
+        state.optionalRequested = !!state.requiredComplete;
+        state.optionalActive = false;
+        resetExerciseStartGate(state);
+        state.updatedAt = clock.now();
+        return { ok: true, state: snapshotState(state), recipe: ctx.recipe, exercise: { id: rec.id, type: rec.type, label: rec.label } };
     }
 
     // Eine geflogene Uebung noch einmal, beliebig oft. Ohne id die zuletzt geflogene.
@@ -1712,6 +1771,8 @@ clock = clock && typeof clock.now === 'function' ? clock : { now: () => Date.now
         abortExercise,
         requestOptionalExercise,
         requestRepeatExercise,
+        planOrder,
+        chooseExercise,
         endTraining,
         _test: {
             angleDiffAbs,

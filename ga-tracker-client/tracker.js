@@ -22,6 +22,7 @@ const { open, SimConnectDataType, SimConnectPeriod, InitPosition, RawBuffer, Way
 const { createCameraTelemetry } = require('./tracker-camera-telemetry');
 const { createClockTelemetry } = require('./tracker-clock-telemetry.js');
 const { createWeatherExtraTelemetry } = require('./tracker-weather-extra-telemetry.js');
+const { CARB_ICING_VARS, createCarbIcing } = require('./tracker-carb-icing.js');
 const { paxWeatherFacts } = require('./tracker-pax-weather-facts.js');
 const { createTurbulenceGustTracker } = require('./tracker-turbulence-gust-core.js');
 const { createSlewTelemetry } = require('./tracker-slew-telemetry.js');
@@ -372,6 +373,7 @@ const debugLog = (line) => {
 const environmentDiagnostics = require('./tracker-environment-diagnostics.js').createEnvironmentDiagnostics(debugLog);
 // Raw simulator weather + nearest METAR in the log (diagnostics only, 26.11.2026).
 const weatherDiagnostics = require('./tracker-weather-diagnostics.js').createWeatherDiagnostics({ log: debugLog });
+const carbIcing = createCarbIcing({ log: debugLog });
 const logCostTimer = setInterval(() => {
   writeDebugLog(`TRACKER_LOG_COST totals=${JSON.stringify({ debug: writeDebugLog.metrics(), mission: missionTestLog.metrics() })}`);
 }, 10000);
@@ -7830,7 +7832,10 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
       let lastPaxWeatherFactsKey = '';
       const weatherExtraTelemetry = createWeatherExtraTelemetry({ handle, firstId: 230,
         float64Type: SimConnectDataType.FLOAT64, period: SimConnectPeriod.SECOND, log: debugLog });
-      teardown.push(() => weatherExtraTelemetry.dispose());
+      // Vergaservorwärmung und Motorart für die Erinnerung des Fluglehrers, ebenfalls einzeln abgefragt (ids 240-242).
+      const carbIcingTelemetry = createWeatherExtraTelemetry({ handle, firstId: 240, vars: CARB_ICING_VARS,
+        float64Type: SimConnectDataType.FLOAT64, period: SimConnectPeriod.SECOND, log: debugLog });
+      teardown.push(() => weatherExtraTelemetry.dispose(), () => carbIcingTelemetry.dispose());
       // MSFS has neither AMBIENT TURBULENCE nor AMBIENT WIND GUST (User 04.12.2026): turbulence
       // is derived from fast G and vertical-wind swings, gusts from the wind of the last 15 s,
       // so the pax measures what the pilot feels (also on a motion platform).
@@ -8055,6 +8060,12 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                   inMenu: runtimeState.simRunning !== 1 || inMenuOrMap === true,
                   extra: weatherExtraTelemetry.snapshot(now) });
               } catch (_) {}
+              let carbIcingRisk = null;
+              try {
+                carbIcingRisk = onGround === 1 || onGround === true ? null : carbIcing.observe({ extra: carbIcingTelemetry.snapshot(now), tempC: raw.tempC, aglFt: agl,
+                  inCloud: Number.isFinite(raw.inCloud) ? raw.inCloud > 0.5 : null, precipActive: precipitation.precipActive,
+                  metar: weatherDiagnostics.metarNear({ lat, lon }), now });
+              } catch (_) {}
               // Belegte Zusatzfakten fuer die Pax-Wetterzeile: Schnee/Eis/nass unter dem Flugzeug, nur aus
               // Sim-Werten (User 09./10.12.2026). Leer, wenn nichts belegt ist.
               let paxWeatherFactsText = '';
@@ -8248,6 +8259,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     inCloud: Number.isFinite(inCloud) ? inCloud > 0.5 : null,
                     turbulencePct: Number.isFinite(turbulencePct) ? Math.round(turbulencePct) : null,
                     weatherFacts: paxWeatherFactsText,
+                    carbIcing: carbIcingRisk,
                     // Geplante Aufgaben des Pax (docs/Pax Tasks.md): Kraftstoff-Schwelle und Restflugzeit.
                     fuelWeightLbs: fuelData.fuelWeightLbs,
                     fuelTotalGallons: fuelData.fuelTotalGallons,

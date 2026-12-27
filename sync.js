@@ -2575,7 +2575,8 @@ function _applyTrackerExecutionControl(control = null, activeRun = null, reason 
             onAbort: () => window.gaTrackerExecutionSubmitIntent?.('training_abort', {}),
             onEnd: () => window.gaTrackerExecutionSubmitIntent?.('training_end', {}),
             onExtra: () => window.gaTrackerExecutionSubmitIntent?.('training_extra', {}),
-            onRepeatExercise: exerciseId => window.gaTrackerExecutionSubmitIntent?.('training_repeat_exercise', { exerciseId })
+            onRepeatExercise: exerciseId => window.gaTrackerExecutionSubmitIntent?.('training_repeat_exercise', { exerciseId }),
+            onChooseExercise: exerciseId => window.gaTrackerExecutionSubmitIntent?.('training_choose_exercise', { exerciseId })
         });
     } catch (_) {}
     if (!simulatorInterrupted) {

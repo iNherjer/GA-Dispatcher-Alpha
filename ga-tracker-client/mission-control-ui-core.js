@@ -80,6 +80,10 @@
     [/\bKurs\b/g, 'heading'],
     [/\bBank\b/g, 'bank']
   ];
+  // Suggestion at the start (tracker-mission-training-speech.js suggestion()).
+  var SUGGEST_EN = { 'Vollkreis': 'full circle', 'Vollkreis mit 45 Grad': 'full circle at 45 degrees', 'Kursumkehr': 'course reversal', 'Höhenwechsel': 'altitude change', 'Stallübung': 'stall exercise' };
+  var SUBJECTS_EN = { 'die Höhe': 'the altitude', 'die Zielhöhe': 'the target altitude', 'der Kurs': 'the heading', 'die Querneigung': 'the bank', 'die Fahrt': 'the speed',
+    'die Belastung': 'the load factor', 'das Ausleiten': 'the rollout', 'das Abfangen': 'the recovery' };
   function trainingTerms(value, capitalise) {
     var out = String(value);
     for (var i = 0; i < TRAINING_WORDS.length; i++) out = out.replace(TRAINING_WORDS[i][0], TRAINING_WORDS[i][1]);
@@ -220,6 +224,10 @@
     [/^(Trainingshoehe erreicht\. |Training wartet auf passende Trainingshoehe\. |Training offen\. )?Geplante Übungen geflogen: (\d+)\/(\d+)(?:, (weitere möglich|aktuell): ([\s\S]+))?\.$/, function (m) {
       var lead = { 'Trainingshoehe erreicht. ': 'Training altitude reached. ', 'Training wartet auf passende Trainingshoehe. ': 'Training is waiting for a suitable training altitude. ', 'Training offen. ': 'Training open. ' }[m[1]] || '';
       return lead + 'Planned exercises flown: ' + m[2] + '/' + m[3] + (m[4] === 'aktuell' ? ', current: ' + displayText(m[5]) : m[4] ? ', more available: ' + m[5] : '') + '.'; }],
+    [/^(?:Bei(?:m| der) (Vollkreis(?: mit 45 Grad)?|Kursumkehr|Höhenwechsel|Stallübung) hat (?:zuletzt ((?:die|der|das) [A-Za-zäöü]+) noch nicht gestimmt|es zuletzt noch nicht geklappt)\. )?Ich schlage vor, wir beginnen (?:damit|mit de[mr] (Vollkreis(?: mit 45 Grad)?|Kursumkehr|Höhenwechsel|Stallübung))(?: und fliegen danach (?:den|die) (Vollkreis(?: mit 45 Grad)?|Kursumkehr|Höhenwechsel|Stallübung))?\. Möchtest du lieber (?:den|die) (Vollkreis(?: mit 45 Grad)?|Kursumkehr|Höhenwechsel|Stallübung), sag es mir\. Sonst stabilisiere dich und gib Bescheid, sobald du bereit bist\.$/, function (m) {
+      var why = !m[1] ? '' : m[2] ? 'Last time ' + (SUBJECTS_EN[m[2]] || 'something') + ' was not right yet in the ' + SUGGEST_EN[m[1]] + '. ' : 'Last time the ' + SUGGEST_EN[m[1]] + ' did not work out yet. ';
+      return why + 'I suggest we start with ' + (m[3] ? 'the ' + SUGGEST_EN[m[3]] : 'that') + (m[4] ? ' and then fly the ' + SUGGEST_EN[m[4]] : '') + '. If you would rather fly the ' + SUGGEST_EN[m[5]] + ', tell me. Otherwise settle into steady flight and let me know when you are ready.'; }],
+    [/^Als Nächstes: ([\s\S]+)$/, function (m) { return 'Next: ' + displayText(m[1]); }],
     [/^Nochmal: ([\s\S]+)$/, function (m) { return 'Again: ' + displayText(m[1]); }],
     [/^Die geplanten Übungen sind geflogen\. ([\s\S]+?) (?:Weitere Übungen und Wiederholungen|Zusatzübungen) findest du im PAX-Menü\.$/, function (m) {
       return 'The planned exercises are flown. ' + displayText(m[1]) + ' You find additional exercises in the PAX menu.'; }],

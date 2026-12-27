@@ -105,7 +105,9 @@ function position(recipe,s) {
   if(!s.exercises?.length||s.activeIndex>=s.exercises.length) return '';
   if(s.repeat) return 'Wiederholung';
   const planned=Math.max(1,Math.min(s.exercises.length,Math.round(Number(recipe.trainingRecipe.requiredCount||2))));
-  return s.activeIndex<planned?`Übung ${s.activeIndex+1} von ${planned}`:'Zusatzübung';
+  // Gezählt wird, was geflogen ist: Der Pilot darf die Reihenfolge wählen.
+  const flown=s.exercises.filter((ex,index)=>index!==s.activeIndex&&(ex.status==='complete'||GRADES[ex.grade])).length;
+  return !s.requiredComplete&&flown<planned?`Übung ${flown+1} von ${planned}`:'Zusatzübung';
 }
 // Beste Note je geflogener Uebung.
 function grades(s) {
