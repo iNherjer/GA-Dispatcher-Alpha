@@ -8260,6 +8260,7 @@ function connectSimConnect(getWs, syncId, pin, setTrackerCommandHandler = null, 
                     turbulencePct: Number.isFinite(turbulencePct) ? Math.round(turbulencePct) : null,
                     weatherFacts: paxWeatherFactsText,
                     carbIcing: carbIcingRisk,
+                    icePct: weatherExtraTelemetry.snapshot(now).icePct,
                     // Geplante Aufgaben des Pax (docs/Pax Tasks.md): Kraftstoff-Schwelle und Restflugzeit.
                     fuelWeightLbs: fuelData.fuelWeightLbs,
                     fuelTotalGallons: fuelData.fuelTotalGallons,

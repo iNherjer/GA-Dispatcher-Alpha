@@ -8,6 +8,7 @@
 
 const core = require('../mission-training-core.js').create({}, {now: () => 0});
 const coaching = require('./tracker-mission-training-coaching');
+const remarks = require('./tracker-mission-training-remarks');
 const {S} = require('./tracker-companion-tool-base');
 
 const finite = Number.isFinite;
@@ -180,8 +181,7 @@ function situationLines(t, now = 0) {
         [sample.vsFpm, () => (Math.abs(sample.vsFpm) < 100 ? 'Höhe gleichbleibend' : `${sample.vsFpm > 0 ? 'steigt' : 'sinkt'} mit ${Math.abs(Math.round(sample.vsFpm / 10) * 10)} Fuß pro Minute`)],
         [sample.iasKts, () => `Fahrt ${Math.round(sample.iasKts)} Knoten`]].filter(([value]) => finite(value)).map(([, text]) => text());
     if (values.length) lines.push(`Aktuelle Werte${t.suspended ? ' (Messung unterbrochen, letzter Stand)' : ''}: ${values.join(', ')}.`);
-    if (c.carb?.said) lines.push(`Vergaservereisung: Du hast ihn daran erinnert, weil ${{precipitation: 'es regnet oder schneit', cloud: 'ihr in Wolken seid', humid: 'die Luft feucht ist'}[c.carb.cause] || 'das Wetter danach ist'} und die Temperatur dafür passt. ${c.carb.heat === 'heat'
-        ? 'Das Flugzeug hat eine Vergaservorwärmung.' : 'Ob das Flugzeug eine Vergaservorwärmung hat, weißt du nicht; das sagt er dir. Einspritzmotoren brauchen keine.'} Wann und wie lange er sie zieht, steht im Flughandbuch.`);
+    lines.push(...remarks.facts(c));
     const recent = (c.history || []).slice(-4).filter(item => item?.text);
     if (recent.length) lines.push(`Deine letzten Ansagen, neueste zuletzt: ${recent.map(item => {
         const age = Math.max(0, Math.round((now - item.at) / 1000));

@@ -84,7 +84,8 @@ function forLesson(recipe, activeIndex = -1, ids = []) {
     const order = exercises.map((ex, index) => ({ex, index})).sort((x, y) => rank(x.ex) - rank(y.ex) || x.index - y.index)
         .filter(({index}, place) => place < planned || index === activeIndex)
         .sort((x, y) => Number(y.index === activeIndex) - Number(x.index === activeIndex));
-    return [...new Set(order.flatMap(({ex}) => forExercise(ex)))];
+    // Die Sinkrate kann in jedem Training im Endteil fällig werden (tracker-mission-training-remarks.js).
+    return order.length ? [...new Set([...order.flatMap(({ex}) => forExercise(ex)), 'Sinkrate etwas reduzieren.'])] : [];
 }
 
 // So lange nach der Entscheidung darf ein Satz noch beginnen: ein Stichwort nur kurz, der Auftrag für einen Abschnitt länger.

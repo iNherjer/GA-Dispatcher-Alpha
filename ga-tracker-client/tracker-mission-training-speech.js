@@ -5,6 +5,7 @@
 const core = require('../mission-training-core.js').create({}, { now: () => 0 });
 const tendency = require('./tracker-mission-training-tendency.js');
 const history = require('./tracker-mission-training-history.js');
+const remarks = require('./tracker-mission-training-remarks.js');
 const finite = Number.isFinite;
 const angle = (a,b) => Math.abs(((a-b+540)%360)-180);
 function context(recipe,state) {
@@ -148,37 +149,14 @@ function warning(recipe,state,now) {
   m.lastWarningAt=now;m.warnings=(m.warnings||0)+1;m.watch={kind:'warning',key:next.key,side:next.side};
   return next.text;
 }
-// Vergaservereisung: höchstens einmal je Flug, nie in einer Übung. Ob das Wetter danach ist, sagt sample.carbIcing
-// (tracker-carb-icing.js); hier zählt nur, ob jetzt wenig Leistung oder ein längerer Sinkflug ansteht.
-const CARB={sinkFpm:-300,sinkMs:15000,minAglFt:1000,landingMs:20000};
-const CARB_TEXTS={
-  low_power:'bevor du die Leistung zurücknimmst',descent:'solange du mit wenig Leistung sinkst',landing:'bevor du in den Sinkflug gehst'};
-function carbOccasion(recipe,state,sample,now) {
-  const {raw,ex}=context(recipe,state),c=state.coaching,watch=c.carb;
-  const flight=state.flight||{},homeward=!!(flight.landingBriefDone||flight.aptLandingBriefDone);
-  if(!homeward)watch.homeSince=null;else watch.homeSince??=now;
-  const sinking=finite(sample.vsFpm)&&sample.vsFpm<=CARB.sinkFpm&&finite(sample.aglFt)&&sample.aglFt>CARB.minAglFt;
-  if(!sinking)watch.sinkSince=null;else watch.sinkSince??=now;
-  if(sinking&&now-watch.sinkSince>=CARB.sinkMs)return 'descent';
-  if(homeward)return now-watch.homeSince>=CARB.landingMs&&finite(sample.aglFt)&&sample.aglFt>CARB.minAglFt?'landing':'';
-  const lowPower=ex&&(ex.type==='stall_recovery'||(ex.type==='altitude_step_hold'&&ex.direction==='descent'));
-  return lowPower&&raw.readyPrompted&&!raw.ready&&(!raw.requiredComplete||raw.optionalRequested)?'low_power':'';
-}
-function carbHeat(recipe,state,sample,now) {
-  const {raw}=context(recipe,state),c=state.coaching,watch=c.carb||={said:false,sinkSince:null,homeSince:null};
-  if(watch.said)return '';
-  if(raw.active){watch.sinkSince=null;return '';}
-  const when=carbOccasion(recipe,state,sample,now),risk=sample.carbIcing;
-  if(!when||!['heat','ask'].includes(risk?.heat)||since(memory(state).lastSpokenAt,now)<PAUSE.any)return '';
-  watch.said=true;watch.heat=risk.heat;watch.cause=risk.cause;
-  return risk.heat==='heat'?`Bei diesem Wetter kann der Vergaser vereisen. Denk an die Vergaservorwärmung, ${CARB_TEXTS[when]}.`
-    :`Bei diesem Wetter kann ein Vergaser vereisen. Hat dein Flugzeug eine Vergaservorwärmung? Dann denk daran, ${CARB_TEXTS[when]}.`;
-}
+/** Hat der Lehrer gerade erst gesprochen? Dann warten seine Bemerkungen (tracker-mission-training-remarks.js). */
+const resting=(state,now)=>since(memory(state).lastSpokenAt,now)<PAUSE.any;
 // Diese Korrekturen dulden keinen Aufschub, auch nicht kurz vor dem nächsten Abschnitt.
 const URGENT_KEYS=new Set(['g','stall','vs','leveloff']);
 /** Gilt eine Warnung oder Korrektur noch, wenn sie gleich zu hören wäre? watch: {kind,key,side}, text: ihr Satz. */
 function due(recipe,state,watch,text) {
   if(!watch)return true;
+  if(watch.kind==='remark')return remarks.holds(state);
   if(watch.kind==='warning')return tendency.holds(memory(state),watch.key,watch.side);
   return deviation(recipe,state)?.text===text;
 }
@@ -317,4 +295,4 @@ function again(result) {
   return {active:'Du fliegst gerade noch eine Übung.',repeat_pending:'Eine Wiederholung ist schon angesetzt.',
     not_flown:'Diese Übung hast du heute noch nicht geflogen.'}[result.reason]||'Du hast heute noch keine Übung geflogen, die wir wiederholen können.';
 }
-module.exports={due,takeWatch,track,recommend,warning,comparison,compared,reply,again,chosen,suggestion,carbHeat,SUBJECTS,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};
+module.exports={due,takeWatch,track,recommend,warning,comparison,compared,reply,again,chosen,suggestion,resting,SUBJECTS,instruction,phase,notice,feedback,mark,reason,result,completed,banner,advice};

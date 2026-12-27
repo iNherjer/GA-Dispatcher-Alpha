@@ -83,4 +83,4 @@ function sentence(approach) {
     return `Im Endteil war ${parts.length > 1 ? parts.slice(0, -1).join(', ') + ' und ' + parts.at(-1) : parts[0]}.`;
 }
 
-module.exports = { createApproach, sentence };
+module.exports = { createApproach, sentence, SINK_FPM, SINK_MS };

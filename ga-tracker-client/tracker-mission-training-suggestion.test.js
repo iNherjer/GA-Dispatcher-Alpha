@@ -6,6 +6,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const history = require('./tracker-mission-training-history.js');
 const speech = require('./tracker-mission-training-speech.js');
 const phrases = require('./tracker-mission-training-phrases.js');
+const remarks = require('./tracker-mission-training-remarks.js');
 const {fly, at, LEVEL} = require('./tracker-mission-training-flight-fixture.js');
 
 const LIST = [{id: 'turn', type: 'turn_180', targetBankDeg: 30, stableSec: 1}, {id: 'steep', type: 'constant_bank_360', targetBankDeg: 45, stableSec: 1},
@@ -114,11 +115,8 @@ test('all new sentences are translated', () => {
       lines.push(speech.suggestion({trainingRecipe: {exercises: list}}, state));
     }
   for (const result of [{ok: true}, {ok: false, reason: 'flown'}, {ok: false, reason: 'unknown'}, {ok: false, reason: 'active'}, {ok: false, reason: 'lined'}]) lines.push(speech.chosen(result));
-  const source = fs.readFileSync(path.join(__dirname, 'tracker-mission-training-speech.js'), 'utf8');
-  for (const when of ['bevor du die Leistung zurücknimmst', 'solange du mit wenig Leistung sinkst', 'bevor du in den Sinkflug gehst']) {
-    assert.ok(source.includes(when));
-    lines.push(`Bei diesem Wetter kann der Vergaser vereisen. Denk an die Vergaservorwärmung, ${when}.`, `Bei diesem Wetter kann ein Vergaser vereisen. Hat dein Flugzeug eine Vergaservorwärmung? Dann denk daran, ${when}.`);
-  }
+  for (const remark of remarks.REMARKS.filter(item => item.id !== 'carb')) for (const cause of ['cloud', 'visibility']) lines.push(remark.text(cause, {}));
+  for (const heat of ['heat', 'ask']) for (const cause of ['low_power', 'descent', 'landing']) lines.push(remarks.REMARKS.find(item => item.id === 'carb').text(cause, {carbIcing: {heat}}));
   assert.ok(lines.every(Boolean));
   for (const line of new Set(lines)) {
     const english = ui.displayText(line);

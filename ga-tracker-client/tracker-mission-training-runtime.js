@@ -8,6 +8,7 @@ const coaching = require('./tracker-mission-training-coaching.js');
 const speech = require('./tracker-mission-training-speech.js');
 const recorder = require('./tracker-mission-training-recorder.js');
 const history = require('./tracker-mission-training-history.js');
+const remarks = require('./tracker-mission-training-remarks.js');
 const phrases = require('./tracker-mission-training-phrases.js');
 const geo = require('../mission-poi-task-core.js');
 const GRADING = original.create({}, { now: () => 0 }).grading;
@@ -240,13 +241,13 @@ function announce(recipe,state,text,now,action,options) {
         textModels:recipe.voiceContext.textModels,ttsModels:recipe.voiceContext.ttsModels}}];
 }
 // Die Bitte um mehr Höhe kommt höchstens zweimal je angesetzter Übung und nicht mehr, sobald die Landung ansteht.
-function mayAskForHeight(state) {
+function mayAskForHeight(state,now) {
     if (state.flight?.landingBriefDone || state.flight?.aptLandingBriefDone) return false;
     const c = coaching.init(state), s = state.checkpoint.procedureState.activeState;
     const key = `${s.activeIndex}:${s.exercises[s.activeIndex]?.attempts || 0}`;
     if (c.heightAsk?.key !== key) c.heightAsk = { key, count: 0 };
     if (c.heightAsk.count >= 2) return false;
-    c.heightAsk.count++;
+    c.heightAsk.count++; c.heightAsk.at = now;
     return true;
 }
 function trainingMessages(recipe,state,events,now,sample={}) {
@@ -282,13 +283,15 @@ function trainingMessages(recipe,state,events,now,sample={}) {
     else if(has('exercise_instruction'))text=speech.suggestion(recipe,state)||speech.instruction(recipe,state);
     else if(has('phase_started'))text=speech.phase(recipe,state);
     else if(has('exercise_pass_clean'))text=compared(speech.result(passed.report,true,passed));
-    else if(has('training_wait_altitude')&&mayAskForHeight(state))text='Für die nächste Übung brauchst du noch mehr Höhe.';
+    else if(has('training_wait_altitude')&&mayAskForHeight(state,now))text='Für die nächste Übung brauchst du noch mehr Höhe.';
     else if(events.some(e=>e.type==='training_caution'&&e.caution==='rollout_soon'))text='Gleich ausleiten.';
     // No automatic reading of checklist rows, readiness pings or routine praise.
     if(pending)text=speech.notice(pending);
     // Empfehlung vor Warnung vor Korrektur; jede hält ihre Sprechpausen ein.
     if(!text){text=speech.recommend(recipe,state,now);if(text)c.notice=text;}
-    if(!text)text=speech.warning(recipe,state,now)||speech.feedback(recipe,state,now)||speech.carbHeat(recipe,state,sample,now);
+    if(!text)text=speech.warning(recipe,state,now)||speech.feedback(recipe,state,now);
+    // Bemerkungen zu Wetter, Höhe und Anflug nur, wenn sonst nichts zu sagen ist.
+    if(!text)text=remarks.next(recipe,state,sample,now,speech.resting(state,now));
     return announce(recipe,state,text,now,undefined,{result:!!flown,watch:speech.takeWatch(state)});
 }
 
