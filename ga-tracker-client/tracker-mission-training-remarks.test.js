@@ -150,6 +150,13 @@ test('steady flying by hand is praised once, not with the autopilot or when unkn
   const f = lesson(); f.run(235, by(false)); assert.equal(f.said.length, 0); f.run(600, by(false)); assert.equal(f.said.length, 1); assert.match(f.said[0], /Schön geflogen/);
   const g = lesson(); g.run(400, by(true)); g.run(400, by(null)); g.run(400, i => ({...by(false), altFt: 3000 + (i % 200)})); assert.equal(g.said.length, 0);
 });
+test('a gust remark does not hold back the sink rate call 20 seconds later', () => {
+  const f = lesson({homeward: true}); f.run(5, {...NEAR, aglFt: 1500});
+  for (let i = 0; i < 60 && !f.said.length; i++) f.run(1, {...NEAR, aglFt: 1000, windKts: 14, windGustKts: 24});
+  assert.match(f.said.join(), /böig/);
+  f.run(17, {...NEAR, aglFt: 700, vsFpm: -500}); f.run(5, i => ({...NEAR, aglFt: 480 - i * 20, vsFpm: -1200}));
+  assert.equal(f.said.length, 2); assert.equal(f.said[1], 'Sinkrate etwas reduzieren.');
+});
 test('at most five remarks per flight, but gear and sink rate still come', () => {
   const f = lesson({homeward: true}); f.run(5, {...FINAL, aglFt: 900});
   f.state.coaching.remarks.said = {weather: {count: 1, cause: 'cloud'}, low: {count: 1}, brake: {count: 1}, taxi: {count: 1}, wind: {count: 1, cause: 'tail'}};
