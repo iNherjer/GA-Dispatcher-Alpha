@@ -19,8 +19,9 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     root.GAI18n.onChange(function () {
       var nodes = root.document.querySelectorAll('.training-guidance');
       for (var i = 0; i < nodes.length; i++) {
-        nodes[i]._trainingSignature = ''; // the next tracker update redraws (aria-label included)
+        nodes[i]._trainingSignature = ''; // the next tracker update renews the aria-label
         translateNode(nodes[i]);
+        if (nodes[i]._trainingParts) fit(nodes[i]);
       }
     });
   }
@@ -49,6 +50,22 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
       + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
   }
 
+  function stepModel(step, rows) {
+    if (step && typeof step === 'object' && step.action) {
+      return {
+        action: text(step.action),
+        values: (Array.isArray(step.values) ? step.values : []).filter(Boolean).slice(0, 2).map(function (value) {
+          return { name: text(value.name), target: text(value.target), now: text(value.now), ok: value.ok !== false };
+        }),
+        rest: text(step.rest),
+        progress: step.progress == null ? null : clampProgress(step.progress)
+      };
+    }
+    var row = rows.filter(function (item) { return item && (item.status === 'active' || item.status === 'error'); })[0];
+    if (!row) return null;
+    return { action: text(row.label).split(' · ')[0], values: [], rest: '', progress: clampProgress(row.progress) };
+  }
+
   function buildViewModel(guidance, allowedActions) {
     function allowed(intent) {
       return !Array.isArray(allowedActions) || allowedActions.indexOf(intent) >= 0;
@@ -67,6 +84,12 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
         if (match) instruction = match[0].trim();
         return instruction.length > 150 ? instruction.slice(0, 147).trim() + '…' : instruction;
       })(),
+      position: text(source.position),
+      // Trackers before v760 send no step: fall back to the row that is active now.
+      step: stepModel(source.step, rows),
+      grades: Array.isArray(source.grades) ? source.grades.filter(function (entry) { return entry && entry.grade; })
+        .map(function (entry) { return { label: text(entry.label, 'Übung'), grade: text(entry.grade) }; }) : [],
+      canExtra: Array.isArray(allowedActions) && allowedActions.indexOf('training_extra') >= 0,
       attempt: source.attempt == null ? '' : String(source.attempt),
       canRepeat: source.canRepeat === true && allowed('training_repeat_instruction'),
       canStart: source.canStart === true && allowed('training_ready'),
@@ -105,30 +128,82 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     return node;
   }
 
+  // Write into the existing text node. A replaced node under the pressed finger costs the click in the EFB.
+  function setText(node, value) {
+    var next = String(value == null ? '' : value);
+    if (node._trainingText === next) return;
+    node._trainingText = next;
+    if (node.firstChild && node.firstChild.nodeType === 3 && !node.firstChild.nextSibling) node.firstChild.nodeValue = next;
+    else node.textContent = next;
+    translateNode(node);
+  }
+  function show(node, visible) { if (node.hidden === visible) node.hidden = !visible; }
+
+  // The banner is built once. Later updates only change texts, states and the buttons that really come or go.
   function getRoot(doc, id) {
     var node = doc.getElementById(id);
     if (node) return node;
-    node = el(doc, 'section', 'training-guidance', null);
+    node = el(doc, 'section', 'training-guidance is-collapsed', null);
     node.id = id;
     node.hidden = true;
-    node.setAttribute('role', 'status');
-    node.setAttribute('aria-live', 'polite');
+    var parts = node._trainingParts = {};
+    function part(name, tag, parent) {
+      parts[name] = el(doc, tag, 'training-guidance-' + name, null);
+      parent.appendChild(parts[name]);
+      return parts[name];
+    }
+    var head = part('head', 'header', node);
+    var block = part('title-block', 'div', head);
+    part('title', 'strong', block);
+    part('phase', 'span', block);
+    var collapse = part('collapse', 'button', head);
+    collapse.type = 'button';
+    collapse.setAttribute('data-training-action', 'collapse');
+    var step = part('step', 'div', node);
+    part('action', 'div', step).setAttribute('aria-live', 'polite');
+    part('values', 'div', step);
+    var meter = part('meter', 'div', step);
+    part('rest', 'span', meter);
+    var track = part('progress', 'div', meter);
+    track.setAttribute('role', 'progressbar');
+    track.setAttribute('aria-label', 'Fortschritt');
+    track.setAttribute('aria-valuemin', '0');
+    track.setAttribute('aria-valuemax', '100');
+    part('progress-fill', 'span', track);
+    part('notice', 'p', step);
+    var body = part('body', 'div', node);
+    part('instruction', 'p', body);
+    part('grades', 'div', body);
+    part('list', 'div', body);
+    part('history', 'div', body).hidden = true;
+    var question = part('question', 'div', node);
+    question.setAttribute('role', 'alertdialog');
+    question.hidden = true;
+    part('question-text', 'p', question).id = id + 'Question';
+    question.setAttribute('aria-labelledby', id + 'Question');
+    part('choices', 'div', question);
+    part('actions', 'div', node);
+    part('more', 'div', node);
+    var grip = part('resize', 'div', node);
+    grip.tabIndex = 0;
+    grip.setAttribute('role', 'slider');
+    grip.setAttribute('aria-label', 'Bannerhöhe anpassen');
+    grip.setAttribute('aria-orientation', 'vertical');
+    grip.title = 'Zum Verändern der Höhe nach oben oder unten ziehen';
     doc.body.appendChild(node);
     bindControls(node);
+    bindPress(node, doc);
+    translateNode(node);
     return node;
   }
 
   function resizeHeight(node, requested) {
-    var head = node.querySelector('.training-guidance-head');
-    var actions = node.querySelector('.training-guidance-actions');
-    var more = node.querySelector('.training-guidance-more');
+    var height = function (name) {
+      var element = node.querySelector('.training-guidance-' + name);
+      return element ? tgEfbRect(element).height : 0;
+    };
     var grip = node.querySelector('.training-guidance-resize');
-    var body = node.querySelector('.training-guidance-body');
-    var row = node.querySelector('.training-guidance-row');
-    var intro = node.querySelector('.training-guidance-instruction');
-    var notice = node.querySelector('.training-guidance-notice');
-    var height = function (element) { return element ? tgEfbRect(element).height : 0; };
-    var minimum = height(head) + height(actions) + height(more) + height(grip) + height(row) + height(intro) + height(notice) + 38;
+    var minimum = height('head') + height('step') + height('question') + height('actions') + height('more') + height('resize') + 60;
     var maximum = Math.max(100, tgEfbViewport().height - tgEfbRect(node).top - 8);
     var chosen = Math.min(maximum, Math.max(minimum, requested));
     node.style.height = chosen + 'px';
@@ -141,18 +216,19 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     return chosen;
   }
 
-  // Kopf und Hauptknöpfe müssen immer ganz zu sehen sein, auch bei tiefer gespeicherter Position, auf kleinen
-  // Flächen, mit großer Schrift und eingeklappt. Dafür weicht zuerst der Rest in den rollbaren Bereich, dann die Position.
+  // Der aktive Schritt und die Hauptknöpfe müssen immer ganz zu sehen sein, auch bei tiefer gespeicherter Position,
+  // auf kleinen Flächen, mit großer Schrift und zugeklappt. Dafür weicht zuerst der Rest in den rollbaren Bereich,
+  // dann wird alles enger, dann weicht die Position.
   function fit(node) {
     if (node.hidden) return;
-    var viewport = tgEfbViewport();
-    var part = function (name) { return node.querySelector('.training-guidance-' + name); };
-    var height = function (element) { return element ? tgEfbRect(element).height : 0; };
-    var actions = part('actions'), more = part('more'), body = part('body'), saved = node._trainingPosition;
+    var viewport = tgEfbViewport(), parts = node._trainingParts, saved = node._trainingPosition;
+    var height = function (name) { return tgEfbRect(parts[name]).height; };
     var collapsed = node.classList.contains('is-collapsed');
-    node.classList.remove('is-tight', 'is-dense');
-    if (actions) actions.style.maxHeight = '';
-    if (more && actions) node.insertBefore(more, actions.nextSibling);
+    // Whatever the pilot can press right now: the question while one is open, otherwise the button row.
+    var pressable = parts.question.hidden ? 'actions' : 'question';
+    var scrolled = [parts.body.scrollTop, parts[pressable].scrollTop];
+    node.classList.remove('is-tight', 'is-dense', 'is-minimal');
+    parts.actions.style.maxHeight = parts.question.style.maxHeight = '';
     node.style.maxHeight = '';
     if (collapsed || !node._trainingHeight) node.style.height = '';
     node.style.top = saved ? saved.top + 'px' : '';
@@ -163,72 +239,96 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
       node.style.bottom = 'auto';
     }
     var available = viewport.height - 16;
-    var fixed = function () { return height(part('head')) + height(actions) + (collapsed ? 0 : height(part('resize'))) + 4; };
-    if (!collapsed && fixed() + height(more) + 90 > available) {
-      node.classList.add('is-tight');
-      if (more) body.insertBefore(more, part('rows'));
-    }
-    if (actions && fixed() + (collapsed ? 0 : 40) > available) node.classList.add('is-dense');
+    var fixed = function () { return height('head') + height('step') + height(pressable) + (collapsed ? 0 : height('resize')) + 4; };
+    var tight = !collapsed && fixed() + height('more') + 90 > available;
+    node.classList.toggle('is-tight', tight);
+    // Moving the row detaches its buttons, so only do it when the layout really changes.
+    if (tight && parts.more.parentNode !== parts.body) parts.body.insertBefore(parts.more, parts.body.firstChild);
+    else if (!tight && parts.more.parentNode !== node) node.insertBefore(parts.more, parts.resize);
+    var rest = collapsed ? 0 : 40;
+    if (fixed() + rest > available) node.classList.add('is-dense');
+    if (fixed() + rest > available) node.classList.add('is-minimal');
     // Letzter Ausweg: Die Knopfreihe selbst rollt.
-    if (actions && fixed() > available) actions.style.maxHeight = Math.max(44, available - fixed() + height(actions)) + 'px';
-    var needed = Math.min(available, fixed() + (collapsed ? 0 : (node.classList.contains('is-tight') ? 0 : height(more)) + 60));
+    if (fixed() > available) parts[pressable].style.maxHeight = Math.max(44, available - fixed() + height(pressable)) + 'px';
+    var needed = Math.min(available, fixed() + (collapsed ? 0 : (tight ? 0 : height('more')) + 60));
     var top = tgEfbRect(node).top, lowest = viewport.height - 8 - needed;
     if (top > lowest) node.style.top = Math.max(8, lowest) + 'px';
     else if (saved && top < 8) node.style.top = '8px';
     if (!collapsed) resizeHeight(node, node._trainingHeight || tgEfbRect(node).height);
+    parts.body.scrollTop = scrolled[0];
+    parts[pressable].scrollTop = scrolled[1];
   }
 
+  // While a button is held down nothing moves under the finger. The newest update follows right after the click.
+  function bindPress(node, doc) {
+    var timer = null;
+    function flush() {
+      if (timer) root.clearTimeout(timer);
+      timer = null;
+      node._trainingPressed = false;
+      var pending = node._trainingPending;
+      node._trainingPending = null;
+      if (pending) render(pending[0], pending[1]);
+    }
+    function later(delay) {
+      if (timer) root.clearTimeout(timer);
+      timer = root.setTimeout(flush, delay);
+    }
+    function press(event) {
+      if (!event.target || !event.target.getAttribute || !event.target.getAttribute('data-training-action')) return;
+      node._trainingPressed = true;
+      later(3000);
+    }
+    function release() { if (node._trainingPressed) later(350); }
+    // The EFB browser has no pointer events, so mouse and touch count as well.
+    ['pointerdown', 'mousedown', 'touchstart'].forEach(function (name) { node.addEventListener(name, press); });
+    ['pointerup', 'pointercancel', 'mouseup', 'touchend', 'touchcancel'].forEach(function (name) { doc.addEventListener(name, release, true); });
+    node.addEventListener('click', function () { if (node._trainingPressed) later(0); });
+  }
+
+  var QUESTIONS = {
+    end: { text: 'Training für diesen Flug beenden? Geflogene Übungen und Noten bleiben erhalten.', yes: 'Ja, beenden' },
+    restart: { text: 'Aktuellen Durchgang neu ansetzen? Bestandene Übungen bleiben erhalten.', yes: 'Ja, neu starten' },
+    abort: { text: 'Aktuellen Durchgang abbrechen? Bestandene Übungen bleiben erhalten.', yes: 'Ja, abbrechen' },
+    choose: { text: 'Welche Übung möchtest du fliegen?' }
+  };
+
   function bindControls(node) {
+    function submit(name, value) {
+      var callback = node._trainingActions[name];
+      if (node._trainingBusy || typeof callback !== 'function') return;
+      node._trainingBusy = name;
+      refreshControls(node);
+      Promise.resolve().then(function () { return callback(value); }).catch(function (error) {
+        if (root.console) root.console.warn('Training action failed', error);
+      }).finally(function () { node._trainingBusy = false; refreshControls(node); });
+    }
+    function ask(kind) {
+      node._trainingQuestion = kind ? { kind: kind, at: Date.now() } : null;
+      refreshControls(node);
+    }
     node.addEventListener('click', function (event) {
-      var action = event.target && event.target.getAttribute && event.target.getAttribute('data-training-action');
+      var target = event.target;
+      var action = target && target.getAttribute && target.getAttribute('data-training-action');
+      if (!action || target.disabled) return;
       if (action === 'collapse') {
-        var collapsed = node.classList.toggle('is-collapsed');
-        var button = node.querySelector('[data-training-action="collapse"]');
-        if (button) {
-          button.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-          button.textContent = collapsed ? 'Aufklappen' : 'Einklappen';
-          translateNode(button);
-        }
-        fit(node);
-      } else if (action === 'again') {
-        if (node._trainingBusy || event.target.disabled || typeof node._trainingActions.again !== 'function') return;
-        var exerciseId = event.target.getAttribute('data-training-exercise');
-        node._trainingBusy = true;
-        Promise.resolve().then(function () { return node._trainingActions.again(exerciseId); }).catch(function (error) {
-          if (root.console) root.console.warn('Training action failed', error);
-        }).finally(function () { node._trainingBusy = false; });
-      } else if (action === 'start' || action === 'restart' || action === 'abort' || action === 'end') {
-        if (node._trainingBusy || event.target.disabled) return;
-        if (action !== 'start' && !root.confirm(displayText(action === 'end'
-          ? 'Training für diesen Flug beenden? Geflogene Übungen und Noten bleiben erhalten.'
-          : action === 'restart'
-          ? 'Aktuellen Durchgang neu ansetzen? Bestandene Übungen bleiben erhalten.'
-          : 'Aktuellen Durchgang abbrechen? Bestandene Übungen bleiben erhalten.'))) return;
-        var callback = node._trainingActions[action];
-        if (typeof callback !== 'function') return;
-        node._trainingBusy = true;
-        Promise.resolve().then(callback).catch(function (error) {
-          if (root.console) root.console.warn('Training action failed', error);
-        }).finally(function () { node._trainingBusy = false; });
-      } else if (action === 'repeat') {
-        if (typeof node._trainingRepeat === 'function') {
-          var button = event.target;
-          var result = node._trainingRepeat();
-          if (result && typeof result.then === 'function') {
-            button.disabled = true;
-            result.then(function () { button.disabled = false; }, function () { button.disabled = false; });
-          }
-        }
+        node.classList.toggle('is-collapsed');
+        refreshControls(node);
       } else if (action === 'history') {
-        var history = node.querySelector('.training-guidance-history');
-        var historyButton = node.querySelector('[data-training-action="history"]');
-        if (history) history.hidden = !history.hidden;
-        if (historyButton) {
-          var isOpen = history && !history.hidden;
-          historyButton.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-          historyButton.textContent = (isOpen ? 'Verlauf ausblenden (' : 'Verlauf anzeigen (') + node._trainingHistoryCount + ')';
-          translateNode(historyButton);
-        }
+        node._trainingHistoryOpen = !node._trainingHistoryOpen;
+        refreshControls(node);
+      } else if (action === 'no') {
+        ask(null);
+      } else if (action === 'end' || action === 'restart' || action === 'abort' || action === 'choose') {
+        if (!node._trainingBusy) ask(action);
+      } else if (action === 'yes' || action === 'again' || action === 'extra') {
+        var question = node._trainingQuestion;
+        // The card opens where the button was: the second half of a double click is no answer.
+        if (!question || Date.now() - question.at < 400) return;
+        node._trainingQuestion = null;
+        submit(action === 'yes' ? question.kind : action, target.getAttribute('data-training-exercise') || undefined);
+      } else if (action === 'start' || action === 'repeat') {
+        submit(action);
       }
     });
 
@@ -279,6 +379,7 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     handle.addEventListener('pointerup', finish);
     handle.addEventListener('pointercancel', finish);
     node.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && node._trainingQuestion) { ask(null); return; }
       if (!event.target.closest || !event.target.closest('.training-guidance-resize')) return;
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
       event.preventDefault();
@@ -346,91 +447,162 @@ function tgEfbRect(element) { var r = element.getBoundingClientRect(); return {l
     return list;
   }
 
+  // Keep every button that stays, in place. Only missing ones are created and obsolete ones removed.
+  function syncButtons(container, wanted) {
+    var existing = {}, child = container.firstChild;
+    while (child) { existing[child._trainingKey] = child; child = child.nextSibling; }
+    var keep = {};
+    wanted.forEach(function (item) { keep[item.key || item.action] = true; });
+    Object.keys(existing).forEach(function (key) { if (!keep[key]) container.removeChild(existing[key]); });
+    var next = container.firstChild;
+    wanted.forEach(function (item) {
+      var key = item.key || item.action, button = existing[key];
+      if (!button) {
+        button = el(root.document, 'button', 'training-guidance-' + item.action, null);
+        button.type = 'button';
+        button._trainingKey = key;
+        button.setAttribute('data-training-action', item.action);
+        if (item.exercise) button.setAttribute('data-training-exercise', item.exercise);
+      }
+      if (button === next) next = next.nextSibling;
+      else container.insertBefore(button, next);
+      setText(button, item.label);
+      if (button.disabled !== !!item.disabled) button.disabled = !!item.disabled;
+    });
+    show(container, wanted.length > 0);
+  }
+
+  function questionAllowed(view, kind) {
+    if (kind === 'end') return view.showEnd;
+    if (kind === 'choose') return view.repeatable.length > 0 || view.canExtra;
+    return view.showAbort;
+  }
+
+  function refreshControls(node) {
+    var view = node._trainingView, parts = node._trainingParts, busy = !!node._trainingBusy;
+    if (!view) return;
+    var collapsed = node.classList.contains('is-collapsed');
+    setText(parts.collapse, collapsed ? 'Aufklappen' : 'Einklappen');
+    parts.collapse.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    // A question whose exercise is over must not hit the next one.
+    if (node._trainingQuestion && !questionAllowed(view, node._trainingQuestion.kind)) node._trainingQuestion = null;
+    var kind = node._trainingQuestion && node._trainingQuestion.kind;
+    var actions = [], more = [], choices = [];
+    if (view.preparing) actions.push({ action: 'start', label: 'Übung starten', disabled: busy || !view.canStart });
+    if (view.showAbort) actions.push({ action: 'abort', label: 'Übung abbrechen', disabled: busy || !view.canAbort });
+    if (view.repeatable.length || view.canExtra) actions.push({ action: 'choose', label: 'Andere Übung', disabled: busy });
+    if (view.showRepeat) actions.push({ action: 'repeat', label: 'Anweisung wiederholen', disabled: busy || !view.canRepeat });
+    if (view.showEnd) actions.push({ action: 'end', label: 'Training beenden', disabled: busy || !view.canEnd });
+    if (view.showAbort) more.push({ action: 'restart', label: 'Übung neu starten', disabled: busy || !view.canAbort });
+    if (view.history.length) more.push({ action: 'history', label: (node._trainingHistoryOpen ? 'Verlauf ausblenden (' : 'Verlauf anzeigen (') + view.history.length + ')' });
+    syncButtons(parts.actions, actions);
+    syncButtons(parts.more, more);
+    parts.more.setAttribute('aria-hidden', collapsed ? 'true' : 'false');
+    if (kind) {
+      setText(parts['question-text'], QUESTIONS[kind].text);
+      if (kind === 'choose') {
+        view.repeatable.forEach(function (exercise) {
+          choices.push({ key: 'again:' + exercise.id, action: 'again', exercise: exercise.id, label: 'Nochmal: ' + exercise.label, disabled: busy });
+        });
+        if (view.canExtra) choices.push({ action: 'extra', label: 'Neue Übung', disabled: busy });
+        choices.push({ action: 'no', label: 'Zurück' });
+      } else {
+        choices.push({ key: 'yes:' + kind, action: 'yes', label: QUESTIONS[kind].yes, disabled: busy || (kind === 'end' ? !view.canEnd : !view.canAbort) });
+        choices.push({ action: 'no', label: 'Nein, weiterfliegen' });
+      }
+      syncButtons(parts.choices, choices);
+    }
+    show(parts.question, !!kind);
+    node.classList.toggle('is-asking', !!kind);
+    show(parts.history, !!node._trainingHistoryOpen && view.history.length > 0);
+    fit(node);
+  }
+
+  function renderValues(doc, container, values) {
+    while (container.childNodes.length > values.length) container.removeChild(container.lastChild);
+    values.forEach(function (value, index) {
+      var item = container.childNodes[index];
+      if (!item) {
+        item = el(doc, 'div', '', null);
+        ['name', 'now', 'target'].forEach(function (name) { item.appendChild(el(doc, 'span', 'training-guidance-value-' + name, null)); });
+        container.appendChild(item);
+      }
+      item.className = 'training-guidance-value' + (value.ok ? '' : ' is-off');
+      setText(item.childNodes[0], value.name);
+      setText(item.childNodes[1], value.now);
+      setText(item.childNodes[2], value.target ? 'Soll ' + value.target : '');
+    });
+    show(container, values.length > 0);
+  }
+
+  function renderGrades(doc, grades) {
+    var list = el(doc, 'ul', 'training-guidance-grade-list');
+    grades.forEach(function (entry) {
+      var row = el(doc, 'li', 'training-guidance-grade');
+      row.appendChild(el(doc, 'span', '', entry.label));
+      row.appendChild(el(doc, 'strong', '', 'Note ' + entry.grade));
+      list.appendChild(row);
+    });
+    return list;
+  }
+
+  // Lists hold no buttons and are redrawn only when their own content changed.
+  function setList(container, value, draw) {
+    var signature = JSON.stringify(value);
+    if (container._trainingSignature === signature) return;
+    container._trainingSignature = signature;
+    while (container.firstChild) container.removeChild(container.firstChild);
+    container.appendChild(draw(root.document, value));
+    translateNode(container);
+  }
+
   function render(guidance, options) {
     if (!root.document) return null;
     var view = buildViewModel(guidance, options && options.allowedActions);
     var id = options && options.id || 'trainingGuidanceBanner';
     var node = getRoot(root.document, id);
-    node._trainingRepeat = options && options.onRepeat;
-    node._trainingActions = { start: options && options.onStart, restart: options && options.onRestart, abort: options && options.onAbort, end: options && options.onEnd, again: options && options.onRepeatExercise };
-    node.hidden = !view.visible;
-    if (!view.visible) return node;
+    if (view.visible && node._trainingPressed) { node._trainingPending = [guidance, options]; return node; }
+    node._trainingPending = null;
+    node._trainingActions = { start: options && options.onStart, restart: options && options.onRestart, abort: options && options.onAbort, end: options && options.onEnd,
+      again: options && options.onRepeatExercise, extra: options && options.onExtra, repeat: options && options.onRepeat };
+    show(node, view.visible);
+    if (!view.visible) { node._trainingQuestion = null; node._trainingSignature = ''; return node; }
     var signature = JSON.stringify(view);
     if (node._trainingSignature === signature) return node;
+    // The next exercise starts with a clean card: an open question belonged to the one before.
+    if (node._trainingView && node._trainingQuestion && node._trainingQuestion.kind !== 'end'
+      && (node._trainingView.title !== view.title || node._trainingView.attempt !== view.attempt)) node._trainingQuestion = null;
     node._trainingSignature = signature;
-    var previousHistory = node.querySelector('.training-guidance-history');
-    var historyWasOpen = !!previousHistory && !previousHistory.hidden;
-    var previousBody = node.querySelector('.training-guidance-body');
-    var previousScrollTop = previousBody ? previousBody.scrollTop : 0;
-    node._trainingHistoryCount = view.history.length;
+    node._trainingView = view;
     restorePosition(node);
-    node.classList.toggle('has-error', view.rows.some(function (row) { return row.status === 'error'; }));
+    var parts = node._trainingParts, step = view.step;
     node.setAttribute('aria-label', displayText(view.title) + (view.phaseLabel ? ', ' + displayText(view.phaseLabel) : ''));
-    while (node.firstChild) node.removeChild(node.firstChild);
-
-    var header = el(root.document, 'header', 'training-guidance-head', null);
-    var titleBlock = el(root.document, 'div', 'training-guidance-title-block', null);
-    titleBlock.appendChild(el(root.document, 'strong', 'training-guidance-title', view.title));
-    if (view.phaseLabel) titleBlock.appendChild(el(root.document, 'span', 'training-guidance-phase', view.phaseLabel));
-    header.appendChild(titleBlock);
-    if (view.attempt) header.appendChild(el(root.document, 'span', 'training-guidance-attempt', 'Versuch ' + view.attempt));
-    var collapse = el(root.document, 'button', 'training-guidance-collapse', node.classList.contains('is-collapsed') ? 'Aufklappen' : 'Einklappen');
-    collapse.type = 'button';
-    collapse.setAttribute('data-training-action', 'collapse');
-    collapse.setAttribute('aria-expanded', node.classList.contains('is-collapsed') ? 'false' : 'true');
-    header.appendChild(collapse);
-    node.appendChild(header);
-
-    var body = el(root.document, 'div', 'training-guidance-body', null);
-    if (view.notice) body.appendChild(el(root.document, 'p', 'training-guidance-notice', view.notice));
-    if (view.introduction) {
-      var instruction = el(root.document, 'p', 'training-guidance-instruction', view.introduction);
-      body.appendChild(instruction);
-    }
-    body.appendChild(renderRows(root.document, view.rows));
-    var actions = el(root.document, 'div', 'training-guidance-actions', null);
-    var more = el(root.document, 'div', 'training-guidance-more', null);
-    function actionButton(action, label, disabled) {
-      var button = el(root.document, 'button', 'training-guidance-' + action, label);
-      button.type = 'button'; button.disabled = disabled || node._trainingBusy === true;
-      button.setAttribute('data-training-action', action); actions.appendChild(button);
-    }
-    if (view.preparing) actionButton('start', 'Übung starten', !view.canStart);
-    if (view.showAbort) {
-      actionButton('restart', 'Übung neu starten', !view.canAbort);
-      actionButton('abort', 'Übung abbrechen', !view.canAbort);
-    }
-    view.repeatable.forEach(function (exercise) {
-      var again = el(root.document, 'button', 'training-guidance-again', 'Nochmal: ' + exercise.label);
-      again.type = 'button'; again.setAttribute('data-training-action', 'again'); again.setAttribute('data-training-exercise', exercise.id);
-      more.appendChild(again);
-    });
-    if (view.showRepeat) actionButton('repeat', 'Anweisung wiederholen', !view.canRepeat);
-    if (view.showEnd) actionButton('end', 'Training beenden', !view.canEnd);
-    if (view.history.length) {
-      var historyButton = el(root.document, 'button', 'training-guidance-history-toggle', (historyWasOpen ? 'Verlauf ausblenden (' : 'Verlauf anzeigen (') + view.history.length + ')');
-      historyButton.type = 'button'; historyButton.setAttribute('data-training-action', 'history'); historyButton.setAttribute('aria-expanded', historyWasOpen ? 'true' : 'false');
-      more.appendChild(historyButton);
-    }
-    // Controls stay outside the scrolling detail area.
-    if (view.history.length) {
-      var history = el(root.document, 'div', 'training-guidance-history', null);
-      history.hidden = !historyWasOpen;
-      history.appendChild(renderHistory(root.document, view.history));
-      body.appendChild(history);
-    }
-    node.appendChild(body);
-    if (actions.childNodes.length) node.appendChild(actions);
-    if (more.childNodes.length) node.appendChild(more);
-    var grip = el(root.document, 'div', 'training-guidance-resize', null);
-    grip.tabIndex = 0; grip.setAttribute('role', 'slider');
-    grip.setAttribute('aria-label', 'Bannerhöhe anpassen');
-    grip.setAttribute('aria-orientation', 'vertical');
-    grip.title = 'Zum Verändern der Höhe nach oben oder unten ziehen';
-    node.appendChild(grip);
-    translateNode(node);
-    fit(node);
-    body.scrollTop = previousScrollTop;
+    node.classList.toggle('has-error', !!step && step.values.some(function (value) { return !value.ok; }));
+    setText(parts.title, view.title);
+    setText(parts.phase, [view.position, view.attempt ? 'Versuch ' + view.attempt : ''].filter(Boolean).join(' · ') || view.phaseLabel);
+    show(parts.phase, !!(view.position || view.attempt || view.phaseLabel));
+    // Without an active step (between exercises, way back) the short instruction takes its place.
+    setText(parts.action, step ? step.action : view.introduction);
+    parts.action.classList.toggle('is-text', !step);
+    renderValues(root.document, parts.values, step ? step.values : []);
+    setText(parts.rest, step ? step.rest : '');
+    show(parts.meter, !!step && (!!step.rest || step.progress !== null));
+    var percent = step && step.progress !== null ? Math.round(step.progress * 100) : 0;
+    show(parts.progress, !!step && step.progress !== null);
+    parts.progress.setAttribute('aria-valuenow', String(percent));
+    parts['progress-fill'].style.width = percent + '%';
+    setText(parts.notice, view.notice);
+    show(parts.notice, !!view.notice);
+    setText(parts.instruction, step ? view.introduction : '');
+    show(parts.instruction, !!step && !!view.introduction);
+    // Between the exercises the grades are the news, during one they wait in the details.
+    var gradeHome = step ? parts.body : parts.step;
+    if (parts.grades.parentNode !== gradeHome) gradeHome.insertBefore(parts.grades, step ? parts.list : null);
+    setList(parts.grades, view.grades, renderGrades);
+    show(parts.grades, view.grades.length > 0);
+    setList(parts.list, view.rows, renderRows);
+    setList(parts.history, view.history, renderHistory);
+    refreshControls(node);
     return node;
   }
 

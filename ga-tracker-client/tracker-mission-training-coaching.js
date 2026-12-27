@@ -3,6 +3,7 @@
 // Tracker-only pilot guidance. The extracted original detector still owns phases,
 // exercise results and optional exercises. This layer fixes continuity, waiting
 // limits and hold clocks and publishes the same criteria used by the banner.
+const bannerStep = require('./tracker-mission-training-step.js');
 const procedure = require('../mission-training-core.js').create({}, { now: () => 0 });
 const angle = (a,b) => Math.abs(((a-b+540)%360)-180);
 const delta = (a,b) => ((b-a+540)%360)-180;
@@ -106,7 +107,7 @@ function after(recipe,state,sample,events) {
 }
 // Geflogene Übungen bekommen im Banner je einen Knopf zum Wiederholen, solange keine läuft.
 function project(recipe,state) {
-  const view={...projectView(recipe,state),canEnd:!raw(state).ended},repeatable=state.progress?.repeatable||[];
+  const s=raw(state),view={...projectView(recipe,state),canEnd:!s.ended,grades:bannerStep.grades(s)},repeatable=state.progress?.repeatable||[];
   if(!repeatable.length) return view;
   // Zwischen den Übungen und danach bleibt das Banner dafür in der Luft sichtbar.
   if(!view.visible&&state.coaching.sample?.onGround===false) return {...view,visible:true,repeatable,
@@ -115,6 +116,8 @@ function project(recipe,state) {
 }
 function projectView(recipe,state) {
   const c=init(state),s=raw(state),ex=exercise(recipe,state),a=s.active,sample=c.sample||{};
+  const stepFor=input=>({position:bannerStep.position(recipe,s),step:bannerStep.step({recipe,ex,active:a,ready:s.ready,startAvailable:s.startAvailable===true,
+    stableSince:s.preStartStableSince,suspended:c.suspended===true,reference:c.reference,sample,holdMs:c.holdMs,lastAt:c.lastAt,turnGood:c.turnDirectionGood,...input})});
   if(s.ended) return {visible:false,title:'Training beendet',rows:[],history:c.history,notice:'',
     instruction:`Du hast das Training beendet. Deine Noten bleiben. ${recipe.missionMode==='APT'?'Weiter zum Zielflugplatz und dort gemäß Flugplan landen.':'Du kannst jederzeit zurückfliegen.'}`};
   if(!ex || (s.requiredComplete&&!s.optionalRequested&&!a)) {
@@ -146,7 +149,7 @@ function projectView(recipe,state) {
     const telemetryNotice=missing.length?`Flugdaten unvollständig: ${missing.join(' und ')} nicht verfügbar.`:'';
     const notice=[c.notice,telemetryNotice,suspended&&!c.notice?'Training pausiert. Auf gültige Simulatordaten warten.':''].filter(Boolean).join(' ');
     const instruction='Vor der Einweisung müssen Entfernung und Sicherheitshöhe passen.';
-    return {visible:true,title:'Training freischalten',phaseLabel:'Freigabe',rows,history:c.history,notice,instruction,
+    return {...stepFor({gate:{distance,distanceRequired,distanceReady,altitudeRequired,altitudeReady}}),visible:true,title:'Training freischalten',phaseLabel:'Freigabe',rows,history:c.history,notice,instruction,
       currentInstruction:distanceReady&&altitudeReady?'Voraussetzungen erfüllt. Ausgangslage stabilisieren.':'Voraussetzungen für die Einweisung herstellen.',canRepeat:true,
       // Auch vor der Freigabe: Eine angesetzte Wiederholung lässt sich hier abbrechen, der Startknopf ist noch gesperrt.
       preparing:true,canAbort:!!s.repeat};
@@ -161,7 +164,7 @@ function projectView(recipe,state) {
   const currentMinAgl=altitudeGateMinimum(recipe,state,ex);
   const reserveNote=!a&&ex.type==='stall_recovery'?` · einschließlich ${ex.startReserveFt} ft Startreserve`:'';
   row('ready',`Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens ${currentMinAgl} ft AGL${reserveNote}`,a?'complete':s.startAvailable?'complete':x.bank&&x.stable&&x.altitudeGate?'active':'error',s.startAvailable||a?1:0,
-    `${a?'Gestartet':s.startAvailable?'Bereit – Übung starten':'Drei Sekunden stabilisieren'} · Bank ${Math.round(sample.bankDeg||0)}° (max. ${ex.maxBankDeg||8}°), VS ${Math.round(sample.vsFpm||0)} ft/min, AGL ${Math.round(sample.aglFt||0)} ft`);
+    `${a?'Gestartet':s.startAvailable?'Bereit – Übung starten':'Drei Sekunden stabilisieren'} · Bank ${bannerStep.side(sample.bankDeg||0)} (max. ${ex.maxBankDeg||8}°), VS ${Math.round(sample.vsFpm||0)} ft/min, AGL ${Math.round(sample.aglFt||0)} ft`);
   let phaseLabel='Vorbereitung';
   const status=(current,past,ok=true)=>past?'complete':current?(ok?'active':'error'):'pending';
   const turn=ex.type==='turn_180'||ex.type==='constant_bank_360';
@@ -169,7 +172,7 @@ function projectView(recipe,state) {
     const target=ex.type==='turn_180'?180:360;
     const direction=a?.direction===-1?'links':a?.direction===1?'rechts':ex.direction==='left'?'links':ex.direction==='right'?'rechts':'links oder rechts';
     const bankGood=finite(sample.bankDeg)&&Math.abs(Math.abs(sample.bankDeg)-Number(ex.targetBankDeg||30))<=Number(ex.bankToleranceDeg||6);
-    row('turn',`${target}° ${direction} · Bank ${ex.targetBankDeg}° ±${ex.bankToleranceDeg||6}° · Höhe ±${x.altTolerance} ft · maximal ${ex.maxG} G · Abweichungen zählen in die Note`,status(['entry','turning'].includes(phase),phase==='rollout',x.height&&bankGood&&c.turnDirectionGood!==false&&Number(sample.gForce||1)<=ex.maxG),phase==='rollout'?1:(a?.progressDeg||0)/target,`${Math.round(a?.progressDeg||0)}° / ${target}° · Bank ${Math.round(sample.bankDeg||0)}°, Höhe ${Math.round(sample.altFt||0)} ft, ${Number(sample.gForce||1).toFixed(1)} G`);
+    row('turn',`${target}° ${direction} · Bank ${ex.targetBankDeg}° ±${ex.bankToleranceDeg||6}° · Höhe ±${x.altTolerance} ft · maximal ${ex.maxG} G · Abweichungen zählen in die Note`,status(['entry','turning'].includes(phase),phase==='rollout',x.height&&bankGood&&c.turnDirectionGood!==false&&Number(sample.gForce||1)<=ex.maxG),phase==='rollout'?1:(a?.progressDeg||0)/target,`${Math.round(a?.progressDeg||0)}° / ${target}° · Bank ${bannerStep.side(sample.bankDeg||0)}, Höhe ${Math.round(sample.altFt||0)} ft, ${Number(sample.gForce||1).toFixed(1)} G`);
     row('rollout',`${headingPreview?'Zielkurs-Vorschau':'Ausleiten auf'} ${hdg((c.reference.headingDeg+target)%360)} · ±${ex.rolloutHeadingToleranceDeg||6}°, Bank ≤${ex.rolloutBankDeg}°, Höhe ±${x.altTolerance} ft; ${ex.stableSec||4} s stabil`,status(phase==='rollout',done,x.height&&angle(sample.hdg||0,(c.reference.headingDeg+target)%360)<=Number(ex.rolloutHeadingToleranceDeg||6)&&Math.abs(sample.bankDeg||0)<=Number(ex.rolloutBankDeg||12)),a?.stableSince?((c.lastAt||0)-a.stableSince)/((ex.stableSec||4)*1000):0);
     phaseLabel={entry:'Kurve einleiten',turning:'Kurve fliegen',rollout:'Ausleiten'}[phase]||phaseLabel;
   } else if(ex.type==='altitude_step_hold') {
@@ -177,7 +180,7 @@ function projectView(recipe,state) {
     const speed=finite(a?.refIasKts)?`IAS ${Math.round(a.refIasKts)} ±${ex.speedToleranceKts} kt`:`Geschwindigkeit bei Übungsstart ±${ex.speedToleranceKts} kt halten`;
     const course=`Kurs ${hdg(c.reference.headingDeg)} ±${x.headingTolerance}°, Bank ≤${ex.maxBankDeg}°`;
     const limits=`${course}, ${speed} · Abweichungen zählen in die Note`;
-    const actual=`Höhe ${Math.round(sample.altFt||0)} ft · Kurs ${hdg(sample.hdg||0)} · Bank ${Math.round(sample.bankDeg||0)}° · IAS ${finite(sample.iasKts)?Math.round(sample.iasKts)+' kt':'nicht verfügbar'} · VS ${Math.round(sample.vsFpm||0)} ft/min`;
+    const actual=`Höhe ${Math.round(sample.altFt||0)} ft · Kurs ${hdg(sample.hdg||0)} · Bank ${bannerStep.side(sample.bankDeg||0)} · IAS ${finite(sample.iasKts)?Math.round(sample.iasKts)+' kt':'nicht verfügbar'} · VS ${Math.round(sample.vsFpm||0)} ft/min`;
     row('hold_initial',`${ex.holdSec} s auf ${c.reference.altFt} ft ±${x.altTolerance} ft halten · ${limits}`,status(phase==='hold_initial',['altitude_change','hold_final'].includes(phase),x.height&&x.heading&&x.bank&&x.speed),phase==='hold_initial'?c.holdMs/(ex.holdSec*1000):['altitude_change','hold_final'].includes(phase)?1:0,phase==='hold_initial'?`${Math.round(c.holdMs/1000)} / ${ex.holdSec} s · ${actual}`:['altitude_change','hold_final'].includes(phase)?'Erfüllt':'');
     row('altitude_change',`${ex.direction==='descent'?'Sinken':'Steigen'} auf ${target} ft MSL · Höhe ±${x.altTolerance} ft · VS maximal ${Number(ex.maxVsFpm)+250} ft/min · am Ziel ≤350 ft/min für ${ex.stableSec} s · ${course} · Abweichungen zählen in die Note`,status(phase==='altitude_change',phase==='hold_final',x.height?x.levelOff:x.change),phase==='hold_final'?1:phase==='altitude_change'?1-Math.abs((sample.altFt||0)-target)/ex.altitudeStepFt:0,actual);
     row('hold_final',`${ex.holdSec} s auf ${target} ft MSL · ±${x.altTolerance} ft halten · ${limits}`,status(phase==='hold_final',done,x.height&&x.heading&&x.bank&&x.speed),phase==='hold_final'?c.holdMs/(ex.holdSec*1000):0,phase==='hold_final'?`${Math.round(c.holdMs/1000)} / ${ex.holdSec} s · ${actual}`:'');
@@ -196,7 +199,7 @@ function projectView(recipe,state) {
       .forEach((label,j)=>{
         const stableSec=j===0?ex.setupStableSec:j===3?ex.recoveryStableSec:null;
         const elapsed=i===j&&valid[j]&&a?.stableSince?Math.max(0,(Number(sample.observedAt)-a.stableSince)/1000):0;
-        const detail=`Höhe ${Math.round(sample.altFt||0)} ft · Kurs ${hdg(sample.hdg||0)} · Bank ${Math.round(sample.bankDeg||0)}° · VS ${Math.round(sample.vsFpm||0)} ft/min${finite(sample.aoaDeg)?` · AOA ${sample.aoaDeg.toFixed(1)}°`:''}${j===3?` · Stallwarnung ${sample.stallState?'aktiv':'aus'}`:''}`;
+        const detail=`Höhe ${Math.round(sample.altFt||0)} ft · Kurs ${hdg(sample.hdg||0)} · Bank ${bannerStep.side(sample.bankDeg||0)} · VS ${Math.round(sample.vsFpm||0)} ft/min${finite(sample.aoaDeg)?` · AOA ${sample.aoaDeg.toFixed(1)}°`:''}${j===3?` · Stallwarnung ${sample.stallState?'aktiv':'aus'}`:''}`;
         row(stages[j],label,status(i===j,i>j,valid[j]),i>j?1:stableSec?elapsed/stableSec:0,
           i===j?`${stableSec?`${Math.round(elapsed)} / ${stableSec} s · `:''}${detail}`:'');
       });
@@ -206,7 +209,7 @@ function projectView(recipe,state) {
   if(c.suspended) for(const r of rows)if(r.status!=='pending')r.status='error';
   const activeRow=rows.find(r=>r.status==='active'||r.status==='error');
   const instruction=`${ex.label}. ${rows.map((r,i)=>`${i+1}. ${r.label}`).join(' ')} ${preparing?'Stabilisiere die Ausgangslage. Kurs und Höhe laufen im Banner als Vorschau mit. Mit Übung starten legst du sie fest; dann beginnt die Fortschrittsanzeige.':''} ${String(ex.inflightTip || '').trim().slice(0,600)}`;
-  return {visible:true,title:ex.label,phaseLabel,attempt:(s.exercises[s.activeIndex]?.attempts||0)+(a?0:1),rows,
+  return {...stepFor({checks:{...x,minimumAgl:currentMinAgl}}),visible:true,title:ex.label,phaseLabel,attempt:(s.exercises[s.activeIndex]?.attempts||0)+(a?0:1),rows,
     notice:c.notice||c.result||((s.exercises[s.activeIndex]?.attempts||0)>=Number(ex.maxAttempts||4)?'Mehrere Versuche: Anweisung erneut lesen. Bei Bedarf Durchgang abbrechen und in Ruhe neu ansetzen.':'')||(!x.altitudeGate?`Mindestens ${currentMinAgl} ft AGL erforderlich.`:''),instruction,
     currentInstruction:`${phaseLabel}. ${activeRow?.label||'Abschnitt abgeschlossen.'}`,history:c.history,canRepeat:true,preparing:preparing&&!s.ready,canStart:s.startAvailable===true&&!s.ready&&!c.suspended,canAbort:!!a||!!s.repeat};
 }

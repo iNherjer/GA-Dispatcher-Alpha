@@ -71,7 +71,6 @@
   "visible": true,
   "needed": [
    "collapse",
-   "restart",
    "abort",
    "repeat",
    "start",
@@ -119,9 +118,526 @@
   ],
   "needed": [
    "collapse",
-   "again",
+   "choose",
    "end"
   ],
   "canEnd": true
+ },
+ "t6-gate": {
+  "position": "Übung 1 von 2",
+  "step": {
+   "id": "climb",
+   "action": "Höher steigen",
+   "values": [
+    {
+     "name": "Höhe über Grund",
+     "target": "mindestens 1200 ft",
+     "now": "900 ft",
+     "ok": false
+    }
+   ],
+   "rest": "",
+   "progress": 0.75
+  },
+  "visible": true,
+  "title": "Training freischalten",
+  "phaseLabel": "Freigabe",
+  "rows": [
+   {
+    "id": "distance",
+    "label": "Mindestens 5.0 NM vom Start entfernen",
+    "status": "complete",
+    "progress": 1,
+    "detail": "26.9 / 5.0 NM"
+   },
+   {
+    "id": "altitude",
+    "label": "Mindestens 1200 ft AGL erreichen",
+    "status": "error",
+    "progress": 0.75,
+    "detail": "900 / 1200 ft AGL"
+   }
+  ],
+  "history": [
+   {
+    "at": 1118000,
+    "text": "Für die nächste Übung brauchst du noch mehr Höhe."
+   },
+   {
+    "at": 1119000,
+    "text": "Als Nächstes beginnen wir mit dem Geradeausflug. Stabilisiere dich und sag mir Bescheid oder starte über das Banner, sobald du bereit bist."
+   }
+  ],
+  "notice": "",
+  "instruction": "Vor der Einweisung müssen Entfernung und Sicherheitshöhe passen.",
+  "currentInstruction": "Voraussetzungen für die Einweisung herstellen.",
+  "canRepeat": true,
+  "preparing": true,
+  "canAbort": false,
+  "canEnd": true,
+  "grades": [],
+  "needed": [
+   "collapse",
+   "start",
+   "repeat",
+   "end"
+  ]
+ },
+ "t6-ready": {
+  "position": "Übung 1 von 1",
+  "step": {
+   "id": "start",
+   "action": "Bereit zum Start",
+   "values": [
+    {
+     "name": "Höhe",
+     "target": "",
+     "now": "4000 ft",
+     "ok": true
+    },
+    {
+     "name": "Kurs",
+     "target": "",
+     "now": "090°",
+     "ok": true
+    }
+   ],
+   "rest": ""
+  },
+  "visible": true,
+  "title": "Stall bis zum Break und Recovery",
+  "phaseLabel": "Vorbereitung",
+  "attempt": 1,
+  "rows": [
+   {
+    "id": "altitude",
+    "label": "Starthöhen-Vorschau 4000 ft MSL · ±50 ft",
+    "status": "complete",
+    "progress": 1,
+    "detail": "Aktuell 4000 ft"
+   },
+   {
+    "id": "heading",
+    "label": "Startkurs bei „Übung starten“ festlegen · aktuell 090°",
+    "status": "complete",
+    "progress": 1,
+    "detail": "Aktuell 090°"
+   },
+   {
+    "id": "ready",
+    "label": "Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 3000 ft AGL · einschließlich 500 ft Startreserve",
+    "status": "complete",
+    "progress": 1,
+    "detail": "Bereit – Übung starten · Bank 0° (max. 8°), VS 0 ft/min, AGL 3000 ft"
+   },
+   {
+    "id": "stabilize",
+    "label": "Ausgangslage 5 s stabilisieren · Höhe ±60 ft, Kurs ±8°, Bank ≤8°",
+    "status": "pending",
+    "progress": 0,
+    "detail": ""
+   },
+   {
+    "id": "approach",
+    "label": "Stall annähern · Höhe ±100 ft, Kurs ±15°, Bank ≤15° halten",
+    "status": "pending",
+    "progress": 0,
+    "detail": ""
+   },
+   {
+    "id": "hold_to_break",
+    "label": "Bis zum erkannten Break halten · Höhe ±100 ft, Kurs ±15°, Bank ≤27°",
+    "status": "pending",
+    "progress": 0,
+    "detail": ""
+   },
+   {
+    "id": "recovery",
+    "label": "Recovery · Bank ≤12°, Stallwarnung beenden, Sinkrate unter 250 ft/min · 4 s stabil",
+    "status": "pending",
+    "progress": 0,
+    "detail": ""
+   }
+  ],
+  "notice": "",
+  "instruction": "Stall bis zum Break und Recovery. 1. Starthöhen-Vorschau 4000 ft MSL · ±50 ft 2. Startkurs bei „Übung starten“ festlegen · aktuell 090° 3. Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 3000 ft AGL · einschließlich 500 ft Startreserve 4. Ausgangslage 5 s stabilisieren · Höhe ±60 ft, Kurs ±8°, Bank ≤8° 5. Stall annähern · Höhe ±100 ft, Kurs ±15°, Bank ≤15° halten 6. Bis zum erkannten Break halten · Höhe ±100 ft, Kurs ±15°, Bank ≤27° 7. Recovery · Bank ≤12°, Stallwarnung beenden, Sinkrate unter 250 ft/min · 4 s stabil Stabilisiere die Ausgangslage. Kurs und Höhe laufen im Banner als Vorschau mit. Mit Übung starten legst du sie fest; dann beginnt die Fortschrittsanzeige. ",
+  "currentInstruction": "Vorbereitung. Abschnitt abgeschlossen.",
+  "history": [
+   {
+    "at": 1118000,
+    "text": "Als Nächstes beginnen wir mit der Stallübung. Stabilisiere dich und sag mir Bescheid oder starte über das Banner, sobald du bereit bist."
+   },
+   {
+    "at": 1121001,
+    "text": "Gut, stabilisiere jetzt die Ausgangslage."
+   }
+  ],
+  "canRepeat": true,
+  "preparing": true,
+  "canStart": true,
+  "canAbort": false,
+  "canEnd": true,
+  "grades": [],
+  "needed": [
+   "collapse",
+   "start",
+   "repeat",
+   "end"
+  ]
+ },
+ "t6-hold": {
+  "position": "Übung 1 von 2",
+  "step": {
+   "id": "hold_initial",
+   "action": "Höhe halten",
+   "values": [
+    {
+     "name": "Höhe",
+     "target": "4000 ft ±100",
+     "now": "3850 ft",
+     "ok": false
+    },
+    {
+     "name": "Kurs",
+     "target": "090° ±10°",
+     "now": "093°",
+     "ok": true
+    }
+   ],
+   "rest": "Noch 20 s",
+   "progress": 0.3333333333333333
+  },
+  "visible": true,
+  "title": "Höhenwechsel mit Halten",
+  "phaseLabel": "Ausgangslage halten",
+  "attempt": 1,
+  "rows": [
+   {
+    "id": "altitude",
+    "label": "Höhe 4000 ft MSL · ±100 ft",
+    "status": "complete",
+    "progress": 0,
+    "detail": "Aktuell 3850 ft"
+   },
+   {
+    "id": "heading",
+    "label": "Kurs 090° · ±10°",
+    "status": "complete",
+    "progress": 0,
+    "detail": "Aktuell 093°"
+   },
+   {
+    "id": "ready",
+    "label": "Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 1200 ft AGL",
+    "status": "complete",
+    "progress": 1,
+    "detail": "Gestartet · Bank 0° (max. 10°), VS 0 ft/min, AGL 3000 ft"
+   },
+   {
+    "id": "hold_initial",
+    "label": "30 s auf 4000 ft ±100 ft halten · Kurs 090° ±10°, Bank ≤10°, IAS 90 ±10 kt · Abweichungen zählen in die Note",
+    "status": "error",
+    "progress": 0.3333333333333333,
+    "detail": "10 / 30 s · Höhe 3850 ft · Kurs 093° · Bank 0° · IAS 90 kt · VS 0 ft/min"
+   },
+   {
+    "id": "altitude_change",
+    "label": "Steigen auf 4500 ft MSL · Höhe ±100 ft · VS maximal 1150 ft/min · am Ziel ≤350 ft/min für 4 s · Kurs 090° ±10°, Bank ≤10° · Abweichungen zählen in die Note",
+    "status": "pending",
+    "progress": 0,
+    "detail": "Höhe 3850 ft · Kurs 093° · Bank 0° · IAS 90 kt · VS 0 ft/min"
+   },
+   {
+    "id": "hold_final",
+    "label": "30 s auf 4500 ft MSL · ±100 ft halten · Kurs 090° ±10°, Bank ≤10°, IAS 90 ±10 kt · Abweichungen zählen in die Note",
+    "status": "pending",
+    "progress": 0,
+    "detail": ""
+   }
+  ],
+  "notice": "",
+  "instruction": "Höhenwechsel mit Halten. 1. Höhe 4000 ft MSL · ±100 ft 2. Kurs 090° · ±10° 3. Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 1200 ft AGL 4. 30 s auf 4000 ft ±100 ft halten · Kurs 090° ±10°, Bank ≤10°, IAS 90 ±10 kt · Abweichungen zählen in die Note 5. Steigen auf 4500 ft MSL · Höhe ±100 ft · VS maximal 1150 ft/min · am Ziel ≤350 ft/min für 4 s · Kurs 090° ±10°, Bank ≤10° · Abweichungen zählen in die Note 6. 30 s auf 4500 ft MSL · ±100 ft halten · Kurs 090° ±10°, Bank ≤10°, IAS 90 ±10 kt · Abweichungen zählen in die Note  ",
+  "currentInstruction": "Ausgangslage halten. 30 s auf 4000 ft ±100 ft halten · Kurs 090° ±10°, Bank ≤10°, IAS 90 ±10 kt · Abweichungen zählen in die Note",
+  "history": [
+   {
+    "at": 1119000,
+    "text": "Als Nächstes beginnen wir mit dem Geradeausflug. Stabilisiere dich und sag mir Bescheid oder starte über das Banner, sobald du bereit bist."
+   },
+   {
+    "at": 1125001,
+    "text": "Gut, halte jetzt Kurs und Höhe."
+   },
+   {
+    "at": 1155001,
+    "text": "Jetzt auf die Zielhöhe steigen. Halte dabei deinen Kurs."
+   }
+  ],
+  "canRepeat": true,
+  "preparing": false,
+  "canStart": false,
+  "canAbort": true,
+  "canEnd": true,
+  "grades": [],
+  "needed": [
+   "collapse",
+   "abort",
+   "repeat",
+   "end"
+  ]
+ },
+ "t6-turn": {
+  "position": "Übung 2 von 2",
+  "step": {
+   "id": "turn",
+   "action": "360° nach rechts kurven",
+   "values": [
+    {
+     "name": "Schräglage",
+     "target": "30° rechts ±10°",
+     "now": "14° rechts",
+     "ok": false
+    },
+    {
+     "name": "Höhe",
+     "target": "4000 ft ±100",
+     "now": "3850 ft",
+     "ok": false
+    }
+   ],
+   "rest": "Noch 248°",
+   "progress": 0.3111111111111111
+  },
+  "visible": true,
+  "title": "Vollkreis 30 Grad",
+  "phaseLabel": "Kurve fliegen",
+  "attempt": 1,
+  "rows": [
+   {
+    "id": "altitude",
+    "label": "Höhe 4000 ft MSL · ±100 ft",
+    "status": "complete",
+    "progress": 0,
+    "detail": "Aktuell 3850 ft"
+   },
+   {
+    "id": "heading",
+    "label": "Kurs 090° · ±5°",
+    "status": "complete",
+    "progress": 0,
+    "detail": "Aktuell 202°"
+   },
+   {
+    "id": "ready",
+    "label": "Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 1200 ft AGL",
+    "status": "complete",
+    "progress": 1,
+    "detail": "Gestartet · Bank 14° rechts (max. 8°), VS 0 ft/min, AGL 3000 ft"
+   },
+   {
+    "id": "turn",
+    "label": "360° rechts · Bank 30° ±10° · Höhe ±100 ft · maximal 2.2 G · Abweichungen zählen in die Note",
+    "status": "error",
+    "progress": 0.3111111111111111,
+    "detail": "112° / 360° · Bank 14° rechts, Höhe 3850 ft, 1.0 G"
+   },
+   {
+    "id": "rollout",
+    "label": "Ausleiten auf 090° · ±10°, Bank ≤12°, Höhe ±100 ft; 4 s stabil",
+    "status": "pending",
+    "progress": 0,
+    "detail": ""
+   }
+  ],
+  "notice": "",
+  "instruction": "Vollkreis 30 Grad. 1. Höhe 4000 ft MSL · ±100 ft 2. Kurs 090° · ±5° 3. Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 1200 ft AGL 4. 360° rechts · Bank 30° ±10° · Höhe ±100 ft · maximal 2.2 G · Abweichungen zählen in die Note 5. Ausleiten auf 090° · ±10°, Bank ≤12°, Höhe ±100 ft; 4 s stabil  ",
+  "currentInstruction": "Kurve fliegen. 360° rechts · Bank 30° ±10° · Höhe ±100 ft · maximal 2.2 G · Abweichungen zählen in die Note",
+  "history": [
+   {
+    "at": 1221001,
+    "text": "Als Nächstes beginnen wir mit dem Vollkreis nach rechts. Stabilisiere dich und sag mir Bescheid oder starte über das Banner, sobald du bereit bist."
+   },
+   {
+    "at": 1224002,
+    "text": "Gut, beginne jetzt mit dem Vollkreis nach rechts. Achte dabei auf deine Höhe."
+   },
+   {
+    "at": 1266002,
+    "text": "Gleich ausleiten."
+   }
+  ],
+  "canRepeat": true,
+  "preparing": false,
+  "canStart": false,
+  "canAbort": true,
+  "canEnd": true,
+  "grades": [
+   {
+    "id": "alt1",
+    "label": "Höhenwechsel mit Halten",
+    "grade": "gut"
+   }
+  ],
+  "needed": [
+   "collapse",
+   "abort",
+   "repeat",
+   "end"
+  ]
+ },
+ "t6-recovery": {
+  "position": "Übung 1 von 1",
+  "step": {
+   "id": "recovery",
+   "action": "Abfangen: Nase senken, Flügel gerade",
+   "values": [
+    {
+     "name": "Überziehwarnung",
+     "target": "aus",
+     "now": "aktiv",
+     "ok": false
+    },
+    {
+     "name": "Sinken",
+     "target": "unter 250 ft/min",
+     "now": "900 ft/min",
+     "ok": false
+    }
+   ],
+   "rest": "Noch 4 s",
+   "progress": 0
+  },
+  "visible": true,
+  "title": "Stall bis zum Break und Recovery",
+  "phaseLabel": "Recovery",
+  "attempt": 1,
+  "rows": [
+   {
+    "id": "altitude",
+    "label": "Höhe 4000 ft MSL · ±50 ft",
+    "status": "complete",
+    "progress": 0,
+    "detail": "Aktuell 3850 ft"
+   },
+   {
+    "id": "heading",
+    "label": "Kurs 090° · ±5°",
+    "status": "complete",
+    "progress": 0,
+    "detail": "Aktuell 090°"
+   },
+   {
+    "id": "ready",
+    "label": "Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 2500 ft AGL",
+    "status": "complete",
+    "progress": 1,
+    "detail": "Gestartet · Bank 0° (max. 8°), VS -900 ft/min, AGL 3000 ft"
+   },
+   {
+    "id": "stabilize",
+    "label": "Ausgangslage 5 s stabilisieren · Höhe ±60 ft, Kurs ±8°, Bank ≤8°",
+    "status": "complete",
+    "progress": 1,
+    "detail": ""
+   },
+   {
+    "id": "approach",
+    "label": "Stall annähern · Höhe ±100 ft, Kurs ±15°, Bank ≤15° halten",
+    "status": "complete",
+    "progress": 1,
+    "detail": ""
+   },
+   {
+    "id": "hold_to_break",
+    "label": "Bis zum erkannten Break halten · Höhe ±100 ft, Kurs ±15°, Bank ≤27°",
+    "status": "complete",
+    "progress": 1,
+    "detail": ""
+   },
+   {
+    "id": "recovery",
+    "label": "Recovery · Bank ≤12°, Stallwarnung beenden, AOA ≤10°, Sinkrate unter 250 ft/min · 4 s stabil",
+    "status": "error",
+    "progress": 0,
+    "detail": "0 / 4 s · Höhe 3850 ft · Kurs 090° · Bank 0° · VS -900 ft/min · AOA 14.0° · Stallwarnung aktiv"
+   }
+  ],
+  "notice": "",
+  "instruction": "Stall bis zum Break und Recovery. 1. Höhe 4000 ft MSL · ±50 ft 2. Kurs 090° · ±5° 3. Flügel waagerecht, Vertikalgeschwindigkeit ≤350 ft/min · mindestens 2500 ft AGL 4. Ausgangslage 5 s stabilisieren · Höhe ±60 ft, Kurs ±8°, Bank ≤8° 5. Stall annähern · Höhe ±100 ft, Kurs ±15°, Bank ≤15° halten 6. Bis zum erkannten Break halten · Höhe ±100 ft, Kurs ±15°, Bank ≤27° 7. Recovery · Bank ≤12°, Stallwarnung beenden, AOA ≤10°, Sinkrate unter 250 ft/min · 4 s stabil  ",
+  "currentInstruction": "Recovery. Recovery · Bank ≤12°, Stallwarnung beenden, AOA ≤10°, Sinkrate unter 250 ft/min · 4 s stabil",
+  "history": [
+   {
+    "at": 1121001,
+    "text": "Gut, stabilisiere jetzt die Ausgangslage."
+   },
+   {
+    "at": 1127001,
+    "text": "Das Abkippen abwarten."
+   },
+   {
+    "at": 1138001,
+    "text": "Abkippen erkannt. Anstellwinkel reduzieren und sauber abfangen."
+   }
+  ],
+  "canRepeat": true,
+  "preparing": false,
+  "canStart": false,
+  "canAbort": true,
+  "canEnd": true,
+  "grades": [],
+  "needed": [
+   "collapse",
+   "abort",
+   "repeat",
+   "end"
+  ]
+ },
+ "t6-done": {
+  "visible": true,
+  "title": "Training abgeschlossen",
+  "rows": [],
+  "history": [
+   {
+    "at": 1269002,
+    "text": "Jetzt sauber auf den Zielkurs ausleiten."
+   },
+   {
+    "at": 1275002,
+    "text": "Gut gemacht, die geplanten Übungen sind geflogen. Du kannst zurückfliegen oder eine Übung wiederholen."
+   },
+   {
+    "at": 1276003,
+    "text": "Als Nächstes beginnen wir mit der Stallübung. Stabilisiere dich und sag mir Bescheid oder starte über das Banner, sobald du bereit bist."
+   }
+  ],
+  "notice": "",
+  "instruction": "Die geplanten Übungen sind geflogen. Du kannst jederzeit zurückfliegen. Zusatzübungen findest du im PAX-Menü.",
+  "canEnd": true,
+  "grades": [
+   {
+    "id": "alt1",
+    "label": "Höhenwechsel mit Halten",
+    "grade": "gut"
+   },
+   {
+    "id": "t1",
+    "label": "Vollkreis 30 Grad",
+    "grade": "gut"
+   }
+  ],
+  "repeatable": [
+   {
+    "id": "alt1",
+    "label": "Höhenwechsel mit Halten"
+   },
+   {
+    "id": "t1",
+    "label": "Vollkreis 30 Grad"
+   }
+  ],
+  "needed": [
+   "collapse",
+   "choose",
+   "end"
+  ]
  }
 }

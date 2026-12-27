@@ -71,6 +71,11 @@
     [/(\d+) s stabil\b/g, '$1 s stable'],
     [/nicht verfügbar/g, 'not available'],
     [/\bmaximal\b/g, 'max.'],
+    [/\bmindestens\b/g, 'at least'],
+    [/\bhöchstens\b/g, 'at most'],
+    [/\bunter\b/g, 'below'],
+    [/\blinks\b/g, 'left'],
+    [/\brechts\b/g, 'right'],
     [/\bHöhe\b/g, 'altitude'],
     [/\bKurs\b/g, 'heading'],
     [/\bBank\b/g, 'bank']
@@ -224,6 +229,17 @@
     [/^Nächster Schritt: nächsten markierten Punkt anfliegen: ([\s\S]+)$/, function (m) { return 'Next step: fly to the next marked point: ' + m[1]; }],
     [/^Mapping\/Survey offen\. (Kreise|Linien) abgeschlossen: (\d+)\/(\d+)\.$/, function (m) { return 'Mapping/survey open. ' + (m[1] === 'Kreise' ? 'Circles' : 'Lines') + ' complete: ' + m[2] + '/' + m[3] + '.'; }],
     // Training banner (ga-tracker-client/tracker-mission-training-coaching.js rows and notices).
+    // The active step (ga-tracker-client/tracker-mission-training-step.js).
+    [/^Soll ([\s\S]+)$/, function (m) { return 'Target ' + trainingTerms(m[1]); }],
+    [/^Noch (\d+ (?:s|ft)|\d+°)$/, function (m) { return m[1] + ' left'; }],
+    [/^(\d+)° (links|rechts)$/, function (m) { return m[1] + '° ' + (m[2] === 'links' ? 'left' : 'right'); }],
+    [/^(180|360)° nach (links oder rechts|links|rechts) kurven$/, function (m) {
+      return 'Turn ' + ({ 'links oder rechts': 'left or right', 'links': 'left', 'rechts': 'right' })[m[2]] + ' through ' + m[1] + '°'; }],
+    [/^Ausleiten auf Kurs (\d{3}°)$/, function (m) { return 'Roll out on heading ' + m[1]; }],
+    [/^Auf (-?\d+) ft (steigen|sinken)$/, function (m) { return (m[2] === 'steigen' ? 'Climb' : 'Descend') + ' to ' + m[1] + ' ft'; }],
+    [/^(?:(Wiederholung|Zusatzübung)|Übung (\d+) von (\d+))(?: · Versuch (\d+))?$/, function (m) {
+      return (m[1] ? (m[1] === 'Wiederholung' ? 'Repeat' : 'Extra exercise') : 'Exercise ' + m[2] + ' of ' + m[3]) + (m[4] ? ' · Attempt ' + m[4] : ''); }],
+    [/^Note (gut|durchschnittlich|schlecht)$/, function (m) { return 'Grade ' + { gut: 'good', durchschnittlich: 'average', schlecht: 'poor' }[m[1]]; }],
     [/^(Starthöhen-Vorschau|Höhe) (-?\d+) ft MSL · ±(\d+) ft$/, function (m) { return (m[1] === 'Höhe' ? 'Altitude ' : 'Start altitude preview ') + m[2] + ' ft MSL · ±' + m[3] + ' ft'; }],
     [/^Aktuell (-?\d[\s\S]*)$/, function (m) { return 'Now ' + m[1]; }],
     [/^Startkurs bei „Übung starten“ festlegen · aktuell (\d{3}°)$/, function (m) { return 'Start heading is set with “Start exercise” · now ' + m[1]; }],

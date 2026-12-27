@@ -1,3 +1,16 @@
+## 27.12.2026 – Trainingsbanner mit einem aktiven Schritt (Fluglehrer T6)
+
+Der Tracker liefert in `trainingGuidance` zusätzlich `step` (Handlung, höchstens zwei Werte mit Soll und Ist,
+Rest, Fortschritt), `position` („Übung 1 von 2“) und `grades`. Quelle ist `tracker-mission-training-step.js`,
+nur Anzeige. Ältere Tracker ohne `step`: Das Banner nimmt die gerade aktive Zeile.
+
+- Das Banner wird einmal gebaut und danach nur aktualisiert. Knöpfe bleiben dieselben Elemente, Texte werden im
+  vorhandenen Textknoten geändert. Solange ein Knopf gedrückt ist, wartet die nächste Anzeige.
+- Rückfragen sind eine Karte im Banner statt `window.confirm`. In den ersten 400 ms nimmt sie keine Antwort an,
+  damit ein Doppelklick nicht bestätigt. Endet die Übung, verschwindet die Karte.
+- CSS ohne Grid, `gap` bei Flex und Milchglas. Prüfung: `tools/training-guidance-ui-selftest.cjs`
+  (Electron, `GA_UI_MODE=web` und `efb` parallel). Echte Coherent-/VR-Abnahme steht aus.
+
 ## 12.12.2026 – Lokale Aktivitätsmeldung der Desktop-Sprechtaste
 
 Der Tracker nimmt über `POST /api/v1/pax/activity` und bei authentifizierten PC-Abfragen der Wiedergabe und Audioeinstellungen den Header `X-GA-Pax-Activity` entgegen. Nur lokaler Desktop mit passendem Steuerungstoken. Reihenfolge der Zahlen im Header ist Sequenz, Sendezeit in Millisekunden, Sprechtaste, Funk-Pause und letzter beobachteter Tastendruck in Millisekunden. Die ohnehin laufende Abfrage der Audioeinstellungen hält den Status während einer Funk-Pause aktuell. Keine Weitergabe an EFB, Webkarte oder Relay. Keine Änderung der EFB-Bedienung. [C5-Prüfung](Flight%20Companions%20Pruefung.md)

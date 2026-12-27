@@ -52,37 +52,30 @@ payload.control.poiTask.trainingGuidance.rows[0].progress=0.3;
 assert.notEqual(signature(payload), initialSignature, 'angle-only updates must reach the banner');
 assert.equal(signature(null), 'none');
 
-// Exercise controls must not submit destructive actions without confirmation.
+// Exercise controls must not submit destructive actions before the question card is answered.
 (async function () {
   const source = require('node:fs').readFileSync(require('node:path').join(__dirname,'mission-training-guidance-ui.js'),'utf8');
+  assert.doesNotMatch(source, /\bconfirm\(/, 'questions are cards in the banner, no browser window');
   const code = source.slice(source.indexOf('  function bindControls('), source.indexOf('  function restorePosition('));
-  let confirmed=false, submitted=0, ended=0;
-  const listeners={};
-  const root={confirm:()=>confirmed,addEventListener:()=>{},console};
-  const node={addEventListener:(name,fn)=>{listeners[name]=fn;},_trainingActions:{start:()=>{submitted++;},restart:()=>{submitted++;},abort:()=>{submitted++;},end:()=>{ended++;}}};
-  // Display translation helpers live outside the sliced source (pass-through, German).
-  new Function('root','displayText','translateNode',code+';return bindControls;')(root,v=>v,()=>{})(node);
-  const click=(action,disabled=false)=>listeners.click({target:{disabled,getAttribute:()=>action}});
-  click('abort'); click('restart'); click('end');
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(submitted,0); assert.equal(ended,0,'ending needs its own confirmation');
-  confirmed=true;
-  click('restart'); click('restart');
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(submitted,1,'double clicks submit only one intent');
-  click('start',true);
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(submitted,1,'unavailable start cannot submit');
-  click('start');
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(submitted,2);
-  click('end');
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(ended,1);
-  const again=[]; node._trainingActions.again=id=>{again.push(id);};
-  listeners.click({target:{disabled:false,getAttribute:name=>name==='data-training-action'?'again':'turn1'}});
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(again,['turn1'],'the button names its exercise, no confirmation needed');
+  const listeners={}, sent=[];
+  const note=name=>value=>{sent.push(value?name+':'+value:name);};
+  const root={addEventListener:()=>{},console};
+  const node={addEventListener:(name,fn)=>{listeners[name]=fn;},classList:{toggle(){}},
+    _trainingActions:{start:note('start'),restart:note('restart'),abort:note('abort'),end:note('end'),again:note('again'),repeat:note('repeat'),extra:note('extra')}};
+  let clock=1000;
+  new Function('root','refreshControls','fit','Date',code+';return bindControls;')(root,()=>{},()=>{},{now:()=>clock})(node);
+  const click=(action,options={})=>listeners.click({target:{disabled:!!options.disabled,getAttribute:name=>name==='data-training-action'?action:options.exercise||null}});
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  for (const action of ['abort','restart','end']) {
+    click(action); await settle(); assert.deepEqual(sent.splice(0),[],action+' asks first');
+    click('yes'); await settle(); assert.deepEqual(sent.splice(0),[],action+': a double click is no answer');
+    clock+=500; click('no'); click('yes'); await settle(); assert.deepEqual(sent.splice(0),[],action+' declined');
+    click(action); clock+=500; click('yes'); click('yes'); await settle(); assert.deepEqual(sent.splice(0),[action],action+' acts once');
+  }
+  click('start',{disabled:true}); await settle(); assert.deepEqual(sent.splice(0),[],'unavailable start cannot submit');
+  click('start'); click('start'); await settle(); assert.deepEqual(sent.splice(0),['start'],'double clicks submit only one intent');
+  click('choose'); clock+=500; click('again',{exercise:'turn1'}); await settle(); assert.deepEqual(sent.splice(0),['again:turn1'],'the button names its exercise');
+  click('choose'); clock+=500; click('extra'); await settle(); assert.deepEqual(sent.splice(0),['extra']);
   const preparing=ui.buildViewModel({preparing:true,canStart:false,canAbort:false});
   assert.equal(preparing.preparing,true);
   assert.equal(preparing.canStart,false);
@@ -90,18 +83,29 @@ assert.equal(signature(null), 'none');
   process.stdout.write('TRAINING_BANNER_CONTROLS_TESTS_OK\n');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
-// Minimum height includes one complete row and the fixed controls; viewport limits growth.
+// The active step comes from the tracker; older trackers without one show their active row.
+{
+  const step=ui.buildViewModel({position:'Übung 1 von 2',step:{action:'Höhe halten',values:[{name:'Höhe',target:'4000 ft ±100',now:'3850 ft',ok:false}],rest:'Noch 22 s',progress:2}});
+  assert.equal(step.position,'Übung 1 von 2');
+  assert.deepEqual(step.step,{action:'Höhe halten',values:[{name:'Höhe',target:'4000 ft ±100',now:'3850 ft',ok:false}],rest:'Noch 22 s',progress:1});
+  assert.equal(view.step.action,'Kurve einleiten');
+  assert.equal(ui.buildViewModel({rows:[]}).step,null);
+  assert.equal(ui.buildViewModel({visible:true}).canExtra,false,'another exercise only when the tracker offers it');
+  assert.equal(ui.buildViewModel({visible:true},['training_extra']).canExtra,true);
+}
+
+// Minimum height includes the step and the fixed controls; viewport limits growth.
 {
   const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'mission-training-guidance-ui.js'),'utf8');
-  const code=source.slice(source.indexOf('  function resizeHeight('),source.indexOf('  function bindControls('));
+  const code=source.slice(source.indexOf('  function resizeHeight('),source.indexOf('  function fit('));
   const elements={};
-  for(const [name,height] of Object.entries({head:54,actions:100,resize:25,row:60,instruction:18,notice:0})) {
+  for(const [name,height] of Object.entries({head:40,step:90,actions:80,more:40,resize:24})) {
     elements['.training-guidance-'+name]={getBoundingClientRect:()=>({height}),setAttribute:()=>{}};
   }
   const node={style:{},querySelector:key=>elements[key]||null,getBoundingClientRect:()=>({top:12})};
   const helpers=source.slice(source.indexOf('function tgEfbDelta('),source.indexOf('  function clampProgress('));
-  const resize=new Function('root',helpers+code+';return resizeHeight;')({innerHeight:894});
-  assert.equal(resize(node,100),295);
+  const resize=new Function('root',helpers+code.slice(0,code.lastIndexOf('  }\n')+4)+';return resizeHeight;')({innerHeight:894});
+  assert.equal(resize(node,100),334);
   assert.equal(resize(node,2000),874);
   assert.equal(resize(node,500),500);
 }
