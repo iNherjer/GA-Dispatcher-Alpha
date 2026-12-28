@@ -17,3 +17,4 @@
 
 - Unter Windows, im echten Simulator und im EFB noch nicht geprüft.
 - Tracker-Tests: 3122 bestanden, 2 übersprungen, 0 rot. Tests im Hauptverzeichnis: 271 bestanden. Werkzeugtests: 13 rot, dieselben auch auf `6c3858c1b`. Probeflug mit `--lang`: 47 von 47.
+- Release-Commit `e2a46e0e4`. EXE 202462914 Bytes, SHA-256 `3ebea1fa9b2d84a5fb50a82c373562c86acf9ea2cd03f134155df46304bec1f5`. Öffentlicher Download bytegenau geprüft. Web v2776 schaltet den Alpha-Kanal um.
