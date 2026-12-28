@@ -105,6 +105,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             provider: voice.provider, apiKey: voice.apiKey, geminiPlan: currentPlan?.() ?? voice.geminiPlan,
             ...(shared ? {modelRouter: shared.withLog(diagnostics)} : {}),
             audioControl: voice.audioControl, audioCueDirectory: false, log: diagnostics,
+            quota: false, // zählt und sperrt schon der Hauptdienst (voice.fetchRemote)
             fetchRemote: async (url, options) => {
                 if (!current()) throw Error('stale_turn');
                 const controller = new AbortController();
@@ -658,7 +659,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
                 if (!current()) return fail('stale_turn');
                 reply = String(plain?.text || '').replace(/\s+/g, ' ').trim().slice(0, 700);
             }
-            if (!reply) return fail('invalid_reply');
+            if (!reply) { voice.quotaNotice?.({part: 'text'}); return fail('invalid_reply'); }
             const {reply: said, held: asked} = proposals.withHeld(effects, reply);
             reply = said;
             if (asked) trace('held', ` proposal=${asked.id}`);
@@ -667,7 +668,7 @@ function createCompanionCore({pilotId, missionActive, now = Date.now, voice, cur
             const made = await untilStopped(synthesize(service, reply, signal));
             effectId = made?.effectId || '';
             if (!current()) return fail('stale_turn');
-            if (!made?.audio) return fail('audio_unavailable');
+            if (!made?.audio) { voice.quotaNotice?.({part: 'speech'}); return fail('audio_unavailable'); }
             clearTimeout(expiry);
             expiry = setTimeout(() => token.abort(), 60000);
             const queued = () => {

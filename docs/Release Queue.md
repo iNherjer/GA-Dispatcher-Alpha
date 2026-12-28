@@ -27,7 +27,12 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-Keine offenen Einträge.
+### 2026-12-28 · Ansage bei erschöpftem Gemini-Kontingent (Tracker v764, Text im Desktop)
+- **Befund:** Bei leerem Kontingent verstummte der Pax. Nachgestellt: Der Antworttext war da, der Ton scheiterte nach elf Stimmabrufen in 5 s.
+- **Änderung:** `tracker-gemini-quota.js` sitzt vor den Gemini-Abrufen von Missionsstimme und Freiflug, liest das genannte Limit (Tag oder kurz), hält das Modell so lange zurück und zählt (`GEMINI_LIMIT`, `GEMINI_CALLS`, `GEMINI_QUOTA_NOTICE`). Vier feste Clips in `audio-pax/gemini-quota-v1` (Erzeugung: `tools/generate-quota-notice-clips.cjs`). Nach einer Frage höchstens alle fünf Minuten.
+- **Nicht gezählt:** Charter-Rückblick, Ausflugsplaner (eigener Prozess), Missionserzeugung in der Web-App.
+- **Offen:** Welches Limit beim Tester griff, zeigt erst sein Log. Abspielen am Windows-PC ungeprüft.
+- **Doku beim Release:** `docs/Technische Befunde.md`.
 
 ## Ausgeliefert
 

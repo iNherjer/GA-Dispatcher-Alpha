@@ -268,7 +268,7 @@ function createCompanionIntercom({pilotId, readRun, missionSpeech, voice, output
     disconnect() { runtime?.disconnect(); callMeter?.flush('sim_end'); refresh(); },
     // Trackerende (Umbauplan §23.6): Gibt es etwas zu sichern, meldet unsaved true; close sichert und wartet.
     unsaved() { return !!runtime?.unsaved?.(); },
-    async close(reason='tracker_quit') { await runtime?.close?.(reason); callMeter?.flush(reason); }};
+    async close(reason='tracker_quit') { output?.flushCallCount?.(reason); await runtime?.close?.(reason); callMeter?.flush(reason); }};
 }
 
 module.exports={createCompanionIntercom};

@@ -440,6 +440,8 @@
       "Für die Spracherkennung fehlt der Stimmen-Schlüssel (Konto).": "Speech recognition needs the voice key (Account).",
       "Spracherkennung fehlgeschlagen. Schlüssel oder Verbindung prüfen.": "Speech recognition failed. Check the key or the connection.",
       "Spracherkennung fehlgeschlagen. Bitte nochmal versuchen.": "Speech recognition failed. Please try again.",
+      "Dein Gemini-Kontingent ist für heute aufgebraucht. Mit einem bezahlten Gemini-Tarif kannst du weiterreden.": "Your Gemini quota is used up for today. With a paid Gemini plan you can keep talking.",
+      "Gemini nimmt gerade keine Anfragen mehr an. Versuch es in ein paar Minuten noch einmal.": "Gemini isn't taking any more requests right now. Please try again in a few minutes.",
       "Die Spracherkennung (Google) ist gerade überlastet. Bitte gleich nochmal versuchen.": "Speech recognition (Google) is overloaded right now. Please try again in a moment.",
       "Die Spracherkennung lehnt den Schlüssel ab. Schlüssel im Konto prüfen.": "Speech recognition rejects the key. Check the key in your account.",
       "Keine Verbindung zur Spracherkennung. Internet prüfen.": "No connection to speech recognition. Check the internet.",

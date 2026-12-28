@@ -95,7 +95,7 @@ function createPaxSpeech(options = {}) {
     const mic = options.mic && Number.isFinite(options.mic.waitMs) ? options.mic : null;
     let stats = '';
     const done = (result) => {
-      if (!test && !result.ok && LOST_REASONS[result.error]) tellNotUnderstood(LOST_REASONS[result.error]);
+      if (!test && !result.ok && LOST_REASONS[result.error] && !result.quotaSpoken) tellNotUnderstood(LOST_REASONS[result.error]);
       log(`PAX_SPEECH${test ? '_TEST' : ''} status=${result.ok ? 'ok' : result.error}${result.late ? ' late=1' : ''}${result.sttReason ? ` stt=${result.sttReason}` : ''}${result.freeClosed ? ' free=closed' : ''}${result.answeringWaitMs ? ` answeringWaitMs=${result.answeringWaitMs}` : ''} intent=${result.intent || '-'} by=${result.matchedBy || '-'} chars=${(result.transcript || '').length} ms=${now() - startedAt}${stats}`);
       return result;
     };
@@ -132,7 +132,8 @@ function createPaxSpeech(options = {}) {
       // Der Desktop wartet 25 s; ein spaeteres Ergebnis kaeme ohne Bezug zur Frage an (Testerbefund
       // 06.12.2026: Antwort zwei Minuten spaeter). Dann nichts einreichen.
       if (!test && now() - startedAt > LATE_AFTER_MS) return done({ ok: false, error: 'transcription_failed', late: true, sttReason: 'busy' });
-      if (!heard?.ok) return done({ ok: false, error: heard?.error || 'transcription_failed', ...(heard?.sttReason ? { sttReason: heard.sttReason } : {}) });
+      if (!heard?.ok) return done({ ok: false, error: heard?.error || 'transcription_failed', ...(heard?.sttReason ? { sttReason: heard.sttReason } : {}),
+        ...(heard?.quota ? { quota: heard.quota, quotaSpoken: heard.quotaSpoken === true } : {}) });
       const transcript = String(heard.text || '').trim();
       if (!transcript) return done({ ok: false, error: 'nothing_heard', transcript: '' });
       // Nach der Erkennung frisch lesen: Flugzustand und Menue koennen sich geaendert haben.

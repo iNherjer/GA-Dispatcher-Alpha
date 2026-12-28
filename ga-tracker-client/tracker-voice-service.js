@@ -4,7 +4,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const boardingVoiceCore = require('../mission-boarding-voice-core.js');
-const { createGeminiModelRouter, textPurpose } = require('./tracker-gemini-model-router.js');
+const { createGeminiModelRouter, textPurpose, LEAD_MODELS } = require('./tracker-gemini-model-router.js');
+const { createGeminiQuota } = require('./tracker-gemini-quota.js');
 const ANSWER_TABLE_ATTEMPT_MS = 25000;
 const paxIntentCore = require('../mission-pax-intent-core.js');
 const paxTaskPrompts = require('../mission-pax-task-prompts.js');
@@ -487,7 +488,8 @@ async function translateFixedLine({ apiKey, request, fetchRemote, line, router =
   } catch (_) { return null; }
 }
 
-async function resolveRequestText({ apiKey, request, fetchRemote, router = null }) {
+// onTextLimit: Antwortmodelle am Kontingent; true, wenn der Pilot das gerade angesagt bekommt (dann keine Reserve).
+async function resolveRequestText({ apiKey, request, fetchRemote, router = null, onTextLimit = null }) {
   if (request.text) {
     return await translateFixedLine({ apiKey, request, fetchRemote, line: request.text, router })
       || { text: request.text, textModel: '' };
@@ -503,6 +505,7 @@ async function resolveRequestText({ apiKey, request, fetchRemote, router = null 
     if (turnText) return { text: turnText, textModel: turned.model || '', ...(actions.length ? { paxActions: actions } : {}) };
     // Mission vorbei oder Auftrag abgebrochen: kein weiterer Abruf und nichts mehr sprechen.
     if (turned?.stopped === true || request.paxTurnSignal?.aborted) throw voiceError('voice_cancelled', 409, 'Antwort verworfen.');
+    if (onTextLimit?.() === true) throw voiceError('voice_quota', 429, 'Gemini-Kontingent erschoepft.');
   }
   // Reserve (Umbauplan §26.18): Mit Gemini handelt nur der Antwortzug. Scheitert er, oder stammt der Auftrag noch aus
   // der Zeit der Textaktionen, gilt der feste Satz. Ein freier Text sagte hier Dinge zu („ist im Standby“), die
@@ -540,6 +543,9 @@ async function resolveRequestText({ apiKey, request, fetchRemote, router = null 
     ...(generated.trimmedFromChars ? { trimmedFromChars: generated.trimmedFromChars } : {}) };
 }
 
+// Kontingentansage: nach einer Frage höchstens alle fünf Minuten, bei Ansagen ohne Frage höchstens einmal je Stunde.
+const QUOTA_NOTICE_GAP_MS = 5 * 60 * 1000;
+const QUOTA_NOTICE_UNASKED_GAP_MS = 60 * 60 * 1000;
 const LIBRARY_RETRY_DELAY_MS = 2500;
 
 function waitMs(ms, signal) {
@@ -577,11 +583,14 @@ async function synthesizeGeminiModel({ apiKey, request, fetchRemote, model, sign
       });
       lastStatus = Number(response?.status) || 0;
       if (!response?.ok) {
+        // Kontingent leer: Eine andere Stimme oder ein zweiter Versuch ändert daran nichts.
+        if (response?.quotaHeld === true) break;
         const transient = lastStatus === 429 || lastStatus >= 500;
         if (holdLibrary && index === 0 && transient) {
           if (!retried) { retried = true; await waitMs(LIBRARY_RETRY_DELAY_MS, signal); index -= 1; continue; }
           break;
         }
+        if (lastStatus === 429) break;
         continue;
       }
       const data = await response.json();
@@ -699,9 +708,12 @@ function createTrackerVoiceService(options = {}) {
     if (!canGenerateVoice()) throw voiceError('voice_generation_disabled', 409, 'Passagierstimmen-Generierung deaktiviert.');
     return fetchRemote(...args);
   };
-  const fetchRemote = typeof options.fetchRemote === 'function' ? options.fetchRemote : globalThis.fetch;
   const log = typeof options.log === 'function' ? options.log : () => {};
   const now = typeof options.now === 'function' ? options.now : Date.now;
+  // Kontingentwächter vor jedem Gemini-Abruf. quota: false, wenn fetchRemote schon durch einen läuft (Freiflug-Kern).
+  const quota = options.quota === false ? null : createGeminiQuota({ log, now });
+  const plainFetch = typeof options.fetchRemote === 'function' ? options.fetchRemote : globalThis.fetch;
+  const fetchRemote = quota ? quota.wrap(plainFetch) : plainFetch;
   const companionGraceMs = Number.isFinite(options.companionPlaybackGraceMs) ? Math.max(0, options.companionPlaybackGraceMs) : COMPANION_PLAYBACK_GRACE_MS;
   // Nur fuer Tests kuerzer; im Betrieb gelten TRANSCRIBE_ATTEMPT_MS / TRANSCRIBE_BUDGET_MS.
   const transcribeLimits = { attemptMs: Number(options.transcribeAttemptMs) || 0, budgetMs: Number(options.transcribeBudgetMs) || 0 };
@@ -847,6 +859,26 @@ function createTrackerVoiceService(options = {}) {
       return audio.length ? { audio, contentType: String(take.mimeType || 'audio/wav'), voiceName: String(take.voice || ''), model: modelName } : null;
     } catch (_) { return null; }
   }
+
+  // Feste Ansage bei erschöpftem Kontingent (User 28.12.2026), liegt dem Tracker bei und braucht keinen Abruf. Eigener Ton
+  // statt Ersatz für die Antwort: Was nie zu hören war, gilt auch nicht als gehört. asked: Der Pilot wartet auf eine Antwort.
+  // Liefert, ob die Ansage kommt; reason ist der Grund für die Anzeige.
+  let quotaNoticeAt = -Infinity, quotaNoticeKind = '';
+  function quotaNotice({ models = [], asked = true, language = 'de' } = {}) {
+    const reason = quota?.failure(models) || '';
+    if (!reason || !canGenerateVoice()) return { reason, played: false };
+    const gap = asked ? QUOTA_NOTICE_GAP_MS : QUOTA_NOTICE_UNASKED_GAP_MS;
+    if (now() - quotaNoticeAt < gap && quotaNoticeKind === reason) return { reason, played: false };
+    let body;
+    try { body = fs.readFileSync(path.join(__dirname, '..', 'audio-pax', 'gemini-quota-v1', `quota-${reason}-${language === 'en' ? 'en' : 'de'}.wav`)); }
+    catch (_) { log('GEMINI_QUOTA_NOTICE result=clip_missing'); return { reason, played: false }; }
+    quotaNoticeAt = now(); quotaNoticeKind = reason;
+    log(`GEMINI_QUOTA_NOTICE kind=${reason} asked=${asked ? 1 : 0}`);
+    playCompanion({ effectId: 'companion:quota-' + crypto.randomUUID(), body, contentType: 'audio/wav', reply: asked }, new AbortController().signal)
+      .then(done => log(`GEMINI_QUOTA_NOTICE result=${done ? 'played' : 'not_played'}`)).catch(() => {});
+    return { reason, played: true };
+  }
+  const speechModels = request => (request?.ttsModels?.length ? request.ttsModels : boardingVoiceCore.GEMINI_TTS_MODELS);
 
   const resolveStaticSurveyAudio = request => resolveStaticCatalogAudio(request, staticSurveyCatalogPath, 'static-survey', supportsStaticSurvey);
   const resolveStaticTrainingAudio = request => resolveStaticCatalogAudio(request, staticTrainingCatalogPath, 'static-training', supportsStaticTraining);
@@ -1453,7 +1485,8 @@ function createTrackerVoiceService(options = {}) {
         : request.kind === 'poi' && record.textReady
         ? { text: record.text, textModel: record.textModel }
         : request.kind === 'cargo' ? { text: '', textModel: '' }
-        : await resolveRequestText({ apiKey, request, fetchRemote, router: modelRouter });
+        : await resolveRequestText({ apiKey, request, fetchRemote, router: modelRouter,
+          onTextLimit: () => request.synthesizeAudio !== false && quotaNotice({ models: LEAD_MODELS, language: request.language }).played });
       if (record.cancelled === true) return publicRecord(record);
       // Fester Schlusssatz (Rueckfrage zu einer faelligen Aufgabe, Umbauplan §26.17): steht wortgleich hinter dem Text.
       if (typeof request.closing === 'function' && resolvedText.text) {
@@ -1558,6 +1591,9 @@ function createTrackerVoiceService(options = {}) {
       record.error = error?.code || 'voice_generation_failed';
       record.updatedAt = now();
       log(`VOICE_TTS_ERROR effectId=${record.effectId} provider=${provider} code=${record.error}`);
+      if (record.cancelled !== true && record.prewarm !== true && record.error !== 'voice_quota' && request.synthesizeAudio !== false) {
+        quotaNotice({ models: speechModels(request), asked: request.paxMenuRequest === true, language: request.language });
+      }
       settlePlaybackWaiters(record.effectId, { status: 'failed', completed: false, job: publicRecord(record) });
       settlePlaybackClaimWaiters(record.effectId, { status: 'failed', claimed: false, job: publicRecord(record) });
       return publicRecord(record);
@@ -1615,6 +1651,7 @@ function createTrackerVoiceService(options = {}) {
   function request(rawRequest) {
     const request = normalizeVoiceRequest(rawRequest);
     const missionScope = normalizeMissionVoiceScope(rawRequest.missionScope);
+    if (missionScope) quota?.setScope(missionScope.runId);
     if (rawRequest.language == null && missionLanguage) {
       try { request.language = missionLanguage(missionScope) === 'en' ? 'en' : 'de'; } catch (_) { request.language = 'de'; }
     }
@@ -2250,7 +2287,9 @@ function createTrackerVoiceService(options = {}) {
     const result = await transcribeGemini({ apiKey, audio, language, hints, fetchRemote, log, now, limits: transcribeLimits, router: modelRouter });
     if (!result.model) {
       const reason = transcriptionFailureReason(result.statuses);
-      return { ok: false, error: 'transcription_failed', text: '', ...(reason ? { sttReason: reason } : {}) };
+      const limit = quotaNotice({ models: GEMINI_TRANSCRIBE_MODELS.map(entry => entry.model), language });
+      return { ok: false, error: 'transcription_failed', text: '', ...(reason ? { sttReason: reason } : {}),
+        ...(limit.reason ? { quota: limit.reason, quotaSpoken: limit.played } : {}) };
     }
     return { ok: true, text: result.text, model: result.model, provider };
   }
@@ -2269,6 +2308,10 @@ function createTrackerVoiceService(options = {}) {
     modelRouter: () => modelRouter,
     sttPin: () => (typeof modelRouter.sttPin === 'function' ? modelRouter.sttPin() : ''),
     transcribe,
+    // Abrufe des Freiflug-Passagiers laufen durch denselben Kontingentwächter und zählen als Freiflug.
+    geminiFetch: (...args) => { quota?.setScope(''); return fetchRemote(...args); },
+    flushCallCount: reason => quota?.flush(reason),
+    quotaNotice: ({ part = 'speech', ...rest } = {}) => quotaNotice({ ...rest, models: part === 'text' ? [...LEAD_MODELS] : speechModels() }),
     activatePlayback,
     cancel,
     claimPlayback,

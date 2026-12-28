@@ -6186,7 +6186,7 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
           ? require('./tracker-companion-lookout').createLookout({write:writeDebugLog}) : null,
         readRun: () => readActiveRunView(missionAuthorityManager),
         voice: TRACKER_COMPANION_SUPPORTED && voiceCredentials ? { ...voiceCredentials,
-          audioControl: trackerAudioControl, fetchRemote: globalThis.fetch } : null,
+          audioControl: trackerAudioControl, fetchRemote: trackerVoiceService.geminiFetch, quotaNotice: trackerVoiceService.quotaNotice } : null,
         output: trackerVoiceService, previewLog: writeDebugLog,
         // Each companion opts into file access separately.
         memory: TRACKER_COMPANION_SUPPORTED && voiceCredentials

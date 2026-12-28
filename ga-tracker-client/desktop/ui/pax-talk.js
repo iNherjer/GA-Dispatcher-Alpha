@@ -52,6 +52,9 @@
     transcription_failed: 'Spracherkennung fehlgeschlagen. Bitte nochmal versuchen.',
     // Grund vom Tracker (ab v691): ueberlastet, Schluessel abgelehnt, keine Verbindung.
     transcription_busy: 'Die Spracherkennung (Google) ist gerade überlastet. Bitte gleich nochmal versuchen.',
+    // Kontingent leer (ab Tracker v764): Tageslimit des kostenlosen Tarifs oder kurzes Limit.
+    quota_day: 'Dein Gemini-Kontingent ist für heute aufgebraucht. Mit einem bezahlten Gemini-Tarif kannst du weiterreden.',
+    quota_short: 'Gemini nimmt gerade keine Anfragen mehr an. Versuch es in ein paar Minuten noch einmal.',
     transcription_auth: 'Die Spracherkennung lehnt den Schlüssel ab. Schlüssel im Konto prüfen.',
     transcription_network: 'Keine Verbindung zur Spracherkennung. Internet prüfen.',
     // Freie Frage gerade zu (ab Tracker v691 gemeldet): vor dem Einsteigen oder beim Abschied.
@@ -76,6 +79,7 @@
   // Genauere Meldung, wenn der Tracker den Grund mitliefert; aeltere Tracker: wie bisher.
   const resultError = result => {
     if (!result) return '';
+    if (result.error === 'transcription_failed' && ERRORS['quota_' + result.quota]) return 'quota_' + result.quota;
     if (result.error === 'transcription_failed' && ERRORS['transcription_' + result.sttReason]) return 'transcription_' + result.sttReason;
     if (result.freeClosed === true && ['no_match', 'no_pax_menu'].includes(result.error)) return 'free_closed';
     return result.error;
