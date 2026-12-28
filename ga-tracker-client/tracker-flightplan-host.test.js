@@ -148,7 +148,7 @@ test('a route changed by the simulator ATC says so and recommends the avionics s
   const h=harness();h.capability({atcReady:true});
   h.context.flightPlanJobs.j1={timer:0,routeHash:'hash',missionId:'m',runId:'r',navigationRevision:0,trigger:'manual'};
   h.listeners.message({source:h.parent,data:{type:'ga-flightplan-result',channel:'channel',result:{jobId:'j1',routeHash:'hash',msfs:'confirmed',atc:'unconfirmed',avionics:'not_requested',error:'flightplan_atc_readback_mismatch',ok:false}}});
-  assert.match(h.nodes.gaFlightPlanStatus.textContent,/Flugsicherung des Simulators hat die Route verändert/);
+  assert.match(h.nodes.gaFlightPlanStatus.textContent,/Flugsicherung des Simulators hat die Route nicht vollständig übernommen/);
   assert.match(h.nodes.gaFlightPlanStatus.textContent,/Avionik senden/);
   assert.equal(h.context.atcRouteChangedRun,'r');
 });
@@ -195,6 +195,17 @@ test('without a mission the free route can be sent; fetch buttons need a package
   assert.equal(h.nodes.gaFlightPlanStatus.textContent,'Flugplan an MSFS übertragen und an Avionik gesendet.');
   h.capability({fetch:true,avionicsFetch:true,atcReady:true});markup=h.context.flightPlanTransferMarkup();
   assert.match(markup,/Flugplan aus EFB-Planung holen/);assert.match(markup,/Flugplan von Flugsicherung holen/);assert.match(markup,/Flugplan aus Avionik holen/);
+});
+test('a free send survives banner renders without a mission and ends when a mission starts (28.12.2026)',async()=>{
+  const h=freeHarness();h.capability({atcReady:true});
+  h.context.window.gaCockpitSessionClient.submitTool=async()=>({ok:true,plan:{routeHash:'free',navigationRevision:3,free:true}});
+  assert.equal(await h.context.transferCurrentMissionFlightPlan('msfs'),true);
+  const jobId=h.posted.at(-1).job.jobId;
+  h.context.renderMissionActionBanner(h.context.missionSnapshot);
+  assert.ok(h.context.flightPlanJobs[jobId]);assert.equal(h.posted.some(m=>m.type==='ga-flightplan-cancel'),false);
+  h.context.missionSnapshot={control:{missionId:'m',runId:'r',phase:'planned'}};
+  h.context.renderMissionActionBanner(h.context.missionSnapshot);
+  assert.equal(h.context.flightPlanJobs[jobId],undefined);assert.equal(h.posted.at(-1).type,'ga-flightplan-cancel');
 });
 test('a fetched route is previewed escaped and replaces the free route only after confirmation',async()=>{
   const h=freeHarness();h.capability({fetch:true});

@@ -1035,9 +1035,13 @@ der Marker-Schalter liefen deshalb ins Leere (Feldbefund 15.11.2026).
   fremdes, nur angesehenes Preset bleibt `boarding_layout_aircraft_mismatch`;
   die Antwort nennt das Missionsflugzeug, und eingeschaltete Marker stehen
   trotzdem an dessen Punkten. Bordausruestung im Manifest bleibt unberuehrt.
-- Erlaubt nur in `planned`/`prepare`, solange kein `scene.boarding`-Effekt
-  existiert, Boarding nicht bestaetigt und keine Ladung bewegt ist (sonst
-  `boarding_layout_locked` / `boarding_layout_cargo_moved`). Bush-Pickup ohne
+- Seit Tracker v763 im Stillstand immer erlaubt (User 28.12.2026). Sobald
+  Boarding begonnen hat oder Ladung bewegt ist, verlangt der Tracker am Boden
+  hoechstens 2 kt (sonst `boarding_layout_not_stationary`), speichert die
+  Punkte fuer alle folgenden Schritte und baut die Startszene **nicht** neu auf
+  (`scene: 'kept'`), sonst stuenden Verladene wieder draussen. Laufende
+  Laufwege behalten ihren Weg. Nur ein Flugzeugwechsel bleibt dann gesperrt
+  (`boarding_layout_locked` / `boarding_layout_cargo_moved`). Bush-Pickup ohne
   Startszene: `boarding_layout_not_supported`.
 - `tracker-mission-boarding-layout-core.js` ersetzt nur Positionen:
   wartende Boarder (am Spawnpunkt) und Cargo-Objekte werden um die Differenz
@@ -1049,7 +1053,8 @@ der Marker-Schalter liefen deshalb ins Leere (Feldbefund 15.11.2026).
   neu auf (keine neuen Effekte im Ausfuehrungszustand).
 - Marker (Pylonen `Cone_Medium` an jedem Wegpunkt) sind eine Tracker-Vorschau
   `<sceneId>-boarding-markers` mit der Run-`missionId`; `start_boarding` raeumt
-  sie ab, Missionsende/Abbruch ueber die normale Run-Aufraeumung.
+  sie ab, seit v763 auch das Losrollen (danach im Stillstand wieder
+  einblendbar), Missionsende/Abbruch ueber die normale Run-Aufraeumung.
 - Aeltere Tracker ohne Faehigkeit oder getrennter Tracker: die App speichert
   nur das Preset und sagt das im Editor.
 

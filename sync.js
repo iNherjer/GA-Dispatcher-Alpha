@@ -10869,6 +10869,8 @@ window.trackerBoardingLayoutMode = function() {
 
 const BOARDING_LAYOUT_MESSAGES = {
     respawned: ['Boarding-Punkte an den Tracker übergeben, die Szene wird neu gesetzt.', '#4caf50'],
+    kept: ['Boarding-Punkte gespeichert. Sie gelten ab dem nächsten Schritt, die Szene bleibt stehen.', '#4caf50'],
+    boarding_layout_not_stationary: ['Nach Beginn des Boardings lassen sich die Punkte nur im Stillstand am Boden ändern.', '#ff9800'],
     saved: ['Boarding-Punkte an den Tracker übergeben.', '#4caf50'],
     markers: ['Marker an den Tracker übergeben.', '#4caf50'],
     aircraft: ['Die Mission nutzt jetzt das gewählte Flugzeug.', '#4caf50'],
@@ -10932,11 +10934,12 @@ async function _trackerBoardingLayoutFlush() {
         });
         // Ein Flugzeugwechsel waehrend des Flugs ist normal; dazu keine Fehlermeldung.
         const quiet = options.aircraftChange === true
-            && ['boarding_layout_locked', 'boarding_layout_not_supported'].includes(result?.error);
+            && ['boarding_layout_locked', 'boarding_layout_not_supported', 'boarding_layout_not_stationary'].includes(result?.error);
         if (info.aircraftChanged === true) {
             _trackerBoardingLayoutReport('aircraft', payload.layout.aircraftName);
         } else if (result?.ok === true) {
-            _trackerBoardingLayoutReport(info.scene === 'respawned' ? 'respawned'
+            _trackerBoardingLayoutReport(info.markers === 'not_stationary' ? 'boarding_layout_not_stationary'
+                : info.scene === 'kept' ? 'kept' : info.scene === 'respawned' ? 'respawned'
                 : (info.changed ? 'saved' : (['spawned', 'cleared'].includes(info.markers) ? 'markers' : 'saved')));
         } else if (!quiet) {
             _trackerBoardingLayoutReport(BOARDING_LAYOUT_MESSAGES[result?.error] ? result.error : 'failed',

@@ -2,7 +2,8 @@
 
 // Boarding layout (spawn, cargo and boarding points of the aircraft preset) of a
 // tracker-led mission. The app freezes the layout into the execution effect plan
-// at mission start; before boarding begins the pilot may still move the points.
+// at mission start; the pilot may still move the points, after boarding began
+// only while the aircraft stands still and for the steps that follow.
 // This core only replaces positions in the frozen plan: titles, figures, vehicle,
 // manifest and timing stay as the app built them.
 

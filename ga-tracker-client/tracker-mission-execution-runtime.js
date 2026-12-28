@@ -107,6 +107,9 @@ function createTrackerMissionExecutionRuntime(options = {}) {
   let simulatorDispatchCommand = null;
   let boardingMarkerSequence = 0;
   let boardingMarkersRunId = '';
+  let boardingMarkersClearing = false;
+  // Last telemetry sample on the ground without movement (same limit as GROUND_STILL).
+  let aircraftStationary = false;
   let interruption = null;
   const reconcileCargoCheckpoint = () => {
     if (interruption?.blocksRebuild()) return;
@@ -806,6 +809,21 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     return spawn ? 'spawned' : 'cleared';
   };
 
+  // Cones belong to the parked aircraft: they go as soon as it moves.
+  const observeStationary = sample => {
+    // Paused and menu samples carry no movement data; the last real state stays.
+    if (typeof sample?.onGround !== 'boolean') return;
+    aircraftStationary = sample.onGround === true && typeof sample.gsKts === 'number' && sample.gsKts >= 0 && sample.gsKts <= 2;
+    const moving = sample.onGround === false || (typeof sample.gsKts === 'number' && sample.gsKts > 2);
+    if (!moving || !boardingMarkersRunId || boardingMarkersClearing) return;
+    const run = authorityManager.getActiveRun();
+    if (!run || run.runId !== boardingMarkersRunId) return;
+    boardingMarkersClearing = true;
+    dispatchBoardingMarkers(run, false)
+      .then(markers => log(`MISSION_BOARDING_MARKERS_MOVING run=${run.runId} markers=${markers}`))
+      .catch(() => null).then(() => { boardingMarkersClearing = false; });
+  };
+
   const updateBoardingLayout = async (request = {}) => {
     const run = authorityManager.getActiveRun();
     if (!run || run.executionAuthority !== 'tracker') return { ok: false, status: 'blocked', error: 'mission_execution_authority_web', sideEffect: false };
@@ -815,21 +833,26 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     const payload = request.payload && typeof request.payload === 'object' ? request.payload : {};
     const markersOff = payload.markers === false ? await dispatchBoardingMarkers(run, false) : null;
     const updated = await authorityManager.updateExecutionBoardingLayout({
-      missionId: run.missionId, runId: run.runId, commandId: request.commandId, layout: payload.layout
+      missionId: run.missionId, runId: run.runId, commandId: request.commandId, layout: payload.layout,
+      stationary: aircraftStationary
     });
+    // After boarding began cones are only placed beside a standing aircraft.
+    const markersAllowed = updated?.late !== true || aircraftStationary;
     if (!updated?.ok) {
       const slots = updated?.aircraft ? ` mission=${updated.aircraft.missionSlot || '-'} requested=${updated.aircraft.requestedSlot || '-'}` : '';
-      // Refused edit before boarding: the cones still show the points the mission really uses.
-      const markers = markersOff || (payload.markers === true && ['boarding_layout_aircraft_mismatch', 'boarding_layout_cargo_moved'].includes(updated?.error)
+      // Refused edit: the cones still show the points the mission really uses.
+      const markers = markersOff || (payload.markers === true && markersAllowed && ['boarding_layout_aircraft_mismatch', 'boarding_layout_cargo_moved', 'boarding_layout_locked'].includes(updated?.error)
         ? await dispatchBoardingMarkers(run, true) : 'unchanged');
       log(`MISSION_BOARDING_LAYOUT_REJECTED run=${run.runId} error=${updated?.error || 'unknown'}${slots} markers=${markers}`);
       return { ...updated, boardingLayout: { markers, ...(updated?.aircraft ? { aircraft: updated.aircraft } : {}) }, activeRun: authorityManager.getActiveRun() };
     }
-    const scene = updated.changed === true || payload.respawn === true
+    // Late edit: boarded passengers and loaded cargo must not reappear outside.
+    const sceneWanted = updated.changed === true || payload.respawn === true;
+    const scene = sceneWanted && updated.late === true ? 'kept' : sceneWanted
       ? respawnPrepareScene(updated.changed ? 'layout-changed' : 'respawn-requested') : 'unchanged';
     const markers = markersOff
       || (payload.markers === true || (boardingMarkersRunId === run.runId && updated.changed === true)
-        ? await dispatchBoardingMarkers(run, true, Array.isArray(payload.markerLabels) ? payload.markerLabels : null)
+        ? !markersAllowed ? 'not_stationary' : await dispatchBoardingMarkers(run, true, Array.isArray(payload.markerLabels) ? payload.markerLabels : null)
         : 'unchanged');
     log(`MISSION_BOARDING_LAYOUT run=${run.runId} changed=${updated.changed ? 1 : 0} revision=${updated.layoutRevision || 0} scene=${scene} markers=${markers}${updated.aircraftChanged ? ` aircraft=${updated.aircraft.missionSlot}->${updated.aircraft.requestedSlot}` : ''}`);
     const acted = updated.changed === true || scene === 'respawned' || ['spawned', 'cleared'].includes(markers);
@@ -1110,6 +1133,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     simulatorEffects = null;
     simulatorDispatchCommand = null;
     boardingMarkersRunId = '';
+    aircraftStationary = false;
     simulatorSetAircraftPosition = null;
     startReadiness?.reset();
     taxiAutoStart?.reset();
@@ -1326,6 +1350,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
     return taxi || away ? { ...readiness, ...(taxi ? { taxiAutoStart: taxi } : {}), ...(away ? { prematureTaxi: away } : {}) } : readiness;
   };
   const observeStartReadiness = sample => {
+    observeStationary(sample);
     const wasReady = startReadiness?.snapshot().ready;
     const readiness = startReadiness?.observe(sample);
     if (readiness?.ready && !wasReady) effectRunner.drain().catch(error => log(`MISSION_PREFLIGHT_RESUME_ERROR error=${error.message}`));
@@ -1356,6 +1381,7 @@ function createTrackerMissionExecutionRuntime(options = {}) {
       // Pax-Notizen nach dem Missionsende loeschen (vor allen Abbruechen ohne aktiven Lauf).
       try { adapter.clearPaxNotesAfterMission?.(); } catch (_) {}
       if (options.independentStartReadiness !== true) observeStartReadiness(sample);
+      else observeStationary(sample);
       // A simulator interruption pauses all mission logic, scoring and voice.
       if (authorityManager.getActiveRun()?.executionAuthority === 'tracker' && interruption.observe(sample)) {
         if (!interruption.blocksRebuild()) reconcileCargoCheckpoint();

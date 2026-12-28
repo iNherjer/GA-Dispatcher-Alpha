@@ -1008,8 +1008,10 @@ function createMissionAuthorityManager(options = {}) {
   };
 
   // The pilot moved spawn, cargo or boarding points of the aircraft preset after
-  // the start scene was built. Only before boarding begins: the new layout
-  // replaces positions in the frozen effect plan; nothing else changes.
+  // the start scene was built. The new layout replaces positions in the frozen
+  // effect plan; nothing else changes. Once boarding began or cargo is on board
+  // (`late`), the points only count for the next steps: the caller must confirm
+  // that the aircraft stands still, and the start scene is not rebuilt.
   const updateExecutionBoardingLayout = (request = {}) => {
     const active = state.activeRun;
     if (!active || active.executionAuthority !== EXECUTION_AUTHORITY_TRACKER) {
@@ -1023,18 +1025,21 @@ function createMissionAuthorityManager(options = {}) {
     const boardingBegun = flags.boardingSceneConfirmed === true || flags.started === true
       || (Array.isArray(execution.effects) && execution.effects.some(effect => effect?.type === 'scene.boarding'))
       || !['planned', 'prepare'].includes(cleanString(execution.phase, 60));
-    if (boardingBegun) return { ok: false, status: 'blocked', error: 'boarding_layout_locked', sideEffect: false };
     // A rebuilt start scene would bring back cargo that is already on board.
     const manifestItems = Array.isArray(safeObject(execution.manifest).items) ? execution.manifest.items : [];
-    if (manifestItems.some(item => item?.persistentEquipment !== true
-        && ['loaded', 'unloaded', 'dropped'].includes(cleanString(item?.status, 40)))) {
-      return { ok: false, status: 'blocked', error: 'boarding_layout_cargo_moved', sideEffect: false };
-    }
+    const cargoMoved = manifestItems.some(item => item?.persistentEquipment !== true
+      && ['loaded', 'unloaded', 'dropped'].includes(cleanString(item?.status, 40)));
+    const late = boardingBegun || cargoMoved;
     const bundle = safeObject(active.resumeBundle);
     const applied = boardingLayoutCore.applyLayout(bundle.executionEffectPlan, request.layout);
-    if (!applied.ok) return { ok: false, status: 'blocked', error: applied.error, sideEffect: false,
+    if (!applied.ok) return { ok: false, status: 'blocked', error: applied.error, late, sideEffect: false,
       ...(applied.aircraft ? { aircraft: applied.aircraft } : {}) };
-    if (!applied.changed) return { ok: true, status: 'noop', changed: false, sideEffect: false, activeRun: publicRun(active) };
+    if (!applied.changed) return { ok: true, status: 'noop', changed: false, late, sideEffect: false,
+      layoutRevision: applied.plan.boardingLayoutRevision || 0, activeRun: publicRun(active) };
+    // Another aircraft would also change doors and slot of steps already running.
+    if (late && applied.aircraftChanged) return { ok: false, status: 'blocked', late, sideEffect: false,
+      error: boardingBegun ? 'boarding_layout_locked' : 'boarding_layout_cargo_moved' };
+    if (late && request.stationary !== true) return { ok: false, status: 'blocked', error: 'boarding_layout_not_stationary', late, sideEffect: false };
     let nextBundle;
     try { nextBundle = checkedInternalResumeBundle({ ...bundle, executionEffectPlan: applied.plan }); }
     catch (error) { return { ok: false, status: 'error', error: error.code || error.message, sideEffect: false }; }
@@ -1051,7 +1056,7 @@ function createMissionAuthorityManager(options = {}) {
     }
     addEvent('boarding_layout', { missionId: active.missionId, runId: active.runId, commandId: request.commandId,
       reason: `layout-revision:${applied.plan.boardingLayoutRevision}` });
-    return { ok: true, status: 'ok', changed: true, sideEffect: false,
+    return { ok: true, status: 'ok', changed: true, late, sideEffect: false,
       ...(applied.aircraftChanged ? { aircraftChanged: true, aircraft: applied.aircraft } : {}),
       layoutRevision: applied.plan.boardingLayoutRevision, activeRun: publicRun(active) };
   };

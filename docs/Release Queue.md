@@ -32,6 +32,7 @@ Keine offenen Einträge.
 ## Ausgeliefert
 
 - **28.12.2026 · EFB-Paket 0.4.29 Alpha, Web v2774:** Beim Senden an die Flugsicherung prüft das EFB auch Start und Ziel und nennt den fehlenden Platz. [Übergabe und Ergebnis](EFB-0.4.29-SDK-Handoff.md)
+- **28.12.2026 · Tracker v763 Alpha, Web v2775/v2776:** Boarding-Punkte und Marker im Stillstand jederzeit, Flugplan ohne Mission senden bricht nicht mehr ab, klarere Meldung zur Flugsicherung. [Release-Doku](Tracker-v763-Release.md)
 - **27.12.2026 · Tracker v762 Alpha, Web v2772/v2773:** Fluglehrer spricht Hinweise zu Boden, Menü und Pause nicht mehr nachträglich, späte EFB-Ansichten überschreiben keine neueren Einstellungen, das Verbindungslog nennt Trennungsgründe. [Release-Doku](Tracker-v762-Release.md)
 - **27.12.2026 · Tracker v761 Alpha, Web v2770/v2771:** Fluglehrer schlägt Übungen nach den Noten vor, schlägt Fachfragen in FAA-Handbüchern nach und meldet sich zwischen den Übungen, etwa zu Klappen, Fahrwerk, Wind und Vereisungsgefahr. [Release-Doku](Tracker-v761-Release.md)
 - **27.12.2026 · Tracker v760 Alpha, Web v2768/v2769:** Trainingsbanner zeigt einen großen aktiven Schritt, Knöpfe verlieren keine Klicks, Rückfragen stehen im Banner. Nach überhörter Warnung korrigiert der Fluglehrer früher. [Release-Doku](Tracker-v760-Release.md)

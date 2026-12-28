@@ -128,15 +128,20 @@ test('authority stores the layout before boarding and keeps it across a restart'
   assert.equal(f.manager.updateExecutionBoardingLayout({ missionId: 'm', runId: 'other', layout: layout() }).error, 'mission_run_conflict');
 });
 
-test('authority refuses the layout once boarding began or cargo moved', t => {
-  for (const [state, error] of [
+test('once boarding began or cargo moved, points change only at standstill and the aircraft stays', t => {
+  for (const [state, aircraftError] of [
     [{ phase: 'boarding', flags: {}, effects: [{ type: 'scene.boarding', status: 'requested' }] }, 'boarding_layout_locked'],
-    [{ phase: 'prepare', flags: { boardingSceneConfirmed: true }, effects: [] }, 'boarding_layout_locked'],
+    [{ phase: 'enroute', flags: { started: true, boardingSceneConfirmed: true }, effects: [] }, 'boarding_layout_locked'],
     [{ phase: 'prepare', flags: {}, effects: [], manifest: { items: [{ id: 'box', status: 'loaded' }] } }, 'boarding_layout_cargo_moved']
   ]) {
     const f = authorityFixture(t, state);
-    assert.equal(f.manager.updateExecutionBoardingLayout({ missionId: 'm', runId: 'run1', layout: layout() }).error, error);
+    const update = (extra, stationary) => f.manager.updateExecutionBoardingLayout({ missionId: 'm', runId: 'run1', layout: layout(extra), stationary });
+    assert.equal(update({}).error, 'boarding_layout_not_stationary');
+    assert.equal(update({ aircraftSlot: 'C172', adoptAircraft: true }, true).error, aircraftError);
     assert.deepEqual(f.manager.getExecutionEffectPlan().cargoPlacement, oldCargo);
+    const saved = update({}, true);
+    assert.deepEqual([saved.ok, saved.changed, saved.late], [true, true, true]);
+    assert.deepEqual(f.reload().getExecutionEffectPlan().effects['scene.deboarding'].command.path, [newSpawn, newCargo, newTarget]);
   }
 });
 
@@ -223,8 +228,25 @@ test('runtime rebuilds the start scene with the new layout, places markers and c
   assert.equal(commands.find(command => command.type === 'mission_scene_clear').sceneId, 'scene-m-boarding-markers');
   assert.equal(await waitUntil(() => commands.some(command => command.type === 'mission_scene_boarding')), true, JSON.stringify({ types: commands.map(c => c.type + ':' + c.sceneId), effects: manager.getExecutionSnapshot().state.effects.map(e => e.type + ':' + e.status) }));
   assert.deepEqual(commands.find(command => command.type === 'mission_scene_boarding').path, [newSpawn, newCargo, newTarget]);
-  assert.equal((await intent('update_boarding_layout', { layout: layout({ spawn: oldSpawn, path: [oldSpawn, newCargo, newTarget] }) })).error,
-    'boarding_layout_locked');
+  const late = { layout: layout({ spawn: oldSpawn, path: [oldSpawn, newCargo, newTarget] }), markers: true };
+  const prepares = () => commands.filter(command => command.type === 'mission_scene_spawn' && command.sceneId === 'scene-m').length;
+  const cones = () => commands.filter(command => command.type === 'mission_scene_spawn' && command.sceneId.endsWith('-boarding-markers')).length;
+  const clears = () => commands.filter(command => command.type === 'mission_scene_clear').length;
+  const before = { prepares: prepares(), cones: cones(), clears: clears() };
+  runtime.observeTelemetry({ observedAt: 1, lat: 48.01, lon: 8.02, onGround: true, gsKts: 8 });
+  assert.equal((await intent('update_boarding_layout', late)).error, 'boarding_layout_not_stationary');
+  assert.equal((await intent('update_boarding_layout', { layout: layout(), markers: true })).boardingLayout.markers, 'not_stationary');
+  assert.equal(cones(), before.cones);
+  runtime.observeTelemetry({ observedAt: 2, lat: 48.01, lon: 8.02, onGround: true, gsKts: 0 });
+  runtime.observeTelemetry({ observedAt: 3, simPaused: true });
+  const saved = await intent('update_boarding_layout', { ...late, respawn: true });
+  assert.deepEqual([saved.ok, saved.boardingLayout.changed, saved.boardingLayout.scene, saved.boardingLayout.markers], [true, true, 'kept', 'spawned']);
+  assert.equal(prepares(), before.prepares, 'boarded passengers must not reappear outside');
+  assert.equal(cones(), before.cones + 1);
+  assert.deepEqual(manager.getExecutionEffectPlan().effects['scene.deboarding'].command.spawnPoint, oldSpawn);
+  runtime.observeTelemetry({ observedAt: 4, lat: 48.01, lon: 8.02, onGround: true, gsKts: 6 });
+  runtime.observeTelemetry({ observedAt: 5, lat: 48.01, lon: 8.02, onGround: true, gsKts: 7 });
+  assert.equal(await waitUntil(() => clears() === before.clears + 1), true, 'cones go once when the aircraft moves');
 });
 
 test('the layout update passes the cockpit intent allowlist and reaches the runtime (26.12.2026)', async () => {

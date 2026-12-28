@@ -223,7 +223,7 @@
       if (result.atc && result.atc !== 'not_requested') {
         if (result.error === 'flightplan_atc_readback_mismatch') {
           atcRouteChangedRun = pending.runId; renderMissionActionBanner(missionSnapshot);
-          flightPlanStatus('Die Flugsicherung des Simulators hat die Route verändert; die Route auf der Weltkarte kann abweichen. '
+          flightPlanStatus('Die Flugsicherung des Simulators hat die Route nicht vollständig übernommen; die Route auf der Weltkarte kann abweichen. '
             + 'Im Cockpit beim Missionsstart „Flugplan an den MSFS und Avionik senden“ wählen, dann lädt das GPS die richtige Route.', result); return;
         }
         if (result.error === 'flightplan_atc_airports_mismatch') {
@@ -526,7 +526,7 @@
     var nav = freeNavigationRoute();
     if (nav && nav.revision !== pending.navigationRevision) return 'Die Route wurde inzwischen geändert. Aktuellen Flugplan bitte erneut übertragen.';
     if (result.atc === 'confirmed') return 'Flugplan an die Flugsicherung übertragen und zurückgelesen.';
-    if (result.error === 'flightplan_atc_readback_mismatch') return 'Die Flugsicherung des Simulators hat die Route verändert. Für das GPS „Flugplan an MSFS und Avionik senden“ verwenden.';
+    if (result.error === 'flightplan_atc_readback_mismatch') return 'Die Flugsicherung des Simulators hat die Route nicht vollständig übernommen. Für das GPS „Flugplan an MSFS und Avionik senden“ verwenden.';
     if (result.error === 'flightplan_atc_airports_mismatch') return atcAirportsText(result);
     if (result.atc && result.atc !== 'not_requested') return 'Übernahme in die Simulator-Flugplanung nicht bestätigt.';
     if (result.ok) return result.avionics === 'sent' ? 'Flugplan an MSFS übertragen und an Avionik gesendet.' : 'Flugplan an MSFS übertragen.';
@@ -4555,7 +4555,8 @@
     if (!banner) return;
     Object.keys(flightPlanJobs).forEach(function(jobId) {
       var job = flightPlanJobs[jobId], control = payload && payload.control;
-      if (!control || control.missionId !== job.missionId || control.runId !== job.runId) {
+      // A free route has no run: only a mission that started meanwhile ends it.
+      if (job.free ? missionRunActive() : !control || control.missionId !== job.missionId || control.runId !== job.runId) {
         flightPlanMessage('ga-flightplan-cancel', {jobId:jobId}); clearTimeout(job.timer); delete flightPlanJobs[jobId];
         report('warn', 'flightplan-export', 'cancel', 'Missionslauf gewechselt; weitere Übertragungsschritte verwerfen', jobId);
       }
@@ -4660,7 +4661,7 @@
     var atcChanged = !!(payload && payload.control && atcRouteChangedRun && atcRouteChangedRun === payload.control.runId);
     Array.from(exportActions.children).forEach(function(action) {
       if (action.getAttribute('data-target') !== 'avionics') return;
-      var text = atcChanged ? 'Empfohlen: Mission starten und die richtige Route ins GPS laden (die Flugsicherung hat die Weltkarten-Route verändert)'
+      var text = atcChanged ? 'Empfohlen: Mission starten und die richtige Route ins GPS laden (die Flugsicherung hat die Route nicht vollständig übernommen)'
         : 'Mission starten sowie Flugplan an den MSFS und Avionik senden';
       if (action.textContent !== text) action.textContent = text;
       action.style.outline = atcChanged ? '2px solid #ffb000' : '';
