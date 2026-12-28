@@ -1,5 +1,12 @@
 # EFB- und Toolbar-Panel-Community-Packages und Rollout
 
+## EFB 0.4.29 Alpha: Start und Ziel an die Flugsicherung (28.12.2026)
+
+Offizieller Windows-SDK-Bau 1.7.2 von `e5589b0f4`, Release `efb-app-v0.4.29` (463076 Bytes, SHA-256
+`82441a28293b16d2957b62378f58237d9c32090f2b4076b0e6be3e020318d6e6`), Download geprüft, Alpha aktiviert,
+Stable unverändert. Inhalt und Prüfpunkte: `docs/EFB-0.4.29-SDK-Handoff.md`. Genaue Meldung ab Tracker v762.
+Simulatorabnahme durch User/Tester offen.
+
 ## EFB 0.4.28 Alpha: Flugplan holen (20.11.2026)
 
 Offizieller Windows-SDK-Bau 1.7.2 von `2ac55247f`, Release `efb-app-v0.4.28` (461998 Bytes, SHA-256

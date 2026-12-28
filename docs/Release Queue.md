@@ -27,17 +27,11 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-27 · EFB-Paket 0.4.29: Start und Ziel beim Senden an die Flugsicherung mitprüfen
-- **Artefakt:** EFB-Paket (Windows-SDK-Bau, `docs/EFB-0.4.29-SDK-Handoff.md`). **Zurückgestellt (User 27.12.2026):** SDK-Rechner derzeit nicht erreichbar.
-- **Dateien:** `ga-tracker-client/efb-app/flightplan-bridge-core.js` und die gleiche Datei im Toolbar-Panel (+ Test)
-- **Was:** Fehlt der Flugsicherung Start oder Ziel, meldet die Brücke `flightplan_atc_airports_mismatch`. Die Anzeige dazu ist ab Tracker v762 enthalten.
-- **Warum:** `atc=confirmed` kam auch ohne Zielflugplatz, siehe `docs/Technische Befunde.md` 27.12.2026.
-- **Tests:** `efb-app/flightplan-bridge-core.test.js`, `tracker-flightplan-host.test.js`
-- **Doku beim Release:** `docs/EFB-Community-Package.md`, Ergebnis in der SDK-Übergabe, Feldtest-Plan.
-- **Pruefen im Feld:** Weltkarte mit normalem Flug, Rundflug und Ziel am POI.
+Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- **28.12.2026 · EFB-Paket 0.4.29 Alpha, Web v2774:** Beim Senden an die Flugsicherung prüft das EFB auch Start und Ziel und nennt den fehlenden Platz. [Übergabe und Ergebnis](EFB-0.4.29-SDK-Handoff.md)
 - **27.12.2026 · Tracker v762 Alpha, Web v2772/v2773:** Fluglehrer spricht Hinweise zu Boden, Menü und Pause nicht mehr nachträglich, späte EFB-Ansichten überschreiben keine neueren Einstellungen, das Verbindungslog nennt Trennungsgründe. [Release-Doku](Tracker-v762-Release.md)
 - **27.12.2026 · Tracker v761 Alpha, Web v2770/v2771:** Fluglehrer schlägt Übungen nach den Noten vor, schlägt Fachfragen in FAA-Handbüchern nach und meldet sich zwischen den Übungen, etwa zu Klappen, Fahrwerk, Wind und Vereisungsgefahr. [Release-Doku](Tracker-v761-Release.md)
 - **27.12.2026 · Tracker v760 Alpha, Web v2768/v2769:** Trainingsbanner zeigt einen großen aktiven Schritt, Knöpfe verlieren keine Klicks, Rückfragen stehen im Banner. Nach überhörter Warnung korrigiert der Fluglehrer früher. [Release-Doku](Tracker-v760-Release.md)
