@@ -63,8 +63,17 @@ app.whenReady().then(async()=>{
  assert.equal(await web.webContents.executeJavaScript('routeWaypoints.length'),2,'Toolbar removal is pushed to App');
  const direct=await web.webContents.executeJavaScript(`applyAirportDirectTo({icao:'EDTW',name:'Winzeln',lat:48.28,lon:8.43},{forceGpsStart:false})`);assert.equal(direct,true);assert.equal(tools.navigation().context.destinationIcao,'EDTW');
  await pause(1300);assert.equal(await b.webContents.executeJavaScript('__navTest.client.snapshot().context.destinationIcao'),'EDTW');
+ console.log('DIRECT TO MAP POINT');
+ const pampa=await web.webContents.executeJavaScript(`(async()=>{
+  window.gaDirectToAskMissionChoice=async()=>'none';ffWaypoints=[{lat:48.02,lng:7.83,name:'EDTF',icao:'EDTF'}];ffNeedsStart=false;freeflightMode=true;
+  await freeflightDirectTo('MAP',47.61,8.23,'Kartenpunkt');await new Promise(r=>setTimeout(r,900));
+  return {start:currentStartICAO,points:routeWaypoints.length,lat:routeWaypoints[1].lat,name:routeWaypoints[1].name};})()`);
+ assert.deepEqual(pampa,{start:'EDTF',points:2,lat:47.61,name:'Kartenpunkt'});
+ const free=await tools.execute({intent:'flightplan_export',payload:{free:true,routeId:tools.navigation().id,navigationRevision:tools.navigation().revision}});
+ assert.equal(free.ok,true);assert.equal(free.plan.points[1].lat,47.61);assert.equal(free.plan.departureIcao,'EDTF');assert.equal(free.plan.destinationIcao,'');
+ await pause(1300);assert.equal(await b.webContents.executeJavaScript('__navTest.client.snapshot().points[1].lat'),47.61,'EFB shows the app Direct To to a map point');
  for(const w of [a,b])assert.deepEqual(await w.webContents.executeJavaScript('__errors'),[]);
  fs.mkdirSync('/tmp/ga-navigation-check',{recursive:true});fs.writeFileSync('/tmp/ga-navigation-check/efb.png',(await a.webContents.capturePage()).toPNG());
- console.log('PASS EFB insert -> Toolbar/App, App drag -> Tracker/Toolbar, Toolbar delete -> App, App Direct To -> Toolbar; pushed changes, original 44px hitbox, EFB/App snapping with RPP metadata, free drag when disabled and pending feedback.');
+ console.log('PASS EFB insert -> Toolbar/App, App drag -> Tracker/Toolbar, Toolbar delete -> App, App Direct To (airport and map point) -> Toolbar; pushed changes, original 44px hitbox, EFB/App snapping with RPP metadata, free drag when disabled and pending feedback.');
  windows.forEach(w=>w.destroy());server.close();app.quit();
 }).catch(e=>{console.error(e);app.exit(1);});

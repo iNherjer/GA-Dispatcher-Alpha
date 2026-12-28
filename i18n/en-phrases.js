@@ -1086,6 +1086,7 @@
         "Die Route wurde inzwischen geändert oder die Verbindung ist unterbrochen. Bitte die aktuelle Route prüfen.": "The route has changed in the meantime or the connection is interrupted. Please check the current route.",
         "Tracker nicht verbunden. Bitte vor der Routenänderung die Verbindung wiederherstellen.": "Tracker not connected. Please restore the connection before changing the route.",
         "Die Route hat sich geändert. Bitte erneut prüfen.": "The route has changed. Please check again.",
+        "Die Route konnte nicht an den Tracker übergeben werden. Bitte die aktuelle Route prüfen.": "The route could not be sent to the tracker. Please check the current route.",
         "Direct To konnte nicht übernommen werden. Bitte den aktuellen Tracker-Routenstand prüfen.": "Direct To could not be applied. Please check the tracker's current route.",
         "Die Tracker-Mission wurde beendet, aber der lokale App-Stand konnte nicht vollständig geleert werden. Bitte Clear erneut ausführen.": "The tracker mission was ended, but the local app state could not be fully cleared. Please run Clear again.",
         "Der gespeicherte Missionslauf konnte nicht gelesen werden. Bitte die Tracker-Verbindung prüfen und erneut versuchen.": "The saved mission run could not be read. Please check the tracker connection and try again.",

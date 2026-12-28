@@ -2003,13 +2003,15 @@ window.gaNavigationAvailable = () => window.liveTrackerConnected === true && !wi
     && (window.liveTrackerCapabilities || []).includes('navigation.route.v1');
 let navigationReadPromise = null;
 let navigationReceived = null;
+let navigationShare = null;
 function navigationCanDisplay(nav) {
     if (nav.runId) return _missionExecutionAuthorityIsTracker() && nav.missionId === _activeMissionRuntimeId('');
     return !_activeMissionRuntimeId('');
 }
 function navigationRender(nav) {
     navigationReceived = nav;
-    if (window.gaNavigationDragging || !navigationCanDisplay(nav)) return;
+    // Eine eben in der App gelegte Route wartet auf die Übergabe: den alten Trackerstand nicht darüberlegen.
+    if (window.gaNavigationDragging || navigationShare || !navigationCanDisplay(nav)) return;
     window.gaApplyNavigationRoute?.(nav);
 }
 const navigationClient = window.GAMapNavigationClient.create({
@@ -2034,7 +2036,61 @@ function navigationRead() {
 }
 window.gaNavigationRefresh = navigationRead;
 window.gaNavigationReceive = nav => navigationClient.receive(nav);
+// Private App-Route (Direct-To auf Kartenpunkt, Homebase) sofort an den Tracker geben, damit EFB und
+// Flugplan-Export sie kennen. Ohne Verbindung bleibt sie vorgemerkt und geht mit dem nächsten Kontakt raus.
+const NAVIGATION_SHARE_MAX_AGE_MS = 60 * 60 * 1000;
+function navigationSharePayload() {
+    const freeflight = typeof currentMissionData !== 'undefined' && _missionIsFreeflightOnly(currentMissionData);
+    const route = window.gaGetNavigationRoute?.();
+    if (!freeflight || !Array.isArray(route) || route.length < 2) return null;
+    // App-eigene Platzhalter (Kartenpunkt, Homebase) sind keine Flugplätze.
+    const points = route.map(p => {
+        const copy = { ...p };
+        if (!/^[A-Z0-9]{3,4}$/.test(String(copy.icao || ''))) delete copy.icao;
+        return copy;
+    });
+    return { points, departureIcao: currentStartICAO || 'GPS', destinationIcao: currentDestICAO || '' };
+}
+async function navigationShareFlush() {
+    const share = navigationShare;
+    if (!share || share.busy || window.simModeActive || !window.gaNavigationAvailable()) return false;
+    share.busy = true;
+    let received = null, failed = false, done = false;
+    try {
+        const payload = Date.now() - share.at <= NAVIGATION_SHARE_MAX_AGE_MS ? navigationSharePayload() : null;
+        if (!payload) { done = true; return false; }
+        const current = await navigationRequest('navigation_get');
+        if (!current.ok || !current.navigation) throw new Error(current.error || 'navigation_failed');
+        received = current.navigation;
+        // Läuft am Tracker eine Mission, behält sie ihre Route.
+        if (received.runId) { done = true; return false; }
+        const result = await navigationRequest('navigation_adopt', { routeId: received.id, ...payload }, received.revision);
+        if (result.navigation) received = result.navigation;
+        if (!result.ok) throw new Error(result.error || 'navigation_failed');
+        // Inzwischen in der App weiter geändert: den neuen Stand gleich hinterherschicken.
+        done = JSON.stringify(navigationSharePayload()) === JSON.stringify(payload);
+        return done;
+    } catch (_) {
+        share.attempts += 1;
+        failed = done = share.attempts >= 3;
+        return false;
+    } finally {
+        share.busy = false;
+        if (navigationShare === share) {
+            if (done) navigationShare = null;
+            if (done && received) navigationClient.receive(received);
+            else if (!done) setTimeout(navigationShareFlush, 400);
+            if (failed) alert(_syncUiPhrase('Die Route konnte nicht an den Tracker übergeben werden. Bitte die aktuelle Route prüfen.'));
+        }
+    }
+}
+window.gaNavigationShareRoute = function() {
+    navigationShare = { at: Date.now(), attempts: 0, busy: false };
+    return navigationShareFlush();
+};
 window.gaNavigationEdit = function(edit) {
+    // Route noch nicht übergeben: die Änderung bleibt in der App und geht mit ihr zusammen raus.
+    if (navigationShare) return false;
     // Ein lokaler Umweg wird in der App bearbeitet, nie als Änderung der Tracker-Missionsroute.
     if (window.gaDetourSource?.() === 'local') return false;
     if (!window.gaNavigationAvailable()) {
@@ -2157,6 +2213,7 @@ window.gaDirectToMissionChoice = async function(reason = 'direct-to') {
 };
 
 window.addEventListener('gatrackercapabilitieschange', () => {
+    if (navigationShare) navigationShareFlush();
     if (!navigationReceived && window.gaNavigationAvailable()) navigationRead();
     else if (navigationReceived && navigationCanDisplay(navigationReceived)) navigationRender(navigationReceived);
 });

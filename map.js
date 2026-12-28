@@ -5837,6 +5837,7 @@ async function applyAirportDirectTo(airport, options = {}) {
     if (useExistingStart && typeof refreshGPSAfterDispatch === 'function') refreshGPSAfterDispatch();
 
     if (sharedNavigation) window.gaNavigationReceive(sharedNavigation);
+    else window.gaNavigationShareRoute?.();
     showMapToast('Direct to ' + destAirport.icao);
     return true;
 }
@@ -5926,6 +5927,7 @@ window.createCrewHomebaseVisitRoute = async function(homebase = {}) {
         targetName,
         'crew-homebase-visit'
     );
+    window.gaNavigationShareRoute?.();
     showMapToast(_mapUiText('map.toast.routeTo', 'Route zu {name}', { name: targetName }));
     return true;
 };
@@ -10987,6 +10989,9 @@ window.freeflightDirectTo = async function(icao, lat, lon, destName = '', idea =
     if (typeof window.confirmMissionAuthorityReplacement === 'function'
         && !window.confirmMissionAuthorityReplacement('Direct-to', 'freeflight-direct-to')) return false;
     if (ffContextPopup) { map.closePopup(ffContextPopup); ffContextPopup = null; }
+    // Freier Kartenpunkt: bewusst länger als eine Flugplatz-Kennung, sonst hält der Flugplan-Export „MAP“ für einen Platz.
+    const isMapPoint = icao === 'MAP';
+    if (isMapPoint) icao = 'PUNKT';
     const startWp = idea ? {icao:idea.from.icao,lat:idea.from.lat,lng:idea.from.lon} : ffWaypoints[0];
     const startName = startWp.icao || startWp.name || 'Start';
 
@@ -11080,7 +11085,8 @@ window.freeflightDirectTo = async function(icao, lat, lon, destName = '', idea =
     // Karte auf Route einpassen
     fitMapToRouteWaypoints([60, 60]);
 
-    showMapToast('Direct to ' + icao);
+    showMapToast('Direct to ' + (isMapPoint ? currentDName : icao));
+    window.gaNavigationShareRoute?.();
     if (idea) return true;
 };
 
