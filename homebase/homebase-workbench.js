@@ -488,6 +488,12 @@
       }
       return;
     }
+    // Unveraenderte Cloud-Revision: niemand sonst hat gespeichert, der lokale Entwurf wird einfach nachgetragen.
+    if (syncMeta.baseRevision && syncMeta.baseRevision === String(record.revision || '')) {
+      postSyncDraft();
+      setPill('syncPill', 'Lokale Änderung wird gespeichert', 'warn');
+      return;
+    }
     const cloudTime = finite(record.updatedAt, 0) ? new Date(record.updatedAt).toLocaleString('de-DE') : 'unbekannt';
     const useCloud = window.confirm(
       `Die Homebase wurde auf einem anderen Gerät geändert (${cloudTime}).\n\n` +

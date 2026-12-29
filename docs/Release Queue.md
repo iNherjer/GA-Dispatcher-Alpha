@@ -31,6 +31,7 @@ Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- **29.12.2026 · Tracker v764 Alpha, Web v2778/v2779, ga-proxy:** Homebase findet das MSFS-2024-SDK auch außerhalb von C:, Tor- und Lichtzustände bleiben beim Cloud-Abgleich erhalten, keine falsche Rückfrage mehr nach unverändertem Cloud-Stand. [Release-Doku](Tracker-v764-Release.md)
 - **28.12.2026 · EFB-Paket 0.4.29 Alpha, Web v2774:** Beim Senden an die Flugsicherung prüft das EFB auch Start und Ziel und nennt den fehlenden Platz. [Übergabe und Ergebnis](EFB-0.4.29-SDK-Handoff.md)
 - **28.12.2026 · nur Web v2777 (Tracker bleibt v763):** Direct-To aus der App auf Kartenpunkt oder Suchtreffer und der Homebase-Besuch gehen sofort per `navigation_adopt` an den Tracker (`gaNavigationShareRoute` in `sync.js`), ohne Verbindung beim nächsten Kontakt (bis 60 min). Ursache: `freeflightDirectTo` legte die Route nur in der App ab, der Tracker sah sie höchstens später über die Cloud. Freie Punkte heißen intern `PUNKT` statt `MAP`, weil `airportIdent` drei bis vier Zeichen als Flugplatz nimmt. Offen: Nimmt der MSFS einen Flugplan ohne Zielflugplatz an?
 - **28.12.2026 · Tracker v763 Alpha, Web v2775/v2776:** Boarding-Punkte und Marker im Stillstand jederzeit, Flugplan ohne Mission senden bricht nicht mehr ab, klarere Meldung zur Flugsicherung. [Release-Doku](Tracker-v763-Release.md)

@@ -7,6 +7,7 @@ const path = require('path');
 const { execFile, execFileSync, spawn } = require('child_process');
 const catalog = require('./homebase-asset-catalog.js');
 const { compareVersions, createHomebaseAssetUpdater } = require('./homebase-asset-updater.js');
+const { DEFAULT_PACKAGE_TOOL, createSdkLocator } = require('./msfs-sdk-locator.js');
 
 // The MSFS package schema accepts a numeric dotted version here. The test
 // identity belongs in the tracker/build filename, not in AssetPackage.Version.
@@ -438,7 +439,7 @@ function createHomebasePackageService(options = {}) {
   const outputPackage = path.join(project, 'Packages', catalog.scenePackageName);
   const stateRoot = path.join(runtimeDir, 'homebase-state');
   const installedStatePath = path.join(stateRoot, 'installed-homebase-state.json');
-  const packageTool = process.env.MSFS_PACKAGE_TOOL || 'C:\\MSFS 2024 SDK\\Tools\\bin\\fspackagetool.exe';
+  const sdkLocator = options.sdkLocator || createSdkLocator({ environment: options.environment || process.env, log });
   const assetCacheRoot = path.join(runtimeDir, 'homebase-asset-cache');
   const activeAssetIndexPath = path.join(stateRoot, 'active-package-index.json');
   const assetChannelUrl = options.assetChannelUrl || process.env.VFR_HOMEBASE_ASSET_CHANNEL_URL || DEFAULT_ASSET_CHANNEL_URL;
@@ -629,12 +630,13 @@ function createHomebasePackageService(options = {}) {
     return state;
   };
 
-  const status = (running = simulatorRunning()) => {
+  const status = async (running = simulatorRunning()) => {
+    const sdk = await sdkLocator.locate();
     const discovery = communityDiscovery();
     return {
-      installed: fs.existsSync(packageTool),
-      sdkInstalled: fs.existsSync(packageTool),
-      sdkPath: packageTool,
+      installed: !!sdk,
+      sdkInstalled: !!sdk,
+      sdkPath: sdk?.path || DEFAULT_PACKAGE_TOOL,
       simulatorRunning: running,
       built: fs.existsSync(path.join(outputPackage, 'manifest.json')) && fs.existsSync(path.join(outputPackage, 'layout.json')),
       outputPath: outputPackage,
@@ -660,7 +662,7 @@ function createHomebasePackageService(options = {}) {
     return { path: project, objectCount: config.compileMode === 'spawn-only' ? 0 : config.objects.length, compileMode: config.compileMode };
   };
 
-  const runPackageTool = () => new Promise((resolve, reject) => {
+  const runPackageTool = (packageTool) => new Promise((resolve, reject) => {
     const args = [projectXmlPath, '-outputdir', project, '-tempdir', project, '-rebuild', '-forcesteam', '-nopause'];
     const child = spawn(packageTool, args, { cwd: project, windowsHide: false });
     let output = '';
@@ -680,13 +682,14 @@ function createHomebasePackageService(options = {}) {
       }
     });
     log(`HOMEBASE_SIM_EXIT_CONFIRMED checks=${simulatorExit.checks} waitedMs=${simulatorExit.waitedMs}`);
-    if (!fs.existsSync(packageTool)) {
-      const error = new Error(`MSFS Package Tool nicht gefunden: ${packageTool}`);
+    const packageTool = (await sdkLocator.locate())?.path;
+    if (!packageTool) {
+      const error = new Error('Das MSFS 2024 SDK wurde auf keinem Laufwerk gefunden (fspackagetool.exe).');
       error.code = 'SDK_MISSING';
       throw error;
     }
     prepare(rawConfig);
-    const result = await runPackageTool();
+    const result = await runPackageTool(packageTool);
     fs.writeFileSync(path.join(project, 'last-build.log'), `Tool: ${packageTool}\nArgs: ${result.args.join(' ')}\nExit: ${result.code}\n\n${result.output}`, 'utf8');
     if (result.code !== 0) throw new Error(`Package Tool wurde mit Exit-Code ${result.code} beendet.`);
     validateLayoutPackage(outputPackage);
@@ -1091,7 +1094,7 @@ function createHomebasePackageService(options = {}) {
       return;
     }
     if (type === 'homebase_v1.package.status') {
-      ack(command, 'package.status', { status: 'ok', ...status(await simulatorRunningForStatus()) });
+      ack(command, 'package.status', { status: 'ok', ...await status(await simulatorRunningForStatus()) });
       return;
     }
     if (type === 'homebase_v1.simulator.status') {

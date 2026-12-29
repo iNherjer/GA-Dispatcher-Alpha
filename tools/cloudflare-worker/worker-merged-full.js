@@ -179,6 +179,7 @@ const PROFILE_SYNC_MAX_BODY_BYTES = 256 * 1024;
 const GROUP_SYNC_MAX_BODY_BYTES = 1024 * 1024;
 const HOMEBASE_MAX_OBJECTS = 100;
 const HOMEBASE_MAX_PEOPLE = 3;
+const HOMEBASE_MAX_CONTROL_STATES = 200;
 const HOMEBASE_MAX_PERSON_DESTINATIONS = 20;
 const HOMEBASE_CREW_OBJECTS_PER_BASE = HOMEBASE_MAX_OBJECTS;
 const HOMEBASE_TTL = 31536000;
@@ -330,6 +331,19 @@ function normalizeHomebasePerson(raw, index) {
   };
 }
 
+// Door and light states the Workbench got confirmed; same rules as normalizeControlStates in homebase-scene-core.js.
+function normalizeHomebaseControlStates(raw) {
+  return (Array.isArray(raw) ? raw : []).slice(0, HOMEBASE_MAX_CONTROL_STATES).flatMap(entry => {
+    const instanceId = String(entry?.instanceId || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+    const title = String(entry?.title || "").trim().slice(0, 160);
+    const controlId = String(entry?.controlId || "").trim().toLowerCase();
+    const stateId = String(entry?.stateId ?? entry?.state ?? "").trim().toLowerCase();
+    const key = /^[a-z][a-z0-9_-]{0,31}$/;
+    if (!instanceId || !title || !key.test(controlId) || !key.test(stateId)) return [];
+    return [{ instanceId, title, controlId, stateId }];
+  });
+}
+
 function normalizeHomebasePlan(raw) {
   if (!raw || typeof raw !== "object") throw new Error("missing_plan");
   const spawn = raw.spawn && typeof raw.spawn === "object" ? raw.spawn : {};
@@ -361,7 +375,8 @@ function normalizeHomebasePlan(raw) {
       objectTitle: normalizeOneLine(hangar.objectTitle, 160)
     },
     objects,
-    people
+    people,
+    controlStates: normalizeHomebaseControlStates(raw.controlStates)
   };
 }
 
@@ -622,7 +637,8 @@ async function handleCrewHomebases(request, requestUrl, env) {
         directory.push({ pilotId, nick, hasHomebase: false, crewShareEnabled: false });
         continue;
       }
-      const plan = normalizeHomebasePlan(record.plan);
+      // Door and light states belong to the owner's own scene, not to the crew view.
+      const { controlStates: _ownControlStates, ...plan } = normalizeHomebasePlan(record.plan);
       const crewShareEnabled = record.crewShareEnabled === true;
       directory.push({
         pilotId,

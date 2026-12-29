@@ -248,3 +248,20 @@ assert.equal(packCreated.body.record.plan.people[0].title, "tw-pod-hiker-f-01");
 assert.equal(packCreated.body.record.plan.people[0].fallbackTitle, "Tarmac_Female_Summer_Caucasian");
 assert.equal(created.body.record.plan.people[0].fallbackTitle, undefined);
 console.log("homebase pack person sync ok");
+
+// Door and light states survive saving; otherwise the Workbench reports an incomplete cloud record forever.
+const doorState = { instanceId: "hangar", title: "VFR Multitool Homebase Hangar", controlId: "door", stateId: "closed" };
+const doorSaved = await call(env, "/api/homebase/pilotC", {
+  method: "POST",
+  headers: packHeaders,
+  body: JSON.stringify({
+    baseRevision: packCreated.body.record.revision, clientUpdatedAt: Date.now(), deviceId: "test-device", crewShareEnabled: true,
+    plan: { ...plan, controlStates: [doorState, { ...doorState, stateId: "<script>" }, { instanceId: "hangar" }, null] }
+  })
+});
+assert.equal(doorSaved.response.status, 200);
+assert.deepEqual(doorSaved.body.record.plan.controlStates, [doorState]);
+const doorLoaded = await call(env, "/api/homebase/pilotC", { headers: packHeaders });
+assert.deepEqual(doorLoaded.body.record.plan.controlStates, [doorState]);
+assert.deepEqual(created.body.record.plan.controlStates, []);
+console.log("homebase control state sync ok");
