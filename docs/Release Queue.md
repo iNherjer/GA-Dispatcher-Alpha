@@ -27,16 +27,11 @@ liefert alles Offene mit aus.
 
 ## Offen
 
-### 2026-12-28 · Ansage bei erschöpftem Gemini-Kontingent (Tracker v765, Text im Desktop)
-- **Befund:** Bei leerem Kontingent verstummte der Pax. Nachgestellt: Der Antworttext war da, der Ton scheiterte nach elf Stimmabrufen in 5 s.
-- **Änderung:** `tracker-gemini-quota.js` sitzt vor den Gemini-Abrufen von Missionsstimme und Freiflug, liest das genannte Limit (Tag oder kurz), hält das Modell so lange zurück und zählt (`GEMINI_LIMIT`, `GEMINI_CALLS`, `GEMINI_QUOTA_NOTICE`). Vier feste Clips in `audio-pax/gemini-quota-v1` (Erzeugung: `tools/generate-quota-notice-clips.cjs`). Nach einer Frage höchstens alle fünf Minuten.
-- **Nicht gezählt:** Charter-Rückblick, Ausflugsplaner (eigener Prozess), Missionserzeugung in der Web-App.
-- **Beleg aus einem Testerlog (Tracker v763, Tarif kostenlos, 28.12.2026):** Engpass ist die Sprachausgabe. Je Stimmmodell kamen 10 bis 11 Tonausgaben zustande (3.8 Flash 11, 3.1 Flash 11, 2.5 Flash 10), ab 17:39 UTC wechselte dadurch die Stimme, ab 18:01 scheiterte jede Ausgabe. Antworttexte und Spracherkennung liefen weiter. Die Quoten-Kennung von Google stand im alten Log nicht; ein Tageslimit von etwa zehn je Modell ist daraus geschlossen.
-- **Offen:** Bestätigung der Grenze über `GEMINI_LIMIT` ab v765. Abspielen am Windows-PC ungeprüft.
-- **Doku beim Release:** `docs/Technische Befunde.md`.
+Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- **29.12.2026 · Tracker v765 Alpha, Web v2780/v2781:** Feste Ansage bei erschöpftem Gemini-Kontingent, keine Abrufsalve mehr, Zähler im Log. Der neue Anzeigetext im Desktop (`desktop/ui/pax-talk.js`) kommt erst mit dem nächsten Desktop-Build. [Release-Doku](Tracker-v765-Release.md)
 - **29.12.2026 · Tracker v764 Alpha, Web v2778/v2779, ga-proxy:** Homebase findet das MSFS-2024-SDK auch außerhalb von C:, Tor- und Lichtzustände bleiben beim Cloud-Abgleich erhalten, keine falsche Rückfrage mehr nach unverändertem Cloud-Stand. [Release-Doku](Tracker-v764-Release.md)
 - **28.12.2026 · EFB-Paket 0.4.29 Alpha, Web v2774:** Beim Senden an die Flugsicherung prüft das EFB auch Start und Ziel und nennt den fehlenden Platz. [Übergabe und Ergebnis](EFB-0.4.29-SDK-Handoff.md)
 - **28.12.2026 · nur Web v2777 (Tracker bleibt v763):** Direct-To aus der App auf Kartenpunkt oder Suchtreffer und der Homebase-Besuch gehen sofort per `navigation_adopt` an den Tracker (`gaNavigationShareRoute` in `sync.js`), ohne Verbindung beim nächsten Kontakt (bis 60 min). Ursache: `freeflightDirectTo` legte die Route nur in der App ab, der Tracker sah sie höchstens später über die Cloud. Freie Punkte heißen intern `PUNKT` statt `MAP`, weil `airportIdent` drei bis vier Zeichen als Flugplatz nimmt. Offen: Nimmt der MSFS einen Flugplan ohne Zielflugplatz an?
