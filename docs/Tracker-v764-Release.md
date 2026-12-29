@@ -17,3 +17,4 @@
 - Unter Windows mit echtem SDK an anderem Ort noch nicht geprüft; ob der Installer `MSFS2024_SDK` setzt, ist unbestätigt.
 - Tracker-Tests: 3137 bestanden, 2 übersprungen, 0 rot. Worker- und Homebase-Tests bestanden. Probeflug: 22 von 22.
 - Browserprobe mit echter Workbench und Worker-Normalisierung: alter Stand zeigt die Meldung, neuer Stand synchronisiert.
+- Release-Commit `19f6650bd`. EXE 202468996 Bytes, SHA-256 `4c7a62c762c2b6eed0cb96f1a3340b6815fcfb48acf2f366f9988a9f5e8da5dd`. Öffentlicher Download bytegenau geprüft. Worker-Version `cfc3209d`. Web v2779 schaltet den Alpha-Kanal um.
