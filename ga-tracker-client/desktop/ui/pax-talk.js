@@ -52,7 +52,7 @@
     transcription_failed: 'Spracherkennung fehlgeschlagen. Bitte nochmal versuchen.',
     // Grund vom Tracker (ab v691): ueberlastet, Schluessel abgelehnt, keine Verbindung.
     transcription_busy: 'Die Spracherkennung (Google) ist gerade überlastet. Bitte gleich nochmal versuchen.',
-    // Kontingent leer (ab Tracker v764): Tageslimit des kostenlosen Tarifs oder kurzes Limit.
+    // Kontingent leer (ab Tracker v765): Tageslimit des kostenlosen Tarifs oder kurzes Limit.
     quota_day: 'Dein Gemini-Kontingent ist für heute aufgebraucht. Mit einem bezahlten Gemini-Tarif kannst du weiterreden.',
     quota_short: 'Gemini nimmt gerade keine Anfragen mehr an. Versuch es in ein paar Minuten noch einmal.',
     transcription_auth: 'Die Spracherkennung lehnt den Schlüssel ab. Schlüssel im Konto prüfen.',
