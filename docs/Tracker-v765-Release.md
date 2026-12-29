@@ -22,3 +22,4 @@
 
 - Tracker-Tests: 3145 bestanden, 2 übersprungen, 0 rot. Probeflug mit `--lang`: 47 von 47.
 - Abspielen der Ansage unter Windows und im Sim noch nicht geprüft.
+- Release-Commit `89b78a0f3`. EXE 203477028 Bytes, SHA-256 `0525e8d544ef034baa9425473cf590d61cdbefadac6e0adcbe40b6b78e224c64`. Öffentlicher Download bytegenau geprüft. Web v2781 schaltet den Alpha-Kanal um.
