@@ -31,6 +31,14 @@ const suche = (sar, {ort = HAUPTPLATZ, kreise = 4, ...extra} = {}) => ({mission:
     ...Array.from({length: kreise}, () => ['kurve', {grad: 360, bank: 25}]), ['reise', {ziel: SUCHSTART, bisM: 9000, hoehe: 2500}], ['anflug', {ziel: SUCHSTART}],
     ['landung', {fpm: 160}], ['ausrollen'], ['rollen', {ziel: SUCHSTART}], ['stand', {s: 15}], ['stand', {s: 3, motor: false}],
     ['melden', {typ: 'befehl', schritt: 'aussteigenTraining'}], ['warte', {auf: 'aussteigenTraining'}]]}, erwartet: {verabschiedung: 1, sar}, ...extra});
+// Freie Suche (v3), Sichtflug in 1500 ft über Grund. `imGebiet` sind die Abschnitte zwischen Anflug und Heimflug.
+const tu = schritt => ['melden', {typ: 'befehl', schritt}], NACH = (lat, lon, bisM = 250) => ['reise', {ziel: {lat, lon}, bisM, hoehe: 1500, gs: 90}];
+const freieSuche = (sar3, imGebiet, {ziel = true, anflug = [NACH(48.288, 8.5)], ...extra} = {}) => ({mission: {sar: true, frei: {ziel}, start: SUCHSTART}, flug: {ort: SUCHSTART, kurs: 0, abschnitte: [
+    ['stand', {s: 20, motor: false}], tu('einsteigenTraining'), ['warte', {auf: 'einsteigenTraining'}], ['stand', {s: 5, motor: true}],
+    ['rollen'], ['start', {unruhe: 'ruhig'}], ['steigen', {hoehe: 1500, ziel: HAUPTPLATZ}], tu('wohin'), ...anflug, ...imGebiet, ['reise', {ziel: SUCHSTART, bisM: 9000, hoehe: 1500}], ['anflug', {ziel: SUCHSTART}],
+    ['landung', {fpm: 160}], ['ausrollen'], ['rollen', {ziel: SUCHSTART}], ['stand', {s: 15}], ['stand', {s: 3, motor: false}],
+    tu('aussteigenTraining'), ['warte', {auf: 'aussteigenTraining'}]]}, erwartet: {verabschiedung: 1, sar3}, ...extra});
+const SUCHLINIEN = [[48.318, 8.488], [48.318, 8.512], [48.282, 8.512], [48.282, 8.488], [48.3, 8.475], [48.3, 8.525]].map(p => NACH(...p));
 const EMPFINDLICH = {traits: {anxiety: 8}, stomach: 9};
 
 const FLUEGE = {
@@ -58,6 +66,13 @@ const FLUEGE = {
     'sar-suche': {text: 'Suchflug, Fundstelle steht am Hauptplatz', ...suche({platz: 'main', fund: true})},
     'sar-ersatzplatz': {text: 'Suchflug, erstes Modell fehlt, Hauptplatz falsch hoch: Ersatzplatz', szene: {fehlt: ['Suchwagen A'], schwebt: [{...HAUPTPLATZ, ft: 900}]}, ...suche({platz: 'spare-1', fund: true}, {ort: ERSATZ1})},
     'sar-ohne-ziel': {text: 'Suchflug, kein Modell vorhanden: still ohne Fund', szene: {fehlt: ['Suchwagen A', 'Suchwagen B']}, ...suche({platz: null, fund: false}, {kreise: 9})},
+    'sar3-fund': {text: 'Freie Suche: Sichtung gemeldet, überflogen, bestätigt', ...freieSuche({ergebnis: 'contact_reported'}, [tu('sichtungVorn'), NACH(48.306, 8.5, 60), tu('drueber'), ['kurve', {grad: 360, bank: 25}], ['kurve', {grad: 360, bank: 25}]])},
+    'sar3-verwechslung': {text: 'Freie Suche: erste Sichtung ist nichts, danach der echte Fund', ...freieSuche({ergebnis: 'contact_reported', stellen: 1}, [tu('sichtungVorn'), NACH(48.29, 8.488, 60), tu('drueber'), ['kurve', {grad: 180, bank: 25}], NACH(48.29, 8.488, 60), tu('drueber'), tu('wasFehlt'),
+        NACH(48.3, 8.5), tu('sichtungVorn'), NACH(48.306, 8.5, 60), ['kurve', {grad: 360, bank: 25}], ['kurve', {grad: 360, bank: 25}]])},
+    'sar3-ohne-ziel': {text: 'Freie Suche ohne Ziel: Suchlinien, dann beendet der Pilot', ...freieSuche({ergebnis: 'no_contact', grund: 'pilot'}, [...SUCHLINIEN, tu('beenden')], {ziel: false})},
+    'sar3-stumm': {text: 'Freie Suche ohne Ziel, der Pilot sagt nichts und fliegt heim', ...freieSuche({ergebnis: 'no_contact', grund: 'left_area'}, SUCHLINIEN, {ziel: false})},
+    'sar3-abbruch': {text: 'Freie Suche: Abbruch vor dem Gebiet', ...freieSuche({ergebnis: 'not_searched', grund: 'pilot'}, [tu('beenden')], {anflug: [NACH(48.2, 8.5)]})},
+    'sar3-neustart': {text: 'Freie Suche: Tracker stürzt im Gebiet ab, danach Fund', neustart: {bei: 660, pause: 20}, ...freieSuche({ergebnis: 'contact_reported'}, [...SUCHLINIEN.slice(2, 5), NACH(48.306, 8.5, 60), tu('drueber'), ['kurve', {grad: 360, bank: 25}]])},
     'sar-neustart': {text: 'Suchflug, Tracker stürzt im Suchgebiet ab', neustart: {bei: 600, pause: 20}, ...suche({platz: 'main', fund: true}, {kreise: 6})},
     'luecke-lang': {text: '8 s ohne Pakete kurz vor dem Aufsetzen', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug', {luecke: 8}], ['landung', {fpm: 160, still: 'Datenlücke im Endanflug'}], ...SCHLUSS])},
     'luecke-kurz': {text: '3 s ohne Pakete kurz vor dem Aufsetzen', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug', {luecke: 3}], ['landung', {fpm: 160}], ...SCHLUSS])},

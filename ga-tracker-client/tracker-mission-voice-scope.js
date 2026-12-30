@@ -13,6 +13,7 @@ function normalizeMissionVoiceScope(raw) {
     ...(raw.trainingScope ? { trainingScope: String(raw.trainingScope).slice(0, 100) } : {}),
     ...(raw.fireSearchHint === true ? { fireSearchHint: true } : {}),
     ...(raw.sarSearchHint === true ? { sarSearchHint: true } : {}),
+    ...(raw.sarV3 === true ? { sarV3: true } : {}),
     ...(Number.isFinite(Number(raw.expiresAt)) && Number(raw.expiresAt) > 0 ? { expiresAt: Number(raw.expiresAt) } : {}) };
 }
 
@@ -24,9 +25,10 @@ function missionVoiceScope(request, policy = 'run') {
       || (policy === 'flight' && payload.kind === 'pax_query' && ['pax_free_question', 'pax_task_due'].includes(payload.action)),
     aptTraining: payload.aptTraining,
     trainingScope: payload.trainingScope, fireSearchHint: payload.fireSearchHint,
-    sarSearchHint: payload.sarSearchHint, expiresAt: payload.expiresAt });
+    sarSearchHint: payload.sarSearchHint, sarV3: payload.sarV3, expiresAt: payload.expiresAt });
 }
 
+const SAR_SPEAKING_MS = 60000;
 function createMissionVoiceScopeGuard(authorityManager) {
   return scope => {
     const run = authorityManager.getActiveRun();
@@ -45,6 +47,8 @@ function createMissionVoiceScopeGuard(authorityManager) {
       if (!state || `${state.activeIndex}:${state.exercises[state.activeIndex]?.attempts || 0}:${state.active?.phase || 'preparation'}` !== scope.trainingScope) return false;
     }
     if ((scope.fireSearchHint || scope.sarSearchHint) && Date.now() > Number(scope.expiresAt || 0)) return false;
+    // Den Verfall vor dem ersten Ton prüft der Dispatcher. Hier endet nur, was nach einem Neustart weit zu spät käme.
+    if (scope.sarV3 && Date.now() > Number(scope.expiresAt || 0) + SAR_SPEAKING_MS) return false;
     if (scope.fireSearchHint && ['smoke_confirmed', 'assessment_complete', 'false_alarm_rtb'].includes(current.state.poiTask?.fireState?.scenario?.state)) return false;
     if (scope.sarSearchHint && (current.state.poiTask?.sarSearchState?.found || current.state.poiTask?.sarSearchState?.complete)) return false;
     return (current.state.flags.active === true || scope.allowInactive === true)

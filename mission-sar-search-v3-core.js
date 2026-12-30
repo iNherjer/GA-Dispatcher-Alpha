@@ -101,17 +101,24 @@ const TUNING = Object.freeze({
     leadRangeNm: 0.8,
     leadCountChance: Object.freeze([0.4, 0.75]), // below: 0, below: 1, else 2
     // Help
-    suggestSec: 180,
-    hint1Sec: 360,
-    hint2Sec: 540,
-    hintEarlyGapSec: 90,
-    endQuestionSec: 720,
-    endCoverage: 0.7,
-    endQuestionRepeatSec: 360,
-    endQuestionAreaSec: 1200,   // also counts time with open suspicions
-    endQuestionAreaRepeatSec: 600,
+    suggestSec: 120,
+    hint1Sec: 210,
+    hint2Sec: 330,
+    hintEarlyGapSec: 60,
+    endQuestionSec: 450,
+    endCoverage: 0.6,
+    endQuestionRepeatSec: 300,
+    endQuestionAreaSec: 660,   // also counts time with open suspicions
+    endQuestionAreaRepeatSec: 480,
     endQuestionOpenSec: 60,
     endQuestionOutsideSec: 300,
+    // A pilot who never answers and stays away gets a clear end before the landing.
+    leftForGoodSec: 180,
+    leftForGoodAfterQuestionSec: 75,
+    homeboundOutsideSec: 60,    // same steps, but quicker close to home
+    homeboundAfterQuestionSec: 45,
+    homeboundNm: 6,
+    homeboundEdgeNm: 1.5,
     hintRevisitChance: 0.2,
     landmarkNm: 0.5,
     lowerAglFt: 2500,
@@ -160,7 +167,7 @@ function clone(value) {
 }
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const isPoint = p => !!p && finite(p.lat) && finite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180;
-const round = (value, digits) => Number(value.toFixed(digits));
+const round = (value, digits) => Number(value.toFixed(digits)) + 0; // + 0: no negative zero, it would not survive saving
 const wrap180 = deg => ((deg + 180) % 360 + 360) % 360 - 180;
 const wrap360 = deg => (deg % 360 + 360) % 360;
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -247,7 +254,7 @@ function create(s, previous) {
         sectors: SECTORS.map(() => ({lastSeenAt: null, seenSec: 0, goodSec: 0})),
         suspect: null, suspectCount: 0, reportCount: 0, sites: [],
         hints: [], suggestedAt: null, suggestedSector: null, selectedSector: null, lastHintAt: null,
-        endQuestion: null, nextQuestionAt: null, found: null, assessment: null, ended: null,
+        endQuestion: null, unanswered: null, nextQuestionAt: null, found: null, assessment: null, ended: null,
         hidden: {
             scene: {status: s.truth === 'incident' ? 'pending' : 'none', pendingSec: 0, target: null, reason: null},
             leads: createLeads(s), seen: {}, hintPoint: null,
@@ -397,14 +404,16 @@ function openSuspect(ctx, source, at) {
     state.suspectCount++;
     state.endQuestion = null;
     state.suspect = {
-        id: `suspect-${state.suspectCount}`, source, openedAt: at, stage: 'reported', clock: null, request: null,
+        id: `suspect-${state.suspectCount}`, source, mark: null, openedAt: at, stage: 'reported', clock: null, request: null,
         attempts: 0, idleSec: 0, ageSec: 0, prompted: false, overflightAskedSec: null, circleAnnounced: false,
         hidden: {answered: source === 'pilot', object: null, spot: null, closest: null, circleFrom: at, nearCount: 0, wideCount: 0, recognizedSec: 0, fix: null}
     };
     return state.suspect;
 }
-function setSpot(suspect, spot) {
+function setSpot(suspect, spot, own = false) {
     suspect.hidden.spot = spot;
+    // Public only when it comes from the pilot's own words; the observer's spot is close to the truth.
+    suspect.mark = own && spot ? {x: spot.x, y: spot.y, kind: 'sighting'} : null;
     suspect.hidden.closest = null;
     suspect.overflightAskedSec = null;
 }
@@ -472,6 +481,7 @@ function evaluateFix(ctx, fix) {
     h.fix = {x: round(fix.x, 4), y: round(fix.y, 4), accuracyM: fix.accuracyM};
     h.circleFrom = ctx.at;
     setSpot(suspect, {x: h.fix.x, y: h.fix.y});
+    suspect.mark = {x: h.fix.x, y: h.fix.y, kind: 'fix'};
     const scenePending = state.hidden.scene.status === 'pending';
     const target = builtTarget(state), d = target ? gap(fix, target) : null;
     const circle = fix.circle, wide = !!circle && circle.radiusNm > TUNING.tightCircleNm;
@@ -640,6 +650,7 @@ function giveHint(ctx) {
 function askEnd(ctx, reason) {
     const state = ctx.state;
     state.endQuestion = {reason, askedAt: round(state.flightSec, 1)};
+    state.unanswered = {askedAt: state.endQuestion.askedAt};
     state.nextQuestionAt = {idle: state.idleSec + TUNING.endQuestionRepeatSec, outside: state.outsideSec + TUNING.endQuestionRepeatSec,
         area: state.areaSec + TUNING.endQuestionAreaRepeatSec};
     if (reason === 'pilot') emit(ctx, 'end_question', {reason, solicited: true, priority: 1});
@@ -693,12 +704,21 @@ function tickPosition(ctx, dt, sample) {
         const target = guidanceTarget(s, state), away = gap(pos, target);
         if (state.guidance.to !== 'area' && sectorOf(pos, s.radiusNm) === state.guidance.to && state.inside) state.guidance = null;
         else if (state.flightSec >= state.guidance.nextAt && !ctx.quiet) {
-            state.guidance.nextAt = state.flightSec + (away > TUNING.guidanceFarNm ? TUNING.guidanceFarSec : TUNING.guidanceNearSec);
+            // On course to the area nothing new happens: fewer calls.
+            const steady = state.guidance.to === 'area' && relative(state, target).clock === 12;
+            state.guidance.nextAt = state.flightSec + (steady || away > TUNING.guidanceFarNm ? TUNING.guidanceFarSec : TUNING.guidanceNearSec);
             emit(ctx, 'guidance', {to: state.guidance.to, ...relative(state, target)});
             return;
         }
     }
-    if (state.inside || state.evadingUntil !== null || !mayTalk(ctx)) return;
+    if (state.inside || state.evadingUntil !== null) return;
+    // The question stayed open, nobody answered and nobody came back: finish instead of asking forever.
+    if (state.unanswered && state.areaVisited && !state.guidance && !ctx.quiet && !state.suspect) {
+        const near = s.home && distance(s.home, sample) <= TUNING.homeboundNm && d - s.radiusNm >= TUNING.homeboundEdgeNm;
+        if (state.outsideSec >= (near ? TUNING.homeboundOutsideSec : TUNING.leftForGoodSec)
+            && state.flightSec - state.unanswered.askedAt >= (near ? TUNING.homeboundAfterQuestionSec : TUNING.leftForGoodAfterQuestionSec)) return end(ctx, 'left_area');
+    }
+    if (!mayTalk(ctx)) return;
     const back = {x: 0, y: 0};
     if (!state.approachBriefed && state.flightSec >= TUNING.approachBriefDelaySec && d - s.radiusNm <= TUNING.approachBriefNm) {
         state.approachBriefed = true;
@@ -709,9 +729,11 @@ function tickPosition(ctx, dt, sample) {
         state.offCourseAt = state.flightSec;
         return volunteer(ctx, 'area_left', relative(state, back));
     }
+    const homeNm = s.home ? distance(s.home, sample) : Infinity, home = homeNm <= TUNING.offCourseHomeNm;
+    const homebound = homeNm <= TUNING.homeboundNm && d - s.radiusNm >= TUNING.homeboundEdgeNm;
     if (state.areaVisited && !state.endQuestion && !state.suspect
-        && state.outsideSec >= Math.max(TUNING.endQuestionOutsideSec, state.nextQuestionAt?.outside ?? 0)) return askEnd(ctx, 'left_area');
-    const home = s.home && distance(s.home, sample) <= TUNING.offCourseHomeNm;
+        && state.outsideSec >= (homebound && !state.unanswered ? TUNING.homeboundOutsideSec
+            : Math.max(TUNING.endQuestionOutsideSec, state.nextQuestionAt?.outside ?? 0))) return askEnd(ctx, 'left_area');
     const ring = state.ring, covers = state.flightSec - ring[0].f >= TUNING.offCourseWindowSec;
     if (covers && !home && !state.suspect && state.flightSec >= TUNING.offCourseQuietAfterTakeoffSec && d - ring[0].d >= TUNING.offCourseGrowthNm
         && Math.abs(wrap180(bearing(pos, back) - pos.dir)) >= TUNING.offCourseAngleDeg
@@ -749,6 +771,7 @@ function end(ctx, reason) {
     state.phase = 'return';
     state.guidance = null;
     state.endQuestion = null;
+    state.unanswered = null;
     state.ended = {
         reason, at: ctx.at, areaVisited: state.areaVisited,
         reported: state.found ? 'contact' : reported.length ? 'unconfirmed_site' : 'nothing'
@@ -824,6 +847,7 @@ function observe(s, previous, sample, now = sample?.observedAt, facts = {}) {
 
     if (state.phase === 'assessment') { tickAssessment(ctx, dt); return finish(ctx); }
     tickPosition(ctx, dt, sample);
+    if (state.phase === 'return') return finish(ctx);
     if (state.phase === 'approach' && !state.suspect) return finish(ctx);
     if (state.inside) {
         state.areaSec += dt;
@@ -897,7 +921,7 @@ const ACTIONS = {
         }
         suspect.clock = below ? null : clockOf(rel);
         const brg = (pos.hdg + (rel || 0)) * RAD, d = finite(action.distanceNm) && action.distanceNm > 0 ? Math.min(action.distanceNm, 3) : TUNING.assumedSightingNm;
-        setSpot(suspect, below ? null : {x: pos.x + d * Math.sin(brg), y: pos.y + d * Math.cos(brg)});
+        setSpot(suspect, below ? null : {x: pos.x + d * Math.sin(brg), y: pos.y + d * Math.cos(brg)}, true);
         if (directlyConfirmed(ctx, pos, rel || 0, below)) confirm(ctx, 'direct', 0);
         else lookCloser(ctx);
         return null;
@@ -994,6 +1018,7 @@ function act(s, previous, action, now = action?.at) {
     if (state.found && LOCKED_AFTER_FIND.has(action.type)) { emit(ctx, 'already_found'); return finish(ctx, {accepted: true, reason: null}); }
     if (NEEDS_FLIGHT.has(action.type) && (!state.flightSec || state.groundSec > 0)) return reject('not_airborne');
     if (state.suspect && NEEDS_FLIGHT.has(action.type)) state.suspect.hidden.answered = true;
+    state.unanswered = null; // the pilot is taking part again
     const reason = ACTIONS[action.type](ctx, action);
     return reason ? reject(reason) : finish(ctx, {accepted: true, reason: null});
 }
@@ -1027,6 +1052,7 @@ function project(s, state) {
         suspect: suspect && {
             id: suspect.id, source: suspect.source, stage: suspect.stage, clock: suspect.clock, request: suspect.request, attempts: suspect.attempts,
             circleAnnounced: suspect.circleAnnounced,
+            mark: suspect.mark ? {kind: suspect.mark.kind, position: toGeo(s.center, suspect.mark)} : null,
             overflightQuestionOpen: suspect.overflightAskedSec !== null && state.flightSec - suspect.overflightAskedSec <= TUNING.overflightAnswerSec
         },
         sites: state.sites.map(site => ({
@@ -1038,7 +1064,7 @@ function project(s, state) {
         guidance: state.guidance ? state.guidance.to : null, evading: state.evadingUntil !== null,
         endQuestion: state.endQuestion ? state.endQuestion.reason : null,
         found: state.found && {label: state.found.label, method: state.found.method, position: foundPosition},
-        ended: state.ended && {reason: state.ended.reason, reported: state.ended.reported}
+        ended: state.ended && {reason: state.ended.reason, reported: state.ended.reported, areaVisited: state.ended.areaVisited}
     };
 }
 /** Private result for the aftermath (S4); null until the search has ended. Never hand to UI, voice or AI. */

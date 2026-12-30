@@ -15,6 +15,7 @@ const MISSION_INTENTS = new Set([
   'resume_mission',
   'resume_teleport',
   'activate_cloud_mission',
+  'sar_action',
   'poi_status',
   'poi_orientation',
   'poi_tell_more',

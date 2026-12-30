@@ -3,6 +3,7 @@
 const sarSearchCore=require('../mission-sar-search-core.js');
 const sarSearchTask=require('./tracker-mission-sar-search-task.js');
 const sarScenePlace=require('./tracker-sar-scene-place.js');
+const sarV3Task=require('./tracker-mission-sar-v3-task.js');
 const sarTask = require('./tracker-mission-sar-task.js');
 const taskCore = require('../mission-poi-task-core.js');
 const { canonicalStringify } = require('../mission-execution-core.js');
@@ -66,9 +67,9 @@ function validateRecipe(recipe) {
     if (recipe.lifecycle && (recipe.lifecycle.schema !== lifecycleCore.SCHEMA || !recipe.voiceContext))
         return 'poi_lifecycle_context_invalid';
     if (recipe.taskDomain === 'search_and_rescue') {
-        const error = sarTask.validateRecipe(recipe);
+        const error = sarTask.validateRecipe(recipe) || sarV3Task.validate(recipe);
         if (error) return error;
-    } else if (recipe.sarReport || recipe.sarScenario) return 'poi_recipe_specialized_task_not_migrated';
+    } else if (recipe.sarReport || recipe.sarScenario || recipe.sarSearchV3) return 'poi_recipe_specialized_task_not_migrated';
     if (recipe.taskDomain === 'fire_watch') {
         const error = fireTask.validateRecipe(recipe);
         if (error) return error;
@@ -155,7 +156,7 @@ function createState(recipe, previous = null) {
         detector: taskCore.createState(previous?.detector),
         ...(recipe.taskDomain === 'search_and_rescue' ? {sarReport:true} : {}),
         ...(trainingTask.DOMAINS.includes(recipe.taskDomain) ? { trainingState: trainingTask.createState(recipe, previous?.trainingState) } : {}),
-        ...(recipe.sarScenario?.schema==='sar-search.v2'?{sarSearchState:(()=>{const state=sarSearchCore.create(recipe.sarScenario,previous?.sarSearchState);state.publicArea=sarSearchCore.project(recipe.sarScenario,state).searchArea;return state;})()}:{}),
+        ...(recipe.sarSearchV3 ? {sarV3:sarV3Task.createState(recipe,previous?.sarV3)} : recipe.sarScenario?.schema==='sar-search.v2'?{sarSearchState:(()=>{const state=sarSearchCore.create(recipe.sarScenario,previous?.sarSearchState);state.publicArea=sarSearchCore.project(recipe.sarScenario,state).searchArea;return state;})()}:{}),
         ...(recipe.taskDomain === 'fire_watch' ? { fireState: fireTask.createState(recipe, previous?.fireState) } : {}),
         ...(recipe.taskDomain === 'infra_chain_recon' ? { chainState: chainTask.createState(recipe.poiChain, previous?.chainState) } : {}),
         ...(recipe.taskDomain === 'mapping_survey' ? { surveyState: surveyTask.createState(recipe.surveyPattern, previous?.surveyState) } : {})
@@ -170,7 +171,8 @@ function observe(recipe, previous, sample, facts = {}) {
     if (!finite(sample?.observedAt) || sample.observedAt < 0) return unchanged('poi_telemetry_invalid');
     if (state.observedAt !== null && sample.observedAt <= state.observedAt) return unchanged('poi_telemetry_stale');
     if (facts.active !== true || facts.trackingActive !== true || facts.ending === true) return unchanged('poi_task_inactive');
-    if ((state.detector.satisfied && !state.trainingState) || state.detector.aborted) return unchanged('poi_task_terminal');
+    // Die freie Suche läuft nach ihrem Ende weiter: Richtung nach Hause, später Nachrichten auf dem Rückflug.
+    if ((state.detector.satisfied && !state.trainingState && !state.sarV3) || state.detector.aborted) return unchanged('poi_task_terminal');
 
     const suspended = sample.simPaused === true || sample.inMenuOrMap === true || facts.suspended === true
         || (trainingTask.DOMAINS.includes(recipe.taskDomain) && sample.onGround === true)
@@ -189,10 +191,10 @@ function observe(recipe, previous, sample, facts = {}) {
             state.observedAt = sample.observedAt; state.sequence++; state.suspendedAt = sample.observedAt;
             return { state, effects: [], changed: true, reason: 'poi_chain_telemetry_invalid' };
         }
-        if (state.sarSearchState) {
+        if (state.sarSearchState || state.sarV3) {
             // Keep earned search/contact progress, but never bridge an interval
             // whose position, altitude or speed could not be observed.
-            sarSearchCore.pause(state.sarSearchState);
+            if (state.sarV3) sarV3Task.pause(recipe, state.sarV3); else sarSearchCore.pause(state.sarSearchState);
             state.observedAt = sample.observedAt; state.sequence++;
             if (state.suspendedAt === null) state.suspendedAt = sample.observedAt;
             return { state, effects: [], changed: true, reason: 'sar_telemetry_invalid' };
@@ -256,6 +258,7 @@ function observe(recipe, previous, sample, facts = {}) {
             if (state.detector[key] !== null) state.detector[key] += elapsed;
         }
         if(state.sarSearchState) sarSearchCore.pause(state.sarSearchState);
+        if (state.sarV3) sarV3Task.pause(recipe, state.sarV3);
         if (state.fireState) fireTask.resume(state.fireState, elapsed);
         state.suspendedAt = null;
     }
@@ -268,6 +271,7 @@ function observe(recipe, previous, sample, facts = {}) {
         state.detector.lastTickTime = sample.observedAt;
         return {state, effects:result.voices.length ? [{type:'training', voices:result.voices}] : [], changed:true, reason:'training_observed'};
     }
+    if (state.sarV3) return sarV3Task.observe(recipe, state, sample, facts);
     if(state.sarSearchState) return sarSearchTask.observe(recipe,state,sample,facts);
     if (state.fireState) return fireTask.observe(recipe, state, sample);
     const distNm = taskCore.distanceNm(sample.lat, sample.lon, recipe.target.lat, recipe.target.lon);
@@ -299,6 +303,7 @@ function observe(recipe, previous, sample, facts = {}) {
 function suspend(recipe, previous) {
     const state = createState(recipe, previous);
     if(state.sarSearchState) sarSearchCore.pause(state.sarSearchState);
+    if (state.sarV3) sarV3Task.pause(recipe, state.sarV3);
     if (state.trainingState) trainingTask.pause(recipe, state.trainingState, state.observedAt || 0);
     if (state.chainState) state.chainState = chainTask.suspend(recipe.poiChain, state.chainState).state;
     if (state.surveyState) state.surveyState = surveyTask.suspend(recipe.surveyPattern, state.surveyState).state;
@@ -312,7 +317,7 @@ function project(state) {
     return clone({
         schema: taskCore.SCHEMA, missionId: state.missionId, sequence: state.sequence,
         ...(state.trainingState ? {trainingProcedure:state.trainingState.progress, trainingGuidance:state.trainingState.guidance, trainingSummary:trainingTask.summary(state.trainingState.flight)} : {}),
-        ...(state.sarSearchState?{sarSearch:{state:state.sarSearchState.complete?'complete':state.sarSearchState.found?'contact':'searching',searchSec:state.sarSearchState.observedSec,searchArea:state.sarSearchState.publicArea||null}}:{}),
+        ...(state.sarV3 ? {sarSearch: sarV3Task.project(state.sarV3)} : state.sarSearchState?{sarSearch:{state:state.sarSearchState.complete?'complete':state.sarSearchState.found?'contact':'searching',searchSec:state.sarSearchState.observedSec,searchArea:state.sarSearchState.publicArea||null}}:{}),
         ...(state.fireState ? { fireWatch: fireTask.project(state) } : {}),
         ...(state.chainState ? { poiChain: state.chainState.progress } : {}),
         ...(state.surveyState ? { surveyPattern: {
@@ -334,6 +339,7 @@ function project(state) {
 // Same regular checkpoint cadence as the APT runtime context. POI checkpoints
 // retain the existing revision/hash/replay transaction; raw samples stay in RAM.
 const CHECKPOINT_INTERVAL_MS = 5000;
+const SAR_RETURN_CHECKPOINT_MS = 30000; // nach dem Ende der freien Suche ändert sich nur noch die Position
 const TRANSITION_FIELDS = Object.freeze(['inRadius', 'altWasOk', 'satisfied', 'aborted',
     'manualConfirmed', 'entryDone', 'sightCallDone', 'atTargetDone', 'attempts']);
 
@@ -352,6 +358,10 @@ function taskItemStateFromManifest(manifest) {
         damagedRequired: damaged.map(item => item.storyName || item.label)
     });
 }
+
+// Eine offene Antwort des Mitfliegers: solange hält die freie Suche ihre unaufgeforderten Ansagen zurück.
+const paxConversationActive = state => (state.effects || []).some(effect => effect.type === 'voice.flight'
+    && effect.status === 'requested' && effect.payload?.kind === 'pax_query');
 
 function createAuthorityDriver({ authorityManager, applySystemEvent,
     getTaskItemState = snapshot => taskItemStateFromManifest(snapshot.state.manifest) }) {
@@ -398,7 +408,8 @@ function createAuthorityDriver({ authorityManager, applySystemEvent,
         try {
             if (!buffered.voiceEffects) {
                 let memory = snapshot.state.voice?.poiMemory || {};
-                buffered.voiceEffects = buffered.effects.filter(effect => ['voice', 'survey', 'chain', 'fire', 'training','sar_search'].includes(effect.type)).flatMap(effect => {
+                buffered.voiceEffects = buffered.effects.filter(effect => ['voice', 'survey', 'chain', 'fire', 'training','sar_search','sar_v3'].includes(effect.type)).flatMap(effect => {
+                    if (effect.type === 'sar_v3') return effect.cues;
                     if(effect.type==='sar_search') return sarSearchTask.voices(recipe.voiceContext,effect.voices,buffered.state.observedAt);
                     if (effect.type === 'training') return effect.voices;
                     if (effect.type === 'fire') return prepareFireVoices(recipe.voiceContext, effect.voices, buffered.state.observedAt);
@@ -464,6 +475,7 @@ function createAuthorityDriver({ authorityManager, applySystemEvent,
                 active: snapshot.state.flags.active,
                 trackingActive: recipe.trackingActive,
                 ending: snapshot.state.flags.closingPending || snapshot.state.flags.farewellStarted,
+                sarScene: snapshot.state.sarScene || null, conversationActive: paxConversationActive(snapshot.state),
                 taskItemState: sample?.simPaused === true || sample?.inMenuOrMap === true
                     ? null : getTaskItemState(snapshot)
             });
@@ -478,7 +490,8 @@ function createAuthorityDriver({ authorityManager, applySystemEvent,
             const transition = !previous || previous.suspendedAt !== result.state.suspendedAt
                 || TRANSITION_FIELDS.some(key => previous.detector[key] !== result.state.detector[key]);
             const due = !snapshot.state.poiTask
-                || result.state.observedAt - snapshot.state.poiTask.observedAt >= (result.state.trainingState ? 1000 : CHECKPOINT_INTERVAL_MS);
+                || result.state.observedAt - snapshot.state.poiTask.observedAt >= (result.state.trainingState ? 1000
+                    : result.state.sarV3?.state.phase === 'return' ? SAR_RETURN_CHECKPOINT_MS : CHECKPOINT_INTERVAL_MS);
             if (recoverySample || transition || result.effects.length || due) {
                 const applied = commit(ctx);
                 if (applied.ok) disconnected = false;
@@ -501,6 +514,6 @@ function trainingAction(recipe, previous, action, now, choice) {
     state.trainingState = result.state; state.sequence++; state.observedAt = Math.max(now, (state.observedAt || 0) + 1);
     return {poiTask:state, voiceEffects:result.voices, outcome:result.outcome};
 }
-module.exports = { isTrainingRecipe, sarAction: sarTask.action, trainingAction, fireAction, validateBundle, RECIPE_SCHEMA, RUNTIME_SCHEMA, DOMAINS, CHECKPOINT_INTERVAL_MS,
+module.exports = { isTrainingRecipe, sarAction: sarTask.action, sarV3: sarV3Task, trainingAction, fireAction, validateBundle, RECIPE_SCHEMA, RUNTIME_SCHEMA, DOMAINS, CHECKPOINT_INTERVAL_MS,
     hasLifecycle: recipe => recipe?.lifecycle?.schema === lifecycleCore.SCHEMA && !validateRecipe(recipe),
     validateRecipe, createState, observe, suspend, project, taskItemStateFromManifest, createAuthorityDriver };

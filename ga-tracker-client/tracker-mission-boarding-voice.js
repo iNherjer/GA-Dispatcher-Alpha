@@ -127,6 +127,15 @@ function createTrackerMissionBoardingVoice(options = {}) {
     const urgent = cue?.priority === 'urgent' && request.prepareOnly !== true;
     const outdated = () => urgent && Number(cue.expiresAt) > 0 && Date.now() > Number(cue.expiresAt);
     if (outdated()) return completed(request, { voiceStatus: 'training_outdated' });
+    // Freie SAR-Suche: fester Satz mit eigenem Rang. Verfallen kann er nur, solange noch nichts davon zu hören war.
+    const sarCue = request.effect?.type === 'voice.poi' && request.effect.payload?.sarV3 === true && request.prepareOnly !== true ? request.effect.payload : null;
+    let sarHeard = false;
+    const sarOutdated = () => {
+      if (!sarCue || sarHeard) return false;
+      sarHeard = ['claimed', 'released', 'completed'].includes(voiceService?.get?.(effectId)?.playback?.status);
+      return !sarHeard && Date.now() > Number(sarCue.expiresAt || 0);
+    };
+    if (sarOutdated()) return completed(request, { voiceStatus: 'sar_outdated' });
     const plan = object(run.resumeBundle?.executionEffectPlan);
     // E2: Antworttabelle fuer Pax-Gespraechsfragen einmal pro Lauf vorbereiten.
     if (paxAnswerTable && ['voice.boarding', 'voice.poi', 'voice.flight'].includes(request.effect?.type)) {
@@ -146,6 +155,8 @@ function createTrackerMissionBoardingVoice(options = {}) {
           || prepared?.schema !== 'ga.mission-poi-voice-recipe.v1' || prepared.missionId !== run.missionId)
         return { ok: false, status: 'blocked', error: 'poi_voice_recipe_missing', terminal: false, sideEffect: false };
       recipe = { ...prepared };
+      if (sarCue && object(object(run.resumeBundle?.missionState).currentMissionData || run.resumeBundle?.missionState).outputLanguage === 'en')
+        recipe.fallbackText = cleanString(sarCue.fixedLine?.en, 600) || recipe.fallbackText;
       await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(2000, Number(payload.notBefore || 0) - Date.now()))));
       const current = authorityManager.getExecutionSnapshot?.();
       if (!trainingScopeValid(current)) return completed(request, {voiceStatus:'training_phase_superseded'});
@@ -317,7 +328,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
       && !COMFORT_SKIP_PROFILES.has(String(recipe.speaker?.roleProfile || '').toLowerCase())
       ? nauseaCore.voiceStage(authorityManager.getExecutionRuntimeContext?.({ missionId: run.missionId, runId: run.runId })?.comfort?.nausea) : '';
     const isPlaybackAllowed = () => {
-      if (!scopeAllowed(scope)) return false;
+      if (!scopeAllowed(scope) || sarOutdated()) return false;
       if (request.prepareOnly === true || request.effect?.payload?.kind !== 'bush_story') return true;
       const live = authorityManager.getExecutionRuntimeContext?.({missionId:run.missionId,runId:run.runId})?.latestTelemetry;
       const geo = request.effect.payload.geo;
@@ -334,7 +345,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
     };
     const talk = request.prepareOnly !== true && request.effect?.type === 'voice.flight' && request.effect.payload?.kind === 'pax_query'
       && trainingOf(authorityManager.getExecutionSnapshot?.()?.state);
-    const priority = cue ? cue.priority : talk ? pilotReply ? 'reply' : 'reminder' : '';
+    const priority = cue ? cue.priority : sarCue ? sarCue.priority : talk ? pilotReply ? 'reply' : 'reminder' : '';
     try {
       const sarHint = request.effect?.payload?.sarSearchHint === true;
       const bushChapter = request.effect?.type === 'voice.flight' && request.effect.payload?.kind === 'bush_story';
@@ -374,6 +385,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
         ...(pilotReply ? { reply: true } : {}),
         ...(priority ? { priority } : {}),
         ...(urgent ? { expiresAt: cue.expiresAt, stillDue, fixedLine: { de: recipe.fallbackText, en: trainingPhrases.english(recipe.fallbackText) } } : {}),
+        ...(sarCue ? { fixedLine: sarCue.fixedLine } : {}),
         prompt: recipe.prompt,
         fallbackText: recipe.fallbackText,
         taskDomain: recipe.taskDomain,
@@ -553,7 +565,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
     const run = authorityManager.getActiveRun({ includeBundle: true });
     prepareTrainingLines(run);
     const poi = run?.resumeBundle?.executionPoiRecipe;
-    if (poi?.sarScenario?.schema === 'sar-search.v2' && poi.sarScenario.truth === 'incident') {
+    if (poi?.sarScenario?.schema === 'sar-search.v2' && !poi.sarSearchV3 && poi.sarScenario.truth === 'incident') {
       const hint = require('../mission-sar-search-core.js').hint(poi.sarScenario);
       const cue = require('./tracker-mission-sar-search-task.js').voices(poi.voiceContext, [hint], Date.now())[0];
       await dispatch({ ...request, prepareOnly: true, effect: { type: 'voice.poi', payload: cue } });

@@ -1091,3 +1091,10 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beobachtung 1 (Höhe):** Bei gesetzter Pflichthöhe zählt die Suche außerhalb von ±600 ft keine Sekunde und bleibt dabei stumm. **Beleg:** Probeflug in 2.000 statt 3.000 ft, vier Minuten im Gebiet, `observedSec` 0; Code in `tracker-mission-sar-search-task.js`. **Konsequenz:** Der neue Suchkern braucht hier eine Rückmeldung statt Schweigen.
 - **Beobachtung 2 (Bestätigung):** Die alte Szenenbestätigung meldet Erfolg, sobald irgendein Objekt steht. **Konsequenz:** SAR prüft jetzt das Hauptziel selbst. Andere Missionsarten sind unverändert; ob sie die Prüfung brauchen, ist nicht untersucht.
 - **Offen:** Ob einfache Objekte im echten Sim Höhe über Grund und Bodenkontakt zuverlässig liefern, ist nicht gemessen. Die Prüfung wertet beides deshalb nur, wenn es zur Höhenkarte passt. Die Sichtprobe zeigt die echten Werte.
+
+## 30.12.2026 – SAR als freie Suche angeschlossen (S2)
+
+- **Beobachtung 1 (Fundort im Stimmenkontext):** `sarReport.confirmCoords` enthielt bei v2 den Fundort und liegt im Kontext der Stimme. **Konsequenz:** v3 gibt dort nur die Gebietsmitte weiter, die Rezeptprüfung lehnt anderes ab. v2 ist unverändert.
+- **Beobachtung 2 (alter Tracker):** Der Stand v765 nimmt einen Auftrag mit v3-Teil an und spielt ihn als v2. **Beleg:** Prüfung mit dem Code von 52bcde797.
+- **Beobachtung 3 (Kurs und Uhr):** Der Kurs im Tracker ist rechtweisend; Telemetrie und Sprechbeginn nutzen beide die Uhr des Trackers. **Beleg:** Code.
+- **Offen:** Knöpfe und Karte sind im echten EFB und Simulator nicht geprüft.

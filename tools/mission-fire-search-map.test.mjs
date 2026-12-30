@@ -58,3 +58,15 @@ test('SAR circle hides private scene before start and only verified contact gets
  api.render(map,L,api.fromControl({recipe:'poi',phase:'active',poiTask:{sarSearch:projection}}));assert.equal(drawn.length,12);
  api.render(map,L,api.fromControl({recipe:'poi',phase:'closed',flags:{closed:true},poiTask:{sarSearch:projection}}));assert.equal(removed.length,1);
 });
+
+test('free SAR search: sectors, own suspicion and checked places are drawn, the find only as contact',()=>{
+ const drawn=[],shape=(p,o)=>({addTo(){drawn.push({p,o,text:this.text});return this;},bindTooltip(text){this.text=text;return this;}}),L={layerGroup:()=>({addTo(){}}),polygon:shape,polyline:shape,circleMarker:shape},map={removeLayer(){}};
+ const spec={...api.area({lat:48,lon:8},1.5),sectors:['center','n','ne','e','se','s','sw','w','nw'].map(id=>({id,level:id==='n'?'thorough':id==='e'?'partial':'none',suggested:id==='w'})),
+  findings:[{kind:'sar_suspect',lat:48.01,lon:8,exact:true},{kind:'sar_site',lat:47.99,lon:8,id:'a'}]};
+ api.render(map,L,spec);const texts=drawn.map(d=>d.text).filter(Boolean);
+ for(const text of ['Norden · gründlich abgesucht','Osten · teilweise abgesucht','Mitte · noch nicht abgesucht','Dein Verdachtspunkt','Geprüfte Stelle'])assert.ok(texts.includes(text),text);
+ assert.ok(!texts.includes('SAR-Sichtkontakt gemeldet'));
+ const count=drawn.length;api.render(map,L,structuredClone(spec));assert.equal(drawn.length,count);
+ spec.sectors[1].level='partial';api.render(map,L,spec);assert.ok(drawn.length>count,'progress redraws');
+ const north=api.sectorPath(spec,'n');assert.ok(north.every(p=>p[0]>48)&&north.some(p=>Math.abs((p[0]-48)*111195-2778)<5));
+});

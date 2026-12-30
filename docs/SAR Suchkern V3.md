@@ -1,6 +1,6 @@
 # SAR-Suchkern V3 (`sar-search.v3`)
 
-Paket S1 aus dem SAR-Plan. Reiner Kern in `mission-sar-search-v3-core.js`, Test `node --test tools/mission-sar-search-v3.test.cjs`. **Noch nirgends angeschlossen** (kein Tracker, kein Web, kein Release). `sar-search.v2` in `mission-sar-search-core.js` bleibt unverändert.
+Paket S1 aus dem SAR-Plan. Reiner Kern in `mission-sar-search-v3-core.js`, Test `node --test tools/mission-sar-search-v3.test.cjs`. Angeschlossen mit S2 an Tracker, EFB und Web, siehe „Anschluss“ unten; noch nicht ausgerollt. `sar-search.v2` in `mission-sar-search-core.js` bleibt unverändert.
 
 ## Schnittstelle
 
@@ -44,7 +44,7 @@ Alle stehen in `TUNING`. Werte, die der Plan nicht nennt oder die abweichen:
 | Hinweis auf schon abgesuchten Sektor ohne Ziel | 20 % | sonst verriete ein solcher Hinweis das Ziel |
 | direkte Bestätigung | 80 % nah und gut, sonst 25 % | Plan: „meist“ |
 | offener Verdacht | Erinnerung nach 90 s, Ende nach 240 s; ohne jede Reaktion auf den Pax 150 s; höchstens 480 s | die Suchuhr darf nicht ewig stehen |
-| Beenden-Frage | auch nach 20 min Gebietszeit, nach 5 min außerhalb und alle 6 bis 10 min erneut | Dauermeldungen halten sonst die Uhr an |
+| Beenden-Frage | nach 7,5 min Suche oder ab 60 % Abdeckung, spätestens nach 11 min im Gebiet, nach 5 min außerhalb; alle 5 bis 8 min erneut | Dauermeldungen halten sonst die Uhr an |
 | Raster | 0,5 NM Sichtstreifen, ein Überflug bei 100 kt rund 85 % | ruhige Suche erreicht 70 % in rund 10 min |
 | Erkennungsweite | 0,5 / 0,8 / 1,1 NM | nur Ersatz, bis die Sichtprobe aus S0 echte Werte liefert |
 | Holzweg | 1 NM mehr in 90 s, Kurs ab 110 Grad weg | gilt auch bei 70 kt, nicht bei Umwegen |
@@ -52,7 +52,28 @@ Alle stehen in `TUNING`. Werte, die der Plan nicht nennt oder die abweichen:
 
 ## Verhalten, das man kennen muss
 
-- Ohne Antwort endet die Suche bei der Landung am Heimatplatz (20 s langsam am Boden). Zwischenlandungen woanders beenden nichts.
+- Ein Pilot, der nie antwortet und das Gebiet dauerhaft verlässt, bekommt vor der Landung einen Abschluss (`left_area`): 3 min draußen, nach gestellter Beenden-Frage 75 s, nahe am Heimatplatz schneller. Sonst endet die Suche bei der Landung am Heimatplatz (20 s langsam am Boden). Zwischenlandungen woanders beenden nichts.
+- Ohne Ziel dauert die Suche bei einem mitmachenden Piloten simuliert 6 bis 11 min.
 - Eine Zustimmung zum Beenden zählt nur zu einer offenen Frage (60 s). Eine neue Sichtung löscht die Frage.
 - Ein weiter Kreis schließt nie eine Stelle aus. Er führt zur Bitte um einen engeren, zuletzt zu „unklar“.
 - Pausen und Lücken über 10 s zählen nicht. Sprechen während der Pause gilt am stehenden Ort.
+
+## Anschluss (S2)
+
+**Auftrag:** Der v2-Block `sarScenario` bleibt vollständig, daneben steht `sarSearchV3` im POI-Rezept. Fehlt er, läuft v2 wie bisher. Ein Tracker ohne `mission.sar-search.v3` ignoriert ihn und spielt v2 (gegen v765 geprüft).
+
+| Datei | Aufgabe |
+|---|---|
+| `ga-tracker-client/tracker-mission-sar-v3-task.js` | Verbindung zur POI-Laufzeit: Prüfung, Szene aus S0, `action()`, `project()` |
+| `ga-tracker-client/tracker-mission-sar-v3-voice.js` | feste Sätze deutsch und englisch, Statusauskunft, Zusammenfassung für den Abschied |
+| `mission-pax-intent-core.js` (`sarButtons`) | Knöpfe für EFB und Web aus der öffentlichen Sicht |
+| `mission-fire-search-map.js` | Sektoren, Abdeckung, eigener Verdacht, geprüfte Stellen, Fund |
+| `mission-sar-free-search-browser.js` | Schalter, Tracker-Prüfung, Zutaten (`sarScenario.search`), Rezeptteil |
+
+- **Schalter:** `localStorage.ga_sar_free_search = 'off'` erzeugt wieder nur v2. Standard an. Ohne verbundenen Tracker zählt, was der zuletzt verbundene konnte.
+- **Befehle:** Absicht `sar_action` mit `{action, side, clock, relativeDeg, distanceNm, below, value, sector, siteId, speechStartAt}`. Knöpfe und Sprache nehmen denselben geprüften Weg; der Tracker antwortet mit `sar: {action, events}` oder `sar_<grund>`. `poi_status` heißt „Was fehlt noch?“, `poi_orientation` heißt „Wo müssen wir hin?“ und schaltet Richtungsansagen ein.
+- **Uhr und Kurs:** Kurs ist rechtweisend. Telemetrie und Sprechbeginn (`capturedAt`) laufen beide auf der Uhr des Trackers. `speechStartAt` gilt höchstens 30 s zurück.
+- **Geheim:** Rezept, `state.hidden` und `log`. Nach außen geht nur `project()`. `sarReport.confirmCoords` ist bei v3 die Gebietsmitte, sonst stünde der Fundort im Stimmenkontext; die Rezeptprüfung lehnt anderes ab.
+- **Verfall:** Ein Satz verfällt nur, solange er noch nicht läuft. Mehrere Ereignisse eines Schritts ergeben eine Ansage.
+- **Abschluss:** Jede beendete Suche lässt sich abschließen. `sarSearchSummary.outcome`: `contact_reported`, `site_reported`, `no_contact`, `not_searched`.
+- **Tests:** `ga-tracker-client/tracker-mission-sar-v3-integration.test.js`, `tools/mission-sar-free-search.test.cjs`; Probeflüge `sar3-*`.

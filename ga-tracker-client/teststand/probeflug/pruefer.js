@@ -157,6 +157,19 @@ function pruefe(flug, ordner) {
         if (fund) soll(ende?.found && Math.abs(ende.found.lat - soll1[0]) < 1e-3, 'Sichtkontakt nicht am gebauten Platz gemeldet');
         soll(ergebnis === (fund ? 'contact_reported' : 'no_contact'), `Suche endet mit ${ergebnis || 'nichts'}`);
     }
+    if (erwartet.sar3) {
+        // Freie Suche: Ergebnis und Ende aus dem gespeicherten Endstand; Fundstelle aus Drehbuch, nicht aus dem Kern.
+        const {ergebnis, grund, stellen} = erwartet.sar3;
+        let kern = null; try { kern = JSON.parse(lies('daten/mission-authority-v1.json')).lastRun.executionState.poiTask.sarV3.state; } catch { /* unten gemeldet */ }
+        if (soll(kern?.ended, 'Freie Suche ohne Abschluss')) {
+            const r = kern.ended, war = r.reported === 'contact' ? 'contact_reported' : r.reported === 'unconfirmed_site' ? 'site_reported' : r.areaVisited ? 'no_contact' : 'not_searched';
+            soll(war === ergebnis, `Freie Suche endet mit ${war} statt ${ergebnis}`);
+            if (grund) soll(r.reason === grund, `Freie Suche endet wegen ${r.reason} statt ${grund}`);
+            if (stellen) soll(kern.sites.length >= stellen, `nur ${kern.sites.length} geprüfte Stellen`);
+        }
+        soll(!er('mission').some(e => e.fehler), `Knopf abgelehnt: ${er('mission').filter(e => e.fehler).map(e => `${e.befehl} ${e.fehler}`).join(', ')}`);
+        soll(!er('geheimnis').length, `Geheime Suchwerte im Relay: ${er('geheimnis')[0]?.art}`);
+    }
     let offen = null;
     for (const e of toene) { if (e.an && offen && offen !== e.effekt) fehler.push(`zwei Stimmen zugleich bei ${e.s} s`); offen = e.an ? e.effekt : null; }
 

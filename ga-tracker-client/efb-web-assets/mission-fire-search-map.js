@@ -15,6 +15,10 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
   'use strict';
 
   var layers = new WeakMap();
+  var say = text => {
+    var i18n = typeof globalThis !== 'undefined' ? globalThis.GAI18n : typeof window !== 'undefined' ? window.GAI18n : null;
+    return i18n && i18n.phrase ? i18n.phrase(text) : text;
+  };
   function area(target, radiusNm) {
     if (!target || !Number.isFinite(target.lat) || !Number.isFinite(target.lon) || Math.abs(target.lat) > 90 || Math.abs(target.lon) > 180 || !Number.isFinite(radiusNm) || radiusNm <= 0 || radiusNm > 50) return null;
     return {
@@ -59,6 +63,91 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
     }
     return points;
   }
+  // Freie SAR-Suche: Mitte = innerer Kreis (ein Drittel), außen acht Sektoren. Gleiche Aufteilung wie im Suchkern.
+  var OUTER = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'],
+    NAMES = {
+      center: 'Mitte',
+      n: 'Norden',
+      ne: 'Nordosten',
+      e: 'Osten',
+      se: 'Südosten',
+      s: 'Süden',
+      sw: 'Südwesten',
+      w: 'Westen',
+      nw: 'Nordwesten'
+    };
+  var LEVELS = {
+    none: 'noch nicht abgesucht',
+    partial: 'teilweise abgesucht',
+    thorough: 'gründlich abgesucht'
+  };
+  function offsetPoint(center, distanceM, bearingDeg) {
+    var angle = bearingDeg * Math.PI / 180;
+    return [center.lat + distanceM * Math.cos(angle) / 111195, center.lon + distanceM * Math.sin(angle) / (111195 * Math.cos(center.lat * Math.PI / 180))];
+  }
+  function arc(center, radiusM, from, to, steps) {
+    return Array.from({
+      length: steps + 1
+    }, (_, i) => offsetPoint(center, radiusM, from + (to - from) * i / steps));
+  }
+  function sectorPath(spec, id) {
+    var inner = spec.radiusM / 3;
+    if (id === 'center') return arc(spec.center, inner, 0, 360, 36);
+    var middle = OUTER.indexOf(id) * 45;
+    return arc(spec.center, spec.radiusM, middle - 22.5, middle + 22.5, 12).concat(arc(spec.center, inner, middle + 22.5, middle - 22.5, 8));
+  }
+  function drawSectors(L, layer, spec, sectors) {
+    var _iterator = _createForOfIteratorHelper(sectors),
+      _step;
+    try {
+      for (_iterator.s(); !(_step = _iterator.n()).done;) {
+        var sector = _step.value;
+        var seen = sector.level !== 'none';
+        L.polygon(sectorPath(spec, sector.id), {
+          stroke: true,
+          color: sector.suggested ? '#ffb300' : '#b84a40',
+          weight: sector.suggested ? 2.4 : 0.8,
+          opacity: sector.suggested ? 0.85 : 0.35,
+          dashArray: sector.suggested ? '6,6' : '3,7',
+          fill: true,
+          fillColor: '#2e9d5b',
+          fillOpacity: sector.level === 'thorough' ? 0.26 : seen ? 0.12 : 0,
+          interactive: false
+        }).bindTooltip(say(NAMES[sector.id]) + ' · ' + say(LEVELS[sector.level]), {
+          permanent: false
+        }).addTo(layer);
+      }
+    } catch (err) {
+      _iterator.e(err);
+    } finally {
+      _iterator.f();
+    }
+  }
+  function drawSuspect(L, layer, finding) {
+    var point = [finding.lat, finding.lon],
+      open = finding.kind === 'sar_suspect',
+      label = !open ? 'Geprüfte Stelle' : finding.exact ? 'Dein Verdachtspunkt' : 'Verdacht ungefähr hier';
+    if (open) L.circleMarker(point, {
+      radius: finding.exact ? 13 : 18,
+      color: '#ffb300',
+      weight: 2.5,
+      opacity: 0.9,
+      dashArray: finding.exact ? null : '5,6',
+      fillColor: '#ffb300',
+      fillOpacity: 0.1,
+      interactive: false
+    }).addTo(layer);
+    L.circleMarker(point, {
+      radius: open ? 4 : 5,
+      color: open ? '#ffb300' : '#7a7a7a',
+      weight: 2,
+      fillColor: '#fff',
+      fillOpacity: open ? 1 : 0.6,
+      interactive: false
+    }).bindTooltip(say(label), {
+      permanent: false
+    }).addTo(layer);
+  }
   function render(map, L, spec) {
     if (!map || !L) return;
     var valid = spec && area(spec.center, spec.radiusM / 1852),
@@ -68,9 +157,23 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
         lon: p.lon,
         kind: p.kind
       })),
+      marks = ((spec === null || spec === void 0 ? void 0 : spec.findings) || []).filter(p => area(p, 1) && ['sar_suspect', 'sar_site'].includes(p.kind)).map(p => ({
+        id: p.id,
+        lat: p.lat,
+        lon: p.lon,
+        kind: p.kind,
+        exact: p.exact === true
+      })),
+      sectors = ((spec === null || spec === void 0 ? void 0 : spec.sectors) || []).filter(s => NAMES[s.id] && LEVELS[s.level]).map(s => ({
+        id: s.id,
+        level: s.level,
+        suggested: s.suggested === true
+      })),
       signature = JSON.stringify({
         valid,
-        findings
+        findings,
+        marks,
+        sectors
       }),
       previous = layers.get(map);
     if ((previous === null || previous === void 0 ? void 0 : previous.signature) === signature) return;
@@ -86,6 +189,7 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
       fillOpacity: 0.045,
       interactive: false
     }).addTo(layer);
+    drawSectors(L, layer, valid, sectors);
     var options = {
       interactive: false,
       lineCap: 'round',
@@ -126,11 +230,23 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
     }).bindTooltip('Bezugspunkt des Suchgebiets', {
       permanent: false
     }).addTo(layer);
-    var _iterator = _createForOfIteratorHelper(findings),
-      _step;
+    var _iterator2 = _createForOfIteratorHelper(marks),
+      _step2;
+    try {
+      for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
+        var mark = _step2.value;
+        drawSuspect(L, layer, mark);
+      }
+    } catch (err) {
+      _iterator2.e(err);
+    } finally {
+      _iterator2.f();
+    }
+    var _iterator3 = _createForOfIteratorHelper(findings),
+      _step3;
     try {
       var _loop = function _loop() {
-        var finding = _step.value;
+        var finding = _step3.value;
         var latScale = 111195,
           lonScale = 111195 * Math.cos(finding.lat * Math.PI / 180),
           size = Math.max(35, Math.min(90, valid.radiusM * 0.025));
@@ -165,13 +281,13 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
           _loop2();
         }
       };
-      for (_iterator.s(); !(_step = _iterator.n()).done;) {
+      for (_iterator3.s(); !(_step3 = _iterator3.n()).done;) {
         _loop();
       }
     } catch (err) {
-      _iterator.e(err);
+      _iterator3.e(err);
     } finally {
-      _iterator.f();
+      _iterator3.f();
     }
     layer.addTo(map);
     layers.set(map, {
@@ -180,6 +296,7 @@ function _toPrimitive(t, r) { if ("object" != typeof t || !t) return t; var e = 
     });
   }
   return {
+    sectorPath,
     area,
     fromScenario,
     fromControl,

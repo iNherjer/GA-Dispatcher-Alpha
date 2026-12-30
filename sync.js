@@ -8775,6 +8775,7 @@ function _buildMissionPoiExecutionSeed(allowBushRecon = false) {
     if (/^(training|club_training_basic|club_training_advanced)$/.test(voiceContext.taskDomain) && !trainingRecipe) return null;
     const sarScenario=voiceContext.taskDomain==='search_and_rescue' ? md.sarScenario : null;
     if(sarScenario?.pending) return null;
+    const sarSearchV3=window.MissionSarFreeSearch?.recipe(sarScenario,home)||null;
     const fireScenario = voiceContext.taskDomain === 'fire_watch' ? _activeFireScenario() : null;
     if (voiceContext.taskDomain === 'fire_watch' && !fireScenario) return null;
     if (fireScenario) _ensureFireSmokeSites(fireScenario);
@@ -8794,7 +8795,7 @@ function _buildMissionPoiExecutionSeed(allowBushRecon = false) {
         schema: 'ga.mission-poi-execution-recipe.v1', version: sarScenario ? 2 : 1, missionId,
         taskDomain: voiceContext.taskDomain, target, home, strict: voiceContext.strict,
         trackingActive: window.paxVoiceGetPoiMissionProgress?.().trackingActive === true,
-        passenger, voiceContext, ...(sarScenario?{sarScenario:_safeCloneJson(sarScenario,null)}:{}), ...(bushRecon ? { bush: _safeCloneJson(bushSpec, null) } : {}), ...(voiceContext.taskDomain === 'search_and_rescue' ? {sarReport:_safeCloneJson(voiceContext.sarReport,null)} : {}), ...(trainingRecipe ? { trainingRecipe: _safeCloneJson(trainingRecipe, null) } : {}), ...(fireScenario ? { fireScenario: _safeCloneJson(fireScenario, null) } : {}), ...(chainSpec ? { poiChain: chainSpec } : {}), ...(surveySpec ? { surveyPattern: surveySpec } : {}), lifecycle: { schema: 'ga.mission-poi-lifecycle.v1' }
+        passenger, voiceContext, ...(sarScenario?{sarScenario:_safeCloneJson(sarScenario,null)}:{}), ...(sarSearchV3?{sarSearchV3}:{}), ...(bushRecon ? { bush: _safeCloneJson(bushSpec, null) } : {}), ...(voiceContext.taskDomain === 'search_and_rescue' ? {sarReport:_safeCloneJson(voiceContext.sarReport,null)} : {}), ...(trainingRecipe ? { trainingRecipe: _safeCloneJson(trainingRecipe, null) } : {}), ...(fireScenario ? { fireScenario: _safeCloneJson(fireScenario, null) } : {}), ...(chainSpec ? { poiChain: chainSpec } : {}), ...(surveySpec ? { surveyPattern: surveySpec } : {}), lifecycle: { schema: 'ga.mission-poi-lifecycle.v1' }
     };
     const plan = _buildMissionAptExecutionEffectPlan('poi');
     if (!plan) return null;
@@ -19186,6 +19187,7 @@ function _markTrackerHeartbeat(pkt) {
     const reportedCapabilities = _trackerCapabilitiesFromPacket(pkt);
     if (reportedCapabilities.length) {
         window.liveTrackerCapabilities = reportedCapabilities;
+        window.MissionSarFreeSearch?.rememberTracker(reportedCapabilities);
         window.gaFlushTrackerCloudMissionKnock?.();
         // A fresh handshake may explicitly disable the opt-in; a transport
         // gap with no capabilities may not silently change execution mode.

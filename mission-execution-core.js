@@ -57,7 +57,7 @@
         'CARGO_WINDOW_OPENED', 'CARGO_WINDOW_CLOSED', 'MISSION_ACCEPTED', 'PREPARE_REQUESTED', 'BOARDING_STARTED',
         'BOARDING_SCENE_CONFIRMED', 'BOARDING_CONFIRMED',
         'LOAD_CONFIRMATION_REQUESTED', 'LOAD_CONFIRMED', 'MISSION_STARTED', 'AIRBORNE',
-        'BUSH_VOICE_REQUESTED', 'BUSH_PICKUP_SCENE_REQUESTED', 'BUSH_PICKUP_BOARDING_REQUESTED', 'BUSH_TASK_OBSERVED', 'APT_TRAINING_OBSERVED', 'APT_TRAINING_ACTION_OBSERVED', 'TRAINING_ACTION_OBSERVED', 'FIRE_SCENE_RECOVERY_REQUESTED', 'FIRE_ACTION_OBSERVED', 'SAR_TARGET_SCENE_REQUESTED', 'SAR_TARGET_SCENE_RESOLVED', 'SAR_REPORT_OBSERVED', 'POI_ACTION_VOICE_REQUESTED', 'POI_LIFECYCLE_OBSERVED', 'POI_TASK_OBSERVED', 'POI_VOICE_TEXT_READY', 'APT_FLIGHT_VOICE_REQUESTED', 'APT_APPROACH_VOICE_REQUESTED', 'TARGET_ENTERED', 'TASK_PROGRESS', 'TOUCHDOWN', 'GROUND_STILL', 'GROUND_HANDLING_INVALIDATED', 'PREFLIGHT_GROUND_OBSERVED',
+        'BUSH_VOICE_REQUESTED', 'BUSH_PICKUP_SCENE_REQUESTED', 'BUSH_PICKUP_BOARDING_REQUESTED', 'BUSH_TASK_OBSERVED', 'APT_TRAINING_OBSERVED', 'APT_TRAINING_ACTION_OBSERVED', 'TRAINING_ACTION_OBSERVED', 'FIRE_SCENE_RECOVERY_REQUESTED', 'FIRE_ACTION_OBSERVED', 'SAR_TARGET_SCENE_REQUESTED', 'SAR_TARGET_SCENE_RESOLVED', 'SAR_REPORT_OBSERVED', 'SAR_ACTION_OBSERVED', 'POI_ACTION_VOICE_REQUESTED', 'POI_LIFECYCLE_OBSERVED', 'POI_TASK_OBSERVED', 'POI_VOICE_TEXT_READY', 'APT_FLIGHT_VOICE_REQUESTED', 'APT_APPROACH_VOICE_REQUESTED', 'TARGET_ENTERED', 'TASK_PROGRESS', 'TOUCHDOWN', 'GROUND_STILL', 'GROUND_HANDLING_INVALIDATED', 'PREFLIGHT_GROUND_OBSERVED',
         'PICKUP_CONFIRMED', 'UNLOAD_CONFIRMED', 'FAREWELL_STARTED', 'FAREWELL_COMPLETED',
         'PAX_DEBOARDING_REQUESTED', 'PAX_DEBOARDING_CONFIRMED',
         'CARGO_STATE_CHANGED', 'COMPLIANCE_DEBUG_FORCED', 'COMPLIANCE_EVENT', 'COMPLIANCE_INSPECTORS_WAITING',
@@ -1088,8 +1088,13 @@
             && eventPayload.poiTask.sequence === state.poiTask.sequence + 1
             && eventPayload.poiTask.observedAt > state.poiTask.observedAt;
         if (event.type === 'SAR_REPORT_OBSERVED') return poiActionAllowed(state) && state.flags.active
-            && state.poiTask?.sarReport === true && !state.poiTask.detector.satisfied && !state.poiTask.detector.aborted
+            && state.poiTask?.sarReport === true && !state.poiTask.sarV3 && !state.poiTask.detector.satisfied && !state.poiTask.detector.aborted
             && eventPayload.action === 'poi_report_found' && validPoiObservation(eventPayload.poiTask,state.missionId)
+            && eventPayload.poiTask.sequence === state.poiTask.sequence + 1
+            && eventPayload.poiTask.observedAt > state.poiTask.observedAt;
+        // Freie SAR-Suche (v3): Knopf und Sprache, auch waehrend der Beobachter spricht.
+        if (event.type === 'SAR_ACTION_OBSERVED') return sarActionAllowed(state)
+            && !!eventPayload.action && validPoiObservation(eventPayload.poiTask, state.missionId) && !!eventPayload.poiTask.sarV3
             && eventPayload.poiTask.sequence === state.poiTask.sequence + 1
             && eventPayload.poiTask.observedAt > state.poiTask.observedAt;
         if (event.type === 'FIRE_ACTION_OBSERVED') return poiActionAllowed(state) && state.flags.active
@@ -1104,7 +1109,7 @@
                 && validPoiObservation(poi, state.missionId)
                 && poi.sequence === Number(state.poiTask?.sequence || 0) + 1
                 && (!state.poiTask || (poi.observedAt > state.poiTask.observedAt
-                    && (!state.poiTask.detector.satisfied || !!state.poiTask.trainingState) && !state.poiTask.detector.aborted));
+                    && (!state.poiTask.detector.satisfied || !!state.poiTask.trainingState || !!state.poiTask.sarV3) && !state.poiTask.detector.aborted));
         }
         if (event.type === 'TARGET_ENTERED' || event.type === 'TASK_PROGRESS') return state.flags.active;
         if (event.type === 'TOUCHDOWN' || event.type === 'GROUND_STILL') return state.flags.started || state.flags.active;
@@ -1434,7 +1439,7 @@
             (event.payload.voiceEffects || []).forEach(function(cue,index) {
                 appendEffect(state,createEffect(state,{...event,eventId:event.eventId+':voice:'+index},'voice.poi',canonicalValue({...cue,aptTraining:true})));
             });
-        } else if (event.type === 'POI_TASK_OBSERVED' || event.type === 'SAR_REPORT_OBSERVED' || event.type === 'FIRE_ACTION_OBSERVED' || event.type === 'TRAINING_ACTION_OBSERVED') {
+        } else if (event.type === 'POI_TASK_OBSERVED' || event.type === 'SAR_REPORT_OBSERVED' || event.type === 'SAR_ACTION_OBSERVED' || event.type === 'FIRE_ACTION_OBSERVED' || event.type === 'TRAINING_ACTION_OBSERVED') {
             state.poiTask = canonicalValue(event.payload.poiTask);
             var detector = state.poiTask.detector;
             state.progress.targetSatisfied = detector.satisfied === true;
@@ -1975,6 +1980,13 @@
             && !state.effects.some(function (effect) { return effect.type === 'voice.poi' && effect.status === 'requested' && effect.payload.action; });
     }
 
+    // Die freie SAR-Suche nimmt Befehle an, bis ihr Kern sie beendet hat.
+    function sarActionAllowed(state) {
+        return state.recipe === 'poi' && !!state.poiTask?.sarV3 && state.flags.active && state.poiTask.suspendedAt === null
+            && state.poiTask.sarV3.state?.phase !== 'return' && !state.flags.closed && !state.flags.closingPending
+            && !state.flags.farewellStarted && !state.flags.farewellCompleted && !state.flags.unloadConfirmed;
+    }
+
     // Training beenden geht im Flug immer: auch in der Pause, bei fehlenden Messwerten und waehrend einer Ansage.
     function trainingEndAllowed(state) {
         var progress = state.recipe === 'apt' ? state.trainingTask?.state?.progress : state.poiTask?.trainingState?.progress;
@@ -2000,6 +2012,7 @@
                 if(aptTraining.requiredComplete && aptTraining.optionalAvailable && !aptTraining.optionalRequested && aptTraining.activeExercise?.status!=='active') actions.push('training_extra');
             }
         }
+        if (sarActionAllowed(state)) actions.push('sar_action');
         if (poiActionAllowed(state)) {
             actions.push('poi_status', 'poi_orientation');
             if (state.flags.active) actions.push('poi_tell_more');
@@ -2012,7 +2025,7 @@
                 if (training.selectable?.length) actions.push('training_choose_exercise');
                 if (training.requiredComplete && training.optionalAvailable && !training.optionalRequested && training.activeExercise?.status !== 'active') actions.push('training_extra');
             }
-            if (state.flags.active && state.poiTask?.sarReport && !state.poiTask.detector.satisfied && !state.poiTask.detector.aborted) actions.push('poi_report_found');
+            if (state.flags.active && state.poiTask?.sarReport && !state.poiTask.sarV3 && !state.poiTask.detector.satisfied && !state.poiTask.detector.aborted) actions.push('poi_report_found');
             if (state.flags.active && state.poiTask?.fireState) actions.push('fire_position', 'fire_no_smoke', 'fire_smoke_visible');
         }
         if (state.flags.active && !state.flags.closingPending && !state.flags.farewellStarted

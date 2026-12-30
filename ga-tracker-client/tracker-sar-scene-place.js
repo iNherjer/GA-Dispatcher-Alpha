@@ -10,6 +10,9 @@ const finite = Number.isFinite;
 
 const owns = recipe => recipe?.sarScenario?.schema === 'sar-search.v2' && recipe.sarScenario.truth === 'incident' && !!recipe.sarScenario.source;
 
+// Gemeldeter Fund: v2 im eigenen Suchstand, v3 im Kernzustand.
+const foundOf = state => state?.poiTask?.sarSearchState?.found || state?.poiTask?.sarV3?.state?.found || null;
+
 // Hauptplatz zuerst, danach nur Ersatzplätze, die der Suchkern als Fundort annimmt.
 function places(scenario) {
   const spare = (Array.isArray(scenario.alternates) ? scenario.alternates : []).slice(0, MAX_ALTERNATES)
@@ -22,7 +25,7 @@ function places(scenario) {
 function dueRequest(recipe, state, sample) {
   const scene = state?.sarScene;
   if (!scene || !owns(recipe) || state.flags?.active !== true || state.flags?.closed || state.flags?.closingPending) return null;
-  if (state.poiTask?.detector?.satisfied || state.poiTask?.sarSearchState?.found) return null;
+  if (state.poiTask?.detector?.satisfied || foundOf(state)) return null;
   if (!finite(sample?.lat) || !finite(sample?.lon) || sample.simPaused === true || sample.inMenuOrMap === true) return null;
   if ((state.effects || []).some(effect => effect.type === 'scene.target' && effect.status === 'requested')) return null;
   const toEdgeNm = search.distance(sample, recipe.sarScenario.center) - recipe.sarScenario.radiusNm;
@@ -33,7 +36,7 @@ function dueRequest(recipe, state, sample) {
 // Prüfauftrag für den Aufbau im Simulator; null = Aufbau wie bisher.
 function targetCheck(recipe, state, effectPayload = {}) {
   if (!state?.sarScene || !owns(recipe)) return null;
-  const all = places(recipe.sarScenario), found = state.poiTask?.sarSearchState?.found;
+  const all = places(recipe.sarScenario), found = foundOf(state);
   const wanted = all.find(place => place.id === state.sarScene.placeId) || all[0];
   // Nach gemeldetem Fund steht der Ort fest: dort wieder aufbauen oder gar nicht.
   const ordered = found ? [wanted] : [wanted, ...all.filter(place => place !== wanted)];
@@ -41,9 +44,10 @@ function targetCheck(recipe, state, effectPayload = {}) {
     title: state.sarScene.title || null, mainPlace: all[0], places: ordered };
 }
 
+// v3 bekommt den gebauten Platz über setScene; dort bleibt das Rezept, wie es ist.
 // Rezept mit dem tatsächlich gebauten Platz. Solange nichts Geprüftes steht, sucht der Kern ohne Fund.
 function effectiveRecipe(recipe, state) {
-  if (!state?.sarScene || !owns(recipe)) return recipe;
+  if (!state?.sarScene || !owns(recipe) || recipe.sarSearchV3) return recipe;
   const scenario = clone(recipe.sarScenario), found = state.poiTask?.sarSearchState?.found;
   const place = found || (state.sarScene.status === 'built' ? places(scenario).find(entry => entry.id === state.sarScene.placeId) : null);
   if (place) Object.assign(scenario.source, { lat: place.lat, lon: place.lon, ...(finite(place.altFt) ? { altFt: place.altFt } : {}) });

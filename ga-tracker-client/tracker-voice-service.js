@@ -1375,10 +1375,10 @@ function createTrackerVoiceService(options = {}) {
     return { language, phrases, text, voice, startedAt, keyOf, readStored, store, synthesize };
   }
   // Fester Satz in der Sprache der Mission; ohne englische Fassung bleibt es beim bisherigen Weg.
-  const lineFor = (request, line) => String((request.language === 'en' ? line?.en : line?.de) || '').trim().slice(0, 300);
+  const lineFor = (request, line, max = 300) => String((request.language === 'en' ? line?.en : line?.de) || '').trim().slice(0, max);
   function storeLine(request, result) {
     // Mit eigener Regie im Ton (z. B. Übelkeit) taugt der Ton nicht für später.
-    if (request.ttsStyle || !Buffer.isBuffer(result.audio)) return;
+    if (request.ttsStyle || request.keepLine === false || !Buffer.isBuffer(result.audio)) return;
     try { fillerTools(request, '', request.fixedLine).store(request.fixedLine, result); } catch (_) {}
   }
   // Vorrat an Sofortansagen: einer nach dem anderen und nur, solange keine echte Ansage auf Ton wartet. Fehler (auch
@@ -1716,8 +1716,10 @@ function createTrackerVoiceService(options = {}) {
       .digest('hex');
     if (nauseaTtsStyle) request.ttsStyle = nauseaTtsStyle;
     // Sofortansage: fester Satz, möglichst fertig vom PC. Erst nach dem Fingerabdruck, der Inhalt bleibt derselbe.
-    if (rawRequest.priority === 'urgent') {
-      request.fixedLine = lineFor(request, rawRequest.fixedLine);
+    // Feste Sätze der freien SAR-Suche gehen denselben Weg ohne den Vorrang; Zahlen und Richtungen kommen nicht in den Vorrat.
+    if (rawRequest.priority === 'urgent' || rawRequest.fixedLine) {
+      request.fixedLine = lineFor(request, rawRequest.fixedLine, rawRequest.priority === 'urgent' ? 300 : 900);
+      request.keepLine = rawRequest.fixedLine?.keep !== false;
       if (request.fixedLine && configured && request.synthesizeAudio && canGenerateVoice())
         request.storedAudio = fillerTools(request, '', request.fixedLine).readStored(request.fixedLine);
     }

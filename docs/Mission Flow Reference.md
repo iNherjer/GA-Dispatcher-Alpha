@@ -1337,3 +1337,7 @@ Gilt nur für `sar-search.v2` mit Fundstelle. Andere Missionsarten bauen `scene.
 - **Logzeilen:** `SAR_TARGET_BUILD_START`, `_CHECK`, `_MODEL_FAILED`, `_PLACE_FAILED`, `_BUILT`, `_UNAVAILABLE`.
 
 Beim Ausliefern gehört `mission-execution-core.js` in Web und Tracker: Die neuen Ereignisse kennt der alte Kern nicht. Sichtbarkeit prüft nur die [Sichtprobe](SAR%20Sichtprobe.md).
+
+### SAR als freie Suche (30.12.2026, Paket S2, noch nicht ausgerollt)
+
+Neue SAR-Aufträge tragen neben dem v2-Block einen Teil `sarSearchV3` und laufen dann mit dem Suchkern `sar-search.v3`: Sektoren, eigene Meldungen des Piloten mit Richtung, Prüfung durch den Beobachter, ehrliches Ende auch ohne Fund. v2-Aufträge und ältere Tracker bleiben unverändert. Phasen: Anflug und Suche sind `active`, die beendete Suche öffnet den Rückflug. Knöpfe, feste Sätze, Karte, Schalter und Geheimhaltung stehen in [SAR Suchkern V3](SAR%20Suchkern%20V3.md), Abschnitt „Anschluss (S2)“.

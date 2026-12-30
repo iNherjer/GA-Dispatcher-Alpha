@@ -3556,6 +3556,32 @@ function _cargoMissionSpeaker(kind = 'boarding') {
 // Pax-Gespraechsfragen aus dem Tracker-Katalog (docs/Pax Conversation Plan.md, E1).
 // Die festen Knoepfe oben bleiben; hier kommen nur die neuen Fragen dazu.
 const _PAX_CONVERSATION_INTENTS = ['pax_eta', 'pax_flight_mood', 'pax_destination_plans', 'pax_flight_review', 'pax_watch_airspace'];
+// Freie SAR-Suche: Knoepfe samt Befehl kommen fertig vom Tracker (mission-pax-intent-core.js) und stehen oben im Menue.
+function _renderTrackerSarActions(menu, paxMenu) {
+    const entries = Array.isArray(paxMenu) ? paxMenu.filter(entry => entry?.id === 'sar_action' && entry.key) : [];
+    const buttons = new Map([...menu.querySelectorAll('[data-sar-action]')].map(button => [button.dataset.sarAction, button]));
+    const first = menu.querySelector('#paxMissionStatusBtn');
+    entries.forEach(entry => {
+        let button = buttons.get(entry.key);
+        buttons.delete(entry.key);
+        if (!button) {
+            button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pax-fire-btn pax-mission-action-btn';
+            button.dataset.sarAction = entry.key;
+            button.addEventListener('click', () => window.gaTrackerExecutionSubmitIntent?.('sar_action', { ...entry.payload }));
+        }
+        menu.insertBefore(button, first);
+        button.textContent = _paxUiPhrase(String(entry.label));
+        button.style.display = 'block';
+        button.disabled = window.gaMissionControlIntentPending === true;
+    });
+    buttons.forEach(button => button.remove());
+    const label = id => (window.gaTrackerExecutionControl?.poiTask?.sarSearch?.schema === 'sar-search-view.v3' && Array.isArray(paxMenu) ? paxMenu : []).find(entry => entry?.id === id)?.label;
+    const status = menu.querySelector('#paxMissionStatusBtn'), orientation = menu.querySelector('#paxMissionOrientationBtn');
+    if (status) status.textContent = _paxUiPhrase(label('poi_status') || 'Missionsstatus');
+    if (orientation) orientation.textContent = _paxUiPhrase(label('poi_orientation') || 'Orientierung');
+}
 function _renderTrackerPaxConversation(menu, paxMenu) {
     const entries = Array.isArray(paxMenu) ? paxMenu.filter(entry => _PAX_CONVERSATION_INTENTS.includes(entry?.id)) : [];
     const shown = new Set(entries.map(entry => entry.id));
@@ -3656,9 +3682,11 @@ function _refreshMissionActionMenu() {
         setVisible('paxAptWellbeingBtn', allowed.includes('pax_wellbeing'));
         setVisible('paxCargoConditionBtn', allowed.includes('pax_cargo'));
         setVisible('paxWeatherReactionBtn', allowed.includes('pax_weather'));
+        _renderTrackerSarActions(menu, window.gaTrackerExecutionControl?.paxMenu);
         _renderTrackerPaxConversation(menu, window.gaTrackerExecutionControl?.paxMenu);
         _renderTrackerPaxFreeQuestion(menu, window.gaTrackerExecutionControl?.paxFreeQuestion === true);
     } else {
+        _renderTrackerSarActions(menu, null);
         _renderTrackerPaxConversation(menu, null);
         _renderTrackerPaxFreeQuestion(menu, false);
         setVisible('paxAptWellbeingBtn', !isPoi && hasPax);
@@ -10344,7 +10372,7 @@ function _farewellPreparedContext(record = null) {
         };
     }
     const fs=(typeof currentMissionData!=='undefined'?currentMissionData?.fireScenario:null);
-    if(rec.sarSearchSummary && _activeTaskDomain()==='search_and_rescue') return {key:_paxMissionAudioKey('farewell'),text:'Danke für den ruhigen Suchflug. '+rec.sarSearchSummary.text,speaker,eventLabel:'Verabschiedung',logLabel:'Farewell'};
+    if(rec.sarSearchSummary && _activeTaskDomain()==='search_and_rescue') return {key:_paxMissionAudioKey('farewell'),text:(rec.sarSearchSummary.thanks || 'Danke für den ruhigen Suchflug.')+' '+rec.sarSearchSummary.text,speaker,eventLabel:'Verabschiedung',logLabel:'Farewell'};
     const fireSummary=rec.fireWatchSummary || (window.lastLiveFlightData?.onGround===true?_fireCompletionSummary(fs):null);
     if (fireSummary && _activeTaskDomain()==='fire_watch') {
         const found=fireSummary.found;
@@ -10546,7 +10574,7 @@ window.paxVoiceBuildPoiAuthorityContext = function(missionId) {
             routeWaypoints: typeof routeWaypoints !== 'undefined' ? routeWaypoints : []
         } : {}),
         ...(_activeTaskDomain() === 'search_and_rescue' ? {
-            sarReport: {schema:'ga.sar-report.v1',confirmCoords:md.sarScenario?.source || _activePoiConfirmCoords(),confirmRangeNm:_poiManualConfirmRangeNm()},
+            sarReport: {schema:'ga.sar-report.v1',confirmCoords:window.MissionSarFreeSearch?.active(md.sarScenario) ? {lat:md.sarScenario.center.lat,lon:md.sarScenario.center.lon} : md.sarScenario?.source || _activePoiConfirmCoords(),confirmRangeNm:_poiManualConfirmRangeNm()},
             storyFrame: _activeMissionStoryFrame(), sarSearchOutcome: _sarSearchOutcome
         } : {}),
         mapPlaceOrientationLine: _paxMapPlaceOrientationLine(),

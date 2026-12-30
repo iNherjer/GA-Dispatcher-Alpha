@@ -167,6 +167,7 @@ const STATIC = [
     './mission-sar-search-core.js',
     './mission-sar-scene-core.js',
     './mission-sar-briefing-core.js',
+    './mission-sar-free-search-browser.js',
     './mission-sar-briefing-browser.js',
     './mission-geo-briefing-core.js',
     './mission-geo-briefing-browser.js',

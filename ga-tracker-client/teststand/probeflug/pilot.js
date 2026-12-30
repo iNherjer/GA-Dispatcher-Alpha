@@ -4,12 +4,17 @@ const uhr = require('./uhr');
 const ABLAUF = {einsteigen: ['prepare_mission', 'start_boarding', 'sign_manifest', 'confirm_load', 'start_mission'], aussteigen: ['sign_manifest', 'confirm_unload'],
     // Training: Die Kamera ist die einzige Ladung, die Übung beginnt mit dem Knopf „Bereit“.
     einsteigenTraining: ['prepare_mission', 'start_boarding', ['set_manifest_item', {itemId: 'camera', action: 'load'}], 'sign_manifest', 'confirm_load', 'start_mission'], uebung: ['training_ready'],
+    // Freie Suche: die Knöpfe aus EFB und Web.
+    sichtungVorn: [['sar_action', {action: 'report_sighting', side: 'ahead'}]], drueber: [['sar_action', {action: 'mark_position'}]], wohin: ['poi_orientation'], wasFehlt: ['poi_status'],
+    beenden: [['sar_action', {action: 'end_search'}], ['sar_action', {action: 'answer_end', value: true}]],
     aussteigenTraining: [['set_manifest_item', {itemId: 'camera', action: 'unload'}], 'sign_manifest', 'confirm_unload']};
 
 function createPilot({relay, flug, melde}) {
     let lauf = null, geschlossen = false, nummer = 0;
     const quittungen = new Map();
     relay.on('gesendet', n => {
+        // Startwert und Suchzustand der freien Suche dürfen den Tracker nie verlassen.
+        if (/geheimer-startwert|"sarSearchV3"|"hidden":/.test(JSON.stringify(n))) melde('geheimnis', {art: n.trackerAck?.type || Object.keys(n).join(',').slice(0, 120)});
         if (n.trackerMissionAuthority) { if (lauf && !n.trackerMissionAuthority.activeRun) geschlossen = true; lauf = n.trackerMissionAuthority.activeRun || null; }
         const q = n.trackerAck;
         if (q?.type === 'mission_execution_intent_ack') { if (q.activeRun) lauf = q.activeRun; quittungen.get(q.commandId)?.(q); quittungen.delete(q.commandId); }

@@ -334,6 +334,12 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     };
   };
 
+  // Ergebnis der freien Suche in der Sprache der Mission.
+  const sarSummary = snapshot => {
+    const { textEn, ...summary } = poiRuntime.sarV3.summary(snapshot.state.poiTask);
+    const state = authorityManager.getActiveRun?.({ includeBundle: true })?.resumeBundle?.missionState || {};
+    return (state.currentMissionData || state).outputLanguage === 'en' ? { ...summary, thanks: 'Thank you for the calm search flight.', text: textEn } : summary;
+  };
   const finalizeSegment = (snapshot, record, reason = 'stable-landing') => {
     if (!record?.startTs || Number(record.startTs) === Number(observations.lastFinalizedSegmentStartTs || 0)) return null;
     observations.missionFlightRecord = flightRecorderCore.mergeRecords([
@@ -345,6 +351,10 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       observations.missionFlightRecord.fireWatchSummary=record.fireWatchSummary;
     }
     if(observations.latestTelemetry?.onGround===true&&observations.latestDestination?.atDestination===true&&snapshot.state.poiTask?.sarSearchState){record.sarSearchSummary=sarSearchCore.summary(snapshot.state.poiTask.sarSearchState);observations.missionFlightRecord.sarSearchSummary=record.sarSearchSummary;}
+    if (observations.latestTelemetry?.onGround === true && observations.latestDestination?.atDestination === true && snapshot.state.poiTask?.sarV3) {
+      record.sarSearchSummary = sarSummary(snapshot);
+      observations.missionFlightRecord.sarSearchSummary = record.sarSearchSummary;
+    }
     observations.lastFinalizedSegmentStartTs = Number(record.startTs);
     observations.segmentDepartureLabel = cleanString(record.arrLabel, 180) || observations.segmentDepartureLabel;
     try {
@@ -468,6 +478,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       record.poiAborted = poiProgress.aborted === true;
     }
     if(latest.onGround===true&&options.anticipateDelivery!==true&&snapshot.state.poiTask?.sarSearchState) record.sarSearchSummary=sarSearchCore.summary(snapshot.state.poiTask.sarSearchState);
+    if (latest.onGround === true && options.anticipateDelivery !== true && snapshot.state.poiTask?.sarV3) record.sarSearchSummary = sarSummary(snapshot);
     if (latest.onGround===true && options.anticipateDelivery!==true && snapshot.state.poiTask?.fireState) record.fireWatchSummary=fireWatchCore.completionSummary(snapshot.state.poiTask.fireState.scenario);
     record.missionCargoOutcome = cargoOutcome;
     record.missionFailed = cargoOutcome.failed === true;
@@ -479,7 +490,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
     record.landingStage = observations.flightVoiceState?.landing?.last?.stage || '';
     // SAR search / fire watch summaries only exist after deboarding: a touchdown prewarm could never match.
     const summaryAtDeboarding = options.anticipateDelivery === true
-      && !!(snapshot.state.poiTask?.sarSearchState || snapshot.state.poiTask?.fireState);
+      && !!(snapshot.state.poiTask?.sarSearchState || snapshot.state.poiTask?.sarV3 || snapshot.state.poiTask?.fireState);
     return {
       ...(summaryAtDeboarding ? { summaryAtDeboarding: true } : {}),
       record,
@@ -1135,6 +1146,21 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       if (!['training_repeat_instruction','training_end','poi_status'].includes(intent) && (snapshot.state.poiTask.suspendedAt !== null || !sample || !Number.isFinite(sample.observedAt)
           || now() - sample.observedAt > 5000 || sample.simPaused || sample.inMenuOrMap || sample.onGround)) return errorResult('training_suspended');
       return submitTraining('TRAINING_ACTION_OBSERVED', poiRuntime.trainingAction(authorityManager.getExecutionPoiRecipe(), snapshot.state.poiTask, intent, now(), trainingChoice));
+    }
+    if (authorityManager.getExecutionPoiRecipe?.()?.sarSearchV3 && ['sar_action', 'poi_status', 'poi_orientation'].includes(intent)) {
+      const recipe = authorityManager.getExecutionPoiRecipe?.(), sar = poiRuntime.sarV3, sample = observations.latestTelemetry;
+      const eventId = `${snapshot.runId}:intent:${commandId}`;
+      // „Wo müssen wir hin?“ schaltet während der Suche die Richtungsansagen ein, sonst gibt es eine feste Auskunft.
+      const guide = intent === 'poi_orientation' && snapshot.state.flags.active && sar.guides(snapshot.state.poiTask);
+      if (intent !== 'sar_action' && !guide)
+        return submitEvent(snapshot, 'POI_ACTION_VOICE_REQUESTED', sar.statusCue(recipe, snapshot.state.poiTask, intent, now(), sample), eventId, `intent:${intent}`);
+      if (!sample || !Number.isFinite(sample.observedAt) || now() - sample.observedAt > 5000 || sample.simPaused === true || sample.inMenuOrMap === true)
+        return errorResult('sar_position_unavailable');
+      const { ok, reason, ...result } = sar.action(recipe, snapshot.state.poiTask, guide ? { action: 'set_guidance', value: true } : safeObject(request.payload), now());
+      if (!ok) return errorResult(`sar_${reason}`);
+      const { events, ...payload } = result;
+      const applied = submitEvent(snapshot, 'SAR_ACTION_OBSERVED', payload, eventId, `intent:${intent}`);
+      return applied?.ok ? { ...applied, sar: { action: payload.action, events } } : applied;
     }
     if (intent === 'poi_report_found') {
       const recipe=authorityManager.getExecutionPoiRecipe?.();

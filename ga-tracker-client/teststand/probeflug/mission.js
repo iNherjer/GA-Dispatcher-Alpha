@@ -36,16 +36,20 @@ function passagier({start, ziel}) {
     return b;
 }
 
+const GEHEIM = 'geheimer-startwert';
 // Suchflug: Gebiet nördlich vom Startplatz, Fundstelle aus Fahrzeug und Begleitobjekten, zwei Ersatzplätze.
-function suche({start}) {
-    const b = require('../../tracker-mission-sar-search-fixture').bundle(), r = b.executionPoiRecipe, szene = r.sarScenario;
+function suche({start, frei}) {
+    const b = require('../../tracker-mission-sar-search-fixture').bundle(frei?.ziel === false ? 'no_contact' : 'incident'), r = b.executionPoiRecipe, szene = r.sarScenario;
     const beobachter = {...r.voiceContext.passenger, name: 'Testbeobachter', role: 'Beobachter', gender: 'male'};
-    szene.alternates = [{lat: 48.292, lon: 8.5, altFt: 1000}, {lat: 48.306, lon: 8.51, altFt: 1050}];
+    if (frei?.ziel !== false) szene.alternates = [{lat: 48.292, lon: 8.5, altFt: 1000}, {lat: 48.306, lon: 8.51, altFt: 1050}];
     r.home = start; Object.assign(r.voiceContext, {audioEnabled: true, passenger: beobachter, speaker: beobachter, departure: start, routeWaypoints: [start, r.target, start]});
     Object.assign(b.missionState.currentMissionData, {passenger: beobachter, startLat: start.lat, startLon: start.lon});
     const e = b.executionEffectPlan.effects, vorn = 0.006 * 111320;
     e['voice.boarding'] = {recipe: boardingCore.createRecipe({missionId: b.missionId, prompt: 'ROLLE. Einsteigen.', audioEnabled: true, speaker: beobachter})};
     e['voice.approach'].context = {...r.voiceContext, supported: true, mode: 'passenger'};
+    // Freie Suche (v3): derselbe Auftrag, dazu der Teil für den neuen Suchkern.
+    if (frei) require('../../tracker-mission-sar-v3-fixture').upgrade(b, {seed: frei.startwert || GEHEIM, home: start});
+    if (frei?.ziel === false) return b;
     szene.scenePlan.requirements.push({feature: 'missing_person', count: 1, forwardM: vorn + 12, rightM: 0}, {feature: 'small_equipment', count: 1, forwardM: vorn, rightM: 12});
     e['scene.target'].command.items = [{kind: 'sar_road_vehicles_0', objectTitle: 'Suchwagen A', titleCandidates: ['Suchwagen A', 'Suchwagen B'], forwardM: vorn, rightM: 0},
         {kind: 'sar_missing_person_1', objectTitle: 'Suchperson', forwardM: vorn + 12, rightM: 0}, {kind: 'sar_small_equipment_2', objectTitle: 'Suchkiste', forwardM: vorn, rightM: 12}];

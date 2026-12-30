@@ -9530,3 +9530,7 @@ gibt, ist im Simulator noch zu prüfen (gleiche Lage wie die Kartensuche).
 ### 13.12.2026 – Gemeinsame Flugideen im Web-Hauptmenü
 
 Die zusätzliche Fähigkeit `companion.ideas.v1` wird nur im Web-Relay-Handshake veröffentlicht. Abruf und Verwerfen verwenden die adressierte Companion-Anfrage mit Pilot-PIN, aktivem Profil und passender Revision. Es gibt keinen neuen lokalen EFB-Endpunkt. Auf die Karte kommt erst der ausdrücklich übernommene Freiflug über den bestehenden Direct-To-Weg. [Ablauf und Grenzen](Flight%20Companions.md)
+
+### 30.12.2026 – SAR als freie Suche (nicht ausgerollt)
+
+Das EFB-Paket bleibt unverändert. Die Suchknöpfe kommen als fertige Einträge mit `key` und `payload` im `paxMenu` und nutzen die vorhandene Knopfliste; jeder Eintrag braucht einen eigenen `key`, weil der Host den Inhalt beim Anlegen festhält. Die Karte (`mission-fire-search-map.js`) zeichnet Sektoren, Abdeckung, eigenen Verdacht und geprüfte Stellen aus `poiTask.sarSearch.searchArea`; die übersetzte Kopie in `efb-web-assets` ist erzeugt. Darstellung im Simulator ist noch nicht geprüft.

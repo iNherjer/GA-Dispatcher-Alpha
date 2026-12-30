@@ -17,6 +17,7 @@ const CATALOG = Object.freeze([
   { id: 'pax_destination_plans', kind: 'question', label: 'Was hast du am Ziel vor?', states: ['taxi_out', 'enroute'] },
   { id: 'pax_flight_review', kind: 'question', label: 'Wie war der Flug?', states: ['landed'] },
   { id: 'pax_watch_airspace', kind: 'question', label: 'Luftraum beobachten', states: ['taxi_out', 'enroute', 'approach'] },
+  { id: 'sar_action', kind: 'command', label: 'Suche', states: null },
   { id: 'poi_status', kind: 'question', label: 'Missionsstatus', states: null },
   { id: 'poi_orientation', kind: 'question', label: 'Orientierung', states: null },
   { id: 'poi_tell_more', kind: 'question', label: 'Erzähl mal', states: null },
@@ -71,18 +72,45 @@ function conversationAvailable(context = {}) {
   return CONVERSATION_INTENTS.filter(id => apt || !['pax_eta', 'pax_destination_plans'].includes(id));
 }
 
+// Freie SAR-Suche (sar-search.v3): Knoepfe aus der oeffentlichen Sicht des Kerns. Jeder Knopf ist derselbe
+// Befehl sar_action, den spaeter auch die Sprache absetzt; der Tracker prueft ihn erneut.
+function sarButtons(view) {
+  if (!view?.situation || view.ended) return [];
+  const button = (name, label, payload) => ({ id: 'sar_action', key: `sar:${name}`, kind: 'command', label, payload });
+  const result = [], searching = view.phase === 'search' || view.phase === 'suspect';
+  if (view.endQuestion) result.push(button('end_yes', 'Ja, Suche beenden', { action: 'answer_end', value: true }),
+    button('end_no', 'Nein, weitersuchen', { action: 'answer_end', value: false }));
+  if (view.suspect?.overflightQuestionOpen) result.push(button('over_yes', 'Ja, genau dort', { action: 'answer_overflight', value: true }),
+    button('over_no', 'Nein, noch nicht', { action: 'answer_overflight', value: false }));
+  if (searching) result.push(button('see_left', 'Ich sehe etwas links', { action: 'report_sighting', side: 'left' }),
+    button('see_ahead', 'Ich sehe etwas vor uns', { action: 'report_sighting', side: 'ahead' }),
+    button('see_right', 'Ich sehe etwas rechts', { action: 'report_sighting', side: 'right' }),
+    button('mark', 'Jetzt drüber', { action: 'mark_position' }));
+  if (view.suspect) {
+    if (!view.suspect.circleAnnounced) result.push(button('circle', 'Ich kreise darum', { action: 'announce_circle' }));
+    result.push(button('dismiss', 'Da war nichts', { action: 'dismiss_suspect' }));
+  }
+  const last = (view.sites || []).filter(site => site.position).pop();
+  if (searching && !view.suspect && last && last.result !== 'reported_unconfirmed')
+    result.push(button(`insist:${last.id}`, 'Letzte Stelle trotzdem melden', { action: 'insist_site', siteId: last.id }));
+  if (view.guidance) result.push(button('guide_off', 'Richtungsansagen aus', { action: 'set_guidance', value: false }));
+  if (!view.endQuestion) result.push(button('end', 'Suche beenden', { action: 'end_search' }));
+  return result;
+}
+
 // allowedActions + Zustand -> geordnetes Menue fuer EFB und Web.
 function menu(allowedActions = [], state = 'enroute', options = {}) {
   const allowed = new Set(allowedActions);
-  return CATALOG.filter(entry => allowed.has(entry.id) && fitsState(entry.id, state)).flatMap(entry =>
-    entry.id === 'training_repeat_exercise' && options.repeatable?.length
+  return CATALOG.filter(entry => allowed.has(entry.id) && fitsState(entry.id, state)).flatMap(entry => entry.id === 'sar_action' ? sarButtons(options.sarView)
+    : entry.id === 'training_repeat_exercise' && options.repeatable?.length
       // Ein Knopf je geflogener Übung; key hält sie auseinander, die Auswahl steht in payload.
       ? options.repeatable.map(exercise => ({ id: entry.id, key: `${entry.id}:${exercise.id}`, kind: entry.kind,
         label: `Nochmal: ${exercise.label}`, payload: { exerciseId: exercise.id } }))
       : [{
         id: entry.id,
         kind: entry.kind,
-        label: entry.id === 'poi_report_found' && options.sarSearch ? 'Sichtmeldung prüfen' : entry.label
+        label: entry.id === 'poi_report_found' && options.sarSearch ? 'Sichtmeldung prüfen'
+          : options.sarView && entry.id === 'poi_status' ? 'Was fehlt noch?' : options.sarView && entry.id === 'poi_orientation' ? 'Wo müssen wir hin?' : entry.label
       }]);
 }
 

@@ -330,12 +330,12 @@ test('scene input: moved place is used, missing or unreported becomes a search w
     assert.equal(new Flight(scenario({truth: 'no_contact'})).scene({status: 'built', ...at(0, 0)}).reason, 'scene_not_expected');
 });
 
-test('help steps come at 3, 6, 9 and 12 min; hint leads to the target sector, then to part and landmark', () => {
+test('help steps come at 2, 3.5, 5.5 and 7.5 min; hint leads to the target sector, then to part and landmark', () => {
     const s = scenario({seed: QUIET, landmarks: [{name: 'Mühlbach', ...at(0.6, 0.7)}, {name: 'weit weg', ...at(-1, -1)}]});
     const f = new Flight(s, {x: -0.6, y: -0.3, agl: 9000}); // much too high: never sees anything
     for (let i = 0; i < 800; i++) f.move(5);
     const first = f.find('area_entered')[0].at, minute = type => f.find(type).map(e => Math.round((e.at - first) / 6000) / 10);
-    assert.equal(minute('suggest_sector')[0], 3); assert.deepEqual(minute('control_hint'), [6, 9]); assert.equal(minute('end_question')[0], 12);
+    assert.equal(minute('suggest_sector')[0], 2); assert.deepEqual(minute('control_hint'), [3.5, 5.8], 'the second hint waits for the 45 s gap after a request to descend'); assert.equal(minute('end_question')[0], 7.5);
     const [one, two] = f.find('control_hint');
     assert.equal(one.sector, core.sectorOf(s, s.target)); assert.equal(one.confirmed, false); assert.equal(two.sector, one.sector); assert.equal(two.landmark, 'Mühlbach'); assert.ok(two.part);
     const talk = new Flight(s, {x: -0.6, y: -0.3, agl: 9000}); talk.facts = {conversationActive: true}; talk.run(170, 5); assert.equal(talk.state.idleSec, 0);
@@ -414,6 +414,27 @@ test('landing at home ends an unanswered search; fuel stop and touch-and-go do n
     const early = new Flight(); early.act('end_search', {confirmed: true}); assert.equal(core.outcome(early.state).case, 'target_not_found'); assert.equal(early.view.ended.reason, 'pilot');
 });
 
+test('a silent pilot who stays away after the question gets a clear end before landing; a taking part pilot does not', () => {
+    const f = new Flight(scenario({seed: QUIET, truth: 'no_contact'})); f.place(0, 0, 270); f.run(480, 3); assert.equal(f.find('end_question').length, 1, 'asked in the area');
+    f.place(-4, 0, 270); f.run(140); assert.equal(f.state.phase, 'search'); f.run(60);
+    assert.equal(f.state.ended.reason, 'left_area'); assert.equal(f.events.at(-1).type, 'search_ended');
+    const early = new Flight(scenario({seed: QUIET, truth: 'no_contact'})); early.place(0, 0, 270); early.run(60, 6); early.place(-4, 0, 180); early.run(290); // never asked in the area
+    assert.equal(early.find('end_question').length, 0); early.run(30); assert.equal(early.find('end_question')[0].reason, 'left_area');
+    early.run(90); assert.equal(early.state.ended.reason, 'left_area');
+    const home = new Flight(scenario({seed: QUIET, truth: 'no_contact', home: at(-6, 0)})); home.place(0, 0, 270); home.run(60, 6); home.place(-4, 0, 270); home.run(100); // short way home
+    assert.equal(home.find('end_question').length, 1); home.run(60); assert.equal(home.state.ended.reason, 'left_area'); assert.equal(home.state.groundSec, 0);
+    const no = new Flight(scenario({seed: QUIET, truth: 'no_contact'})); no.place(0, 0, 270); no.run(480, 3); no.act('answer_end', {value: false}); no.place(-4, 0, 270); no.run(200); assert.equal(no.state.phase, 'search');
+    const back = new Flight(scenario({seed: QUIET, truth: 'no_contact'})); back.place(0, 0, 270); back.run(480, 3); back.place(-4, 0, 90); back.run(100); back.place(0, 0, 90); back.run(20); assert.equal(back.state.phase, 'search');
+    const guided = new Flight(scenario({seed: QUIET, truth: 'no_contact'})); guided.place(0, 0, 270); guided.run(480, 3); guided.place(-5, 0, 90); guided.act('set_guidance'); guided.kt = 40; guided.run(200); assert.equal(guided.state.phase, 'search');
+});
+
+test('own mark is public only from the pilot words, never from the observer', () => {
+    const f = new Flight(); f.place(-0.8, -0.8, 90); f.act('report_sighting', {side: 'left'});
+    assert.equal(f.view.suspect.mark.kind, 'sighting'); assert.ok(Math.abs(f.view.suspect.mark.position.lat - at(0, -0.4).lat) < 0.002);
+    const g = new Flight(scenario({seed: QUIET, target: {...at(TARGET.x, TARGET.y), label: 'x', detectionRangeNm: 1.1}}), {agl: 600}); near(g, -0.3, 0); for (let i = 0; i < 60 && !g.view.suspect; i++) g.run(5, 6);
+    assert.equal(g.view.suspect.source, 'observer'); assert.equal(g.view.suspect.mark, null);
+});
+
 // ------------------------------------------------------------------ nobody hangs
 function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 const PILOTS = {
@@ -450,12 +471,13 @@ for (const [name, p] of Object.entries(PILOTS)) for (const truth of ['incident',
             assert.ok(seconds < limit); const ask = f.find('end_question')[0]; if (ask) assert.ok(ask.at - f.find('area_entered')[0].at < 30 * 60000);
         } else assert.ok(seconds < 32 * 60, `${name} ${kt} ${truth} ${n}: ${seconds} area ${f.state.areaSec} ${f.events.filter(e => !['look_closer'].includes(e.type)).map(e => e.type + Math.round((e.at - 1e12) / 1000))}`);
         assert.equal(f.state.phase, 'return', `${name} ${kt} ${truth}`);
+        if (['cooperative', 'marker', 'high'].includes(name) && truth === 'no_contact') assert.ok(f.state.areaSec >= 5 * 60 && f.state.areaSec <= 12 * 60, `search without a target: ${f.state.areaSec} s`);
         if (truth === 'no_contact') assert.equal(f.find('target_confirmed').length, 0);
-        const key = `${name}/${truth}`; (stats[key] ||= []).push([core.outcome(f.state).case, seconds, f.events.length]);
+        const key = `${name}/${truth}`; (stats[key] ||= []).push([core.outcome(f.state).case, seconds, f.events.length, f.state.areaSec, f.state.ended.reason]);
     }
     if (process.env.SAR_STATS) for (const [k, rows] of Object.entries(stats)) {
         const count = {}; rows.forEach(r => count[r[0]] = (count[r[0]] || 0) + 1);
-        console.log(k, JSON.stringify(count), 'min', (Math.min(...rows.map(r => r[1])) / 60).toFixed(1), 'max', (Math.max(...rows.map(r => r[1])) / 60).toFixed(1), 'events max', Math.max(...rows.map(r => r[2])));
+        console.log(k, JSON.stringify(count), 'min', (Math.min(...rows.map(r => r[1])) / 60).toFixed(1), 'max', (Math.max(...rows.map(r => r[1])) / 60).toFixed(1), 'events max', Math.max(...rows.map(r => r[2])), 'area min', rows.map(r => (r[3] / 60).toFixed(1)).sort((a, b) => a - b).join(' '), [...new Set(rows.map(r => r[4]))].join());
     }
     const located = name !== 'cooperative' || truth !== 'incident' ? 18 : stats['cooperative/incident'].filter(r => r[0] === 'target_located').length; assert.ok(located >= 15, `cooperative ${located}/18`);
 });
