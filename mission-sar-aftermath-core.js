@@ -125,7 +125,7 @@ const LINES = Object.freeze({
     site_check: {de: 'Die Leitstelle schickt ein Team zu der Stelle, die wir gemeldet haben. Bestätigt ist dort noch nichts.', en: 'The control centre is sending a team to the spot we reported. Nothing there is confirmed yet.'},
     search_continues: {de: 'Die Leitstelle hat unseren Stand. Am Boden wird weitergesucht.', en: 'The control centre has our report. The search continues on the ground.'},
     search_continues_helped: {de: 'Die Leitstelle hat unseren Stand. Am Boden wird weitergesucht, und die abgesuchten Sektoren helfen beim Eingrenzen.', en: 'The control centre has our report. The search continues on the ground, and the sectors we covered help to narrow it down.'},
-    site_empty: {de: 'An der Stelle, die wir gemeldet haben, hat das Team nichts gefunden. Die Suche geht weiter.', en: 'The team found nothing at the spot we reported. The search continues.'},
+    site_empty: {de: 'An der Stelle, die wir gemeldet haben, hat das Team nichts gefunden.', en: 'The team found nothing at the spot we reported.'},
     found_position: {de: 'Das Team ist an unserer Position angekommen und hat gefunden, wonach wir gesucht haben.', en: 'The team has reached our position and found what we were looking for.'},
     found_site: {de: 'Das Team hat die gemeldete Stelle erreicht und dort gefunden, wonach wir gesucht haben.', en: 'The team has reached the spot we reported and found what we were looking for.'},
     found_elsewhere: {de: 'Das Team hat an anderer Stelle weitergesucht und ist dort fündig geworden.', en: 'The team kept searching elsewhere and has now made the find.'},

@@ -30,7 +30,7 @@ async function crew(t, b, { language = 'de', begin = true, ...options } = {}) {
     v2.turn.observe({ altFt: 2500, indicatedAltFt: 2500, aglFt: 1500, gsKts: 90, onGround: false, ...pos, observedAt: clock(), traffic: () => ({ contacts: [], alerting: [] }) });
     const asked = await h.intent('pax_free_question', { text, spoken: true, capturedAt: clock() });
     assert.equal(asked.ok, true, JSON.stringify(asked).slice(0, 300));
-    await v2.settled();
+    await v2.settled(5000); // endet früher; unter Last steht noch eine Ansage davor
     assert.equal(v2.script.length, 0, `model steps left: ${v2.logs.slice(-5).join('|')}`);
     return v2.answers().at(-1)?.answer;
   };

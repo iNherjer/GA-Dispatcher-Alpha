@@ -77,3 +77,13 @@ Alle stehen in `TUNING`. Werte, die der Plan nicht nennt oder die abweichen:
 - **Verfall:** Ein Satz verfällt nur, solange er noch nicht läuft. Mehrere Ereignisse eines Schritts ergeben eine Ansage.
 - **Abschluss:** Jede beendete Suche lässt sich abschließen. `sarSearchSummary.outcome`: `contact_reported`, `site_reported`, `no_contact`, `not_searched`.
 - **Tests:** `ga-tracker-client/tracker-mission-sar-v3-integration.test.js`, `tools/mission-sar-free-search.test.cjs`; Probeflüge `sar3-*`.
+
+## Gespräch (S3)
+
+`ga-tracker-client/tracker-mission-sar-v3-dialog.js` verbindet die Suche mit dem Missions-Intercom (`tracker-mission-pax-turn.js`). Nur der Beobachter einer freien Suche bekommt es; andere Missionen bleiben unverändert.
+
+- **Lagezeilen:** Bei jeder Frage kommen Ort, Gebiet, Sektoren, offener Verdacht, geprüfte Stellen, letzter Hinweis und freigegebene Nachrichten aus `project()` und `situation()` in den Auftrag.
+- **Werkzeuge:** `sichtung_melden`, `stelle_markieren`, `ueberflug_beantworten`, `kreis_ansagen`, `stelle_verwerfen`, `stelle_melden`, `richtung_ansagen`, `sektor_waehlen`, `ausweichen`, `weitersuchen`, `suche_beenden`. Sie schicken `sar_action` mit `speechStartAt` = Sprechbeginn. Meldungen wirken sofort, nur das Beenden braucht ein Ja.
+- **Eine Antwort je Meldung:** Der feste Satz des Trackers geht in das Ergebnis des Werkzeugs, die KI antwortet damit in eigenen Worten. Fällt sie aus, wird der feste Satz gesprochen. Knöpfe sprechen weiter den festen Satz.
+- **Zahl der Ansagen:** Geradeaus wird die Führung 300 s lang nicht wiederholt (`guidanceSteadySec`); Sektor- und Höhenvorschläge kommen höchstens viermal je Flug (`adviceMax`).
+- **Tests:** `ga-tracker-client/tracker-mission-sar-v3-dialog.test.js`, Probeflüge `sar3-gespraech` und `sar3-gespraech-ende` (nachgestellte KI, Suche nach Geheimem in jedem Auftrag). Mit echtem Gemini: `tools/sar-dialog-live.mjs`, Obergrenze 60 Text- und 4 Tonabrufe je Ordner.

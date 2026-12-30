@@ -2,6 +2,18 @@
 
 Kurzübersicht für die bereichsübergreifende Auswertung. Pro Fund Datum, Kontext, Beobachtung und Konsequenz ergänzen. Messung und Vermutung trennen. Ausführliche Versuche bleiben im jeweiligen Fachprotokoll.
 
+## 30.12.2026 · SAR im Dialog, Flüge mit echtem Gemini
+
+Drei ganze Flüge und eine Nachprobe mit `tools/sar-dialog-live.mjs`, 56 Textabrufe, 4 Töne, Flash-Lite. Telemetrie und Szene nachgestellt, keine Simulatorprüfung.
+
+| Bereich | Beobachtung | Konsequenz für weitere Bereiche |
+|---|---|---|
+| Werkzeuge | Alle Meldungen, Sektorwahl, Durchgeben und Beenden mit Rückfrage trafen das richtige Werkzeug. | Werkzeug plus fester Ergebnissatz trägt auch bei vagen Pilotensätzen. |
+| Antwortzeit | 0,8 bis 3,4 s bis zum fertigen Text, je Abruf 0,5 bis 1,2 s. Stimme kommt dazu. | Zwei Abrufe je Meldung sind vertretbar. |
+| Lagezeilen | Die freigegebene Nachricht stand im Auftrag, trotzdem hieß es zweimal „nichts Neues“. Der Zusatz „Mehr ist nicht bekannt“ und die ältere Verneinung im Verlauf zogen in diese Richtung. Nach positiver Formulierung stimmte die eine Nachprobe. | Neuen Stand als bekannt und sagbar benennen, keine einschränkenden Nachsätze. |
+| Erfindung | Eine leere Stelle deutet das Modell in drei von vier Proben als „wohl Totholz“ oder „Reflex“. Ein Zusatz im Werkzeugergebnis half nicht und kam wieder heraus. | Hingenommen, die Wirkung bleibt richtig. |
+| Kartendaten | `overpass-api.de` antwortete dem Skript mit 406, Ersatzserver teils 504. | Ob das auch Browser trifft, ist offen. |
+
 ## 12.12.2026 · Intercom, KI und Flugplanung · Basis 893449d1e
 
 Belege in der [Companion-Prüfung](Flight%20Companions%20Pruefung.md), im [PAX-Gesprächsplan](Pax%20Conversation%20Plan.md) und unter [PAX-Aufgaben](Pax%20Tasks.md).

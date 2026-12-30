@@ -1,6 +1,6 @@
 # SAR-Nachspiel (`sar-aftermath.v1`)
 
-Paket S4 aus dem SAR-Plan, eigenständiger Teil. Reiner Kern in `mission-sar-aftermath-core.js`, Test `node --test tools/mission-sar-aftermath.test.cjs`. **Noch nirgends angeschlossen.** Vorhandene v2-Aufträge bleiben unverändert.
+Paket S4 aus dem SAR-Plan, eigenständiger Teil. Reiner Kern in `mission-sar-aftermath-core.js`, Test `node --test tools/mission-sar-aftermath.test.cjs`. Angeschlossen mit S3 an Tracker, Ansagen, Intercom, Abschied, Bericht, Flugbuch und Web-Erzeugung, siehe „Anschluss“ unten; noch nicht ausgerollt. Vorhandene v2-Aufträge bleiben unverändert.
 
 ## Schnittstelle
 
@@ -66,3 +66,9 @@ Alle Werte stehen in `TUNING`.
 - Pausen und Lücken über 10 s zählen nicht als Zeit.
 - Eine Nachricht gilt mit der Freigabe als bekannt. Geht ihre Ansage verloren, bleibt sie über „Gibt es was Neues?“ abrufbar. Der Abschied nennt immer den Stand.
 - Wechselt der Pilot unterwegs die Sprache, lässt der Kern die Planersätze weg oder nennt sie allgemein, statt eine andere Geschichte zu erzählen.
+
+## Anschluss (S3)
+
+- **Planerfakten:** Die Web-Erzeugung fragt sie nur für eine freie Suche ab (`MissionSarFreeSearch.planned()`). Sie liegen in `sarScenario.aftermath` und gehen weder an die Szenen-KI noch an Oberfläche oder Stimme.
+- **Laufzeit:** `tracker-mission-sar-v3-task.js` startet das Nachspiel mit dem Ende der Suche, führt es bei jeder Telemetrie weiter und speichert es im Checkpoint der POI-Aufgabe. Ein Neustart auf dem Rückflug setzt fort, ohne eine Nachricht doppelt zu bringen.
+- **Nach außen** gehen nur freigegebene Nachrichten: als Ansage, in den Lagezeilen des Gesprächs, im Abschied, im Bericht und im Flugbuch.

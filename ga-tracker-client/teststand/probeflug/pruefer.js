@@ -173,8 +173,8 @@ function pruefe(flug, ordner) {
         if (gesprochen) {
             soll(er('pilot-antwort').filter(e => e.ok).length === gesprochen, `${er('pilot-antwort').filter(e => e.ok).length} von ${gesprochen} Pilotensätzen angenommen`);
             soll(!er('gespraech').some(e => !e.angeboten), `Werkzeug nicht angeboten: ${er('gespraech').filter(e => !e.angeboten).map(e => e.werkzeug)}`);
-            // Auf jeden Satz genau eine Antwort: Die feste Ansage zum selben Ereignis bleibt aus.
-            const antworten = new Set(er('stimme').filter(e => e.art === 'direct').map(e => e.effekt)).size;
+            // Auf jeden Satz genau eine Antwort: Die feste Ansage zum selben Ereignis bleibt aus. pax-part sind Tonteile derselben Antwort.
+            const antworten = new Set(er('stimme').filter(e => e.art === 'direct' && !e.effekt.startsWith('pax-part:')).map(e => e.effekt)).size;
             soll(antworten === gesprochen, `${antworten} Antworten auf ${gesprochen} Pilotensätze`);
         }
         soll(!er('mission').some(e => e.fehler), `Knopf abgelehnt: ${er('mission').filter(e => e.fehler).map(e => `${e.befehl} ${e.fehler}`).join(', ')}`);

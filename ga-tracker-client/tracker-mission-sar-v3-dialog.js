@@ -99,7 +99,7 @@ function situationLines(t, now = 0) {
         lines.push(`Eure Suche ist beendet. ${what}. Jetzt geht es nach Hause.`);
         if (t.home) lines.push(`Der Heimatplatz liegt ${spot(t.home)}.`);
         const told = view.aftermath?.messages || [];
-        lines.push(told.length ? `Nachrichten vom Boden, neueste zuletzt: ${told.map(message => `${ago(message.at, now)}: ${message.text.de}`).join(' ')} Mehr ist nicht bekannt.`
+        lines.push(told.length ? `Vom Boden habt ihr inzwischen gehört, neueste Nachricht zuletzt: ${told.map(message => `${ago(message.at, now)}: ${message.text.de}`).join(' ')} Das ist der letzte Stand, den gibst du auf Nachfrage weiter.`
             : 'Vom Boden gibt es noch keine Nachricht. Wie es dort weitergeht, weißt du nicht.');
         return lines;
     }
