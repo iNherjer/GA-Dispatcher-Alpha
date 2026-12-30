@@ -26,9 +26,11 @@ function landmarks(geo,center){
  return picked.map(({x,y,...rest})=>rest);
 }
 function seed(){const values=new Uint32Array(3);root.crypto.getRandomValues(values);return 'sar-'+Array.from(values,v=>v.toString(36)).join('-');}
+/** Wird ein neuer Auftrag eine freie Suche? Nur dann fragt der Planer die verdeckten Fakten fürs Nachspiel ab. */
+function planned(){return switchedOn()&&trackerSupports();}
 /** Zutaten für einen neuen Auftrag; null = der Auftrag bleibt v2. Sie liegen nur im geheimen sarScenario. */
 function ingredients({incident,scenario,geo}){
- if(!switchedOn()||!trackerSupports()||scenario?.schema!=='sar-search.v2'||!SIZES[incident])return null;
+ if(!planned()||scenario?.schema!=='sar-search.v2'||!SIZES[incident])return null;
  return {schema:'sar-search.v3',seed:seed(),size:SIZES[incident],landmarks:landmarks(geo,scenario.center)};
 }
 /** Hat der Auftrag v3-Zutaten und kann der verbundene Tracker sie spielen? */
@@ -41,5 +43,5 @@ function recipe(sarScenario,home){
   ...(home&&Number.isFinite(home.lat)&&Number.isFinite(home.lon)?{home:point(home)}:{}),
   ...(sarScenario.truth==='incident'?{target:{...point(source),altFt:source.altFt,label:source.label,size:search.size}}:{})};
 }
-return {CAPABILITY,SWITCH_KEY,switchedOn,rememberTracker,trackerSupports,ingredients,active,recipe};
+return {CAPABILITY,SWITCH_KEY,switchedOn,planned,rememberTracker,trackerSupports,ingredients,active,recipe};
 });

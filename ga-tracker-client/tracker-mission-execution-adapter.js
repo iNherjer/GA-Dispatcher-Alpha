@@ -336,9 +336,10 @@ function createTrackerMissionExecutionAdapter(options = {}) {
 
   // Ergebnis der freien Suche in der Sprache der Mission.
   const sarSummary = snapshot => {
-    const { textEn, ...summary } = poiRuntime.sarV3.summary(snapshot.state.poiTask);
+    const { textEn, farewellEn, reportEn, ...summary } = poiRuntime.sarV3.summary(snapshot.state.poiTask, now());
     const state = authorityManager.getActiveRun?.({ includeBundle: true })?.resumeBundle?.missionState || {};
-    return (state.currentMissionData || state).outputLanguage === 'en' ? { ...summary, thanks: 'Thank you for the calm search flight.', text: textEn } : summary;
+    return (state.currentMissionData || state).outputLanguage === 'en' ? { ...summary, thanks: 'Thank you for the calm search flight.', text: textEn,
+      ...(farewellEn ? { farewell: farewellEn, report: reportEn } : {}) } : summary;
   };
   const finalizeSegment = (snapshot, record, reason = 'stable-landing') => {
     if (!record?.startTs || Number(record.startTs) === Number(observations.lastFinalizedSegmentStartTs || 0)) return null;
@@ -1158,9 +1159,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         return errorResult('sar_position_unavailable');
       const { ok, reason, ...result } = sar.action(recipe, snapshot.state.poiTask, guide ? { action: 'set_guidance', value: true } : safeObject(request.payload), now());
       if (!ok) return errorResult(`sar_${reason}`);
-      const { events, ...payload } = result;
+      const { events, reply, ...payload } = result;
       const applied = submitEvent(snapshot, 'SAR_ACTION_OBSERVED', payload, eventId, `intent:${intent}`);
-      return applied?.ok ? { ...applied, sar: { action: payload.action, events } } : applied;
+      return applied?.ok ? { ...applied, sar: { action: payload.action, events, ...(reply ? { reply } : {}) } } : applied;
     }
     if (intent === 'poi_report_found') {
       const recipe=authorityManager.getExecutionPoiRecipe?.();

@@ -116,7 +116,9 @@ test('find with buttons: guidance, sighting, overflight, assessment, return and 
   assert.equal(execution.replay(h.manager.getActiveRun({ includeBundle: true }).resumeBundle.executionReplay).ok, true);
   const summary = await h.land();
   assert.equal(summary.outcome, 'contact_reported');
-  assert.match(summary.text, /Fund bestätigt/);
+  assert.match(summary.text, /^Ziel aus der Luft geortet und gemeldet\. Vom Bodenteam erreicht/);
+  assert.match(summary.farewell, /\S/); assert.match(summary.report, /\S/);
+  assert.ok(!Object.keys(summary).some(key => key.endsWith('En')), 'one language only');
 });
 
 test('mistaken sighting is checked and dismissed, the pilot can still have it reported', { timeout: 60000 }, async t => {
@@ -160,7 +162,8 @@ test('ended before the area: the order can be closed, the text stays honest', { 
   assert.equal(h.state().progress.targetSatisfied, true);
   assert.match(h.spoken.at(-1).fixedLine.de, /nicht abgesucht/);
   assert.deepEqual(keys(h.control()), []);
-  assert.equal((await h.land()).outcome, 'not_searched');
+  const summary = await h.land();
+  assert.equal(summary.outcome, 'not_searched'); assert.match(summary.text, /^Das Suchgebiet haben wir nicht abgesucht\./); assert.ok(!/nichts gefunden/.test(summary.text + summary.report));
 });
 
 test('silent pilot leaves for good: the search closes before the landing', { timeout: 120000 }, async t => {
@@ -189,6 +192,30 @@ test('tracker restart inside the area keeps the search, the open sighting and th
   await second.flyTo(TARGET);
   if (!second.sar().found) await second.press({ action: 'mark_position' });
   assert.ok(second.sar().found);
+});
+
+test('return leg: ground team news come one by one, survive a restart and end up in farewell, report and logbook', { timeout: 60000 }, async t => {
+  const b = fixture.bundle('incident', { aftermath: fixture.AFTERMATH }), h = await harness(t, b); await start(h); await h.sample();
+  await h.flyTo(TARGET); if (!h.sar().found) await h.press({ action: 'mark_position' });
+  for (let i = 0; i < 60 && h.state().phase !== 'return_leg'; i++) await h.sample();
+  assert.equal(h.state().phase, 'return_leg');
+  const secrets = b.executionPoiRecipe.sarScenario.aftermath.facts, open = x => JSON.stringify([x.manager.getPublicSnapshot(), x.manager.getExecutionSnapshot().view, x.spoken]);
+  await h.intent('poi_status');
+  assert.ok(!open(h).includes(secrets.incident.cause) && !open(h).includes(secrets.noTarget.resolution) && !/exhausted|erschöpft|unverletzt|wohlauf/.test(open(h)), 'nothing leaks before its release');
+  assert.equal(h.control().paxMenu.find(entry => entry.id === 'poi_status').label, 'Gibt es was Neues?');
+  const far = { lat: 48.9, lon: 8.5, hdg: 180 };
+  for (let i = 0; i < 1500 && !h.said('ground_team').length; i++) await h.sample(far);
+  assert.equal(h.said('ground_team').length, 1);
+  const story = h.state().poiTask.sarV3.aftermath, ids = story.released.map(m => m.id);
+  const second = await harness(t, b, { directory: h.directory, resume: true, base: h.now() + 60000 });
+  await second.sample(far);
+  assert.deepEqual(second.state().poiTask.sarV3.aftermath.released.map(m => m.id).slice(0, ids.length), ids);
+  assert.deepEqual(second.state().poiTask.sarV3.aftermath.hidden.pending.length + second.state().poiTask.sarV3.aftermath.released.length, story.hidden.pending.length + ids.length, 'no story is drawn again');
+  await second.intent('poi_status');
+  assert.ok(second.spoken.at(-1).fixedLine.de.includes(story.released.at(-1).text.de.slice(0, 20)), 'news repeats what is known');
+  const summary = await second.land();
+  assert.match(summary.report, /Forstweg/); assert.match(summary.text, /erschöpft|wohlauf/); assert.match(summary.farewell, /\S/);
+  assert.ok(!summary.report.includes(secrets.noTarget.resolution), 'the other course of events never shows');
 });
 
 test('pause and stale telemetry block actions without losing the search', { timeout: 60000 }, async t => {

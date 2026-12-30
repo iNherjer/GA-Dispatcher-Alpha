@@ -981,7 +981,7 @@ function missionOutcome(record) {
         rows.push({ label: _flvT('Ladung'), value: _flvK('logbook.outcome.cargo', '{loaded}/{total} Pflichtteile{condition}', { loaded: cargo.requiredLoaded, total: cargo.requiredTotal, condition }), tone: cargo.failed ? 'bad' : '' });
     }
     const sar = record.sarSearchSummary;
-    if (sar?.text || sar?.outcome) rows.push({ label: _flvT('Suche'), value: String(sar.text || sar.outcome), tone: '' });
+    if (sar?.text || sar?.outcome) rows.push({ label: _flvT('Suche'), value: String(sar.report || sar.text || sar.outcome), tone: '' });
     if (record.simulated) rows.push({ label: _flvT('Hinweis'), value: _flvT('Im Sim-Modus geflogen'), tone: '' });
     const comfort = record.comfort || null;
     const score = Number(comfort?.score);

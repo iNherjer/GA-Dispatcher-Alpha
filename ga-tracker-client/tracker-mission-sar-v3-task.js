@@ -1,8 +1,10 @@
 'use strict';
 // Anschluss der freien Suche (sar-search.v3) an die POI-Laufzeit: Rezeptprüfung, Messwerte, Szenenmeldung aus S0,
-// Pilotenbefehle und öffentliche Sicht. Knöpfe und später die Sprache benutzen denselben Weg: action().
-// Geheim bleiben Rezept (truth, target, seed), state.hidden und das log des Kerns. Nach außen geht nur project().
+// Pilotenbefehle und öffentliche Sicht. Knöpfe und Sprache (tracker-mission-sar-v3-dialog.js) benutzen denselben Weg: action().
+// Geheim bleiben Rezept (truth, target, seed, aftermath), state.hidden und das log des Kerns. Nach außen geht nur project().
+// Nach dem Ende der Suche läuft hier das Nachspiel (sar-aftermath.v1, docs/SAR Nachspiel.md): Nachrichten der Bodenteams.
 const core = require('../mission-sar-search-v3-core.js');
+const aftermath = require('../mission-sar-aftermath-core.js');
 const scenePlace = require('./tracker-sar-scene-place.js');
 const voice = require('./tracker-mission-sar-v3-voice.js');
 
@@ -28,7 +30,20 @@ function validate(recipe) {
 
 function createState(recipe, previous) {
   const s = scenario(recipe);
-  return { state: core.create(s, previous?.state), area: publicArea(s), sceneKey: previous?.sceneKey || null, lines: { ...(previous?.lines || {}) } };
+  return { state: core.create(s, previous?.state), area: publicArea(s), sceneKey: previous?.sceneKey || null, lines: { ...(previous?.lines || {}) },
+    ...(previous?.aftermath ? { aftermath: aftermath.create({}, null, previous.aftermath) } : {}) };
+}
+/** Beginnt, sobald der Suchkern ein Ergebnis hat. Die Planerfakten liegen nur im geheimen sarScenario. */
+function startAftermath(recipe, sar) {
+  const result = sar.aftermath ? null : core.outcome(sar.state);
+  if (result) sar.aftermath = aftermath.create({ ...recipe.sarScenario.aftermath, seed: scenario(recipe).seed }, result);
+}
+function tickAftermath(recipe, sar, sample, facts) {
+  if (!sar.aftermath) return [];
+  const home = recipe.home, homeDistanceNm = home && finite(sample.lat) && finite(sample.lon) ? core.distance(home, sample) : null;
+  const result = aftermath.observe(sar.aftermath, { ...sample, homeDistanceNm }, sample.observedAt, { conversationActive: facts.conversationActive === true });
+  sar.aftermath = result.state;
+  return result.events.map(event => voice.groundCue(recipe.voiceContext, event, sample.observedAt));
 }
 function pause(recipe, sar) { sar.state = core.pause(scenario(recipe), sar.state); }
 
@@ -66,7 +81,9 @@ function observe(recipe, state, sample, facts = {}) {
   const result = core.observe(s, sar.state, measured, sample.observedAt, { conversationActive: facts.conversationActive === true });
   sar.state = result.state;
   applyDetector(state.detector, sar, sample.observedAt);
-  const cues = cuesFor(recipe, sar, result.events, sample.observedAt);
+  const news = tickAftermath(recipe, sar, sample, facts);
+  startAftermath(recipe, sar);
+  const cues = [...cuesFor(recipe, sar, result.events, sample.observedAt), ...news];
   return { state, effects: cues.length ? [{ type: 'sar_v3', cues }] : [], changed: true, reason: 'sar_v3_observed' };
 }
 
@@ -92,7 +109,10 @@ function normalizeAction(payload = {}, now) {
   return action;
 }
 
-/** Geprüfter Befehl des Piloten. Ergebnis: {ok, reason} oder {ok, action, poiTask, voiceEffects, events}. */
+/**
+ * Geprüfter Befehl des Piloten. Ergebnis: {ok, reason} oder {ok, action, poiTask, voiceEffects, events}.
+ * Kam er über die Sprache (`spoken`), antwortet der Beobachter im Gespräch: Die Ansage entfällt, ihr Satz geht als `reply` mit.
+ */
 function action(recipe, previous, payload, now) {
   if (!previous?.sarV3) return { ok: false, reason: 'sar_search_missing' };
   if (previous.suspendedAt !== null) return { ok: false, reason: 'position_unavailable' };
@@ -105,8 +125,10 @@ function action(recipe, previous, payload, now) {
   state.sequence = (Number(state.sequence) || 0) + 1;
   state.observedAt = at;
   applyDetector(state.detector, sar, at);
-  const voiceEffects = cuesFor(recipe, sar, result.events, now);
-  return { ok: true, action: wanted.type, poiTask: state, voiceEffects, events: result.events.map(event => ({ ...event })) };
+  startAftermath(recipe, sar);
+  const cues = cuesFor(recipe, sar, result.events, now), spoken = payload.spoken === true;
+  const reply = spoken && cues.length ? { de: cues[0].fixedLine.de, en: cues[0].fixedLine.en } : null;
+  return { ok: true, action: wanted.type, poiTask: state, voiceEffects: spoken ? [] : cues, ...(reply ? { reply } : {}), events: result.events.map(event => ({ ...event })) };
 }
 
 const mark = (kind, position, extra = {}) => ({ kind, lat: position.lat, lon: position.lon, ...extra });
@@ -118,22 +140,36 @@ function project(sar) {
   for (const site of view.sites) if (site.position && site.result !== 'confirmed') findings.push(mark('sar_site', site.position, { result: site.result, id: site.id }));
   return { ...view, state: view.ended ? 'complete' : view.found ? 'contact' : 'searching',
     searchArea: { center: { ...view.area.center }, radiusM: Math.round(view.area.radiusNm * NM_M), findings,
-      sectors: view.sectors.map(({ id, level }) => ({ id, level, suggested: id === (view.selectedSector || view.suggestedSector) })) } };
+      sectors: view.sectors.map(({ id, level }) => ({ id, level, suggested: id === (view.selectedSector || view.suggestedSector) })) },
+    ...(sar.aftermath ? { aftermath: aftermath.project(sar.aftermath) } : {}) };
 }
 
-/** „Was fehlt noch?“ und „Wo müssen wir hin?“, wenn keine Führung läuft. `sample` gibt die Richtung nach Hause. */
+/** Richtung und Entfernung zum Heimatplatz oder null. */
+function homeOf(recipe, sample) {
+  const home = recipe.home;
+  if (!home || !finite(sample?.lat) || !finite(sample?.lon)) return null;
+  const rad = Math.PI / 180, dLat = (home.lat - sample.lat) * 60, dLon = (home.lon - sample.lon) * 60 * Math.cos(sample.lat * rad);
+  const relative = (Math.atan2(dLon, dLat) / rad - (Number(sample.hdg) || 0) + 720) % 360;
+  return { distanceNm: Math.hypot(dLat, dLon), clock: Math.round(relative / 30) % 12 || 12 };
+}
+const news = sar => sar?.aftermath ? { de: aftermath.news(sar.aftermath, 'de'), en: aftermath.news(sar.aftermath, 'en') } : null;
+/** „Was fehlt noch?“, nach der Suche „Gibt es was Neues?“, und „Wo müssen wir hin?“ ohne Führung. `sample` gibt die Richtung nach Hause. */
 function statusCue(recipe, poiTask, kind, now, sample = null) {
-  const sar = poiTask?.sarV3 || createState(recipe), home = recipe.home;
-  let back = null;
-  if (home && finite(sample?.lat) && finite(sample?.lon)) {
-    const rad = Math.PI / 180, dLat = (home.lat - sample.lat) * 60, dLon = (home.lon - sample.lon) * 60 * Math.cos(sample.lat * rad);
-    const relative = (Math.atan2(dLon, dLat) / rad - (Number(sample.hdg) || 0) + 720) % 360;
-    back = { distanceNm: Math.hypot(dLat, dLon), clock: Math.round(relative / 30) % 12 || 12 };
-  }
-  return voice.statusCue(recipe.voiceContext, project(sar), kind, { now, home: back });
+  const sar = poiTask?.sarV3 || createState(recipe);
+  return voice.statusCue(recipe.voiceContext, project(sar), kind, { now, home: homeOf(recipe, sample), news: news(sar) });
 }
 /** Führung statt fester Auskunft, solange die Suche läuft und eine Position bekannt ist. */
 const guides = poiTask => !!poiTask?.sarV3?.state.pos && !['return', 'assessment'].includes(poiTask.sarV3.state.phase) && poiTask.suspendedAt === null;
-const summary = poiTask => poiTask?.sarV3 ? voice.summary(project(poiTask.sarV3)) : null;
+/**
+ * Abschied, Bericht und Flugbuch. Was die Bodenteams bis hier nicht gemeldet haben, kommt jetzt dazu (rein gerechnet,
+ * der gespeicherte Stand bleibt); eine nie beendete Suche hat kein Nachspiel.
+ */
+function summary(poiTask, now = 0) {
+  if (!poiTask?.sarV3) return null;
+  const base = voice.summary(project(poiTask.sarV3)), story = poiTask.sarV3.aftermath;
+  if (!story) return base;
+  const done = aftermath.farewell(story, now).state;
+  return voice.withAftermath(base, aftermath.texts(done, 'de'), aftermath.texts(done, 'en'));
+}
 
-module.exports = { validate, createState, pause, observe, action, project, statusCue, guides, summary, normalizeAction };
+module.exports = { validate, createState, pause, observe, action, project, statusCue, homeOf, guides, summary, normalizeAction };

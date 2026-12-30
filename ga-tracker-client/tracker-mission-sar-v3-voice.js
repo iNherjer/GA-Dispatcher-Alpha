@@ -153,6 +153,10 @@ function cues(context, events, { memory = {}, view = null, seed = '', now }) {
   })] };
 }
 
+/** Nachricht der Bodenteams auf dem Rückflug; der Text kommt fertig aus dem Nachspiel. */
+const groundCue = (context, event, now) => cueOf(context, [event.text.de, event.text.en], { now, label: 'Nachricht vom Bodenteam',
+  events: ['ground_team'], priority: RANK[event.priority] || 'reminder', validSec: event.validSec });
+
 // ---------------------------------------------------------------- Auskunft auf Knopfdruck
 const list = (ids, lang) => {
   const names = ids.map(id => at(id, lang));
@@ -185,8 +189,8 @@ function endedStatus(view, home = null) {
 function orientationLines(view, home = null) {
   return view.ended ? endedStatus(view, home) : statusLines(view);
 }
-function statusCue(context, view, action, { now, home = null }) {
-  const lines = action === 'poi_orientation' ? orientationLines(view, home) : view.ended ? endedStatus(view, home) : statusLines(view);
+function statusCue(context, view, action, { now, home = null, news = null }) {
+  const lines = action === 'poi_orientation' ? orientationLines(view, home) : view.ended ? news ? [news.de.text, news.en.text] : endedStatus(view, home) : statusLines(view);
   return { ...cueOf(context, lines, { now, label: action === 'poi_orientation' ? 'Orientierung' : 'Missionsstatus', events: [], priority: 'reply', validSec: 30 }), action };
 }
 
@@ -199,6 +203,14 @@ function summary(view) {
   if (view.ended.reported === 'nothing' && !view.ended.areaVisited) return { ...SUMMARY.unvisited };
   return { ...SUMMARY[view.ended.reported] || SUMMARY.nothing };
 }
+/** Mit Nachspiel: Abschied samt letzten Nachrichten, Flugbuchzeile und Bericht. Ohne Suche im Gebiet bleibt das der erste Satz. */
+function withAftermath(base, de, en) {
+  const own = base.outcome === 'not_searched' ? base : null, lead = (text, fixed, first) => own ? text.replace(fixed, first) : text;
+  const [firstDe, firstEn] = ['Das Suchgebiet haben wir nicht abgesucht.', 'We did not search the area.'];
+  const [nothingDe, nothingEn] = ['Aus der Luft nichts gefunden.', 'Nothing found from the air.'];
+  return { ...base, text: lead(de.logbook, nothingDe, firstDe), textEn: lead(en.logbook, nothingEn, firstEn), farewell: de.farewell, farewellEn: en.farewell,
+    report: lead(de.report, nothingDe, firstDe), reportEn: lead(en.report, nothingEn, firstEn) };
+}
 const line = (outcome, searchComplete, text, textEn) => Object.freeze({ schema: 'sar-outcome.v3', searchComplete, outcome, text, textEn });
 const SUMMARY = {
   contact: line('contact_reported', true, 'Wir haben den Fund bestätigt und die Position gemeldet. Die Kräfte am Boden haben übernommen.', 'We confirmed the find and reported the position. The ground team has taken over.'),
@@ -208,4 +220,4 @@ const SUMMARY = {
   unfinished: line('no_contact', false, 'Unsere Suche blieb ohne Abschluss, gefunden haben wir nichts. Die Kräfte am Boden suchen weiter.', 'Our search was not completed and we found nothing. The ground team continues the search.')
 };
 
-module.exports = { TTS_GRACE_MS, EVENT_TYPES: Object.freeze([...Object.keys(LINES), 'search_ended']), cues, lineOf, statusCue, statusLines, orientationLines, summary };
+module.exports = { TTS_GRACE_MS, EVENT_TYPES: Object.freeze([...Object.keys(LINES), 'search_ended']), cues, lineOf, statusCue, statusLines, orientationLines, groundCue, summary, withAftermath };

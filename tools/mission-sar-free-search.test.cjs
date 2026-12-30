@@ -76,3 +76,23 @@ test('scripts are loaded in order and every button has an English text', () => {
     const keys = menu.menu(allowed, 'enroute', {sarView: view()}).map(e => e.key || e.id);
     assert.equal(new Set(keys).size, keys.length);
 });
+test('hidden planner facts are asked for the free search only and never go to the scene AI', async () => {
+    const {window, api, store} = browser({capabilities: [V3]}), briefing = require('../mission-sar-briefing-core.js'), prompts = [], scenes = [];
+    assert.equal(api.planned(), true);
+    const context = {id: 'poi-1', target: {name: 'Seedorf', ...center}, allowedIncidents: ['missing_hiker'], targetFacts: [], environmentFacts: []};
+    Object.assign(window, {MissionSarBriefingCore: briefing, MissionSarSceneCore: {definition: () => ({primary: 'person', kind: 'sar_land', allowed: ['person']}), accept: () => null},
+        MissionPoiBriefingSharedCore: {samePoint: () => true}});
+    const src = read('mission-sar-briefing-browser.js');
+    assert.equal((src.match(/history\(localStorage\),planning\(\)\)/g) || []).length, 2, 'both planner calls');
+    assert.match(src, /aftermath:\{incident:i\.incident,facts:core\(\)\.aftermathFacts\(i\),language:/);
+    const env = {window, globalThis: window, localStorage: window.localStorage, AbortSignal, fetch: async () => { throw Error('offline'); }, console};
+    vm.runInNewContext(src, env);
+    const sarScenario = {...incident, aftermath: {incident: 'missing_hiker', language: 'de', facts: {incident: {condition: 'well', cause: 'GEHEIM'}}}};
+    await assert.rejects(window.MissionSarBriefingBrowser.composeScene({missionData: {sarBriefing: {idea: {incident: 'missing_hiker', alarm: 'a', factIds: []}}, sarScenario}, missionContract: {sarScenario}, passenger: {},
+        geometry: {sarCandidates: [{incident: 'missing_hiker', x: 0, y: 0}], roads: []}, terrain: async () => 1, compose: async order => { scenes.push(order); return {targetScene: {}}; }}), /belegten Geografie/);
+    assert.equal(scenes.length, 1); assert.ok(!JSON.stringify(scenes).includes('GEHEIM') && !JSON.stringify(scenes).includes('"truth"'));
+    store.ga_sar_free_search = 'off'; assert.equal(api.planned(), false);
+    const index = read('index.html');
+    assert.ok(index.indexOf('src="mission-sar-aftermath-core.js') > 0 && index.indexOf('src="mission-sar-aftermath-core.js') < index.indexOf('src="mission-sar-briefing-core.js'));
+    assert.ok(read('sw.js').includes("'./mission-sar-aftermath-core.js'"));
+});

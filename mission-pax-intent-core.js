@@ -73,7 +73,7 @@ function conversationAvailable(context = {}) {
 }
 
 // Freie SAR-Suche (sar-search.v3): Knoepfe aus der oeffentlichen Sicht des Kerns. Jeder Knopf ist derselbe
-// Befehl sar_action, den spaeter auch die Sprache absetzt; der Tracker prueft ihn erneut.
+// Befehl sar_action, den auch die Sprache absetzt; der Tracker prueft ihn erneut.
 function sarButtons(view) {
   if (!view?.situation || view.ended) return [];
   const button = (name, label, payload) => ({ id: 'sar_action', key: `sar:${name}`, kind: 'command', label, payload });
@@ -110,7 +110,7 @@ function menu(allowedActions = [], state = 'enroute', options = {}) {
         id: entry.id,
         kind: entry.kind,
         label: entry.id === 'poi_report_found' && options.sarSearch ? 'Sichtmeldung prüfen'
-          : options.sarView && entry.id === 'poi_status' ? 'Was fehlt noch?' : options.sarView && entry.id === 'poi_orientation' ? 'Wo müssen wir hin?' : entry.label
+          : options.sarView && entry.id === 'poi_status' ? options.sarView.ended ? 'Gibt es was Neues?' : 'Was fehlt noch?' : options.sarView && entry.id === 'poi_orientation' ? 'Wo müssen wir hin?' : entry.label
       }]);
 }
 

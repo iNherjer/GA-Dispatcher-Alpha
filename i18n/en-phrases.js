@@ -249,6 +249,7 @@
         "Ja, Suche beenden": "Yes, end search",
         "Nein, weitersuchen": "No, keep searching",
         "Was fehlt noch?": "What is left?",
+        "Gibt es was Neues?": "Any news?",
         "Wo müssen wir hin?": "Where do we need to go?",
         "Mitte": "Centre",
         "Norden": "North",
