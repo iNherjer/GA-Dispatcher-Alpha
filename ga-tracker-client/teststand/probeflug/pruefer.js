@@ -70,13 +70,14 @@ function pruefe(flug, ordner) {
         // Mit dem Entladen ist die Bewertung abgeschlossen.
         const entladen = er('mission').find(e => e.befehl === 'confirm_unload' && !e.fehler)?.s ?? Infinity;
         let comfort = null; try { comfort = JSON.parse(lies('daten/mission-authority-v1.json')).lastRun.executionRuntimeContext.comfort.state; } catch { /* unten gemeldet */ }
-        const punkte = lies(`daten/flightlogs/${flug.mission.training ? 'training-integration' : 'm6'}--probeflug-lauf.jsonl`).split('\n').filter(z => z.startsWith('{"type":"telemetry"')).map(z => JSON.parse(z).sample)
+        const punkte = lies(`daten/flightlogs/${flug.mission.training || flug.mission.sar ? 'training-integration' : 'm6'}--probeflug-lauf.jsonl`).split('\n').filter(z => z.startsWith('{"type":"telemetry"')).map(z => JSON.parse(z).sample)
             .filter(p => (p.observedAt - auftrag.start) / 1000 < entladen);
         if (soll(comfort && punkte.length, 'Flugbewertung oder Flugprotokoll fehlt')) {
             vorgaenge = zaehleVorgaenge(punkte);
             for (const [k, n] of Object.entries(vorgaenge)) soll(comfort[k] === n, `Flugbewertung ${k}: ${comfort[k]} statt ${n}`);
         }
-        const abschied = er('stimme').filter(e => e.art === 'farewell').length;
+        // Lange Sätze kommen in Tonstücken (pax-part); gezählt wird der Auftrag.
+        const abschied = er('stimme').filter(e => e.art === 'farewell' && !String(e.effekt).startsWith('pax-part')).length;
         soll(abschied === erwartet.verabschiedung, `Verabschiedung ${abschied}-mal gespielt`);
     } else if (!flug.inDerLuft) {
         soll(von('FREE_FLIGHT_RECORDED').length === 1, `Freiflug ${von('FREE_FLIGHT_RECORDED').length}-mal aufgezeichnet`);
@@ -140,6 +141,21 @@ function pruefe(flug, ordner) {
             if (funk) soll(z.s < funk.s || z.s >= funk.s + 4, 'Sofortansage in den Funk hinein');
         }
         if (flug.langeAntwort) soll(von('VOICE_INTERRUPTED').length === 1, 'Antwort nicht genau einmal unterbrochen');
+    }
+    if (erwartet.sar) {
+        const {platz, fund} = erwartet.sar, NM = m => m / 1852, mitte = {lat: 48.3, lon: 8.5};
+        const punkte = lies('daten/flightlogs/training-integration--probeflug-lauf.jsonl').split('\n').filter(z => z.startsWith('{"type":"telemetry"')).map(z => JSON.parse(z)).map(z => z.sample || z.data || z);
+        const abstand = s => { const p = punkte.filter(p => (p.observedAt - auftrag.start) / 1000 <= s).at(-1); return p ? NM(Math.hypot((p.lat - mitte.lat) * 111320, (p.lon - mitte.lon) * 111320 * Math.cos(mitte.lat * Math.PI / 180))) - 1.5 : NaN; };
+        const auftraege = von('SAR_TARGET_BUILD_START'), gebaut = von('SAR_TARGET_BUILT');
+        soll(Math.abs(abstand(auftraege[0]?.s) - 6) < 0.3, `Fundstelle ${abstand(auftraege[0]?.s).toFixed(1)} NM vor dem Gebiet aufgebaut statt 6`);
+        soll(von('SAR_TARGET_SCENE_REQUESTED').filter(z => z.check === 'entry').length === 1, 'Nachprüfung beim Einflug nicht genau einmal');
+        if (platz) soll(gebaut.length === (flug.neustart ? 2 : 1) && gebaut.every(z => z.place === platz), `Fundstelle ${gebaut.map(z => z.place).join(',') || 'nicht'} gebaut statt ${platz}`);
+        else soll(!gebaut.length && von('SAR_TARGET_UNAVAILABLE').length === 2, 'Ohne Modell nicht zweimal still aufgegeben');
+        // Ergebnis der Suche und gemeldeter Platz aus dem gespeicherten Endstand.
+        let ende = null; try { ende = JSON.parse(lies('daten/mission-authority-v1.json')).lastRun.executionState.poiTask.sarSearchState; } catch { /* unten gemeldet */ }
+        const ergebnis = ende?.complete ? ende.outcome : null, soll1 = {main: [48.306, 8.5], 'spare-1': [48.292, 8.5]}[platz];
+        if (fund) soll(ende?.found && Math.abs(ende.found.lat - soll1[0]) < 1e-3, 'Sichtkontakt nicht am gebauten Platz gemeldet');
+        soll(ergebnis === (fund ? 'contact_reported' : 'no_contact'), `Suche endet mit ${ergebnis || 'nichts'}`);
     }
     let offen = null;
     for (const e of toene) { if (e.an && offen && offen !== e.effekt) fehler.push(`zwei Stimmen zugleich bei ${e.s} s`); offen = e.an ? e.effekt : null; }

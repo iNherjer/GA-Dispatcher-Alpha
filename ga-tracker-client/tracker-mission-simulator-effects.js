@@ -4,6 +4,7 @@ const { createCargoVisualQueue } = require('./tracker-cargo-visual-queue.generat
 const { haversineNm } = require('../mission-location-core.js');
 const bushPickupSceneCore = require('../mission-bush-pickup-scene-core.js');
 const cargoVisualCore = require('../mission-cargo-visual-core.js');
+const sarScenePlace = require('./tracker-sar-scene-place.js');
 
 const EFFECT_PLAN_SCHEMA = 'ga.mission-apt-effect-plan.v1';
 const EFFECT_COMMANDS = Object.freeze({
@@ -524,6 +525,9 @@ function createTrackerMissionSimulatorEffects(options = {}) {
       reason: `tracker-execution:${effectType}`,
       ...(position ? { lat: position.lat, lon: position.lon, altFt: position.altFt, hdg: position.hdg } : {})
     };
+    const targetCheck = effectType === 'scene.target'
+      ? sarScenePlace.targetCheck(authorityManager.getExecutionPoiRecipe?.(), authorityManager.getExecutionSnapshot?.()?.state, request?.effect?.payload) : null;
+    if (targetCheck) command.targetCheck = targetCheck;
     if (effectType === 'scene.deboarding') {
       command.coordinateFarewell = request?.effect?.payload?.coordinateFarewell === true;
       // Same 0.12 NM arrival gate as standalone. The existing simulator handler
@@ -624,7 +628,8 @@ function createTrackerMissionSimulatorEffects(options = {}) {
       simulatorAck: {
         type: record.ackType,
         status: ackStatus || 'error',
-        error: cleanString(ack.error, 180) || null
+        error: cleanString(ack.error, 180) || null,
+        ...(record.effectType === 'scene.target' && ack.targetCheck ? { targetCheck: clone(ack.targetCheck) } : {})
       }
     })).catch((error) => {
       log(`MISSION_EFFECT_ACK_ERROR effect=${record.effectType} commandId=${commandId} error=${error?.message || error}`);

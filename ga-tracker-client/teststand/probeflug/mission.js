@@ -36,8 +36,24 @@ function passagier({start, ziel}) {
     return b;
 }
 
+// Suchflug: Gebiet nördlich vom Startplatz, Fundstelle aus Fahrzeug und Begleitobjekten, zwei Ersatzplätze.
+function suche({start}) {
+    const b = require('../../tracker-mission-sar-search-fixture').bundle(), r = b.executionPoiRecipe, szene = r.sarScenario;
+    const beobachter = {...r.voiceContext.passenger, name: 'Testbeobachter', role: 'Beobachter', gender: 'male'};
+    szene.alternates = [{lat: 48.292, lon: 8.5, altFt: 1000}, {lat: 48.306, lon: 8.51, altFt: 1050}];
+    r.home = start; Object.assign(r.voiceContext, {audioEnabled: true, passenger: beobachter, speaker: beobachter, departure: start, routeWaypoints: [start, r.target, start]});
+    Object.assign(b.missionState.currentMissionData, {passenger: beobachter, startLat: start.lat, startLon: start.lon});
+    const e = b.executionEffectPlan.effects, vorn = 0.006 * 111320;
+    e['voice.boarding'] = {recipe: boardingCore.createRecipe({missionId: b.missionId, prompt: 'ROLLE. Einsteigen.', audioEnabled: true, speaker: beobachter})};
+    e['voice.approach'].context = {...r.voiceContext, supported: true, mode: 'passenger'};
+    szene.scenePlan.requirements.push({feature: 'missing_person', count: 1, forwardM: vorn + 12, rightM: 0}, {feature: 'small_equipment', count: 1, forwardM: vorn, rightM: 12});
+    e['scene.target'].command.items = [{kind: 'sar_road_vehicles_0', objectTitle: 'Suchwagen A', titleCandidates: ['Suchwagen A', 'Suchwagen B'], forwardM: vorn, rightM: 0},
+        {kind: 'sar_missing_person_1', objectTitle: 'Suchperson', forwardM: vorn + 12, rightM: 0}, {kind: 'sar_small_equipment_2', objectTitle: 'Suchkiste', forwardM: vorn, rightM: 12}];
+    return b;
+}
+
 function lege(ordner, {jetzt, ...mission}) {
-    const b = mission.training ? training(mission) : passagier(mission), missionId = b.missionId;
+    const b = mission.training ? training(mission) : mission.sar ? suche(mission) : passagier(mission), missionId = b.missionId;
     seal(b);
     const m = createMissionAuthorityManager({storageFile: path.join(ordner, 'mission-authority-v1.json'), idFactory: () => 'probeflug-lauf', executionAuthorityEnabled: true, poiExecutionEnabled: true, now: () => jetzt});
     const pruefe = r => { if (r.ok !== true) throw new Error('mission_uebernahme ' + JSON.stringify(r).slice(0, 400)); return r; };

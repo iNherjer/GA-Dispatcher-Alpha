@@ -45,6 +45,33 @@ function accept(raw,idea,geo,catalog=null){const spec=raw?.targetScene||raw;cons
  const requirements=[source,...spec.requirements.filter(r=>r!==source)];
  if(requirements.some((a,i)=>requirements.some((b,j)=>j<i&&Math.hypot(a.forwardM-b.forwardM,a.rightM-b.rightM)<8)))return null;
  return {scene:{...spec,requirements,heading:0,density:'sparse',features:[...new Set(spec.requirements.map(r=>r.feature))]},source:{id:'sar-contact-1',lat:geo.origin.lat+source.forwardM/111320,lon:geo.origin.lon+source.rightM/(111320*Math.cos(geo.origin.lat*Math.PI/180)),label:def.label},reference:idea.incident==='road_vehicle'?geo.roads.find(r=>placement.edgeDistance({x:source.rightM,y:source.forwardM},r.points)<=45)?.name:null};}
+// Bestätigte Grundausstattung des Sims, falls die eigentlichen Suchziel-Modelle auf dem Rechner fehlen.
+const BASE_SIM_FALLBACK_TITLES={missing_person:['Tarmac_Male_Summer_Caucasian','Tarmac_Female_Summer_Caucasian','Tarmac_Male_Winter_Caucasian'],watercraft:['LifeRaft'],tent:['Pallet01_03','Cardboard']};
+// Kleine erkennbare Gruppe um das Hauptziel: Der Code ergänzt, was der Szenenplaner weggelassen hat.
+const GROUP={road_vehicle:['missing_person','small_equipment'],missing_hiker:['tent','small_equipment'],missing_aircraft:['debris','debris'],overdue_boat:['liferaft']};
+const GROUP_RINGS_M=[12,18,26],SPARE_MIN_DISTANCE_M=300,SPARE_MIN_CENTER_M=350,MAX_SPARES=2;
+function completeGroup(scene,incident,geo){
+ const requirements=[...scene.requirements],source=requirements[0],present=requirements.map(r=>r.feature);
+ for(const feature of GROUP[incident]||[]){
+  const known=present.indexOf(feature);if(known>=0){present.splice(known,1);continue;}
+  if(requirements.length>=4)break;
+  const spot=GROUP_RINGS_M.flatMap(r=>Array.from({length:8},(_,k)=>({forwardM:Math.round(source.forwardM+r*Math.cos((k*3%8)*Math.PI/4)),rightM:Math.round(source.rightM+r*Math.sin((k*3%8)*Math.PI/4))})))
+   .find(p=>!candidateError({x:p.rightM,y:p.forwardM},incident,geo)&&requirements.every(r=>Math.hypot(r.forwardM-p.forwardM,r.rightM-p.rightM)>=10));
+  if(spot)requirements.push({feature,count:1,...spot,hdgOffsetDeg:requirements.length*70%360});
+ }
+ return {...scene,requirements,features:[...new Set(requirements.map(r=>r.feature))]};
+}
+// Ersatzplätze: geprüfte Kandidaten derselben Einsatzlage, an denen auch die ganze Gruppe Platz hat; die nächstgelegenen zuerst.
+function sparePlaces(scene,incident,geo,candidates){
+ const source=scene.requirements[0],offsets=scene.requirements.map(r=>({x:r.rightM-source.rightM,y:r.forwardM-source.forwardM})),picked=[{x:source.rightM,y:source.forwardM}];
+ const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ for(const c of candidates.filter(c=>c.incident===incident).sort((a,b)=>gap(a,picked[0])-gap(b,picked[0]))){
+  if(picked.length>MAX_SPARES)break;
+  if(Math.hypot(c.x,c.y)<SPARE_MIN_CENTER_M||picked.some(p=>gap(p,c)<SPARE_MIN_DISTANCE_M))continue;
+  if(offsets.every(o=>!candidateError({x:c.x+o.x,y:c.y+o.y},incident,geo)))picked.push(c);
+ }
+ return picked.slice(1).map(p=>({lat:geo.origin.lat+p.y/111320,lon:geo.origin.lon+p.x/(111320*Math.cos(geo.origin.lat*Math.PI/180))}));
+}
 function composerInstructions(packet){return '\nVERBINDLICHER SAR-SUCHSZENENVERTRAG (ersetzt allgemeine APT-/Reporter-Ausgaberegeln): '+JSON.stringify(packet.outputContract)+'\nNimm den Suchanlass und die Straßenbezüge aus sarSearchScene.story. Für das Primärobjekt wähle eine der exakt vorgeprüften sarSearchScene.candidates-Koordinaten. Die candidates.reference benennt den belegten Straßenbezug. Erfinde keinen neuen Standort. Plane zuerst NUR das eine Primärobjekt; höchstens ein zusätzliches Objekt auf derselben passenden Oberfläche (Boot/Rettungsfloß auf Wasser, Landobjekte auf Land), wenn der Alarm es trägt, count immer genau 1 und mindestens 8m, höchstens 35m Abstand. Keine Gruppen oder verlorene Ladung ohne Einsatzbeleg. Output ausschließlich {targetScene:{kind,heading:0,density:"sparse",features:[],requirements:[{feature,count:1,forwardM,rightM,hdgOffsetDeg,notes}]}}. Keine aptArrivalPlan, keine Rettungsfahrzeuge, keine erfundenen Rollen. Die Szene ist privat: Standort oder Befund nicht ins öffentliche Briefing übernehmen.';}
-return {missingOsmRelations,osmGeometry,geometry,candidateError,accept,composerInstructions,definition};
+return {missingOsmRelations,osmGeometry,geometry,candidateError,accept,completeGroup,sparePlaces,BASE_SIM_FALLBACK_TITLES,GROUP,composerInstructions,definition};
 });

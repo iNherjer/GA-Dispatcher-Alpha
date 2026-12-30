@@ -35,3 +35,40 @@ test('observer age from the generator is kept for the voice choice; invalid valu
  assert.equal('age' in core.validateIdea({...idea,person:{...idea.person,age:3}},c).person,false);
  assert.match(core.ideaPrompt([c],[]),/person:\{name,role,gender,age,personality\}/);
 });
+
+function sarGroupEnv(candidates){
+ const sc=require('../mission-sar-scene-core.js'),square=2100,geo={origin:c.target,radiusM:2200,status:'mapped',shapes:[{type:'meadow',closed:true,blocked:false,points:[{x:-square,y:-square},{x:square,y:-square},{x:square,y:square},{x:-square,y:square},{x:-square,y:-square}]},{type:'road',closed:false,blocked:true,buffer:7,points:[{x:-2000,y:677},{x:2000,y:677}]}],roads:[{id:'way/1',name:'Straße A',widthM:10,points:[{x:-2000,y:677},{x:2000,y:677}]}],sarCandidates:candidates.map(p=>({...p,incident:'road_vehicle',roadId:'way/1'}))};
+ const w={MissionSarBriefingCore:core,MissionSarSceneCore:sc};vm.runInNewContext(fs.readFileSync(require.resolve('../mission-sar-briefing-browser.js'),'utf8'),{window:w});
+ const run=terrain=>w.MissionSarBriefingBrowser.composeScene({missionData:{sarBriefing:{schema:core.VERSION,idea},sarScenario:{schema:'sar-search.v2',center:c.target,radiusNm:1.5,minSearchSec:180,maxSearchSec:600,truth:'incident',pending:true}},missionContract:{},geometry:geo,terrain,
+  compose:async()=>({debug:{aiRaw:{targetScene:{kind:'road_incident',requirements:[{feature:'road_vehicles',count:1,forwardM:candidates[0].y,rightM:candidates[0].x}]}}}})});
+ return {sc,geo,run};
+}
+
+test('SAR target gets a small checked group and up to two verified spare places with their own altitude',async()=>{
+ const {sc,geo,run}=sarGroupEnv([{x:0,y:700},{x:100,y:700},{x:-700,y:700},{x:900,y:700},{x:1500,y:700}]);
+ const result=await run(async(lat,lon)=>Math.round(1000+(lon-c.target.lon)*1e4)),items=result.targetScene.requirements,s=result.sarScenario;
+ assert.deepEqual([...items.map(r=>r.feature)],['road_vehicles','missing_person','small_equipment']);
+ for(const [i,r] of items.entries()){assert.equal(sc.candidateError({x:r.rightM,y:r.forwardM},'road_vehicle',geo),'');for(const o of items.slice(0,i)){const d=Math.hypot(r.forwardM-o.forwardM,r.rightM-o.rightM);assert.ok(d>=8&&d<=60);}}
+ assert.equal(s.alternates.length,2);assert.equal(search.validate(s),null);
+ const xs=[...s.alternates.map(p=>Math.round((p.lon-c.target.lon)*111320*Math.cos(c.target.lat*Math.PI/180)))];assert.deepEqual(xs,[-700,900],'100 m is too close to the main place');
+ assert.notEqual(s.alternates[0].altFt,s.source.altFt);
+});
+
+test('spare places without altitude are dropped and never block the order',async()=>{
+ let calls=0;const result=await sarGroupEnv([{x:0,y:700},{x:-700,y:700},{x:900,y:700}]).run(async()=>{if(++calls===1)return 900;if(calls===2)throw Error('offline');return null;});
+ assert.equal(result.sarScenario.source.altFt,900);assert.equal(result.sarScenario.alternates,undefined);
+});
+
+test('a planned companion is kept, never doubled; the primary stays single',()=>{
+ const sc=require('../mission-sar-scene-core.js'),{geo}=sarGroupEnv([{x:0,y:700}]);
+ const group=sc.completeGroup({requirements:[{feature:'road_vehicles',count:1,forwardM:700,rightM:0},{feature:'missing_person',count:1,forwardM:700,rightM:15}]},'road_vehicle',geo).requirements.map(r=>r.feature);
+ assert.deepEqual(group,['road_vehicles','missing_person','small_equipment']);
+});
+
+test('SAR items always end with confirmed base-sim models; the search model stays first choice',async()=>{
+ const {extractOriginalFunction}=await import('./extract-original-function.mjs'),source=fs.readFileSync(require.resolve('../sync.js'),'utf8');
+ const catalog={targetSceneFeatures:{missing_person:{label:'Person',primaryRole:'sar.person_target',roles:['sar.person_target']}}},merge=(roles,fallback=[])=>[...new Set([...(roles[0]==='sar.person_target'?['mmh_HikerRescue']:[]),...fallback])];
+ const env=vm.createContext({window:{MISSION_SCENE_ASSETS:catalog,MissionSarSceneCore:require('../mission-sar-scene-core.js')},currentMissionData:{sarScenario:{schema:'sar-search.v2',pending:false,truth:'incident',scenePlan:{requirements:[{feature:'missing_person',forwardM:1,rightM:2}]}}},_sceneCatalogRoleMerge:merge,_scenePickTitle:pool=>pool[0],_missionTargetSceneItem:(kind,label,title,pool)=>({kind,title,pool})});
+ vm.runInContext(extractOriginalFunction(source,'_missionTargetSceneItems'),env);
+ const [item]=env._missionTargetSceneItems('sar_land');assert.equal(item.kind,'sar_missing_person_0');assert.equal(item.title,'mmh_HikerRescue');assert.ok(item.pool.includes('Tarmac_Male_Summer_Caucasian'));
+});

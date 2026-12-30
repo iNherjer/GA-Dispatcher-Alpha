@@ -18,7 +18,7 @@ const {missionId,bundle} = require('./tracker-mission-sar-fixture.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const completed = () => ({ ok: true, status: 'completed', sideEffect: false });
 
-async function harness(t, value = bundle(), runtimeOptions = {}) {
+async function harness(t, value = bundle(), { sarScene, ...runtimeOptions } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'training-integration-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const b = value;
@@ -39,8 +39,13 @@ async function harness(t, value = bundle(), runtimeOptions = {}) {
   const runtime = createTrackerMissionExecutionRuntime({ enabled: true, authorityManager: manager, now,
     payloadSyncBeforeStart: completed, playBoardingVoice: completed, playFarewellVoice: request => {farewells.push(request);return completed();},
     prepareFarewellVoice: request => { prewarms.push(request); return { ok: true, status: 'skipped', sideEffect: false }; }, ...runtimeOptions });
-  runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.3, lon: 8.5, altFt: 940, hdg: 0 }),
-    dispatchCommand: command => { commands.push(command); return completed(); }, syncPayloadManifestState: completed, cleanupMission: completed });
+  const bridge = runtime.attachSimulator({ getLivePosition: () => ({ lat: 48.3, lon: 8.5, altFt: 940, hdg: 0 }),
+    dispatchCommand: command => {
+      commands.push(command);
+      if (!sarScene || !command.targetCheck) return completed();
+      setImmediate(() => bridge.handleAck({ type: 'mission_scene_spawn_ack', commandId: command.commandId, status: 'ok', targetCheck: sarScene(command) }));
+      return { ok: true, status: 'pending', sideEffect: true };
+    }, syncPayloadManifestState: completed, cleanupMission: completed });
   await tick();
   let serial = 0;
   async function intent(name, payload = {}, fixedCommandId = '', options = {}) {
@@ -217,7 +222,7 @@ test('App seed preserves original SAR confirm anchor/range and target scene with
 
 test('SAR V2 tracker authority alone finds, reports, returns and closes with truthful debriefing',async t=>{
  const b=require('./tracker-mission-sar-search-fixture.js').bundle();
- const h=await harness(t,b);await start(h);
+ const h=await harness(t,b,{sarScene:()=>({status:'built',placeId:'main',title:'Microsoft_Car_EUR_01',reason:'ok'})});await start(h);
  const scenario=b.executionPoiRecipe.sarScenario,base=Date.now();
  for(let second=0;second<=190;second+=5)await h.sample({lat:scenario.source.lat,lon:scenario.source.lon,observedAt:base+second*1000});
  let snapshot=h.manager.getExecutionSnapshot();
@@ -225,7 +230,7 @@ test('SAR V2 tracker authority alone finds, reports, returns and closes with tru
  assert.equal(snapshot.state.phase,'return_leg');
  assert.equal(snapshot.state.poiTask.sarSearchState.found.id,scenario.source.id);
  assert.equal(snapshot.state.voice.poiMemory?.sarSearchOutcome,undefined,'legacy random search outcome is not used');
- assert.equal(h.commands.filter(c=>c.sceneId==='sar-target').length,1);
+ assert.deepEqual(h.commands.filter(c=>c.sceneId==='sar-target').map(c=>c.targetCheck.mode),['build','verify'],'one build, one check on entering the area');
  const replay=execution.replay(h.manager.getActiveRun({includeBundle:true}).resumeBundle.executionReplay);assert.equal(replay.ok,true);
  await h.sample({lat:48,lon:8,onGround:true,aglFt:0,gsKts:20,observedAt:base+195000});
  await h.sample({lat:48,lon:8,onGround:true,aglFt:0,gsKts:0,observedAt:base+200000});
@@ -263,4 +268,48 @@ test('SAR, intercom v2: tools answer without the search anchor',async t=>{
  const v2=createIntercomV2(),h=await harness(t,undefined,v2.options);await start(h);
  await h.sample({observedAt:Date.now()+1000,lat:48.1,lon:8.5});v2.attach(h);
  await assertMissionTurn(v2,h.intent,{secrets:['Suchanker','confirmCoords']});
+});
+
+const sarBundle=()=>{const b=require('./tracker-mission-sar-search-fixture.js').bundle();b.executionPoiRecipe.sarScenario.alternates=[{lat:48.294,lon:8.5,altFt:1000}];return b;};
+const sceneCommands=h=>h.commands.filter(c=>c.sceneId==='sar-target');
+const sarState=h=>h.manager.getExecutionSnapshot().state;
+
+test('SAR scene waits for the approach, is checked again on entry and stays private',async t=>{
+ const h=await harness(t,sarBundle(),{sarScene:()=>({status:'built',placeId:'spare-1',title:'Microsoft_Van_EUR',reason:'ok'})});await start(h);
+ const base=Date.now();
+ await h.sample({lat:48.1,lon:8.5,observedAt:base});assert.equal(sceneCommands(h).length,0,'12 NM away');
+ await h.sample({lat:48.18,lon:8.5,observedAt:base+5000});assert.equal(sceneCommands(h).length,1,'about 5.7 NM before the area');
+ assert.deepEqual(sceneCommands(h)[0].targetCheck.places.map(p=>p.id),['main','spare-1']);
+ assert.equal(sarState(h).sarScene.placeId,'spare-1');
+ await h.sample({lat:48.2,lon:8.5,observedAt:base+10000});assert.equal(sceneCommands(h).length,1);
+ for(let s=0;s<=60;s+=5)await h.sample({lat:48.306,lon:8.5,observedAt:base+15000+s*1000});
+ assert.equal(sceneCommands(h).length,2);assert.equal(sceneCommands(h)[1].targetCheck.mode,'verify');
+ assert.equal(sarState(h).poiTask.sarSearchState.found,null,'the planned place is empty, the scene stands at the spare place');
+ for(let s=0;s<=60;s+=5)await h.sample({lat:48.294,lon:8.5,observedAt:base+80000+s*1000});
+ assert.equal(sarState(h).poiTask.sarSearchState.found.lat,48.294);
+ const open=JSON.stringify([h.manager.getPublicSnapshot(),h.manager.getExecutionSnapshot().view]);
+ for(const secret of ['sarScene','spare-1','Microsoft_Van_EUR'])assert.ok(!open.includes(secret),secret);
+});
+
+test('SAR without any buildable place ends as a quiet search without contact',async t=>{
+ const h=await harness(t,sarBundle(),{sarScene:()=>({status:'unavailable',placeId:null,title:null,reason:'height'})});await start(h);
+ const base=Date.now();for(let s=0;s<=610;s+=5)await h.sample({lat:48.306,lon:8.5,observedAt:base+s*1000});
+ const search=sarState(h).poiTask.sarSearchState;assert.equal(search.complete,true);assert.equal(search.found,null);assert.equal(search.outcome,'no_contact');
+ assert.equal(sceneCommands(h).length,2,'near target: built at once, tried again on entry');
+ assert.ok(!sarState(h).effects.some(e=>/unbestätigten Hinweis/.test(e.payload?.resolvedRecipe?.fallbackText||'')),'no hint towards a missing target');
+});
+
+test('SAR restart inside the area rebuilds at the built place and goes on searching',async t=>{
+ const first=await harness(t,sarBundle(),{sarScene:()=>({status:'built',placeId:'spare-1',title:'Microsoft_Van_EUR',reason:'ok'})});await start(first);
+ let at=Date.now();for(let s=0;s<20;s+=5)await first.sample({lat:48.31,lon:8.5,observedAt:at+=5000});
+ assert.equal(sceneCommands(first).length,2);first.manager.flushPersistence?.();
+ const manager=createMissionAuthorityManager({storageFile:path.join(first.directory,'authority.json'),executionAuthorityEnabled:true,poiExecutionEnabled:true,poiLifecycleRequired:true,idFactory:()=>'training-run',now:()=>at});
+ assert.equal(manager.getExecutionSnapshot().state.sarScene.placeId,'spare-1');
+ const commands=[],runtime=createTrackerMissionExecutionRuntime({enabled:true,authorityManager:manager,now:()=>at,payloadSyncBeforeStart:completed,playBoardingVoice:completed,playFarewellVoice:completed});
+ const bridge=runtime.attachSimulator({getLivePosition:()=>({lat:48.31,lon:8.5,altFt:3000,hdg:0,onGround:false}),syncPayloadManifestState:completed,cleanupMission:completed,
+  dispatchCommand:c=>{commands.push(c);if(!c.targetCheck)return completed();setImmediate(()=>bridge.handleAck({type:'mission_scene_spawn_ack',commandId:c.commandId,status:'ok',targetCheck:{status:'built',placeId:c.targetCheck.places[0].id,title:c.targetCheck.title,reason:'ok'}}));return {ok:true,status:'pending',sideEffect:true};}});
+ for(let i=0;i<30&&!manager.getExecutionSnapshot().state.poiTask?.sarSearchState?.found;i++){runtime.observeTelemetry({observedAt:at+=5000,lat:48.294,lon:8.5,altFt:3000,aglFt:3000,gsKts:85,hdg:0,onGround:false});for(let k=0;k<5;k++)await tick();await runtime.flush();}
+ const target=commands.filter(c=>c.sceneId==='sar-target');
+ assert.equal(target.length,1);assert.equal(target[0].targetCheck.places[0].id,'spare-1');assert.equal(target[0].targetCheck.title,'Microsoft_Van_EUR');
+ assert.equal(manager.getExecutionSnapshot().state.poiTask.sarSearchState.found.lat,48.294);
 });

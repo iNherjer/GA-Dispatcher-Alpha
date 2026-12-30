@@ -32,6 +32,7 @@ const landingVoiceCore = require('./tracker-mission-landing-voice-core.js');
 const poiLifecycleCore = require('../mission-poi-lifecycle-core.js');
 const poiRuntime = require('./tracker-mission-poi-runtime.js');
 const sarSearchCore=require('../mission-sar-search-core.js');
+const sarScenePlace=require('./tracker-sar-scene-place.js');
 const fireWatchCore = require('../mission-fire-watch-core.js');
 const { createPaxTasksRuntime } = require('./tracker-pax-tasks-runtime.js');
 const { createPaxTasksStore } = require('./tracker-pax-tasks-store.js');
@@ -46,7 +47,7 @@ const RELOAD_MAX_DISTANCE_M = 200;
 const RUNTIME_CONTEXT_PERSIST_INTERVAL_MS = 5000;
 const COMPLIANCE_REQUESTED_ITEM_IDS = new Set(['bordbuch', 'fire-extinguisher', 'first-aid']);
 const SYSTEM_EVENT_TYPES = new Set([
-  'BUSH_VOICE_REQUESTED', 'BUSH_PICKUP_SCENE_REQUESTED', 'BUSH_TASK_OBSERVED', 'FIRE_SCENE_RECOVERY_REQUESTED',
+  'BUSH_VOICE_REQUESTED', 'BUSH_PICKUP_SCENE_REQUESTED', 'BUSH_TASK_OBSERVED', 'FIRE_SCENE_RECOVERY_REQUESTED', 'SAR_TARGET_SCENE_RESOLVED',
   'POI_TASK_OBSERVED', 'APT_TRAINING_OBSERVED', 'APT_FLIGHT_VOICE_REQUESTED', 'APT_APPROACH_VOICE_REQUESTED',
   'BOARDING_STARTED',
   'BOARDING_SCENE_CONFIRMED',
@@ -1243,7 +1244,7 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         : eventType === 'CLOSE_REQUESTED' ? { position: observations.lastPosition }
         : (eventType === 'MISSION_STARTED' ? {
             arrivalScene: snapshot.bushRecipe?.kind!=='pickup_return' && !!executionEffectPlan()?.effects?.['scene.arrival'],
-            ...(snapshot.recipe === 'poi' ? { targetScene: !!executionEffectPlan()?.effects?.['scene.target']?.command, smokeScene: !!executionEffectPlan()?.effects?.['smoke.spawn']?.command } : {})
+            ...(snapshot.recipe === 'poi' ? { ...targetSceneStart(), smokeScene: !!executionEffectPlan()?.effects?.['smoke.spawn']?.command } : {})
           } : {}));
     return submitEvent(
       snapshot,
@@ -1252,6 +1253,13 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       `${snapshot.runId}:intent:${commandId}`,
       `intent:${intent}`
     );
+  };
+
+  // Die SAR-Fundstelle entsteht erst kurz vor dem Suchgebiet, jede andere Zielszene wie bisher beim Start.
+  const targetSceneStart = () => {
+    const planned = !!executionEffectPlan()?.effects?.['scene.target']?.command;
+    const late = planned && authorityManager.getExecutionPoiRecipe?.()?.sarScenario?.schema === 'sar-search.v2';
+    return late ? { targetScene: false, sarScene: true } : { targetScene: planned };
   };
 
   const applySystemEvent = (request = {}) => {
@@ -1310,6 +1318,9 @@ function createTrackerMissionExecutionAdapter(options = {}) {
       ? {trainingTask:safeObject(request.payload?.trainingTask),voiceEffects:Array.isArray(request.payload?.voiceEffects)?request.payload.voiceEffects.slice(0,8):[]}
       : type === 'POI_TASK_OBSERVED'
       ? { poiTask: safeObject(request.payload?.poiTask), voiceEffects: Array.isArray(request.payload?.voiceEffects) ? request.payload.voiceEffects.slice(0, 8) : [] }
+      : type === 'SAR_TARGET_SCENE_RESOLVED'
+      ? { status: cleanString(request.payload?.status, 20), placeId: cleanString(request.payload?.placeId, 40) || null,
+          title: cleanString(request.payload?.title, 180) || null, reason: cleanString(request.payload?.reason, 60) || null }
       : type === 'BUSH_VOICE_REQUESTED'
       ? { kind: cleanString(request.payload?.kind, 40), stage: cleanString(request.payload?.stage, 40),
           resolvedRecipe: boardingVoiceCore.normalizeRecipe(request.payload?.resolvedRecipe),
@@ -1751,6 +1762,13 @@ function createTrackerMissionExecutionAdapter(options = {}) {
         && !snapshot.state.effects.some(e=>e.type==='scene.arrival')){
       const spawned=submitEvent(snapshot,'BUSH_PICKUP_SCENE_REQUESTED',{},`${snapshot.runId}:bush-pickup-scene`,'bush:prestage');
       if(!spawned.ok)return spawned;snapshot=current();
+    }
+    const sarSceneCheck = fullPoi ? sarScenePlace.dueRequest(poiRecipe, snapshot.state, sample) : null;
+    if (sarSceneCheck) {
+      const requested = submitEvent(snapshot, 'SAR_TARGET_SCENE_REQUESTED', { check: sarSceneCheck }, `${snapshot.runId}:sar-scene:${sarSceneCheck}`, `sar:scene_${sarSceneCheck}`);
+      if (!requested.ok) return requested;
+      log(`SAR_TARGET_SCENE_REQUESTED run=${snapshot.runId} check=${sarSceneCheck}`);
+      snapshot = current();
     }
     let poiLifecycleChanged = false;
     if (fullPoi && sample.simPaused !== true && sample.inMenuOrMap !== true) {

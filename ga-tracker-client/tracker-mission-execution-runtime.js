@@ -994,6 +994,12 @@ function createTrackerMissionExecutionRuntime(options = {}) {
           log(`MISSION_CARGO_RECOVERY_ACK status=${request.status}`);
           return { ok: true };
         }
+        // Vor der Bestätigung festhalten, wo die SAR-Fundstelle wirklich steht (auch nach einem Wiederaufbau).
+        const targetCheck = request.simulatorAck?.targetCheck;
+        if (targetCheck) {
+          const resolved = adapter.applySystemEvent({ type: 'SAR_TARGET_SCENE_RESOLVED', eventId: `${request.effectId}:sar-scene`, payload: targetCheck });
+          log(`SAR_TARGET_SCENE_RESOLVED status=${targetCheck.status} place=${targetCheck.placeId || '-'} reason=${targetCheck.reason || '-'} accepted=${resolved.ok ? 1 : 0}${resolved.ok ? '' : ` error=${resolved.error || resolved.status}`}`);
+        }
         if (String(request.effectId || '').startsWith(sceneRecoveryPrefix)) {
           log(`MISSION_SCENE_RECOVERY_ACK effect=${request.effectId} status=${request.status}`);
           return { ok: true };

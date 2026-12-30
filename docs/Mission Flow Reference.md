@@ -1321,3 +1321,19 @@ Generieren erzeugt einen isolierten lokalen Entwurf. Annehmen liest den Cloud-St
 ### Bordbestand-Ersatz vor Missionsbeginn
 
 Verlorenes Bordbuch, Chocks, Verbandzeug und Feuerloescher koennen in der Vorflug-Verladung durch „Ersatz einladen“ erneuert werden. Voraussetzung: Flugzeug am Boden und im Stillstand, Mission noch nicht gestartet, keine laufende Kontrolle. Das gilt fuer App und EFB. Ersatz setzt den Artikel atomar auf geladen und erzeugt bei Ablaufartikeln neue Seriennummer/Gueltigkeit. Die Frachtliste muss erneut unterschrieben werden; bereits bestaetigtes Boarding bleibt erhalten. Ausgeladene Artikel werden innerhalb von 200 m am bisherigen Ablageort wieder geladen. Verlorene Missionsfracht kann nicht ersetzt werden.
+
+### SAR-Fundstelle: später Aufbau, Prüfung und Ersatzplätze (30.12.2026, noch nicht ausgeliefert)
+
+Gilt nur für `sar-search.v2` mit Fundstelle. Andere Missionsarten bauen `scene.target` weiter beim Losfliegen.
+
+- **Zeitpunkt:** `MISSION_STARTED` legt `state.sarScene` mit `waiting` an, statt sofort zu bauen. Der Tracker fordert den Aufbau 6 NM vor dem Gebietsrand an, bei nahen Zielen mit den ersten Flugdaten. Beim Einflug ins Gebiet folgt genau eine Nachprüfung (`SAR_TARGET_SCENE_REQUESTED`, `SAR_TARGET_SCENE_RESOLVED`).
+- **Prüfung:** `tracker-sar-target-scene.js` setzt zuerst nur das Hauptziel und liest Platz, Höhe und Bodenkontakt zurück. Erlaubt sind 25 m Abstand, 300 ft gegen die Höhenkarte, 30 ft über und 15 ft unter Grund. Erst danach kommen die Begleitobjekte.
+- **Fehlerfolge:** nächstes Modell, dann `sarScenario.alternates` (höchstens zwei, je `lat`, `lon`, `altFt`), sonst still Suche ohne Fund. Schweigt der Sim, wird nichts Zweites gesetzt, damit nie zwei Ziele stehen.
+- **Suche und Hinweise:** `tracker-sar-scene-place.js` (`effectiveRecipe`) gibt der Suche den gebauten Platz. Solange nichts steht, gibt es keinen Fund. Ein gemeldeter Fund bleibt, wo er gemeldet wurde.
+- **Neustart:** Platz und Modell liegen im gespeicherten Zustand; die Wiederherstellung prüft oder baut dort zuerst.
+- **Bestand:** Aufträge ohne `alternates` nutzen nur den Hauptplatz. Läufe, die vor dieser Version gestartet sind, haben kein `sarScene` und laufen wie bisher.
+- **Geheim:** `sarScene` steht nicht in der öffentlichen Ansicht, das Prüfergebnis geht nicht über das Relay.
+- **Web:** Der Code ergänzt die Fundstelle zu einer kleinen Gruppe (`completeGroup`) und sucht Ersatzplätze ab 300 m Abstand, an denen die ganze Gruppe passt (`sparePlaces`). Kein zusätzlicher KI-Abruf.
+- **Logzeilen:** `SAR_TARGET_BUILD_START`, `_CHECK`, `_MODEL_FAILED`, `_PLACE_FAILED`, `_BUILT`, `_UNAVAILABLE`.
+
+Beim Ausliefern gehört `mission-execution-core.js` in Web und Tracker: Die neuen Ereignisse kennt der alte Kern nicht. Sichtbarkeit prüft nur die [Sichtprobe](SAR%20Sichtprobe.md).

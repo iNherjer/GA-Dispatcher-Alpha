@@ -24,6 +24,7 @@ const { createClockTelemetry } = require('./tracker-clock-telemetry.js');
 const { createWeatherExtraTelemetry } = require('./tracker-weather-extra-telemetry.js');
 const { CARB_ICING_VARS, createCarbIcing } = require('./tracker-carb-icing.js');
 const { paxWeatherFacts } = require('./tracker-pax-weather-facts.js');
+const { createSarTargetScene } = require('./tracker-sar-target-scene.js');
 const { createTurbulenceGustTracker } = require('./tracker-turbulence-gust-core.js');
 const { createSlewTelemetry } = require('./tracker-slew-telemetry.js');
 const { createStartReadinessSource } = require('./tracker-start-readiness-source.js');
@@ -689,6 +690,8 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
   let parkingBrakeDefReady = false;
   let sceneGroundPositionDefId = null;
   let sceneGroundAltitudeDefId = null;
+  let sarTargetReadDefId = null;
+  const pendingSarTargetReads = new Map();
   let sceneGroundDefinitionsReady = false;
   let doorEventsReady = false;
   let inputEventsEnumerating = false;
@@ -901,6 +904,28 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
       pendingSceneGroundReads.delete(requestId);
       reject(err);
     }
+  });
+
+  // Nur SAR-Fundstelle: Platz, Höhe und Bodenkontakt eines Objekts aus dem Sim lesen (objectId 0 = eigenes Flugzeug).
+  const SAR_TARGET_READ_VARS = [['lat', 'PLANE LATITUDE', 'degrees'], ['lon', 'PLANE LONGITUDE', 'degrees'], ['altFt', 'PLANE ALTITUDE', 'feet'],
+    ['aglFt', 'PLANE ALT ABOVE GROUND', 'feet'], ['onGround', 'SIM ON GROUND', 'Bool']];
+  const readSarTargetObject = (objectId, timeoutMs = 4000) => new Promise((resolve, reject) => {
+    const requestId = nextReqId++;
+    const finish = (error, value) => {
+      if (!pendingSarTargetReads.delete(requestId)) return;
+      clearTimeout(pending.timer);
+      if (error) reject(error); else resolve(value);
+    };
+    const pending = { objectId, sendId: null, finish, timer: setTimeout(() => finish(new Error('sar_target_read_timeout')), timeoutMs) };
+    pendingSarTargetReads.set(requestId, pending);
+    try {
+      if (sarTargetReadDefId === null) {
+        const definitionId = nextDefId++;
+        for (const [, name, units] of SAR_TARGET_READ_VARS) handle.addToDataDefinition(definitionId, name, units, SimConnectDataType.FLOAT64);
+        sarTargetReadDefId = definitionId;
+      }
+      pending.sendId = handle.requestDataOnSimObject(requestId, sarTargetReadDefId, objectId, SimConnectPeriod.ONCE, 0, 0, 0, 0);
+    } catch (err) { finish(err); }
   });
 
   const stabilizeSceneGroundObject = async (objectId, title, plan = {}) => {
@@ -1885,6 +1910,7 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
         trackerAck: {
           source: 'tracker',
           ...ackPayload,
+          targetCheck: undefined, // SAR-Fundstelle bleibt im Tracker
           at: Date.now()
         }
       };
@@ -3944,7 +3970,39 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
     }
   };
 
+  const sarTargetScene = createSarTargetScene({
+    buildScenePlan: command => buildScenePlan(command),
+    spawn: async (plan, title, sceneId) => {
+      const objectId = await spawnObject(title, plan, 2200, { sceneId, plan, requestedTitle: plan.title, silentGraceMs: SCENE_SPAWN_SILENT_GRACE_MS });
+      trackObjectId(objectId);
+      await stabilizeSceneGroundObject(objectId, title, plan);
+      debugLog(`SCENE_SPAWN_OK scene=${sceneId} kind=${plan.kind} index=${plan.index} objectId=${objectId} title="${title}" requestedTitle="${plan.title}" lat=${plan.lat} lon=${plan.lon} altFt=${plan.altFt} hdg=${plan.hdg}`);
+      if (String(plan.kind || '').toLowerCase().includes('vehicle')) { await sleep(250); holdVehicleAtPoint(objectId, plan, `scene-spawn-park-${sceneId}`); }
+      return { objectId, ...plan, title, requestedTitle: plan.title };
+    },
+    read: readSarTargetObject,
+    remove: (object, reason) => removeSceneObject(null, object, reason),
+    log: debugLog,
+    sleep
+  });
+
+  // SAR-Fundstelle: geprüfter Aufbau mit Ersatzplätzen. Das Ergebnis geht an die Mission, nie an die Oberfläche.
+  const spawnSarTargetScene = async (command) => {
+    const sceneId = String(command.sceneId), missionId = String(command.missionId || '').trim();
+    let result = command.targetCheck.mode === 'verify' ? await sarTargetScene.verify(command, scenes.get(sceneId)) : null;
+    if (!result) {
+      await clearScene(sceneId, 'replace-before-scene', null, { ack: false });
+      markSceneObjectDesiredState(command, true);
+      const built = await sarTargetScene.build(command);
+      const objects = dedupeSceneObjects(sceneId, [...built.objects, ...consumeLateAssignedSceneObjects(sceneId)], 'scene-spawn-semantic-dedupe');
+      scenes.set(sceneId, { sceneId, missionId, spawnedAt: Date.now(), command: { ...command }, objects, positions: built.positions });
+      result = { status: built.status, placeId: built.placeId, title: built.title, reason: built.reason };
+    }
+    sendAck({ type: 'mission_scene_spawn_ack', commandId: command.commandId || null, sceneId, missionId, status: 'ok', targetCheck: result });
+  };
+
   const spawnMissionScene = async (command) => {
+    if (command?.targetCheck && command.sceneId) return spawnSarTargetScene(command);
     const sceneId = String(command?.sceneId || 'mission-scene');
     const commandId = command?.commandId || null;
     const missionId = String(command?.missionId || '').trim();
@@ -4279,6 +4337,14 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
   });
 
   handle.on('simObjectData', (recv) => {
+    const sarRead = pendingSarTargetReads.get(recv.requestID);
+    if (sarRead) {
+      try {
+        const values = Object.fromEntries(SAR_TARGET_READ_VARS.map(([key]) => [key, Number(recv.data.readFloat64())]));
+        sarRead.finish(null, { ...values, onGround: values.onGround === 1 });
+      } catch (err) { sarRead.finish(err); }
+      return;
+    }
     const groundPending = pendingSceneGroundReads.get(recv.requestID);
     if (groundPending) {
       pendingSceneGroundReads.delete(recv.requestID);
@@ -4423,6 +4489,12 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
 
   handle.on('exception', (recv) => {
     const name = recv.exceptionName || String(recv.exception);
+    const sarRead = [...pendingSarTargetReads.values()].find(pending => pending.sendId != null && Number(pending.sendId) === Number(recv.sendId));
+    if (sarRead) {
+      debugLog(`SAR_TARGET_READ_EXCEPTION objectId=${sarRead.objectId} error=${name}`);
+      sarRead.finish(new Error(name));
+      return;
+    }
     const groundEntry = [...pendingSceneGroundReads.entries()]
       .find(([, pending]) => pending?.sendId != null && Number(pending.sendId) === Number(recv.sendId));
     if (groundEntry) {

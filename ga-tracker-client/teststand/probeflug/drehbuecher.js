@@ -23,6 +23,14 @@ const uebung = (kurve, extra = {}) => ({mission: {training: true, start: EDTF, u
     ...kurve, ['reise', {s: 40, hoehe: 2000}], ['anflug', {ziel: EDTF}],
     ['landung', {fpm: 160}], ['ausrollen'], ['rollen', {ziel: EDTF}], ['stand', {s: 15}], ['stand', {s: 3, motor: false}],
     ['melden', {typ: 'befehl', schritt: 'aussteigenTraining'}], ['warte', {auf: 'aussteigenTraining'}]]}, erwartet: {verabschiedung: 1}, ...extra});
+// Suchflug: 10 NM Anflug, Kreise an `ort`, zurück zum Startplatz. Gesucht wird in 3000 ft; die Suche zählt nur bei ±600 ft.
+const SUCHSTART = {lat: 48.12, lon: 8.5}, HAUPTPLATZ = {lat: 48.306, lon: 8.5}, ERSATZ1 = {lat: 48.292, lon: 8.5};
+const suche = (sar, {ort = HAUPTPLATZ, kreise = 4, ...extra} = {}) => ({mission: {sar: true, start: SUCHSTART}, flug: {ort: SUCHSTART, kurs: 0, abschnitte: [
+    ['stand', {s: 20, motor: false}], ['melden', {typ: 'befehl', schritt: 'einsteigenTraining'}], ['warte', {auf: 'einsteigenTraining'}], ['stand', {s: 5, motor: true}],
+    ['rollen'], ['start', {unruhe: 'ruhig'}], ['steigen', {hoehe: 2500, ziel: ort}], ['reise', {ziel: ort, bisM: 300, hoehe: 2500}],
+    ...Array.from({length: kreise}, () => ['kurve', {grad: 360, bank: 25}]), ['reise', {ziel: SUCHSTART, bisM: 9000, hoehe: 2500}], ['anflug', {ziel: SUCHSTART}],
+    ['landung', {fpm: 160}], ['ausrollen'], ['rollen', {ziel: SUCHSTART}], ['stand', {s: 15}], ['stand', {s: 3, motor: false}],
+    ['melden', {typ: 'befehl', schritt: 'aussteigenTraining'}], ['warte', {auf: 'aussteigenTraining'}]]}, erwartet: {verabschiedung: 1, sar}, ...extra});
 const EMPFINDLICH = {traits: {anxiety: 8}, stomach: 9};
 
 const FLUEGE = {
@@ -47,6 +55,10 @@ const FLUEGE = {
     'mission-manoever': {text: 'Passagier A nach B, 90 s harte Manöver, danach ein steiler Sinkflug', ...mission('normal', {fpm: 160}, {}, [['toben', {s: 90}], ['sturz', {s: 20}]])},
     'training-frage': {text: 'Frage kurz vor dem Ausleiten, die Antwort läuft noch', langeAntwort: true, ...uebung([['kurve', {grad: 180, bank: 30, dabei: [[18, {typ: 'sprich'}]]}]], {ausleiten: 2})},
     'training-funk': {text: 'Pilot funkt, während „Gleich ausleiten“ fällig wird', ...uebung([['kurve', {grad: 180, bank: 30, dabei: [[23, {typ: 'funk', s: 4}]]}]], {ausleiten: 2})},
+    'sar-suche': {text: 'Suchflug, Fundstelle steht am Hauptplatz', ...suche({platz: 'main', fund: true})},
+    'sar-ersatzplatz': {text: 'Suchflug, erstes Modell fehlt, Hauptplatz falsch hoch: Ersatzplatz', szene: {fehlt: ['Suchwagen A'], schwebt: [{...HAUPTPLATZ, ft: 900}]}, ...suche({platz: 'spare-1', fund: true}, {ort: ERSATZ1})},
+    'sar-ohne-ziel': {text: 'Suchflug, kein Modell vorhanden: still ohne Fund', szene: {fehlt: ['Suchwagen A', 'Suchwagen B']}, ...suche({platz: null, fund: false}, {kreise: 9})},
+    'sar-neustart': {text: 'Suchflug, Tracker stürzt im Suchgebiet ab', neustart: {bei: 600, pause: 20}, ...suche({platz: 'main', fund: true}, {kreise: 6})},
     'luecke-lang': {text: '8 s ohne Pakete kurz vor dem Aufsetzen', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug', {luecke: 8}], ['landung', {fpm: 160, still: 'Datenlücke im Endanflug'}], ...SCHLUSS])},
     'luecke-kurz': {text: '3 s ohne Pakete kurz vor dem Aufsetzen', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug', {luecke: 3}], ['landung', {fpm: 160}], ...SCHLUSS])},
     'neustart-reiseflug': {text: 'Tracker stürzt im Reiseflug ab, 20 s später wieder da', neustart: {bei: 500, pause: 20}, ...frei([...reise(900), ['anflug'], ['landung', {fpm: 160}], ...SCHLUSS])},

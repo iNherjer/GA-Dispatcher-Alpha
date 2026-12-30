@@ -32,7 +32,7 @@ if (!haupt) {
     process.on('newListener', name => { if (name === 'message') setImmediate(() => { for (const [n, r] of frueh.splice(0)) process.emit('message', n, ...r); }); });
 } else {
     const {Flug, DT} = require('./flug'), {Abspiel} = require('./abspielen'), {Welt} = require('./sim'), {createDesktop} = require('./player');
-    const flug = new (auftrag.flug.datei ? Abspiel : Flug)(auftrag.flug), welt = new Welt(flug, {uhrzeit: auftrag.uhrzeit});
+    const flug = new (auftrag.flug.datei ? Abspiel : Flug)(auftrag.flug), welt = new Welt(flug, {uhrzeit: auftrag.uhrzeit, szene: auftrag.szene});
     // Neustart im Flug: gleicher Startwert, also derselbe Flug, nur schon weiter.
     for (let i = 0; i < Math.round((auftrag.ab || 0) / DT); i++) { for (const [s, auf] of auftrag.signale || []) if (flug.t >= s) flug.signale.add(auf); flug.schritt(); }
     flug.ereignisse.length = 0; welt.t = flug.t; welt.stand();

@@ -68,8 +68,8 @@ Das Simulatorprotokoll enthaelt keine Pilot-PIN oder Voice-Schluessel.
 ## Automatischer Probeflug
 
 ```sh
-node ga-tracker-client/teststand/probeflug.js                     # kurzer Satz, 22 Fluege, gut 1 bis 2 Minuten
-node ga-tracker-client/teststand/probeflug.js --lang              # 47 Fluege mit anderem Zufall und langen Fluegen, 4 bis 5 Minuten
+node ga-tracker-client/teststand/probeflug.js                     # kurzer Satz, 26 Fluege, 2 bis 3 Minuten
+node ga-tracker-client/teststand/probeflug.js --lang              # 51 Fluege mit anderem Zufall und langen Fluegen, 4 bis 5 Minuten
 node ga-tracker-client/teststand/probeflug.js --nur landung-hart,mission-boeig
 node ga-tracker-client/teststand/probeflug.js --liste
 ```

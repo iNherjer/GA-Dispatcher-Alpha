@@ -57,7 +57,7 @@
         'CARGO_WINDOW_OPENED', 'CARGO_WINDOW_CLOSED', 'MISSION_ACCEPTED', 'PREPARE_REQUESTED', 'BOARDING_STARTED',
         'BOARDING_SCENE_CONFIRMED', 'BOARDING_CONFIRMED',
         'LOAD_CONFIRMATION_REQUESTED', 'LOAD_CONFIRMED', 'MISSION_STARTED', 'AIRBORNE',
-        'BUSH_VOICE_REQUESTED', 'BUSH_PICKUP_SCENE_REQUESTED', 'BUSH_PICKUP_BOARDING_REQUESTED', 'BUSH_TASK_OBSERVED', 'APT_TRAINING_OBSERVED', 'APT_TRAINING_ACTION_OBSERVED', 'TRAINING_ACTION_OBSERVED', 'FIRE_SCENE_RECOVERY_REQUESTED', 'FIRE_ACTION_OBSERVED', 'SAR_REPORT_OBSERVED', 'POI_ACTION_VOICE_REQUESTED', 'POI_LIFECYCLE_OBSERVED', 'POI_TASK_OBSERVED', 'POI_VOICE_TEXT_READY', 'APT_FLIGHT_VOICE_REQUESTED', 'APT_APPROACH_VOICE_REQUESTED', 'TARGET_ENTERED', 'TASK_PROGRESS', 'TOUCHDOWN', 'GROUND_STILL', 'GROUND_HANDLING_INVALIDATED', 'PREFLIGHT_GROUND_OBSERVED',
+        'BUSH_VOICE_REQUESTED', 'BUSH_PICKUP_SCENE_REQUESTED', 'BUSH_PICKUP_BOARDING_REQUESTED', 'BUSH_TASK_OBSERVED', 'APT_TRAINING_OBSERVED', 'APT_TRAINING_ACTION_OBSERVED', 'TRAINING_ACTION_OBSERVED', 'FIRE_SCENE_RECOVERY_REQUESTED', 'FIRE_ACTION_OBSERVED', 'SAR_TARGET_SCENE_REQUESTED', 'SAR_TARGET_SCENE_RESOLVED', 'SAR_REPORT_OBSERVED', 'POI_ACTION_VOICE_REQUESTED', 'POI_LIFECYCLE_OBSERVED', 'POI_TASK_OBSERVED', 'POI_VOICE_TEXT_READY', 'APT_FLIGHT_VOICE_REQUESTED', 'APT_APPROACH_VOICE_REQUESTED', 'TARGET_ENTERED', 'TASK_PROGRESS', 'TOUCHDOWN', 'GROUND_STILL', 'GROUND_HANDLING_INVALIDATED', 'PREFLIGHT_GROUND_OBSERVED',
         'PICKUP_CONFIRMED', 'UNLOAD_CONFIRMED', 'FAREWELL_STARTED', 'FAREWELL_COMPLETED',
         'PAX_DEBOARDING_REQUESTED', 'PAX_DEBOARDING_CONFIRMED',
         'CARGO_STATE_CHANGED', 'COMPLIANCE_DEBUG_FORCED', 'COMPLIANCE_EVENT', 'COMPLIANCE_INSPECTORS_WAITING',
@@ -602,6 +602,11 @@
             && poiTaskCore?.isState(poi.detector) === true;
     }
 
+    // Private Lage der SAR-Fundstelle: fehlt bei Läufen, deren Szene noch beim Start entstand.
+    function validSarScene(scene) {
+        return !!scene && scene.schema === 'ga.sar-scene.v1' && ['waiting', 'requested', 'built', 'unavailable'].includes(scene.status);
+    }
+
     function normalizeState(raw) {
         var source = object(raw);
         var state = baseState(source.missionId, source.recipe);
@@ -630,6 +635,7 @@
         };
         if (['apt','poi'].includes(state.recipe) && source.bushTask?.schema === 'ga.tracker-bush-task.v1' && source.bushTask.missionId === state.missionId) state.bushTask = canonicalValue(source.bushTask);
         if (state.recipe === 'poi' && validPoiObservation(source.poiTask, state.missionId)) state.poiTask = canonicalValue(source.poiTask);
+        if (state.recipe === 'poi' && validSarScene(source.sarScene)) state.sarScene = canonicalValue(source.sarScene);
         if (state.recipe === 'apt' && source.trainingTask?.schema === 'ga.tracker-apt-training.v1' && source.trainingTask.missionId === state.missionId) state.trainingTask = canonicalValue(source.trainingTask);
         if (state.recipe === 'poi' && source.poiLifecycle) state.poiLifecycle = canonicalValue(source.poiLifecycle);
         var sourceCargo = object(source.cargo);
@@ -1059,6 +1065,12 @@
             && typeof eventPayload.text === 'string' && eventPayload.text.length > 0 && eventPayload.text.length <= 4000
             && state.effects.some(function (effect) { return effect.effectId === eventPayload.effectId
                 && effect.type === 'voice.poi' && effect.status === 'requested' && !effect.payload.resolvedText; });
+        if (event.type === 'SAR_TARGET_SCENE_REQUESTED') return !!state.sarScene && state.flags.active && !state.flags.closed
+            && !state.effects.some(function (effect) { return effect.type === 'scene.target' && effect.status === 'requested'; })
+            && (eventPayload.check === 'build' ? state.sarScene.status === 'waiting'
+                : eventPayload.check === 'entry' && state.sarScene.status !== 'waiting' && state.sarScene.entryChecked !== true);
+        if (event.type === 'SAR_TARGET_SCENE_RESOLVED') return !!state.sarScene && state.sarScene.status !== 'waiting' && !state.flags.closed
+            && (eventPayload.status === 'unavailable' || (eventPayload.status === 'built' && !!text(eventPayload.placeId, 40)));
         if (event.type === 'FIRE_SCENE_RECOVERY_REQUESTED') return state.recipe === 'poi' && state.flags.active && !state.flags.closed
             && state.effects.some(effect => effect.type === 'smoke.spawn');
         if (event.type === 'APT_TRAINING_OBSERVED' || event.type === 'APT_TRAINING_ACTION_OBSERVED') {
@@ -1370,6 +1382,7 @@
             if (state.recipe === 'poi' && object(event.payload).targetScene === true) {
                 appendEffect(state, createEffect(state, event, 'scene.target', { operation: 'target' }));
             }
+            if (state.recipe === 'poi' && object(event.payload).sarScene === true) state.sarScene = { schema: 'ga.sar-scene.v1', status: 'waiting' };
             if (state.recipe === 'poi' && object(event.payload).smokeScene === true) {
                 appendEffect(state, createEffect(state, event, 'smoke.spawn', { operation: 'fire_watch' }));
             }
@@ -1383,6 +1396,13 @@
             state.flags.onGround = false;
             state.flags.groundStill = false;
             state.progress.airborneSeen = true;
+        } else if (event.type === 'SAR_TARGET_SCENE_REQUESTED') {
+            if (event.payload.check === 'entry') state.sarScene.entryChecked = true;
+            else state.sarScene.status = 'requested';
+            appendEffect(state, createEffect(state, event, 'scene.target', { operation: event.payload.check === 'entry' ? 'target_check' : 'target' }));
+        } else if (event.type === 'SAR_TARGET_SCENE_RESOLVED') {
+            Object.assign(state.sarScene, { status: event.payload.status, placeId: text(event.payload.placeId, 40) || null,
+                title: text(event.payload.title, 180) || null, reason: text(event.payload.reason, 60) || null });
         } else if (event.type === 'FIRE_SCENE_RECOVERY_REQUESTED') {
             appendEffect(state, createEffect(state, event, 'smoke.spawn', { operation: 'fire_watch_recovery' }));
         } else if (event.type === 'BUSH_TASK_OBSERVED') {
@@ -2169,6 +2189,7 @@
             missionId: state.missionId,
             recipe: state.recipe,
             ...(state.poiTask ? { poiTask: canonicalValue(state.poiTask) } : {}),
+            ...(state.sarScene ? { sarScene: canonicalValue(state.sarScene) } : {}),
             ...(state.trainingTask ? { trainingTask: canonicalValue(state.trainingTask) } : {}),
             ...(state.poiLifecycle ? { poiLifecycle: canonicalValue(state.poiLifecycle) } : {}),
             phase: state.phase,

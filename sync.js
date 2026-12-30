@@ -10130,7 +10130,7 @@ function _missionTargetSceneItems(kind) {
     const sar=(typeof currentMissionData!=='undefined'?currentMissionData?.sarScenario:null);
     if(sar?.schema==='sar-search.v2' && !sar.pending){
         if(sar.truth==='no_contact') return [];
-        return (sar.scenePlan?.requirements||[]).map((req,i)=>{const feature=window.MISSION_SCENE_ASSETS?.targetSceneFeatures?.[req.feature],role=req.role||feature?.primaryRole||feature?.roles?.[0],pool=_sceneCatalogRoleMerge([role]);if(!pool.length)return null;return _missionTargetSceneItem('sar_'+req.feature+'_'+i,feature.label,_scenePickTitle(pool,'sar-'+i,pool[0]),pool,req.forwardM,req.rightM,{reporterValidated:true,placementOverride:true,hdgOffsetDeg:req.hdgOffsetDeg||0});}).filter(Boolean);
+        return (sar.scenePlan?.requirements||[]).map((req,i)=>{const feature=window.MISSION_SCENE_ASSETS?.targetSceneFeatures?.[req.feature],role=req.role||feature?.primaryRole||feature?.roles?.[0],pool=_sceneCatalogRoleMerge([role],window.MissionSarSceneCore?.BASE_SIM_FALLBACK_TITLES?.[req.feature]||[]);if(!pool.length)return null;return _missionTargetSceneItem('sar_'+req.feature+'_'+i,feature.label,_scenePickTitle(_sceneCatalogRoleMerge([role]),'sar-'+i,pool[0]),pool,req.forwardM,req.rightM,{reporterValidated:true,placementOverride:true,hdgOffsetDeg:req.hdgOffsetDeg||0});}).filter(Boolean);
     }
     const civilCars = _missionSceneFilteredVehiclePool(MISSION_SCENE_ASSET_POOLS.cars);
     const civilVans = _missionSceneFilteredVehiclePool(MISSION_SCENE_ASSET_POOLS.vans);

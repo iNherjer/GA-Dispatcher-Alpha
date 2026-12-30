@@ -39,6 +39,13 @@ class Verbindung extends Simulator {
         if (/^Pause/.test(name) || name === 'Sim') setTimeout(() => { if (this.connected) this.emit('event', {clientEventId: id, data: name === 'Sim' ? 1 : 0}); }, this.delayMs);
         return ++this.serial;
     }
+    // Drehbuch `szene`: fehlende Modelle und Plätze, an denen Objekte falsch hoch stehen.
+    aICreateSimulatedObject(title, p, requestID) {
+        const {fehlt = [], schwebt = []} = this.welt.szene;
+        if (fehlt.includes(title)) return this.respond('spawn', () => { throw new Error('CREATE_OBJECT_FAILED'); }, {title});
+        const falsch = schwebt.find(s => Math.hypot((p.latitude - s.lat) * 111320, (p.longitude - s.lon) * 74000) < 60);
+        return super.aICreateSimulatedObject(title, falsch ? {...p, altitude: p.altitude + falsch.ft} : p, requestID);
+    }
     addToFacilityDefinition() { return ++this.serial; }
     requestFacilitiesListEx1(_, requestID) {
         const {bahnen, bahnAntwort} = this.welt.flug;
@@ -68,8 +75,8 @@ class Verbindung extends Simulator {
 }
 
 class Welt {
-    constructor(flug, {uhrzeit = 10 * 3600} = {}) {
-        Object.assign(this, {flug, t: 0, nummer: 1000, objects: new Map(), verbindungen: new Set(), uhrzeit});
+    constructor(flug, {uhrzeit = 10 * 3600, szene = {}} = {}) {
+        Object.assign(this, {flug, szene, t: 0, nummer: 1000, objects: new Map(), verbindungen: new Set(), uhrzeit});
         this.vars = {'AMBIENT TEMPERATURE': 14, 'AMBIENT VISIBILITY': 40000, 'AMBIENT PRECIP STATE': 2, 'TITLE': 'Teststand Cessna 172', 'ATC MODEL': 'C172', 'ATC TYPE': 'Cessna', 'ATC ID': 'DTEST',
             'EMPTY WEIGHT': 1660, 'FUEL WEIGHT PER GALLON': 6, 'FUEL TOTAL CAPACITY': 56, 'FUEL LEFT CAPACITY': 28, 'FUEL RIGHT CAPACITY': 28,
             'PAYLOAD STATION COUNT': 4, 'PAYLOAD STATION WEIGHT:1': 170, 'CAMERA STATE': 2, 'SIMULATION RATE': 1, 'NUMBER OF ENGINES': 1};

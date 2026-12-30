@@ -2,6 +2,7 @@
 
 const sarSearchCore=require('../mission-sar-search-core.js');
 const sarSearchTask=require('./tracker-mission-sar-search-task.js');
+const sarScenePlace=require('./tracker-sar-scene-place.js');
 const sarTask = require('./tracker-mission-sar-task.js');
 const taskCore = require('../mission-poi-task-core.js');
 const { canonicalStringify } = require('../mission-execution-core.js');
@@ -371,9 +372,10 @@ function createAuthorityDriver({ authorityManager, applySystemEvent,
             clear();
             return { ok: true, status: 'ignored' };
         }
-        const recipe = authorityManager.getExecutionPoiRecipe();
-        const error = validateRecipe(recipe);
+        const planned = authorityManager.getExecutionPoiRecipe();
+        const error = validateRecipe(planned);
         if (error) return { ok: false, status: 'blocked', error };
+        const recipe = sarScenePlace.effectiveRecipe(planned, snapshot.state);
         const key = JSON.stringify([snapshot.missionId, snapshot.runId]);
         const currentToken = token(recipe, snapshot.state.poiTask);
         // Ordinary cargo/voice revisions do not invalidate buffered task time.
