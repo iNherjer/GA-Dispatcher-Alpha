@@ -22,3 +22,4 @@
 - Alle 512 Testdateien: 12 rot, dieselben Fehler auch auf `origin/main` (Stand v765). Probeflug mit `--lang`: 59 von 59.
 - Simulierte Suchflüge mit echtem Gemini (56 Textabrufe, 4 Töne): richtige Werkzeuge, nichts Geheimes in KI-Aufträgen.
 - Im Simulator, im echten EFB und mit Mikrofon noch nicht geprüft.
+- Release-Commit `316539ec4`. EXE 203657486 Bytes, SHA-256 `88c41e6912ca52eb9c0630d7c2479cf371a56f2f5a18e39ef3a1827882c158ab`. Gepackter Missionsprozess startet. Öffentlicher Download bytegenau geprüft. Web v2783 schaltet den Alpha-Kanal um.
