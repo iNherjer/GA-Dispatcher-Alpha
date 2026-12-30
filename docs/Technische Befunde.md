@@ -1110,3 +1110,8 @@ Quelle: ga-tracker-debug.txt und *-erkannt.txt des Testsystems (Sitzung 10:30Z),
 - **Beobachtung 2 (alter Tracker):** Der Stand v765 nimmt einen Auftrag mit v3-Teil an und spielt ihn als v2. **Beleg:** Prüfung mit dem Code von 52bcde797.
 - **Beobachtung 3 (Kurs und Uhr):** Der Kurs im Tracker ist rechtweisend; Telemetrie und Sprechbeginn nutzen beide die Uhr des Trackers. **Beleg:** Code.
 - **Offen:** Knöpfe und Karte sind im echten EFB und Simulator nicht geprüft.
+
+## 30.12.2026 – Personen-Assets: Ablage `Humans` statt `Misc`
+
+- **Beobachtung:** Der Tracker verlangt `SimObjects/Misc/<Ordner>/sim.cfg` nur für die 32 fest eingebauten Objekte, nicht für Personen. **Beleg:** Kataloge von v631, v666 und e2dab298e ohne `tw-pod`-Einträge; mit dem Dateiindex von Pack 0.6.27 und verschobenen Personen fehlen 0 Pflichtdateien. **Konsequenz:** Personen können ohne neuen Tracker nach `Humans`; anzupassen sind Pack-Bau und `tools/release-homebase-pack.mjs`. Umgekehrt fällt eine fehlende Figur bei dieser Prüfung nicht auf. **Offen:** Echte Installation und Sim-Test. Plan: `docs/Person Asset Humans Umbau Plan.md`.
+- **Beobachtung 2 (Publisher):** Die Rohquellen aller 49 Objekte aus 0.6.27 liegen im Repo, und die Tracker v631, v666 und e2dab298e laden nur das Gesamt-ZIP, keine Einzelarchive. **Beleg:** Dateivergleich mit `catalog.json`, `homebase-asset-updater.js` in allen drei Ständen. **Konsequenz:** Der alte Publisher wird durch ein kleines Bauskript und einen Fahrplan ersetzt (User 31.12.2026). **Offen:** Ob die Quellen am SDK-PC davon abweichen.
