@@ -6,6 +6,8 @@ zu nutzen, was die Modelle mitbringen, zum Beispiel mehrere Stand-Animationen.
 User-Entscheidungen 31.12.2026: Der alte Asset-Publisher wird nicht mehr benutzt, das Pack entsteht nach
 dem Fahrplan in Abschnitt 4. Der Weihnachtsmann bleibt vorerst draußen. Die Cosplay-Frau kommt in
 eine Kategorie `special`, die noch keine Mission benutzt.
+Das Pack behält einen gemeinsamen Kanal für Alpha und Stable. **Bedingung: Bei Stable-Nutzern darf nichts
+kaputtgehen.** Neue Figuren nutzt zuerst nur Alpha, Tracker und Web-App für Stable bleiben, wie sie sind.
 
 Grundlagen: [SDK Handoff](Person%20Asset%20SDK%20Handoff.md) (Katalogfelder, Abnahme, Release),
 `HOMEBASE-INTEGRATION-ANIMIERTE-FIGUREN.md` (Bewegung, liegt am SDK-PC im Publisher-Ordner).
@@ -20,7 +22,12 @@ Belegt:
 - Im Code belegt: Tracker v631, v666 und der aktuelle Stand verlangen `SimObjects/Misc` nur für die 32 fest
   eingebauten Objekte. Personen stehen nicht in dieser Liste. Nachgerechnet mit dem Dateiindex
   von 0.6.27: Personen nach `Humans` verschoben, fehlende Pflichtdateien = 0.
-- Das neue Pack braucht damit nach Codelage keinen neuen Tracker. Eine echte Installation ist noch zu testen.
+- Das neue Pack braucht damit keinen neuen Tracker. Durchgespielt am 31.12.2026 mit dem echten Code von v666 und
+  dem aktuellen Stand, Platzhalterdateien in der Struktur von 0.6.27: Update auf ein nachgestelltes 0.6.28
+  (Personen unter `Humans`, drei Titel in einem Ordner, neue Katalogfelder) läuft, das Pack gilt als vollständig,
+  alle 49 bisherigen Katalogeinträge bleiben gleich, alte `Misc`-Personenordner sind weg, ein Neustart erkennt alles.
+  Offen ist die Probe mit echten Modellen unter Windows und im Sim.
+- Die Stable-Web-App hat eine eigene Figurenliste mit den 5 bisherigen Titeln. Missionen dort wählen keine neue Figur.
 - Fest auf `Misc` stehen der alte Publisher und `tools/release-homebase-pack.mjs`.
 - Die Rohquellen aller 49 Objekte aus 0.6.27 liegen vollständig im Repo (`homebase/assets/source`), der
   Katalog in `homebase/assets/catalog.json`. Der Publisher wird dafür nicht gebraucht.
@@ -185,15 +192,20 @@ Vorgeschlagene Version 0.6.28.
    Textur in allen LODs und ein Lauf.
 4. Zusätzlich je Modell mindestens zwei Minuten Stand ansehen: Wechsel, Füße, kein Einfrieren.
 5. Hangar und Reisekoffer spawnen weiter.
-6. **Update von 0.6.27** mit dem Stable-Tracker v666 und dem aktuellen Alpha-Tracker über einen Testkanal
+6. **Update von 0.6.27, Pflicht vor der Freigabe:** mit dem Stable-Tracker v666 und dem aktuellen Alpha-Tracker über einen Testkanal
    (`VFR_HOMEBASE_ASSET_CHANNEL_URL`). Danach muss das Pack als vollständig gelten und die
-   Wanderin als Homebase-Mitarbeiterin und als Passagierin erscheinen.
+   Wanderin als Homebase-Mitarbeiterin und als Passagierin erscheinen. Mit v666 zusätzlich alle 5 bisherigen
+   Figuren spawnen und gehen lassen, dazu Tore, Licht und Kollision der Halle. Der gemeinsame Kanal bietet das
+   Pack sofort allen an, deshalb gibt es hier keine Abkürzung.
 7. Paketgröße nennen (0.6.27: rund 105 MB als ZIP). Jede Textur belegt gebaut rund 11 MB.
 
 ## 7. Was der Integrations-Agent macht (Mac)
 
 Vor dem Pack-Release nötig:
 
+- Figurenliste der Alpha-Web-App (`data/mission-person-assets.js`): Klären, was passiert, wenn sie eine neue Figur
+  wählt, beim Nutzer aber noch 0.6.27 installiert ist (das Update muss er selbst bestätigen). Neue Figuren erst
+  wählen, wenn sie installiert sind, sonst Ersatzfigur.
 - `tools/release-homebase-pack.mjs`: `simObjectRoot`, mehrere Titel je `sim.cfg`, Steckbriefpfad,
   Prüfung auf doppelte Titel. Tests dazu.
 - `tools/build-homebase-pack.mjs` nach Abschnitt 4, mit Selbsttest: ein Ordner mit drei Titeln, `Misc` und `Humans` gemischt.
@@ -220,7 +232,7 @@ Mit einem späteren Tracker, kein Hindernis für das Pack:
 4. SDK-Agent: Bau, Abnahme, Staging-Branch, Release-**Entwurf** mit Tag `homebase-assets-v0.6.28`.
    `stable.json` nicht ändern.
 5. Integrations-Agent prüft. **Veröffentlichung und Kanal erst nach OK des Users.**
-6. Tracker-Umbau als eigener Schritt, Build und Release wieder nur nach OK.
+6. Tracker-Umbau als eigener Schritt, zuerst nur Alpha, Build und Release wieder nur nach OK.
 
 Rückweg vor der Freigabe: Pack 0.6.27 am PC aufheben. Danach nur mit
 neuer, höherer Version zurück, weil der Tracker Updates an der Versionsnummer erkennt.
@@ -229,6 +241,7 @@ neuer, höherer Version zurück, weil der Tracker Updates an der Versionsnummer 
 
 - **Weihnachtsmann:** vorerst nicht ins Pack.
 - **Cosplay-Frau:** Kategorie `special`, wird noch von keiner Mission benutzt.
+- **Kanal:** ein Pack für alle, solange bei Stable nichts kaputtgeht.
 - **Publisher:** wird abgelöst, Bau nach Fahrplan in Abschnitt 4.
 
 ## 10. Rückmeldung des SDK-Agenten
