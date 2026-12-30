@@ -220,4 +220,4 @@ const SUMMARY = {
   unfinished: line('no_contact', false, 'Unsere Suche blieb ohne Abschluss, gefunden haben wir nichts. Die Kräfte am Boden suchen weiter.', 'Our search was not completed and we found nothing. The ground team continues the search.')
 };
 
-module.exports = { TTS_GRACE_MS, EVENT_TYPES: Object.freeze([...Object.keys(LINES), 'search_ended']), cues, lineOf, statusCue, statusLines, orientationLines, groundCue, summary, withAftermath };
+module.exports = { TTS_GRACE_MS, EVENT_TYPES: Object.freeze([...Object.keys(LINES), 'search_ended']), cues, lineOf, statusCue, statusLines, orientationLines, groundCue, summary, withAftermath, sectorName: id => at(id, 0) };

@@ -7,9 +7,10 @@ const net = require('node:net'), dns = require('node:dns'), https = require('nod
 const {kachel} = require('./kachel');
 const uhr = require('./uhr');
 
+const {GEHEIMES} = require('./pilot');
 const LOKAL = /^(127\.0\.0\.1|localhost|::1|\[::1\])$/;
 const TON = 24000;
-let melde = () => {}, plan = {}, start = 0, satz = 0;
+let melde = () => {}, plan = {}, start = 0, satz = 0, gehoert = 0;
 
 const json = (daten, status = 200) => ({status, typ: 'application/json', inhalt: Buffer.from(JSON.stringify(daten))});
 const kiAus = () => { const s = (uhr.jetzt() - start) / 1000; return (plan.kiAus || []).some(([von, bis]) => s >= von && s < bis); };
@@ -33,6 +34,8 @@ function nachSchema(s = {}) {
 }
 
 async function gemini(url, body, signal) {
+    // Was die Suche geheim hält, darf in keinem KI-Auftrag stehen.
+    if (GEHEIMES.test(JSON.stringify(body))) melde('geheimnis', {art: 'KI-Auftrag'});
     const modell = /models\/([^:/]+)/.exec(url.pathname)?.[1] || '', strom = url.pathname.endsWith(':streamGenerateContent');
     const g = body.generationConfig || {}, teile = (body.contents || []).flatMap(c => c.parts || []);
     const ton = teile.some(p => p.inline_data || p.inlineData), werkzeuge = (body.tools || []).flatMap(t => t.functionDeclarations || t.function_declarations || []).map(f => f.name);
@@ -59,8 +62,15 @@ async function gemini(url, body, signal) {
     }
     await uhr.schlafe(art === 'stt' ? 400 : 600, null, {signal});
     let text = '', antwort;
-    if (art === 'werkzeuge') { text = testsatz() + (plan.langeAntwort ? ' Das ist eine lange Antwort'.repeat(6) + '.' : ''); antwort = fertig([{functionCall: {name: werkzeuge.includes('sprechen') ? 'sprechen' : werkzeuge[0], args: {text}}}]); }
-    else { text = art === 'stt' ? plan.pilotSatz || 'Wie geht es dir?' : art === 'json' ? JSON.stringify(nachSchema(schema)) : testsatz(); antwort = fertig([{text}]); }
+    // Gespräch nach Drehbuch: Der Satz des Piloten bestimmt das Werkzeug, danach wird gesprochen.
+    const plansatz = art === 'werkzeuge' && !teile.some(p => p.functionResponse || p.function_response) && (plan.gespraech || []).find(z => teile.some(p => String(p.text || '').includes(z.satz)));
+    if (plansatz?.werkzeug) {
+        const id = /Offener Vorschlag (\S+?),/.exec(JSON.stringify(body.systemInstruction || body.system_instruction || ''))?.[1];
+        melde('gespraech', {werkzeug: plansatz.werkzeug, angeboten: werkzeuge.includes(plansatz.werkzeug)});
+        antwort = fertig([{functionCall: {name: plansatz.werkzeug, args: plansatz.werkzeug === 'bestaetigen' ? {id} : plansatz.angaben || {}}}]);
+    }
+    else if (art === 'werkzeuge') { text = testsatz() + (plan.langeAntwort ? ' Das ist eine lange Antwort'.repeat(6) + '.' : ''); antwort = fertig([{functionCall: {name: werkzeuge.includes('sprechen') ? 'sprechen' : werkzeuge[0], args: {text}}}]); }
+    else { text = art === 'stt' ? plan.gespraech?.[gehoert++]?.satz || plan.pilotSatz || 'Wie geht es dir?' : art === 'json' ? JSON.stringify(nachSchema(schema)) : testsatz(); antwort = fertig([{text}]); }
     melde('ki', {auftrag: art, modell, werkzeuge: werkzeuge.length ? werkzeuge : undefined, satz: text.match(/Testsatz [HMP]\d+/)?.[0], fragen: teile.length});
     if (strom) return {status: 200, typ: 'text/event-stream', strom: (async function* () { yield Buffer.from(`data: ${JSON.stringify(antwort)}\r\n\r\n`); })()};
     return json(antwort);

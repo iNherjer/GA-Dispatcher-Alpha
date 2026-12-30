@@ -159,13 +159,23 @@ function pruefe(flug, ordner) {
     }
     if (erwartet.sar3) {
         // Freie Suche: Ergebnis und Ende aus dem gespeicherten Endstand; Fundstelle aus Drehbuch, nicht aus dem Kern.
-        const {ergebnis, grund, stellen} = erwartet.sar3;
-        let kern = null; try { kern = JSON.parse(lies('daten/mission-authority-v1.json')).lastRun.executionState.poiTask.sarV3.state; } catch { /* unten gemeldet */ }
+        const {ergebnis, grund, stellen, gesprochen, nachrichten} = erwartet.sar3;
+        let sarV3 = null; try { sarV3 = JSON.parse(lies('daten/mission-authority-v1.json')).lastRun.executionState.poiTask.sarV3; } catch { /* unten gemeldet */ }
+        const kern = sarV3?.state;
         if (soll(kern?.ended, 'Freie Suche ohne Abschluss')) {
             const r = kern.ended, war = r.reported === 'contact' ? 'contact_reported' : r.reported === 'unconfirmed_site' ? 'site_reported' : r.areaVisited ? 'no_contact' : 'not_searched';
             soll(war === ergebnis, `Freie Suche endet mit ${war} statt ${ergebnis}`);
             if (grund) soll(r.reason === grund, `Freie Suche endet wegen ${r.reason} statt ${grund}`);
             if (stellen) soll(kern.sites.length >= stellen, `nur ${kern.sites.length} geprüfte Stellen`);
+        }
+        // Nachspiel: Nachrichten des Bodenteams sind vor der Landung angekommen und waren zu hören.
+        if (nachrichten) soll((sarV3?.aftermath?.released || []).length >= nachrichten, 'keine Nachricht vom Bodenteam');
+        if (gesprochen) {
+            soll(er('pilot-antwort').filter(e => e.ok).length === gesprochen, `${er('pilot-antwort').filter(e => e.ok).length} von ${gesprochen} Pilotensätzen angenommen`);
+            soll(!er('gespraech').some(e => !e.angeboten), `Werkzeug nicht angeboten: ${er('gespraech').filter(e => !e.angeboten).map(e => e.werkzeug)}`);
+            // Auf jeden Satz genau eine Antwort: Die feste Ansage zum selben Ereignis bleibt aus.
+            const antworten = new Set(er('stimme').filter(e => e.art === 'direct').map(e => e.effekt)).size;
+            soll(antworten === gesprochen, `${antworten} Antworten auf ${gesprochen} Pilotensätze`);
         }
         soll(!er('mission').some(e => e.fehler), `Knopf abgelehnt: ${er('mission').filter(e => e.fehler).map(e => `${e.befehl} ${e.fehler}`).join(', ')}`);
         soll(!er('geheimnis').length, `Geheime Suchwerte im Relay: ${er('geheimnis')[0]?.art}`);

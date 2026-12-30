@@ -35,7 +35,7 @@ async function fliege(name, flug, wurzel) {
     const ordner = path.join(wurzel, name), daten = path.join(ordner, 'daten'), beginn = Date.now();
     fs.mkdirSync(daten, {recursive: true});
     const lade = datei => require(path.join(trackerOrdner, datei));
-    const auftrag = {ordner, start: new Date().setUTCHours(10, 0, 0, 0), nachlauf: 40, kiAus: flug.kiAus, langeAntwort: flug.langeAntwort, szene: flug.szene, mission: !!flug.mission, flug: {...flug.flug, startwert: flug.startwert || 1}};
+    const auftrag = {ordner, start: new Date().setUTCHours(10, 0, 0, 0), nachlauf: 40, kiAus: flug.kiAus, langeAntwort: flug.langeAntwort, gespraech: flug.gespraech, szene: flug.szene, mission: !!flug.mission, flug: {...flug.flug, startwert: flug.startwert || 1}};
     const schreibe = extra => fs.writeFileSync(path.join(ordner, 'auftrag.json'), JSON.stringify({...auftrag, ...extra}));
     const maren = lade('../pax-companion-profile-core').fromTemplate('maren');
     lade('tracker-companion-selection').createSelectionStore({directory: daten, pilotId: 'PROBEFLUG'})

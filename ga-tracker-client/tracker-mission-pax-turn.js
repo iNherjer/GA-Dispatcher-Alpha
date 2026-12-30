@@ -10,7 +10,8 @@
 // - Standby-Frequenz: Vorschlag mit fester Rückfrage, gedreht wird erst nach dem Ja; dieselben Zugregeln wie beim
 //   Freiflug-Passagier (tracker-companion-proposals.js). played() meldet, ob die Frage zu hören war.
 // - Missionsbefehle, Route und Ziel sind nie ein Werkzeug. Ausnahme: der Fluglehrer steuert auf Zuruf die Übungen
-//   (tracker-mission-training-dialog.js), auf demselben Weg wie der Knopf im Banner.
+//   (tracker-mission-training-dialog.js), und der Beobachter der freien SAR-Suche hält Meldungen des Piloten fest
+//   (tracker-mission-sar-v3-dialog.js); beides auf demselben Weg wie der Knopf.
 // - Liefert der Zug nichts, spricht der Aufrufer einen festen Satz, der nichts zusagt (tracker-voice-service.js).
 // Ins Log kommen Werkzeugname, Status und Dauer, nie Worte oder Daten.
 
@@ -27,6 +28,7 @@ const {createDialogState} = require('./tracker-companion-dialog');
 const {createProposals, newEffects} = require('./tracker-companion-proposals');
 const missionTasks = require('./tracker-mission-pax-tasks');
 const trainingDialog = require('./tracker-mission-training-dialog');
+const sarDialog = require('./tracker-mission-sar-v3-dialog');
 const handbookModule = require('./tracker-instructor-handbook');
 const lookups = require('./tracker-pax-lookups');
 const missionViewCore = require('./tracker-efb-mission-view-core');
@@ -49,7 +51,12 @@ const INSTRUCTOR_FRONT = 'Du bist Fluglehrer, sitzt in einem Kleinflugzeug neben
     + 'Ohne Aufruf ist nichts nachgesehen und nichts übernommen. Auch Übungen starten, abbrechen oder wiederholen und das Training beenden geschieht nur durch einen Aufruf; '
     + 'sag nie, dass etwas davon geschehen ist oder gleich geschieht, ohne das Werkzeug aufzurufen. Bittet er um etwas, wofür du kein Werkzeug hast, sag das ehrlich. '
     + 'Wo ihr im Training steht, sagt der TRAININGSSTAND; nach ihm und deinem Fachwissen als Fluglehrer beantwortest du seine Fragen und sagst ihm, was er tun soll.';
-// Aus dem Auftrag für Passagiere; gilt für den Fluglehrer nicht.
+// In der freien SAR-Suche ist der Mitflieger Einsatzbeobachter: Er sucht mit und bittet um das, was er zum Erkennen braucht.
+const SAR_FRONT = 'Du bist Einsatzbeobachter, sitzt in einem Kleinflugzeug neben dem Piloten und sprichst mit ihm über die Bordsprechanlage. Ihr sucht gemeinsam, er fliegt. '
+    + 'Was du sagst, gibst du mit sprechen aus. Alles, was du nachsehen oder für ihn übernehmen kannst, geht nur über deine Werkzeuge: '
+    + 'Ohne Aufruf ist nichts nachgesehen und nichts übernommen. Meldet oder entscheidet er etwas zur Suche, hältst du es zuerst mit dem passenden Werkzeug fest und sagst ihm dann, was dabei herauskam. '
+    + 'Was ihr über die Suche wisst, steht in der SUCHLAGE; mehr hast du nicht gesehen und nicht gehört. Bittet er um etwas, wofür du kein Werkzeug hast, sag das ehrlich.';
+// Aus dem Auftrag für Passagiere; gilt für Fluglehrer und Einsatzbeobachter nicht.
 const PASSENGER_RULE = 'Gib keine Flug- oder Navigationsanweisungen und versprich keine Aenderungen an der Mission.';
 
 // Steht der Zustand nicht da, gilt dem Modell „ich halte die Augen offen“ schon als erledigt und das Werkzeug bleibt
@@ -61,14 +68,15 @@ const WATCH_STATE = {
 // Der vorab getane Blick (mission-pax-data-pools-core trafficPool) entfällt, wenn verkehr_ansehen angeboten ist.
 const dropGlance = text => text.replace(/\n\nZUSATZDATEN [\s\S]*?(?=\n\n|$)/, block => block.replace(/\n- Verkehr: .*/, ''));
 
-function buildSystem({prompt, question = '', extra = [], language = 'de', glance = true, instructor = false}) {
+function buildSystem({prompt, question = '', extra = [], language = 'de', glance = true, instructor = false, observer = false}) {
     let text = String(prompt || '').replace(/^AUSGABE: Nur gesprochener Text.*(?:\n|$)/m, '');
     if (!glance) text = dropGlance(text);
     if (instructor) text = text.replace(PASSENGER_RULE, 'Flughinweise gibst du nur zu Übung und Training.');
+    if (observer) text = text.replace(PASSENGER_RULE, 'Wie er fliegt, entscheidet der Pilot; zum Suchen darfst du ihn um einen Überflug, einen Kreis oder eine andere Höhe bitten.');
     // Die Äußerung ist die Eingabe des Zugs und steht deshalb nicht noch einmal im Auftrag.
     const said = `Der Pilot sagt zu dir: „${question}“`, at = question ? text.indexOf(said) : -1;
     if (at >= 0) text = text.slice(0, at) + text.slice(at + said.length).replace(/^\n/, '').replace(/^\(Gesprochen und/, 'Was der Pilot sagt: (Gesprochen und');
-    return `${instructor ? INSTRUCTOR_FRONT : FRONT}\n\n${text}${extra.length ? `\n\n${extra.join('\n')}` : ''}${language === 'en' ? outputLanguage.DIRECTIVE : ''}`;
+    return `${instructor ? INSTRUCTOR_FRONT : observer ? SAR_FRONT : FRONT}\n\n${text}${extra.length ? `\n\n${extra.join('\n')}` : ''}${language === 'en' ? outputLanguage.DIRECTIVE : ''}`;
 }
 
 // Ergänzungen in der Mission; Marens Deklarationen bleiben, wie sie sind.
@@ -85,7 +93,7 @@ const OWN_TOOLS = [
     ...missionTasks.TOOLS
 ];
 // Wirkung je Werkzeug für die Zugregeln: act fragt erst, direct ist folgenarm und gilt sofort, alles andere schaut nur nach.
-const KIND = name => trainingDialog.KIND(name) || (name === 'standby_frequenz' ? 'act' : ['merken', 'verkehr_beobachten'].includes(name) || missionTasks.TASK_TOOLS.has(name) ? 'direct' : 'read');
+const KIND = name => trainingDialog.KIND(name) || sarDialog.KIND(name) || (name === 'standby_frequenz' ? 'act' : ['merken', 'verkehr_beobachten'].includes(name) || missionTasks.TASK_TOOLS.has(name) ? 'direct' : 'read');
 const SENTENCES = {
     de: {remember: 'Alles klar, hab ich mir gemerkt.', watch_airspace: 'Mach ich, ich halte die Augen offen und melde mich.'},
     en: {remember: 'All right, I will remember that.', watch_airspace: 'Will do, I will keep my eyes open and let you know.'}
@@ -115,11 +123,11 @@ function spokenWeight(lbs) {
 
 /**
  * authorityManager: Missionsstand (Hauptprozess); radioList(), radioCatalog(): wie beim Freiflug-Passagier;
- * submitTraining(request): Trainingsbefehl auf dem Weg des Banner-Knopfs; tuneRadio({index, value}): Standby drehen; applyTask(info): Aufgabe in den Missionsprozess (ok, status, text);
+ * submitTraining(request), submitSar(request): Trainings- und Suchbefehl auf dem Weg des Knopfs; tuneRadio({index, value}): Standby drehen; applyTask(info): Aufgabe in den Missionsprozess (ok, status, text);
  * createSurroundings(options), placeKnowledge, fetchRemote: für rausschauen und nachschlagen.
  */
-function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = null, submitTraining = null, radioList = () => null, radioCatalog = () => [], createSurroundings = null,
-    placeKnowledge = null, fetchRemote = null, handbook = null, now = Date.now, trainingWait = undefined, log = () => {}, turn = runTurn} = {}) {
+function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = null, submitTraining = null, submitSar = null, radioList = () => null, radioCatalog = () => [], createSurroundings = null,
+    placeKnowledge = null, fetchRemote = null, handbook = null, now = Date.now, trainingWait = undefined, sarWait = undefined, log = () => {}, turn = runTurn} = {}) {
     if (!authorityManager || typeof authorityManager.getActiveRun !== 'function') throw new TypeError('mission_pax_turn_authority_required');
     const startedAt = now();
     const knowledge = handbook || handbookModule.createHandbook({log});
@@ -142,7 +150,7 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
             for (const name of names) owners.set(name, {block, tool: block.tools.find(item => item.name === name)});
         }
         const dialog = createDialogState({now});
-        return {key, sample, surroundings, instruments, radio, position, places, traffic, owners, dialog, proposals: createProposals({dialog}), waiting: null};
+        return {key, sample, surroundings, instruments, radio, position, places, traffic, owners, dialog, proposals: createProposals({dialog}), waiting: null, endAsked: null};
     }
 
     function drop(reason) {
@@ -201,6 +209,15 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
     };
     const trainingLines = training => { try { return trainingDialog.situationLines(training, now()); } catch { return []; } };
 
+    // Freie SAR-Suche; null bei allen anderen Missionen.
+    const sarState = () => {
+        try {
+            const state = missionState(), run = (authorityManager.getActiveRunView || authorityManager.getActiveRun)({includeBundle: true});
+            return sarDialog.read(state, run?.resumeBundle?.executionPoiRecipe, authorityManager.getPublicSnapshot?.()?.execution, now() - lastInputAt <= TELEMETRY_MAX_AGE_MS ? lastInput : null);
+        } catch { return null; }
+    };
+    const sarLines = sar => { try { return sarDialog.situationLines(sar, now()); } catch { return []; } };
+
     const manifestItems = () => {
         const items = authorityManager.getExecutionSnapshot?.()?.state?.manifest?.items;
         return Array.isArray(items) ? items : [];
@@ -224,7 +241,7 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
     }
 
     // Nur anbieten, wofür es Daten gibt.
-    function offered(ctx, {watch, training}) {
+    function offered(ctx, {watch, training, sar}) {
         const last = now() - lastInputAt <= TELEMETRY_MAX_AGE_MS ? ctx.sample.get() : null;
         const safe = read => { try { return !!read(); } catch { return false; } };
         const checks = {
@@ -250,6 +267,7 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         if (training && safe(() => knowledge.available())) list.push({...handbookModule.TOOL});
         // Übungen steuert der Fluglehrer nur, solange das Training läuft.
         if (submitTraining && training?.live && !training.ended) list.push(...trainingDialog.TOOLS.map(tool => ({...tool})));
+        if (submitSar) list.push(...sarDialog.offered(sar));
         return list;
     }
 
@@ -274,13 +292,18 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         if (!ctx) return skip('closed');
         if (fresh && lastInput) { try { feed(lastInput, lastInputAt); } catch {} }
         const actions = new Set();
+        let sarCalls = 0;
         const {proposals} = ctx;
         // Eine nie zu Ende gemeldete Antwort war nicht zu hören: ihr Vorschlag gilt nicht.
         if (ctx.waiting) { proposals.abandon(ctx.waiting.effects); ctx.waiting = null; }
         const effects = newEffects();
         const training = trainingState() || trainingDialog.read(null, trainingPlan());
-        const own = offered(ctx, {watch, training});
+        const sar = sarState();
+        const own = offered(ctx, {watch, training, sar});
         const kinds = new Map(own.map(item => [item.name, KIND(item.name)]));
+        // Hat die Suche selbst nach dem Ende gefragt und er danach gesprochen, ist sein Ja die Antwort darauf: keine zweite Rückfrage.
+        const endAnswered = !!sar && sar.askedAt !== null && ctx.endAsked?.key === sar.askedAt && capturedAt >= ctx.endAsked.from;
+        if (endAnswered && kinds.has('suche_beenden')) kinds.set('suche_beenden', 'direct');
         const zug = proposals.turn({effects, capturedAt: Number.isFinite(capturedAt) ? capturedAt : -Infinity, kinds, invoke: call => execute(call)});
         const declarations = [...own, ...zug.confirmTools];
         const names = new Set(declarations.map(item => item.name));
@@ -316,6 +339,15 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
                     }};
                 return name === 'training_beenden' ? trainingDialog.endProposal(options) : trainingDialog.perform(name, args, options);
             }
+            if (sarDialog.KIND(name)) {
+                const options = {language, capturedAt, direct: endAnswered, isCurrent: valid, ...(sarWait === undefined ? {} : {waitMs: sarWait}), submit: ({payload, suffix}) => {
+                    const current = authorityManager.getActiveRun();
+                    return submitSar({missionId, runId, intent: 'sar_action', payload, commandId: `pax-sar-${effectId}-${name}-${++sarCalls}-${suffix}`.slice(-200),
+                        expectedRevision: Number.isFinite(current?.revision) ? current.revision : current?.authorityRevision});
+                }};
+                // Zwischen Ja und Ausführung liegt ein neuer Zug: Das Ende zählt dann ab jetzt.
+                return name === 'suche_beenden' && !endAnswered ? sarDialog.endProposal(sarState(), {...options, capturedAt: null, isCurrent: () => context === ctx}) : sarDialog.perform(name, args, options);
+            }
             const owner = ctx.owners.get(name);
             return owner.block.run(name, args) || {response: {fehler: 'nicht verfügbar'}};
         }
@@ -337,8 +369,8 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         let result;
         try {
             result = await turn({fetchRemote: fetchModel, apiKey, input: question, tools, signal: stop.signal, now,
-                system: buildSystem({prompt, question, language, instructor: !!training, glance: !names.has('verkehr_ansehen'),
-                    extra: [...(training ? trainingLines(training) : []), ...(names.has(handbookModule.NAME) ? [handbookModule.PROMPT] : []), ...ctx.places.promptLines(), ...(names.has('verkehr_beobachten') ? [watching ? WATCH_STATE.on : WATCH_STATE.off] : []),
+                system: buildSystem({prompt, question, language, instructor: !!training, observer: !!sar, glance: !names.has('verkehr_ansehen'),
+                    extra: [...(training ? trainingLines(training) : []), ...sarLines(sar), ...(names.has(handbookModule.NAME) ? [handbookModule.PROMPT] : []), ...ctx.places.promptLines(), ...(names.has('verkehr_beobachten') ? [watching ? WATCH_STATE.on : WATCH_STATE.off] : []),
                         ...(zug.open ? [`Offener Vorschlag ${zug.open.id}, du hast nachgefragt und wartest auf seine Antwort: ${zug.open.label}.`] : [])]}),
                 log: line => log(String(line).replace('COMPANION_API CORE_TURN', 'MISSION_PAX_TURN api'))});
         } catch { result = {ok: false, error: 'error'}; }
@@ -388,11 +420,22 @@ function createMissionPaxTurn({authorityManager, tuneRadio = null, applyTask = n
         else ctx.proposals.abandon(waiting.effects);
     }
 
-    // Wartet der Pax auf ein Ja oder Nein? Dann zählt auch ein sehr kurzer Beitrag (mission-pax-speech-core.js).
-    // Ebenso, wenn eine angesagte Übung startbereit ist und der Pilot nur noch „Los“ sagt.
-    const awaitingReply = () => !!context?.dialog.pending() || !!(submitTraining && trainingState()?.ready);
+    /** Eine Ansage der freien Suche ist beendet. War die Frage nach dem Ende zu hören, zählt sein Ja ab ihrem Beginn. */
+    function announced({missionId, runId, events = [], heard = false, heardFrom} = {}) {
+        if (!heard || !events.includes('end_question')) return;
+        const ctx = bind(keyOf(authorityManager.getActiveRun()));
+        if (!ctx || ctx.key !== keyOf({missionId, runId})) return;
+        const sar = sarState();
+        if (sar && sar.askedAt !== null) ctx.endAsked = {key: sar.askedAt, from: Number.isFinite(heardFrom) ? heardFrom : now()};
+    }
 
-    return Object.freeze({observe, run, offer, played, awaitingReply, reset, state: () => ({key: context?.key || '', used: used.size})});
+    // Wartet der Pax auf ein Ja oder Nein? Dann zählt auch ein sehr kurzer Beitrag (mission-pax-speech-core.js).
+    // Ebenso, wenn eine angesagte Übung startbereit ist und der Pilot nur noch „Los“ sagt, und solange in der freien
+    // Suche eine Sichtung oder die Frage nach dem Ende offen ist („Jetzt“, „Nein“).
+    const searchWaits = () => { const sar = submitSar && sarState(); return !!sar?.live && !!(sar.view.suspect || sar.view.endQuestion); };
+    const awaitingReply = () => !!context?.dialog.pending() || !!(submitTraining && trainingState()?.ready) || searchWaits();
+
+    return Object.freeze({observe, run, offer, played, announced, awaitingReply, reset, state: () => ({key: context?.key || '', used: used.size})});
 }
 
-module.exports = {createMissionPaxTurn, missionIntercomCore, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS, INSTRUCTOR_FRONT, PASSENGER_RULE};
+module.exports = {createMissionPaxTurn, missionIntercomCore, buildSystem, spokenWeight, FRONT, WATCH_STATE, OWN_TOOLS, INSTRUCTOR_FRONT, SAR_FRONT, PASSENGER_RULE};

@@ -99,6 +99,14 @@ test('scenario, state and purity', () => {
     assert.ok(Object.isFrozen(T));
 });
 
+test('few spoken lines: straight ahead stays quiet, advice is limited per flight', () => {
+    const f = new Flight(scenario({seed: QUIET, truth: 'no_contact'}));
+    f.place(-9, 0, 90); f.kt = 60; f.act('set_guidance', {value: true}); f.run(200);
+    assert.equal(f.find('guidance').length, 0, 'on course nothing new is said');
+    f.hdg = 0; f.run(60); assert.ok(f.find('guidance').length >= 1, 'off course it speaks again');
+    assert.ok(T.adviceMax <= 4);
+});
+
 test('finding the area: brief once, entry with sector, leaving after 30 s, guidance, situation', () => {
     const f = new Flight();
     f.to(0, 0);

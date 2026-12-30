@@ -5471,6 +5471,9 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     ? `🔊 Zentrale Voice-Ausgabe bereit (${trackerVoiceState.provider}).`
     : '🔇 Zentrale Voice-Ausgabe nicht konfiguriert; Browser-Fallback bleibt aktiv.');
   let trackerCockpitControl = null;
+  const submitPaxCommand = (request, clientId) => (TRACKER_APT_EXECUTION_ENABLED && typeof trackerCockpitControl?.submitTrustedIntent === 'function'
+    ? trackerCockpitControl.submitTrustedIntent({ ...request, deferEffects: true }, { clientId, role: 'web', appVersion: 'desktop', capabilities: ['mission.intent.v1'] })
+    : Promise.resolve({ ok: false, error: 'mission_execution_authority_not_enabled' }));
   missionPaxTurn = missionIntercom === 'v2' ? require('./tracker-mission-pax-turn.js').createMissionPaxTurn({
     authorityManager: missionAuthorityManager,
     radioList: () => readPaxRadioList(),
@@ -5482,10 +5485,9 @@ async function startTracker(syncId, pin, voiceCredentials = null) {
     tuneRadio: tunePaxRadio,
     applyTask: info => missionExecutionRuntime?.paxTaskApply?.(info),
     // Trainingsbefehle des Fluglehrers nehmen denselben Weg wie der Knopf im Banner.
-    submitTraining: request => (TRACKER_APT_EXECUTION_ENABLED && typeof trackerCockpitControl?.submitTrustedIntent === 'function'
-      ? trackerCockpitControl.submitTrustedIntent({ ...request, deferEffects: true }, {
-          clientId: 'mission-instructor', role: 'web', appVersion: 'desktop', capabilities: ['mission.intent.v1'] })
-      : Promise.resolve({ ok: false, error: 'mission_execution_authority_not_enabled' })),
+    submitTraining: request => submitPaxCommand(request, 'mission-instructor'),
+    // Meldungen des Piloten an den Einsatzbeobachter der freien SAR-Suche: derselbe Weg wie die Suchknöpfe.
+    submitSar: request => submitPaxCommand(request, 'mission-observer'),
     log: debugLog
   }) : null;
   const missionBoardingVoice = createTrackerMissionBoardingVoice({

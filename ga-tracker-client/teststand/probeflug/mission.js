@@ -48,7 +48,7 @@ function suche({start, frei}) {
     e['voice.boarding'] = {recipe: boardingCore.createRecipe({missionId: b.missionId, prompt: 'ROLLE. Einsteigen.', audioEnabled: true, speaker: beobachter})};
     e['voice.approach'].context = {...r.voiceContext, supported: true, mode: 'passenger'};
     // Freie Suche (v3): derselbe Auftrag, dazu der Teil für den neuen Suchkern.
-    if (frei) require('../../tracker-mission-sar-v3-fixture').upgrade(b, {seed: frei.startwert || GEHEIM, home: start});
+    if (frei) require('../../tracker-mission-sar-v3-fixture').upgrade(b, {seed: frei.startwert || GEHEIM, home: start, aftermath: require('../../tracker-mission-sar-v3-fixture').AFTERMATH});
     if (frei?.ziel === false) return b;
     szene.scenePlan.requirements.push({feature: 'missing_person', count: 1, forwardM: vorn + 12, rightM: 0}, {feature: 'small_equipment', count: 1, forwardM: vorn, rightM: 12});
     e['scene.target'].command.items = [{kind: 'sar_road_vehicles_0', objectTitle: 'Suchwagen A', titleCandidates: ['Suchwagen A', 'Suchwagen B'], forwardM: vorn, rightM: 0},

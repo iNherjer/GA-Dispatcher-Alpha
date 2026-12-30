@@ -40,6 +40,8 @@ const TUNING = Object.freeze({
     guidanceFarNm: 10,
     guidanceFarSec: 90,
     guidanceNearSec: 45,
+    guidanceSteadySec: 300,     // straight ahead: nothing new to say
+    adviceMax: 4,               // sector and altitude advice per flight, spoken lines are scarce
     unsolicitedGapSec: 45,
     conversationHoldMaxSec: 180, // a stuck "talking" flag must not block help
     // Search raster
@@ -667,12 +669,15 @@ function tickHelp(ctx) {
         const due = state.hints.length ? TUNING.hint2Sec : TUNING.hint1Sec;
         if (idle >= due || covered && sinceHint >= TUNING.hintEarlyGapSec) return giveHint(ctx);
     } else if (covered && questionDue && sinceHint >= TUNING.hintEarlyGapSec) return askEnd(ctx, 'coverage');
+    if ((state.adviceCount || 0) >= TUNING.adviceMax) return;
     if (idle >= TUNING.suggestSec && idle - Math.max(state.suggestedAt ?? -Infinity, state.lastHintAt ?? -Infinity) >= TUNING.suggestSec) {
         const sector = suggestSector(ctx);
+        state.adviceCount = (state.adviceCount || 0) + 1;
         return volunteer(ctx, 'suggest_sector', {sector, level: levelOf(sectorCoverage(state)[SECTORS.indexOf(sector)])});
     }
     if (state.highSec >= TUNING.lowerAfterSec && (state.lowerAt === null || state.flightSec - state.lowerAt >= TUNING.lowerRepeatSec)) {
         state.lowerAt = state.flightSec;
+        state.adviceCount = (state.adviceCount || 0) + 1;
         volunteer(ctx, 'lower_request');
     }
 }
@@ -703,10 +708,9 @@ function tickPosition(ctx, dt, sample) {
     if (state.guidance) {
         const target = guidanceTarget(s, state), away = gap(pos, target);
         if (state.guidance.to !== 'area' && sectorOf(pos, s.radiusNm) === state.guidance.to && state.inside) state.guidance = null;
-        else if (state.flightSec >= state.guidance.nextAt && !ctx.quiet) {
-            // On course to the area nothing new happens: fewer calls.
-            const steady = state.guidance.to === 'area' && relative(state, target).clock === 12;
-            state.guidance.nextAt = state.flightSec + (steady || away > TUNING.guidanceFarNm ? TUNING.guidanceFarSec : TUNING.guidanceNearSec);
+        else if (state.flightSec >= (relative(state, target).clock === 12 ? Math.max(state.guidance.nextAt, state.guidance.steadyAt ?? 0) : state.guidance.nextAt) && !ctx.quiet) {
+            state.guidance.nextAt = state.flightSec + (away > TUNING.guidanceFarNm ? TUNING.guidanceFarSec : TUNING.guidanceNearSec);
+            state.guidance.steadyAt = state.flightSec + TUNING.guidanceSteadySec;
             emit(ctx, 'guidance', {to: state.guidance.to, ...relative(state, target)});
             return;
         }
@@ -976,7 +980,7 @@ const ACTIONS = {
         if (!state.pos) return 'position_unavailable';
         const to = action.sector || (state.inside ? state.selectedSector || state.suggestedSector || suggestSector(ctx) : 'area');
         if (to !== 'area' && !SECTORS.includes(to)) return 'sector_invalid';
-        state.guidance = {to, nextAt: state.flightSec + TUNING.guidanceNearSec};
+        state.guidance = {to, nextAt: state.flightSec + TUNING.guidanceNearSec, steadyAt: state.flightSec + TUNING.guidanceSteadySec};
         state.evadingUntil = null;
         emit(ctx, 'guidance_on', {to, ...relative(state, guidanceTarget(s, state))});
         return null;

@@ -86,9 +86,10 @@ function createTrackerMissionBoardingVoice(options = {}) {
     : recordGeneratedText(authorityManager, request, text);
   // Antwortzug v2 (Umbauplan §26.17): Danach weiss er, ob seine Rueckfrage zu hoeren war; erst dann zaehlt ein Ja.
   const dispatch = async (request = {}) => {
-    const spoken = { report: null, heard: false };
+    const spoken = { report: null, sar: null, heard: false };
     try { return await dispatchOnce(request, spoken); }
-    finally { if (spoken.report) { try { paxTurn.played({ ...spoken.report, heard: spoken.heard, heardFrom: spoken.heardFrom }); } catch (_) {} } }
+    finally { if (spoken.report) { try { paxTurn.played({ ...spoken.report, heard: spoken.heard, heardFrom: spoken.heardFrom }); } catch (_) {} }
+      if (spoken.sar) { try { paxTurn?.announced?.({ ...spoken.sar, heard: spoken.heard, heardFrom: spoken.heardFrom }); } catch (_) {} } }
   };
   // Sofortansagen des Fluglehrers (T5): beim Einsteigen und beim Ansetzen einer Übung die Sätze nachholen, die in seiner Stimme fehlen.
   const trainingOf = state => state?.trainingTask?.state || state?.poiTask?.trainingState || null;
@@ -129,6 +130,7 @@ function createTrackerMissionBoardingVoice(options = {}) {
     if (outdated()) return completed(request, { voiceStatus: 'training_outdated' });
     // Freie SAR-Suche: fester Satz mit eigenem Rang. Verfallen kann er nur, solange noch nichts davon zu hören war.
     const sarCue = request.effect?.type === 'voice.poi' && request.effect.payload?.sarV3 === true && request.prepareOnly !== true ? request.effect.payload : null;
+    if (sarCue) spoken.sar = { missionId: run.missionId, runId: run.runId, events: sarCue.sarEvents };
     let sarHeard = false;
     const sarOutdated = () => {
       if (!sarCue || sarHeard) return false;

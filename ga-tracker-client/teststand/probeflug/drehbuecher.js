@@ -38,6 +38,8 @@ const freieSuche = (sar3, imGebiet, {ziel = true, anflug = [NACH(48.288, 8.5)], 
     ['rollen'], ['start', {unruhe: 'ruhig'}], ['steigen', {hoehe: 1500, ziel: HAUPTPLATZ}], tu('wohin'), ...anflug, ...imGebiet, ['reise', {ziel: SUCHSTART, bisM: 9000, hoehe: 1500}], ['anflug', {ziel: SUCHSTART}],
     ['landung', {fpm: 160}], ['ausrollen'], ['rollen', {ziel: SUCHSTART}], ['stand', {s: 15}], ['stand', {s: 3, motor: false}],
     tu('aussteigenTraining'), ['warte', {auf: 'aussteigenTraining'}]]}, erwartet: {verabschiedung: 1, sar3}, ...extra});
+// Gespräch: je Eintrag Satz des Piloten, Werkzeug der nachgestellten KI und dessen Angaben; `SAGEN` spricht den nächsten Satz.
+const SAGEN = ['melden', {typ: 'sprich'}], rede = zeilen => ({gespraech: zeilen.map(([satz, werkzeug, angaben]) => ({satz, werkzeug, angaben}))});
 const SUCHLINIEN = [[48.318, 8.488], [48.318, 8.512], [48.282, 8.512], [48.282, 8.488], [48.3, 8.475], [48.3, 8.525]].map(p => NACH(...p));
 const EMPFINDLICH = {traits: {anxiety: 8}, stomach: 9};
 
@@ -72,6 +74,11 @@ const FLUEGE = {
     'sar3-ohne-ziel': {text: 'Freie Suche ohne Ziel: Suchlinien, dann beendet der Pilot', ...freieSuche({ergebnis: 'no_contact', grund: 'pilot'}, [...SUCHLINIEN, tu('beenden')], {ziel: false})},
     'sar3-stumm': {text: 'Freie Suche ohne Ziel, der Pilot sagt nichts und fliegt heim', ...freieSuche({ergebnis: 'no_contact', grund: 'left_area'}, SUCHLINIEN, {ziel: false})},
     'sar3-abbruch': {text: 'Freie Suche: Abbruch vor dem Gebiet', ...freieSuche({ergebnis: 'not_searched', grund: 'pilot'}, [tu('beenden')], {anflug: [NACH(48.2, 8.5)]})},
+    'sar3-gespraech': {text: 'Freie Suche mit Sprache: falsche Meldung, Fund, Neuigkeiten auf dem Rückflug', ...rede([['Wo ist das Gebiet?'], ['Da vorn ist was.', 'sichtung_melden', {seite: 'voraus'}], ['Jetzt drüber.', 'stelle_markieren'], ['Gib das trotzdem durch.', 'stelle_melden'],
+        ['Da vorn schon wieder.', 'sichtung_melden', {seite: 'voraus'}], ['Gibt es was Neues?']]), ...freieSuche({ergebnis: 'contact_reported', stellen: 1, gesprochen: 6, nachrichten: 1}, [SAGEN, NACH(48.29, 8.488, 60), SAGEN, ['kurve', {grad: 360, bank: 25}], SAGEN, NACH(48.3, 8.5),
+        SAGEN, NACH(48.306, 8.5, 60), ['kurve', {grad: 360, bank: 25}], ['kurve', {grad: 360, bank: 25}], NACH(48.22, 8.5), SAGEN], {anflug: [NACH(48.2, 8.5), SAGEN, NACH(48.288, 8.5)]})},
+    'sar3-gespraech-ende': {text: 'Freie Suche ohne Ziel mit Sprache: Sektor, Ausweichen, Beenden mit Rückfrage', ...rede([['Wir nehmen den Norden.', 'sektor_waehlen', {sektor: 'norden'}], ['Muss um die Wolke.', 'ausweichen', {an: true}], ['Wieder da.', 'ausweichen', {an: false}], ['Schluss für heute.', 'suche_beenden'], ['Ja, mach.', 'bestaetigen']]),
+        ...freieSuche({ergebnis: 'no_contact', grund: 'pilot', gesprochen: 5}, [SAGEN, ...SUCHLINIEN.slice(0, 2), SAGEN, SUCHLINIEN[2], SAGEN, ...SUCHLINIEN.slice(3), SAGEN, ['kurve', {grad: 120, bank: 20}], SAGEN, NACH(48.25, 8.5)], {ziel: false})},
     'sar3-neustart': {text: 'Freie Suche: Tracker stürzt im Gebiet ab, danach Fund', neustart: {bei: 660, pause: 20}, ...freieSuche({ergebnis: 'contact_reported'}, [...SUCHLINIEN.slice(2, 5), NACH(48.306, 8.5, 60), tu('drueber'), ['kurve', {grad: 360, bank: 25}]])},
     'sar-neustart': {text: 'Suchflug, Tracker stürzt im Suchgebiet ab', neustart: {bei: 600, pause: 20}, ...suche({platz: 'main', fund: true}, {kreise: 6})},
     'luecke-lang': {text: '8 s ohne Pakete kurz vor dem Aufsetzen', ...frei([...STARTEN, ['steigen', {hoehe: 1200}], ['anflug', {luecke: 8}], ['landung', {fpm: 160, still: 'Datenlücke im Endanflug'}], ...SCHLUSS])},
