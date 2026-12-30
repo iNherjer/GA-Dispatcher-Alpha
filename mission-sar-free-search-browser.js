@@ -43,5 +43,5 @@ function recipe(sarScenario,home){
   ...(home&&Number.isFinite(home.lat)&&Number.isFinite(home.lon)?{home:point(home)}:{}),
   ...(sarScenario.truth==='incident'?{target:{...point(source),altFt:source.altFt,label:source.label,size:search.size}}:{})};
 }
-return {CAPABILITY,SWITCH_KEY,switchedOn,planned,rememberTracker,trackerSupports,ingredients,active,recipe};
+return {CAPABILITY,SWITCH_KEY,switchedOn,planned,rememberTracker,trackerSupports,landmarks,ingredients,active,recipe};
 });

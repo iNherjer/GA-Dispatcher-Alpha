@@ -80,7 +80,7 @@ test('hidden planner facts are asked for the free search only and never go to th
     const {window, api, store} = browser({capabilities: [V3]}), briefing = require('../mission-sar-briefing-core.js'), prompts = [], scenes = [];
     assert.equal(api.planned(), true);
     const context = {id: 'poi-1', target: {name: 'Seedorf', ...center}, allowedIncidents: ['missing_hiker'], targetFacts: [], environmentFacts: []};
-    Object.assign(window, {MissionSarBriefingCore: briefing, MissionSarSceneCore: {definition: () => ({primary: 'person', kind: 'sar_land', allowed: ['person']}), accept: () => null},
+    Object.assign(window, {MissionSarBriefingCore: briefing, MissionSarSceneCore: {definition: () => ({primary: 'person', kind: 'sar_land', allowed: ['person']}), place: () => null},
         MissionPoiBriefingSharedCore: {samePoint: () => true}});
     const src = read('mission-sar-briefing-browser.js');
     assert.equal((src.match(/history\(localStorage\),planning\(\)\)/g) || []).length, 2, 'both planner calls');

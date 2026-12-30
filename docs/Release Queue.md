@@ -31,6 +31,7 @@ Keine offenen Einträge.
 
 ## Ausgeliefert
 
+- **30.12.2026 · nur Web v2784 (Tracker bleibt v766):** SAR-Fundort wird im Code festgelegt, die Szenen-KI schlägt nur vor; geprüfte Reserve im Auftrag für Ausfälle beim Annehmen; Vermisste und Ausrüstung mit eigenen Figuren und Objekten, bisherige Modelle als Rückfall.
 - **30.12.2026 · Tracker v766 Alpha, Web v2782/v2783:** Erster Prototyp der freien SAR-Suche: Ziel wird nahe am Gebiet aufgebaut und geprüft, Sichtungen per Sprache oder Knopf, Sektoren auf der Karte, Nachrichten vom Bodenteam auf dem Rückflug. [Release-Doku](Tracker-v766-Release.md)
 - **29.12.2026 · Tracker v765 Alpha, Web v2780/v2781:** Feste Ansage bei erschöpftem Gemini-Kontingent, keine Abrufsalve mehr, Zähler im Log. Der neue Anzeigetext im Desktop (`desktop/ui/pax-talk.js`) kommt erst mit dem nächsten Desktop-Build. [Release-Doku](Tracker-v765-Release.md)
 - **29.12.2026 · Tracker v764 Alpha, Web v2778/v2779, ga-proxy:** Homebase findet das MSFS-2024-SDK auch außerhalb von C:, Tor- und Lichtzustände bleiben beim Cloud-Abgleich erhalten, keine falsche Rückfrage mehr nach unverändertem Cloud-Stand. [Release-Doku](Tracker-v764-Release.md)

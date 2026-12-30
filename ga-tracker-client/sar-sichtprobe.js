@@ -5,22 +5,25 @@
 //   Weitere Schalter: --erstes-nm 1.5  --abstand-nm 1  --modelle (nur Modellliste, nichts bleibt stehen)
 // Prüft zuerst, welche Modelle der Rechner hat, und schreibt alles nach sar-sichtprobe-ergebnis.txt.
 const fs = require('node:fs'), path = require('node:path');
-const { GROUP, BASE_SIM_FALLBACK_TITLES, definition } = require('../mission-sar-scene-core.js');
+const { GROUP, BASE_SIM_FALLBACK_TITLES, OWN_EQUIPMENT, definition } = require('../mission-sar-scene-core.js');
 
 const ZIELE = { fahrzeug: 'road_vehicle', person: 'missing_hiker', wrack: 'missing_aircraft', boot: 'overdue_boat' };
 const SETZEN_MS = 2500, LESEN_MS = 1500;
 const warte = ms => new Promise(resolve => setTimeout(resolve, ms));
 const versetzt = (p, kurs, m) => ({ lat: p.lat + m * Math.cos(kurs * Math.PI / 180) / 111320, lon: p.lon + m * Math.sin(kurs * Math.PI / 180) / (111320 * Math.cos(p.lat * Math.PI / 180)) });
 
-// Dieselbe Modellwahl wie in der Mission: Hauptrolle des Merkmals, danach die bestätigte Grundausstattung.
+// Dieselben Modelle wie in der Mission: eigene Figuren und Objekte, Hauptrolle des Merkmals, danach die bestätigte Grundausstattung.
 function modelle(assets, merkmal) {
   const f = assets.targetSceneFeatures[merkmal], rolle = f.primaryRole || f.roles[0];
-  return [...new Set([...(assets.roles[rolle] || []), ...(BASE_SIM_FALLBACK_TITLES[merkmal] || [])])];
+  const eigene = merkmal === 'small_equipment' ? Object.values(OWN_EQUIPMENT).flat()
+    : merkmal === 'missing_person' ? (assets.personen || []).filter(p => p.source === 'pack' && ((p.uses || []).includes('patient') || p.look === 'outdoor')).map(p => p.title) : [];
+  return [...new Set([...eigene, ...(assets.roles[rolle] || []), ...(BASE_SIM_FALLBACK_TITLES[merkmal] || [])])];
 }
 function ladeAssets() {
   const quelle = fs.readFileSync(path.join(__dirname, '../data/mission-scene-assets.js'), 'utf8'), fenster = {};
   new Function('window', 'globalThis', quelle)(fenster, fenster);
-  return fenster.MISSION_SCENE_ASSETS;
+  new Function('window', 'globalThis', fs.readFileSync(path.join(__dirname, '../data/mission-person-assets.js'), 'utf8'))(fenster, fenster);
+  return { ...fenster.MISSION_SCENE_ASSETS, personen: fenster.MISSION_PERSON_ASSETS?.figures };
 }
 
 function verbindung(handle, { InitPosition, SimConnectDataType, SimConnectPeriod }) {
