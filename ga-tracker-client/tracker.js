@@ -25,6 +25,7 @@ const { createWeatherExtraTelemetry } = require('./tracker-weather-extra-telemet
 const { CARB_ICING_VARS, createCarbIcing } = require('./tracker-carb-icing.js');
 const { paxWeatherFacts } = require('./tracker-pax-weather-facts.js');
 const { createSarTargetScene } = require('./tracker-sar-target-scene.js');
+const { createFireSiteScene } = require('./tracker-fire-site-scene.js');
 const { createTurbulenceGustTracker } = require('./tracker-turbulence-gust-core.js');
 const { createSlewTelemetry } = require('./tracker-slew-telemetry.js');
 const { createStartReadinessSource } = require('./tracker-start-readiness-source.js');
@@ -3986,6 +3987,21 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
     sleep
   });
 
+  // Brandwache v3: einzelne Brandstellen und das Feuerwehrfahrzeug. Der bisherige Rauchweg (spawnMissionSmoke) bleibt davon getrennt.
+  const fireSiteScene = createFireSiteScene({
+    spawn: async (plan, title, onLate) => {
+      const objectId = await spawnObject(title, plan, 2200, { plan, requestedTitle: plan.title, silentGraceMs: SCENE_SPAWN_SILENT_GRACE_MS, onLate });
+      trackObjectId(objectId);
+      await stabilizeSceneGroundObject(objectId, title, plan);
+      if (plan.role === 'vehicle') { await sleep(250); holdVehicleAtPoint(objectId, plan, 'fire-site-park'); }
+      return { objectId };
+    },
+    read: readSarTargetObject,
+    remove: (object, reason) => removeSceneObject(null, object, reason),
+    log: debugLog,
+    sleep
+  });
+
   // SAR-Fundstelle: geprüfter Aufbau mit Ersatzplätzen. Das Ergebnis geht an die Mission, nie an die Oberfläche.
   const spawnSarTargetScene = async (command) => {
     const sceneId = String(command.sceneId), missionId = String(command.missionId || '').trim();
@@ -4117,6 +4133,7 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
   };
 
   const clearTrackedObjects = async (reason = 'clear-all') => {
+    fireSiteScene.clear(reason);
     const ids = [...trackedObjectIds.values()];
     if (!ids.length) {
       debugLog(`TRACKED_CLEAR_NOOP reason=${reason}`);
@@ -4321,6 +4338,7 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
       lateAssignedRequests.delete(recv.requestID);
       const objectId = trackObjectId(recv.objectID);
       const plan = late.plan || late.pos || {};
+      if (typeof late.onLate === 'function') { late.onLate({ ...plan, objectId }); return; }
       const spawnedObj = {
         objectId,
         ...plan,
@@ -4635,7 +4653,7 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
       clearMission(missionId, reason),
       ...matchingSceneIds.map(sceneId => enqueueSceneOperation(sceneId, () => clearScene(sceneId, reason, null)))
     ]);
-    return results.reduce((sum, item) => sum + Number(item?.cleared || 0), 0);
+    return results.reduce((sum, item) => sum + Number(item?.cleared || 0), fireSiteScene.clear(reason, missionId));
   };
 
   const logAuthorityMapProjection = (command = {}, result = null) => {
@@ -4989,6 +5007,15 @@ function createMissionSmokeController(handle, getWs, syncId, pin, getLastGpsMsg 
         debugLog(`MISSION_EFFECT_DISPATCH type=${type} commandId=${commandId} mission=${missionId}`);
         clearMission(missionId, command?.reason || 'tracker-execution:smoke.clear', commandId)
           .catch(error => sendAck({ type: 'mission_smoke_clear_ack', commandId, missionId, status: 'error', error: error?.message || String(error) }));
+        return { ok: true, status: 'pending', sideEffect: true };
+      }
+      // Brandwache v3: { request } für eine Stelle oder { restore: [...] } für das ganze Verzeichnis. targetCheck bleibt im Tracker.
+      if (type === 'mission_fire_site') {
+        debugLog(`MISSION_EFFECT_DISPATCH type=${type} commandId=${commandId} mission=${missionId}`);
+        const restoring = Array.isArray(command.restore);
+        (restoring ? fireSiteScene.restore(command.restore, { missionId }) : fireSiteScene.request(command.request, { missionId }))
+          .then(result => sendAck({ type: 'mission_fire_site_ack', commandId, missionId, status: 'ok', targetCheck: restoring ? { sites: result } : result }))
+          .catch(error => sendAck({ type: 'mission_fire_site_ack', commandId, missionId, status: 'error', error: error?.message || String(error) }));
         return { ok: true, status: 'pending', sideEffect: true };
       }
       return { ok: false, status: 'blocked', error: 'mission_effect_command_not_allowed', sideEffect: false };

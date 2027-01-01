@@ -1341,3 +1341,17 @@ Beim Ausliefern gehört `mission-execution-core.js` in Web und Tracker: Die neue
 ### SAR als freie Suche (30.12.2026, Paket S2, noch nicht ausgerollt)
 
 Neue SAR-Aufträge tragen neben dem v2-Block einen Teil `sarSearchV3` und laufen dann mit dem Suchkern `sar-search.v3`: Sektoren, eigene Meldungen des Piloten mit Richtung, Prüfung durch den Beobachter, ehrliches Ende auch ohne Fund. v2-Aufträge und ältere Tracker bleiben unverändert. Phasen: Anflug und Suche sind `active`, die beendete Suche öffnet den Rückflug. Knöpfe, feste Sätze, Karte, Schalter und Geheimhaltung stehen in [SAR Suchkern V3](SAR%20Suchkern%20V3.md), Abschnitte „Anschluss (S2)“ und „Gespräch (S3)“, die Nachrichten auf dem Rückflug in [SAR Nachspiel](SAR%20Nachspiel.md).
+
+### Brandwache v3: Szene (01.01.2027, Paket F0, noch nicht angeschlossen)
+
+Gilt nur für die künftige `fire-search.v3`. `mission_smoke_spawn`/`_clear` und `fire-search.v2` bleiben, wie sie sind.
+
+- **Modul:** `tracker-fire-site-scene.js`. Eingang `{requestId, siteId, kind, lat, lon, altFt, level}`, Antwort `{requestId, siteId, level, status, reason}`. `kind`: `fire`, `ember`, `harmless`, `vehicle`. Zusätzlich möglich: `hdg` (Fahrzeug) und `companion` (`person` oder `vehicle` an der harmlosen Stelle).
+- **Stufen:** 1 = 3 Rauch, 2 = 6 Rauch, 3 = 6 Rauch und 2 Feuer. Höhere Stufen enthalten die niedrigeren. Beim Wachsen kommt nur etwas dazu, beim Nachlassen geht nur etwas weg. Harmlos = 1 Rauch und Begleitung, höchstens Stufe 1.
+- **`built`:** Jedes Objekt wurde zurückgelesen und steht nach Platz, Höhe und Bodenkontakt richtig (Grenzen wie SAR). Ist das Lesen gestört, gibt es `failed` mit `not_checkable`, und nichts Stehendes wird angefasst.
+- **`failed`:** Neu Gesetztes ist wieder weg, `level` ist die stehende Stufe. Gründe: `no_model`, `sim_silent`, `height`, `position`, `ground_contact`, `unreadable`, `not_checkable`, `limit`, `site_conflict`, `request_conflict`, `invalid_request`, `remove_failed`, `cancelled`, `error`.
+- **Kennungen:** Dieselbe `requestId` liefert dieselbe Antwort, auch ein `failed`. Ein neuer Versuch braucht eine neue `requestId`. Neue `requestId` mit gleicher Stufe prüft nach und ersetzt Fehlendes.
+- **Obergrenze:** 31 Rauch- und Feuerobjekte, auch im Wechsel. Drei Stellen auf Stufe 3 und zwei weitere Änderungen passen hinein.
+- **Anschluss für F2:** Trackerbefehl `mission_fire_site` mit `request` (eine Stelle) oder `restore` (ganzes Verzeichnis, `[]` räumt alles ab). Antwort `mission_fire_site_ack`; das Ergebnis steht in `targetCheck`, bei `restore` in `targetCheck.sites`, und geht nicht über das Relay. Missionsabbruch und „alles entfernen“ räumen mit auf.
+- **Plätze:** `mission-fire-place-core.js` (`geometry`, `plan`, `altitudePoints`, `withAltitudes`) liefert bis zu drei Hauptstellen, bis zu sechs Ausbreitungsplätze in 200 bis 600 m und einen Fahrzeugplatz an der nächsten geeigneten Straße. Im Web noch nicht eingebunden.
+- **Logzeilen:** `FIRE_SITE_START`, `_CHECK`, `_MODEL_FAILED`, `_BUILT`, `_FAILED`, `_LATE_REMOVED`, `_CLEAR`. Sichtbarkeit klärt die [Sichtprobe](Brandwache%20Sichtprobe.md).

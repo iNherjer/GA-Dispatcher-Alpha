@@ -70,6 +70,18 @@ MSFS 2024 standard content may be streamed or hidden behind the VFS. If the file
 - `Microsoft_Van_EUR`
 - `Log`
 
+### Smoke, Fire and Fire Brigade Models
+
+What is proven (validator run of 2026-05-20, `ga-tracker-client/Neuer Ordner/msfs2024-spawn-validation.csv`): all listed `Chimney_Smoke_V1`-`V4`, `VO_Smoke_R1_*`, `VO_Fire_R1_*` and `Car Bush Firefighting` were created on that one PC.
+
+What is not proven: their package. The scan read the `VFSProjection` folder, which does not name the package a file came from.
+
+- Smoke: `SimObjects/landmarks/animatedsmoke_nz` and `.../vo_smoke`. Fire: `.../vo_fire`. No source found that names these titles, neither as part of MSFS nor as part of an add-on. Treat them as possibly missing on other PCs.
+- Fire vehicle: preset `asobo_car_bush/presets/asobo/firefighting_default`. The path names Asobo as author, so it most likely ships with MSFS 2024.
+- `Microsoft_Truck_Fire_Medium_Red`, `ASO_Firetruck02` and `Truck Fire *` are catalog titles without a confirmed spawn.
+
+`tracker-fire-site-scene.js` therefore tries several titles per object and reports `failed` when none stands. To settle the origin: open the VFS Projector with an empty Community folder, or run `brand-sichtprobe.js --modelle` on a second PC.
+
 ### Confirmed Tarmac Person Pool
 
 All 24 titles are confirmed through the Homebase moving-person flow:
